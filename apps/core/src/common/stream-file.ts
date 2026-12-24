@@ -1,8 +1,7 @@
 import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common';
 import { getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
-import * as fs from 'node:fs';
-import { basename } from 'node:path';
+import { open } from 'node:fs/promises';
 
 type ByteRange = {
   start: number;
@@ -49,14 +48,32 @@ const contentDisposition = (fileName: string, disposition: 'attachment' | 'inlin
   return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 };
 
-export const createStreamableFile = (
-  source: string | fs.promises.FileHandle,
+export async function createStreamableFile(
+  path: string,
   response: Response,
   rangeHeader: string | undefined,
-  fileName = typeof source === 'string' ? basename(source) : '',
+  fileName: string,
   disposition: 'attachment' | 'inline' = 'inline'
-) => {
-  const stats = typeof source === 'string' ? fs.statSync(source) : fs.fstatSync(source.fd);
+) {
+  // Open before the caller releases FileScope. A deferred open could target a reused /proc/self/fd number.
+  const file = await open(path);
+  try {
+    const { size } = await file.stat();
+    const { range, options } = streamOptions(size, response, rangeHeader, fileName, disposition);
+    return new StreamableFile(file.createReadStream(range), options);
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+function streamOptions(
+  size: number,
+  response: Response,
+  rangeHeader: string | undefined,
+  fileName: string,
+  disposition: 'attachment' | 'inline'
+) {
   const mimeType = getFileMimeType(fileName);
   let range: ByteRange | undefined;
 
@@ -73,29 +90,24 @@ export const createStreamableFile = (
 
   if (rangeHeader) {
     try {
-      range = parseByteRange(rangeHeader, stats.size);
+      range = parseByteRange(rangeHeader, size);
     } catch {
-      response.setHeader('Content-Range', `bytes */${stats.size}`);
+      response.setHeader('Content-Range', `bytes */${size}`);
       throw new HttpException('api.filesRangeUnsatisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
     }
   }
 
-  const start = range?.start ?? 0;
-  const end = range?.end ?? Math.max(stats.size - 1, 0);
-  const length = stats.size === 0 ? 0 : end - start + 1;
-
   if (range) {
     response.status(HttpStatus.PARTIAL_CONTENT);
-    response.setHeader('Content-Range', `bytes ${start}-${end}/${stats.size}`);
+    response.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
   }
 
-  const options = range ? { start, end } : undefined;
-  return new StreamableFile(
-    typeof source === 'string' ? fs.createReadStream(source, options) : source.createReadStream(options),
-    {
+  return {
+    range,
+    options: {
       type: inline ? mimeType : 'application/octet-stream',
       disposition: contentDisposition(fileName, inline ? 'inline' : 'attachment'),
-      length,
-    }
-  );
-};
+      length: range ? range.end - range.start + 1 : size,
+    },
+  };
+}

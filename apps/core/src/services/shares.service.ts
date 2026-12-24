@@ -24,7 +24,7 @@ import type {
 import { compare, hash } from 'bcrypt';
 import type { Response } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { posix } from 'node:path';
 import sharp from 'sharp';
 import { streamArchive } from '@/common/archive';
@@ -34,7 +34,7 @@ import { listChildren } from '@/common/file-operations';
 import { listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/group-path';
-import { requiresImageDerivative, resolveStoredThumbnailPath } from '@/common/media-assets';
+import { hashFile, matchesThumbnail, mediaFileVersion, requiresImageDerivative } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccessService } from './group-access.service';
@@ -304,22 +304,32 @@ export class SharesService {
         thumbnailPath: true,
         files: {
           where: { available: true, role: 'main' },
-          select: { path: true, hash: true, size: true },
+          select: { path: true, hash: true, size: true, fileVersion: true },
         },
       },
     });
-    if (!media || !media.path.startsWith(groupId + '/')) throw unavailable();
-    const uri = media.path.slice(groupId.length + 1);
-    if (!uri || fileUri(groupId, uri) !== uri) throw unavailable();
+    if (!media) throw unavailable();
     const main = media.files.find((file) => file.path === media.path && file.hash === media.hash);
     if (!main) throw unavailable();
-    const entry = scope.entry(groupId, uri);
-    if (!entry.stats.isFile() || BigInt(entry.stats.size) !== main.size) throw unavailable();
+    const entry = scope.storedFile(groupId, media.path);
+    if (BigInt(entry.stats.size) !== main.size) throw unavailable();
+    const identity = kind === 'media' ? sharedIdentity(entry, fileIdentity) : null;
+    // Albums are live, but a replacement on disk isn't a member until Gallery indexes it.
+    // Removing a temporary hard link can also change ctime without changing the content.
+    const version = mediaFileVersion(await stat(entry.path, { bigint: true }));
+    if (
+      main.fileVersion !== version &&
+      ((await hashFile(entry.path)) !== main.hash ||
+        mediaFileVersion(await stat(entry.path, { bigint: true })) !== version)
+    ) {
+      throw unavailable();
+    }
+    if (media.thumbnailPath && !matchesThumbnail(groupId, media.hash, media.thumbnailPath)) throw unavailable();
     return {
       entry,
-      name: posix.basename(uri),
+      name: posix.basename(media.path),
       thumbnailPath: media.thumbnailPath,
-      fileIdentity: kind === 'media' ? sharedIdentity(entry, fileIdentity) : null,
+      fileIdentity: identity,
     };
   }
 
@@ -486,6 +496,7 @@ export class SharesService {
       // Never inline active documents or fall back to an original when a preview fails.
       if (thumbnail && !gallery) throw unavailable();
       if (preview === 'image' || thumbnail) {
+        using scope = new FileScope(environment.appDataPath);
         let imagePath = entry.path;
         if (
           (thumbnail && thumbnailPath) ||
@@ -494,7 +505,7 @@ export class SharesService {
           entry.stats.size > 64 * 1024 * 1024
         ) {
           if (!thumbnailPath) throw unavailable();
-          imagePath = resolveStoredThumbnailPath(thumbnailPath);
+          imagePath = scope.storedFile('thumbnails', thumbnailPath).path;
         }
         const size = thumbnail ? 384 : 1920;
         const image = await sharp(imagePath, { limitInputPixels: 80_000_000 })
@@ -515,14 +526,7 @@ export class SharesService {
       }
       if (preview !== 'audio' && preview !== 'video') throw unavailable();
     }
-    const file = await open(entry.path);
-    try {
-      const result = createStreamableFile(file, response, range, name, download ? 'attachment' : 'inline');
-      response.vary('Cookie');
-      return result;
-    } catch (error) {
-      await file.close();
-      throw error;
-    }
+    response.vary('Cookie');
+    return createStreamableFile(entry.path, response, range, name, download ? 'attachment' : 'inline');
   }
 }

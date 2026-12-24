@@ -20,7 +20,7 @@ export class GroupsController {
 
   @Post()
   create(@Body() dto: CreateGroupRequest, @User() user: TokenPayload): Promise<GroupResponse> {
-    return this.groupsService.create(dto, user.sub);
+    return this.groupsService.create(dto, user);
   }
 
   @Patch(':id/add_member')

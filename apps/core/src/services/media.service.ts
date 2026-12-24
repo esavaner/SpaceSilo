@@ -22,6 +22,8 @@ import { locks } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
+import { environment } from '@/common/env.validation';
+import { FileScope } from '@/common/file-scope';
 import { getStoredVideoDetails, isSupportedVideo, type VideoAssetMetadata } from '@/common/video-assets';
 import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
@@ -31,6 +33,7 @@ import {
   getStoredThumbnailPathForMedia,
   getUploadDirectory,
   hashFile,
+  matchesThumbnail,
   mediaContentVersion,
   mediaFileVersion,
   type DerivativeAssetPath,
@@ -48,7 +51,7 @@ import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
-import { signViewerToken } from '@/common/viewer-token';
+import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/viewer-token';
 import { DeviceMediaService } from './device-media.service';
 import { GalleryPurgeService } from './gallery-purge.service';
 import { MediaDerivativesService } from './media-derivatives.service';
@@ -285,10 +288,6 @@ export class MediaService {
     await this.albumService.refreshAlbums(albumIds);
 
     return { action, photoIds: changed, scope, status: 'success', count: changed.length };
-  }
-
-  private createStreamableFile(filePath: string) {
-    return new StreamableFile(fs.createReadStream(filePath), { type: getFileMimeType(filePath) });
   }
 
   private async resolveUploadTarget(groupId: string, originalName: string, capturedAt: Date | null) {
@@ -900,43 +899,68 @@ export class MediaService {
   }
 
   private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {
-    const photo = await this.getPhotoOrThrow(id, user);
-    if (!fileId) return { path: resolveStoredMediaPath(photo.groupId, photo.path), name: undefined };
-    const file = await this.prisma.mediaFile.findFirst({
-      where: { id: fileId, mediaId: id, available: true },
-      select: { path: true, originalName: true },
+    const photo = await this.prisma.media.findUnique({
+      where: { id },
+      select: {
+        groupId: true,
+        path: true,
+        hash: true,
+        thumbnailPath: true,
+        files: {
+          where: { id: fileId, available: true },
+          select: { path: true, hash: true, originalName: true },
+        },
+      },
     });
+    if (!photo) throw Err.NotFound('api.photosErrorNotFound');
+    await this.groupAccess.assert(user, photo.groupId);
+    const file = fileId ? photo.files[0] : photo.files.find((f) => f.path === photo.path && f.hash === photo.hash);
     if (!file) throw Err.NotFound('api.photosErrorNotFound');
-    return { path: resolveStoredMediaPath(photo.groupId, file.path), name: file.originalName };
+    const { groupId, hash, thumbnailPath } = photo;
+    return {
+      groupId,
+      path: file.path,
+      name: fileId ? file.originalName : path.posix.basename(file.path),
+      thumbnailPath: thumbnailPath && matchesThumbnail(groupId, hash, thumbnailPath) ? thumbnailPath : null,
+    };
   }
 
-  async findImage(id: string, user: TokenPayload, response: Response, range?: string, fileId?: string) {
+  async findImage(id: string, user: ViewerUser, response: Response, range?: string, fileId?: string) {
     const file = await this.resolveComponent(id, user, fileId);
-    if (!fs.existsSync(file.path)) throw Err.NotFound('api.photosErrorNotFound');
-    return createStreamableFile(file.path, response, range, file.name);
+    using scope = new FileScope(environment.storagePath);
+    const entry = scope.storedFile(file.groupId, file.path);
+    assertViewerVersion(user, entry.stats);
+    return await createStreamableFile(entry.path, response, range, file.name);
   }
 
   async createViewerToken(id: string, user: TokenPayload, fileId?: string) {
-    await this.resolveComponent(id, user, fileId);
-    return { token: signViewerToken(this.jwtService, user, { kind: 'media', mediaId: id, fileId }) };
+    const file = await this.resolveComponent(id, user, fileId);
+    using scope = new FileScope(environment.storagePath);
+    const entry = scope.storedFile(file.groupId, file.path);
+    return { token: signViewerToken(this.jwtService, user, entry.stats, { kind: 'media', mediaId: id, fileId }) };
   }
 
-  async findPreview(id: string, user: TokenPayload) {
-    const photo = await this.getPhotoOrThrow(id, user);
-    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
-    if (!isSupportedMedia(photoPath) || !fs.existsSync(photoPath)) throw Err.NotFound('api.photosErrorNotFound');
-    if (!this.assets.settings.previewsEnabled) return this.createStreamableFile(photoPath);
-    if (!photo.thumbnailPath) throw Err.NotFound('api.photosErrorNotFound');
-    return (await this.assets.preview(photoPath, photo.thumbnailPath)) ?? this.createStreamableFile(photoPath);
+  async findPreview(id: string, user: ViewerUser) {
+    const file = await this.resolveComponent(id, user);
+    if (!isSupportedMedia(file.name)) throw Err.NotFound('api.photosErrorNotFound');
+    using scope = new FileScope(environment.storagePath);
+    const entry = scope.storedFile(file.groupId, file.path);
+    assertViewerVersion(user, entry.stats);
+    if (this.assets.settings.previewsEnabled) {
+      if (!file.thumbnailPath) throw Err.NotFound('api.photosErrorNotFound');
+      const preview = await this.assets.preview(entry.path, file.name, file.thumbnailPath);
+      if (preview) return preview;
+    }
+    const handle = await fs.promises.open(entry.path);
+    return new StreamableFile(handle.createReadStream(), { type: getFileMimeType(file.name) });
   }
 
   async findThumbnail(id: string, user: TokenPayload) {
-    const photo = await this.getPhotoOrThrow(id, user);
-    const thumbnailPath = photo.thumbnailPath ? resolveStoredThumbnailPath(photo.thumbnailPath) : null;
-    if (!thumbnailPath || !fs.existsSync(thumbnailPath)) {
-      throw Err.NotFound('api.photosThumbnailErrorNotFound');
-    }
-
-    return this.createStreamableFile(thumbnailPath);
+    const { thumbnailPath } = await this.resolveComponent(id, user);
+    if (!thumbnailPath) throw Err.NotFound('api.photosThumbnailErrorNotFound');
+    using scope = new FileScope(environment.appDataPath);
+    const entry = scope.storedFile('thumbnails', thumbnailPath);
+    const handle = await fs.promises.open(entry.path);
+    return new StreamableFile(handle.createReadStream(), { type: 'image/jpeg' });
   }
 }

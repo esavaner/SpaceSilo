@@ -542,6 +542,16 @@ describe('backend permissions', () => {
     await expectRequest(401, `/files/download?${wrongFile}`);
 
     await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
+    const main = await prisma.mediaFile.create({
+      data: {
+        mediaId: linkedMediaId,
+        path: groupId + '/linked-media.jpg',
+        originalName: 'linked-media.jpg',
+        hash: 'linked-media-hash',
+        size: 13,
+        displayable: true,
+      },
+    });
     const mediaTokenResponse = await expectRequest(201, `/gallery/photo/${linkedMediaId}/viewer-token`, owner, 'POST');
     const { token: mediaToken } = (await mediaTokenResponse.json()) as { token: string };
     expect(jwtService.verify(mediaToken)).not.toHaveProperty('email');
@@ -549,6 +559,10 @@ describe('backend permissions', () => {
     const media = await expectRequest(200, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
     expect(media.headers.get('cache-control')).toContain('no-store');
     expect(await media.text()).toBe('media content');
+    await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'replacement');
+    await expectRequest(404, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
+    await prisma.mediaFile.delete({ where: { id: main.id } });
+    await expectRequest(404, `/gallery/photo/${linkedMediaId}/file`, owner);
     await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
   });
 
@@ -1897,6 +1911,20 @@ describe('backend permissions', () => {
     }
     expect(await readFile(join(tempDir, 'sentinel.txt'), 'utf8')).toBe('private test data');
     await expectRequest(404, `/files?${query('source.txt', 'missing-group')}`, owner);
+  });
+
+  it('reserves adoption of existing data directories for server administrators', async () => {
+    for (const root of ['files', 'storage']) {
+      const id = 'unassigned-' + root;
+      const directory = join(tempDir, root, id);
+      await mkdir(directory);
+      await writeFile(join(directory, 'saved.txt'), 'saved');
+      const dto = { id, name: 'Recovered' };
+      await expectRequest(403, '/groups', outsider, 'POST', dto);
+      expect(await prisma.group.findUnique({ where: { id } })).toBeNull();
+      await expectRequest(201, '/groups', serverAdmin, 'POST', dto);
+      expect(await readFile(join(directory, 'saved.txt'), 'utf8')).toBe('saved');
+    }
   });
 
   it('rejects unsafe group IDs before creating groups or users', async () => {

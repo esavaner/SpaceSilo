@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import type { Response } from 'express';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { storageFixture } from './storage-fixture';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
 import { prepareTransfer, publish, purge } from '../src/common/file-operations';
 import { fileManifest } from '../src/common/file-manifest';
+import { createStreamableFile } from '../src/common/stream-file';
 
 let root: string;
 let folder: string;
@@ -112,6 +115,17 @@ it('refuses to move a tree with a held descendant across groups', async () => {
     await expect(prepare()).rejects.toThrow('api.commonConflict');
   }
   await expect(prepare()).resolves.toBeUndefined();
+});
+
+it('opens a download before releasing the file scope', async () => {
+  const response = { req: { query: {} }, setHeader() {}, vary() {} } as unknown as Response;
+  const download = async () => {
+    using scope = new FileScope();
+    return await createStreamableFile(scope.entry('one', 'folder/data').path, response, undefined, 'data.txt');
+  };
+  const stream = (await download()).getStream() as fs.ReadStream;
+  expect(stream.pending).toBe(false);
+  expect(await text(stream)).toBe('own');
 });
 
 it('holds the original leaf until a reader opens it and refuses new aliases', () => {

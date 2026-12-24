@@ -141,8 +141,10 @@ export function checkFileGroup(groupId: string, trash = false) {
   using scope = new FileScope();
   try {
     scope.directory(groupId, '', false, trash);
+    return true;
   } catch (error) {
     if (!(error instanceof NotFoundException)) throw error;
+    return false;
   }
 }
 

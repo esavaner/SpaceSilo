@@ -65,6 +65,15 @@ it('checks storage with temporary files and refuses to share one directory acros
   ).toThrow(/APPDATA_PATH/);
 });
 
+it('keeps private data roots separate from each other and the public web export', () => {
+  const roots = { filesPath: fixture.files, storagePath: fixture.storage, appDataPath: path.join(fixture.root, 'app') };
+  expect(() => checkStorageRoots({ ...roots, appDataPath: path.join(fixture.files, 'group') })).toThrow(/APPDATA_PATH/);
+  expect(() => checkStorageRoots({ ...roots, webDistPath: fixture.root })).toThrow(/WEB_DIST_PATH/);
+  expect(() => checkStorageRoots({ ...roots, webDistPath: path.join(fixture.files, 'group') })).toThrow(
+    /WEB_DIST_PATH/
+  );
+});
+
 describe('fileUri', () => {
   it('resolves the group root and relative paths with either separator', () => {
     expect(fileUri('group')).toBe('');

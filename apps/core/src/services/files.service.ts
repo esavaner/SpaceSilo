@@ -46,7 +46,8 @@ import {
 } from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
-import { hashFile, resolveStoredMediaPath } from '@/common/media-assets';
+import { hashFile } from '@/common/media-assets';
+import { environment } from '@/common/env.validation';
 import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { GroupsService } from './groups.service';
@@ -141,11 +142,11 @@ export class FilesService {
     await this.assertGroupAccess(groupId, user);
     const [file] = await this.galleryOriginals(groupId, [mediaId]);
     if (!file || file.id !== fileId) throw Err.Conflict('api.file.sourceChanged');
-    const location = resolveStoredMediaPath(groupId, file.path);
-    const stats = fs.lstatSync(location, { throwIfNoEntry: false });
-    if (!stats?.isFile() || BigInt(stats.size) !== file.size) throw Err.Conflict('api.file.sourceChanged');
+    using scope = new FileScope(environment.storagePath);
+    const { path: location, stats } = scope.storedFile(groupId, file.path);
+    if (BigInt(stats.size) !== file.size) throw Err.Conflict('api.file.sourceChanged');
     if (!stats.size && !offset) return new StreamableFile(Buffer.alloc(0));
-    return readTransferChunk(location, stats.size, offset);
+    return await readTransferChunk(location, stats.size, offset);
   }
 
   private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: FileLookupRequest) {

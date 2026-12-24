@@ -142,6 +142,19 @@ export function resolveStoredDerivativePath(storedPath: string, directory: 'thum
 
 export const resolveStoredThumbnailPath = (storedPath: string) => resolveStoredDerivativePath(storedPath, 'thumbnails');
 
+// Capture-date edits don't relocate existing derivatives. Check the group and content, not the current date.
+export function matchesThumbnail(groupId: string, hash: string, storedPath: string) {
+  const [directory, group, year, month, name, extra] = storedPath.split('/');
+  return (
+    directory === 'thumbnails' &&
+    group === groupId &&
+    /^-?\d+$/.test(year) &&
+    /^\d{2}$/.test(month) &&
+    name === hash.slice(0, DERIVATIVE_HASH_PREFIX_LENGTH).toLowerCase() + '.jpg' &&
+    extra === undefined
+  );
+}
+
 export const previewForThumbnail = (thumbnailPath: string) =>
   thumbnailPath.replace(/^thumbnails\//, 'previews/').replace(/\.jpg$/, '.preview');
 
@@ -303,11 +316,18 @@ async function extractRawPreview(filePath: string) {
   throw new Error(`No embedded JPEG preview found in ${path.basename(filePath)}.`, { cause: lastError });
 }
 
-async function withStillImageSource<T>(mediaPath: string, operation: (preparedSource: Buffer | string) => Promise<T>) {
-  const extension = path.extname(mediaPath).toLowerCase();
+async function withStillImageSource<T>(
+  mediaPath: string,
+  mediaName: string,
+  operation: (preparedSource: Buffer | string) => Promise<T>
+) {
+  const extension = path.extname(mediaName).toLowerCase();
 
   if (RAW_IMAGE_EXTENSIONS.has(extension)) {
-    return await operation(await extractRawPreview(mediaPath));
+    // ExifTool runs in a child process, where /proc/self would refer to its own descriptors.
+    return await operation(
+      await extractRawPreview(mediaPath.replace(/^\/proc\/self\/fd\//, `/proc/${process.pid}/fd/`))
+    );
   }
 
   if (!HEIF_IMAGE_EXTENSIONS.has(extension)) {
@@ -362,14 +382,15 @@ function resize(image: Sharp, size: number) {
 
 export async function prepareMediaDerivatives(input: {
   mediaPath: string;
+  mediaName?: string;
   thumbnailPath?: string;
   previewPath?: string;
   settings: MediaSettings;
 }) {
-  const { mediaPath, thumbnailPath, settings } = input;
+  const { mediaPath, mediaName = mediaPath, thumbnailPath, settings } = input;
   const previewPath = settings.previewsEnabled ? input.previewPath : undefined;
   const { thumbnailMaxSize, previewMaxSize } = settings;
-  if (isSupportedVideo(mediaPath)) {
+  if (isSupportedVideo(mediaName)) {
     if (thumbnailPath) {
       await createVideoFrame(
         mediaPath,
@@ -379,11 +400,11 @@ export async function prepareMediaDerivatives(input: {
     }
     return;
   }
-  if (!isSupportedImage(mediaPath)) throw new Error('Unsupported media derivative input');
+  if (!isSupportedImage(mediaName)) throw new Error('Unsupported media derivative input');
   if (thumbnailPath) await fs.promises.mkdir(path.dirname(thumbnailPath), { recursive: true });
   if (previewPath) await fs.promises.mkdir(path.dirname(previewPath), { recursive: true });
 
-  return withStillImageSource(mediaPath, async (source) => {
+  return withStillImageSource(mediaPath, mediaName, async (source) => {
     const image = sharp(source).rotate();
     const thumbnail = (input: Sharp, target: string) =>
       resize(input, thumbnailMaxSize).jpeg({ quality: THUMBNAIL_JPEG_QUALITY }).toFile(target);
@@ -396,10 +417,10 @@ export async function prepareMediaDerivatives(input: {
       resize(input, previewMaxSize).jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true }).toFile(previewPath);
     const { width, height } = getNormalizedDimensions(await image.metadata());
     if (!width || !height) throw new Error('Missing image dimensions');
-    if (!requiresImageDerivative(mediaPath) && Math.max(width, height) <= previewMaxSize) {
+    if (!requiresImageDerivative(mediaName) && Math.max(width, height) <= previewMaxSize) {
       if (thumbnailPath) await thumbnail(image, thumbnailPath);
       await fs.promises.copyFile(mediaPath, previewPath);
-      return getFileMimeType(mediaPath);
+      return getFileMimeType(mediaName);
     }
 
     if (thumbnailPath) {
@@ -424,7 +445,7 @@ export async function readImageDimensions(filePath: string) {
     return { width: 0, height: 0 };
   }
 
-  return await withStillImageSource(filePath, async (source) =>
+  return await withStillImageSource(filePath, filePath, async (source) =>
     getNormalizedDimensions(await sharp(source).metadata())
   );
 }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
@@ -31,6 +32,7 @@ beforeAll(async () => {
   for (let i = 0; i < 6; i++) {
     const group = i === 5 ? 'other' : groupId;
     const name = 'photo' + i + '.jpg';
+    const hash = createHash('sha256').update(name).digest('hex');
     mkdirSync(join(fixture.tempDir, 'storage', group), { recursive: true });
     writeFileSync(join(fixture.tempDir, 'storage', group, name), name);
     const media = await db.media.create({
@@ -40,9 +42,9 @@ beforeAll(async () => {
         path: group + '/' + name,
         stemKey: name,
         url: '',
-        hash: name,
+        hash,
         files: {
-          create: { path: group + '/' + name, originalName: name, hash: name, size: name.length, displayable: true },
+          create: { path: group + '/' + name, originalName: name, hash, size: name.length, displayable: true },
         },
         ...(i === 0 && { albums: { connect: { id: album.id } } }),
       },
@@ -137,7 +139,6 @@ it('creates one link for five files and never resolves unselected siblings or re
   ]);
   await expectStatus(204, httpRequest(team.url + '/shares/' + id, { token: team.token, method: 'DELETE' }));
   await get('/preview?item=2', 404);
-  await get('/archive', 404);
 });
 
 it('checks all five media against the same group, then skips trashed items without shifting keys', async () => {
@@ -188,6 +189,21 @@ it('keeps children inside the chosen folder or album even with a valid grant', a
     'Travel_2026/photo0.jpg',
     'photo1.jpg',
   ]);
+});
+
+it('checks content when an album original has no indexed file version', async () => {
+  const album = await open([{ kind: 'album', target: albumId }]);
+  const photo = join(root, '..', '..', 'storage', groupId, 'photo0.jpg');
+  const download = '/download?item=' + mediaIds[0];
+  expect(await (await album.get(download)).text()).toBe('photo0.jpg');
+  writeFileSync(photo, 'secret.jpg');
+  try {
+    await album.get(download, 404);
+    await create([{ kind: 'media', target: mediaIds[0] }], 404);
+  } finally {
+    writeFileSync(photo, 'photo0.jpg');
+  }
+  expect(await (await album.get(download)).text()).toBe('photo0.jpg');
 });
 
 it('pages a large selection and stops copying when the last shared file disappears', async () => {

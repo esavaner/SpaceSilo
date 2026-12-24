@@ -18,7 +18,7 @@ function decodeForValidation(value: string): string {
   }
 }
 
-function isWithin(root: string, candidate: string): boolean {
+export function isWithin(root: string, candidate: string): boolean {
   const normalizedRoot = process.platform === 'win32' ? root.toLowerCase() : root;
   const normalizedCandidate = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
   const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;

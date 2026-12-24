@@ -4,7 +4,7 @@ Follow [production setup](README.md#production) and create the owner privately w
 
 ## Storage
 
-Set absolute host paths in `.env`. Only the [Compose](compose.yml) account (`SPACESILO_UID` and `SPACESILO_GID`, both default to 1000) should write to these directories.
+Set absolute host paths in `.env`. Use separate directories for the three data roots and the public web export. Core rejects overlapping paths it can see. Check the host paths too, since separate Docker mounts can hide nesting. Only the [Compose](compose.yml) account (`SPACESILO_UID` and `SPACESILO_GID`, both default to 1000) should write to these directories.
 
 | Variable       | Container path  | Contents                         |
 | -------------- | --------------- | -------------------------------- |
@@ -17,6 +17,14 @@ Use local NTFS for native Windows development or case-sensitive Linux storage wi
 Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep groups separate on one filesystem without nested mounts, reparse points, links or special files. Stop Core before reorganizing storage.
 
 Admins can [back up](apps/core/README.md#server-backups) all groups. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [recovery copy](README.md#server-backups).
+
+Only the server owner or an admin can create a group using an existing Files or Gallery directory. Check both directories before reusing a group ID.
+
+## Public links
+
+Anyone with the link and its optional password can download originals, including embedded metadata. A shared folder or album includes future additions. Share individual files or photos to limit access to the selected versions.
+
+Revoke the link to stop new requests. Removing the creator's edit access suspends sharing, and restoring access can reactivate an unexpired link. Revocation cannot recall files already downloaded or stop a stream already in progress.
 
 ## HTTPS proxy
 

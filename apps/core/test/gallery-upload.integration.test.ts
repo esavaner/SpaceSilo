@@ -117,6 +117,36 @@ it('archives only the selected Gallery originals and rejects missing or deleted 
   await expectStatus(400, archive([first.id]));
 });
 
+it('rejects hard-linked Gallery originals for viewing, viewer tickets and ZIPs', async () => {
+  const photo = await (await expectStatus(201, upload('alias.jpg', 'alias test'))).json();
+  const { path, id: fileId } = await prisma.mediaFile.findFirstOrThrow({ where: { mediaId: photo.id } });
+  const alias = join(storage, 'private.jpg');
+  fs.linkSync(join(storage, path), alias);
+  try {
+    const base = baseUrl + '/gallery/photo/' + photo.id;
+    await expectStatus(400, httpRequest(base + '/file', { token }));
+    await expectStatus(400, httpRequest(base + '/viewer-token', { token, method: 'POST' }));
+    await expectStatus(
+      400,
+      httpRequest(baseUrl + '/files/archive', {
+        token,
+        method: 'POST',
+        body: { groupId: photo.groupId, source: 'gallery', items: [photo.id] },
+      })
+    );
+    await expectStatus(
+      400,
+      httpRequest(baseUrl + '/files/archive/read', {
+        token,
+        method: 'POST',
+        body: { groupId: photo.groupId, mediaId: photo.id, fileId, offset: 0 },
+      })
+    );
+  } finally {
+    fs.unlinkSync(alias);
+  }
+});
+
 it('deduplicates concurrent content, reads EXIF from disk and preserves collision choices and sidecars', async () => {
   const photo = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'blue' } })
     .withExif({ IFD2: { DateTimeOriginal: '2021:02:14 12:00:00' } })

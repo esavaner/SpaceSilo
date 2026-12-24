@@ -1,4 +1,4 @@
-import { Injectable, Logger, StreamableFile } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
 import { API_PREFIX_PATH } from '@repo/shared/common';
 import type { MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
@@ -14,6 +14,8 @@ import {
   resolveStoredThumbnailPath,
 } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
+import { environment } from '@/common/env.validation';
+import { FileScope } from '@/common/file-scope';
 
 import { SettingsService } from './settings.service';
 
@@ -35,6 +37,7 @@ async function thumbnailMetadata(path: string) {
 
 type GenerateOptions = {
   mediaPath: string;
+  mediaName?: string;
   thumbnailPath: string;
   only?: 'thumbnails' | 'previews';
   verify?: () => Promise<void>;
@@ -94,11 +97,11 @@ export class MediaDerivativesService {
     );
   }
 
-  private async prepare({ mediaPath, thumbnailPath, only, verify, claim }: GenerateOptions) {
+  private async prepare({ mediaPath, mediaName = mediaPath, thumbnailPath, only, verify, claim }: GenerateOptions) {
     const previewPath = previewForThumbnail(thumbnailPath);
     const thumbnail = only !== 'previews' ? resolveStoredThumbnailPath(thumbnailPath) : undefined;
     const preview =
-      only !== 'thumbnails' && this.settings.previewsEnabled && isSupportedImage(mediaPath)
+      only !== 'thumbnails' && this.settings.previewsEnabled && isSupportedImage(mediaName)
         ? resolveStoredDerivativePath(previewPath, 'previews')
         : undefined;
     if (!thumbnail && !preview) return false;
@@ -108,6 +111,7 @@ export class MediaDerivativesService {
     try {
       const mimeType = await prepareMediaDerivatives({
         mediaPath,
+        mediaName,
         settings: this.settings,
         thumbnailPath: thumbnail && thumbnail + suffix,
         previewPath: preview && preview + suffix,
@@ -140,8 +144,8 @@ export class MediaDerivativesService {
     }
   }
 
-  async preview(mediaPath: string, thumbnailPath: string) {
-    if (!this.settings.previewsEnabled || !isSupportedImage(mediaPath)) return null;
+  async preview(mediaPath: string, mediaName: string, thumbnailPath: string) {
+    if (!this.settings.previewsEnabled || !isSupportedImage(mediaName)) return null;
     const path = previewForThumbnail(thumbnailPath);
     // Pin the file handle and its matching MIME type before a replacement can change either.
     const read = () =>
@@ -150,10 +154,11 @@ export class MediaDerivativesService {
         const record = await this.prisma.mediaDerivative.findUnique({ where: { path } });
         if (!record) return null;
         try {
-          const file = await open(resolveStoredDerivativePath(path, 'previews'));
+          using scope = new FileScope(environment.appDataPath);
+          const file = await open(scope.storedFile('previews', path).path);
           return new StreamableFile(file.createReadStream(), { type: record.mimeType });
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          if (!(error instanceof NotFoundException) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
           return null;
         }
       });
@@ -163,7 +168,7 @@ export class MediaDerivativesService {
     return locks.request('generate:' + path, async () => {
       const existing = await read();
       if (existing) return existing;
-      await this.generate({ mediaPath, thumbnailPath, only: 'previews' });
+      await this.generate({ mediaPath, mediaName, thumbnailPath, only: 'previews' });
       return read();
     });
   }

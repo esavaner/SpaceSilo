@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
+import { mediaFileVersion } from '../src/common/media-assets';
 import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
@@ -95,6 +97,7 @@ it('limits management to the creator with current edit access and rechecks acces
   await expectStatus(200, link.get(renewed, '/download?item=child/demo.html'));
   await expectStatus(204, manage('DELETE', '/' + link.id));
   await expectStatus(404, link.get(renewed));
+  await expectStatus(404, link.get(renewed, '/archive'));
 });
 
 it('contains folder paths and separates safe inline previews from original downloads', async () => {
@@ -159,11 +162,27 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
     .png()
     .toFile(join(storage, 'test.png'));
   const path = groupId + '/test.png';
-  const size = fs.statSync(join(storage, 'test.png')).size;
+  const original = join(storage, 'test.png');
+  const stats = fs.statSync(original, { bigint: true });
+  const hash = createHash('sha256').update(fs.readFileSync(original)).digest('hex');
   const media = await db.media.create({
     data: {
-      ownerId, groupId, path, url: '', stemKey: 'test', hash: 'test',
-      files: { create: { path, originalName: 'test.png', size, hash: 'test', displayable: true } },
+      ownerId,
+      groupId,
+      path,
+      url: '',
+      stemKey: 'test',
+      hash,
+      files: {
+        create: {
+          path,
+          originalName: 'test.png',
+          size: stats.size,
+          hash,
+          fileVersion: mediaFileVersion(stats),
+          displayable: true,
+        },
+      },
     },
   });
   const album = await db.album.create({
@@ -189,11 +208,27 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
   await expectStatus(404, preview());
   await db.mediaFile.updateMany({ where, data: { role: 'main' } });
   await expectStatus(200, preview());
+  const thumb = 'thumbnails/other/2026/01/' + hash.slice(0, 16) + '.jpg';
+  const appData = join(storage, '..', '..', 'appdata');
+  fs.mkdirSync(join(appData, 'thumbnails/other/2026/01'), { recursive: true });
+  fs.copyFileSync(original, join(appData, thumb));
+  await db.media.update({ where: { id: media.id }, data: { thumbnailPath: thumb } });
+  await expectStatus(404, thumbnail());
+  await db.media.update({ where: { id: media.id }, data: { thumbnailPath: null } });
   await db.album.update({ where: { id: album.id }, data: { media: { set: [] } } });
   await expectStatus(404, preview());
   await expectStatus(404, thumbnail());
   await db.media.update({ where: { id: media.id }, data: { deletedAt: new Date() } });
   await expectStatus(404, photo.get(cookie, '/preview'));
+  await db.media.update({ where: { id: media.id }, data: { deletedAt: null, albums: { connect: { id: album.id } } } });
+  await expectStatus(200, preview());
+  fs.renameSync(original, original + '.old');
+  fs.writeFileSync(original, Buffer.alloc(Number(stats.size)));
+  await expectStatus(404, collection.get(albumCookie, '/download?item=' + media.id));
+  await expectStatus(404, collection.get(albumCookie, '/archive'));
+  fs.unlinkSync(original);
+  fs.renameSync(original + '.old', original);
+  await expectStatus(200, preview());
 });
 
 it('throttles repeated public opens', async () => {

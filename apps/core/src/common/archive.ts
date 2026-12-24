@@ -1,12 +1,13 @@
 import { StreamableFile } from '@nestjs/common';
 import type { Stats, ReadStream } from 'node:fs';
-import { access, constants, lstat, open, readdir, type FileHandle } from 'node:fs/promises';
+import { access, constants, open, readdir, type FileHandle } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
 import { Err } from './api-message';
 import { FileScope } from './file-scope';
-import { resolveStorageGroupPathAsync } from './group-path';
+import { environment } from './env.validation';
+import { fileVersion } from './file-manifest';
 import { createArchiveNamer } from '@repo/shared/common';
 
 type Entry = { path: string; name: string; stats: Stats };
@@ -27,6 +28,7 @@ export async function createArchive(
   signal: AbortSignal
 ) {
   const gallery = 'originals' in selection;
+  const root = gallery ? environment.storagePath : environment.filesPath;
   const entries = new Map<string, Entry>();
 
   // Validate the entire selection before committing any response headers.
@@ -35,10 +37,8 @@ export async function createArchive(
     validate(path);
     validate(name);
     if (entries.has(path)) return;
-    using scope = new FileScope();
-    const entry = gallery ? undefined : scope.entry(groupId, path);
-    const resolved = entry?.path ?? (await resolveStorageGroupPathAsync(groupId, path));
-    const stats = entry?.stats ?? (await lstat(resolved));
+    using scope = new FileScope(root);
+    const { path: resolved, stats } = scope.entry(groupId, path);
     if (!stats.isFile() && (gallery || !stats.isDirectory())) throw Err.BadRequest('api.filesInvalidPath');
     await access(resolved, constants.R_OK);
     entries.set(path, { path, name, stats });
@@ -71,9 +71,8 @@ export async function createArchive(
   }
 
   return streamArchive([...entries.values()], gallery ? 'photos' : 'files', signal, async ({ path }) => {
-    using scope = new FileScope();
-    const resolved = gallery ? await resolveStorageGroupPathAsync(groupId, path) : scope.entry(groupId, path).path;
-    return await open(resolved, 'r');
+    using scope = new FileScope(root);
+    return await open(scope.entry(groupId, path).path, 'r');
   });
 }
 
@@ -100,7 +99,7 @@ export function streamArchive<T extends { name: string; stats?: Stats }>(
     const handle = await openFile(entry);
     try {
       const actual = await handle.stat();
-      if (actual.dev !== stats.dev || actual.ino !== stats.ino || actual.size !== stats.size || output.destroyed) {
+      if (fileVersion(actual) !== fileVersion(stats) || output.destroyed) {
         throw new Error('Archive entry changed');
       }
       return handle.createReadStream();

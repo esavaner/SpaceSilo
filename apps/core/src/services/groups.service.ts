@@ -90,15 +90,17 @@ export class GroupsService {
     if (users !== ids.length || existing) throw Err.BadRequest('api.groupsMembersInvalid');
   }
 
-  async create(dto: CreateGroupRequest, userId: string): Promise<GroupResponse> {
+  async create(dto: CreateGroupRequest, caller: TokenPayload, userId = caller.sub): Promise<GroupResponse> {
     const id = dto.id ?? randomUUID();
-    checkFileGroup(id);
+    const filesExist = checkFileGroup(id);
+    const storage = resolveStorageGroupPath(id);
     const members = dto.members ?? [];
     await this.validateInvitees(members, userId, { personal: dto.personal });
 
     const existingGroup = await this.prisma.group.findUnique({ where: { id } });
 
-    if (existingGroup) {
+    // A custom ID must not give an ordinary account ownership of unassigned data on disk.
+    if (existingGroup || (!hasServerWideAccess(caller.role) && (filesExist || fs.existsSync(storage)))) {
       throw Err.Forbidden('api.groupsDuplicateId');
     }
 

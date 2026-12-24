@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { Err } from './api-message';
 import { environment } from './env.validation';
-import { assertValidGroupId, fileUri } from './group-path';
+import { assertValidGroupId, fileUri, isWithin } from './group-path';
 
 const invalid = () => Err.BadRequest('api.filesInvalidPath');
 const missing = () => Err.NotFound('api.filesFileErrorNotFound');
@@ -46,24 +46,28 @@ export function moveExclusive(source: string, target: string) {
   throw Err.Conflict('api.commonConflict');
 }
 
-// Some Docker mounts accept ordinary writes but cannot safely publish files without overwriting.
 export function checkStorageRoots({
   filesPath,
   storagePath,
   appDataPath,
-}: Pick<typeof environment, 'filesPath' | 'storagePath' | 'appDataPath'> = environment) {
-  const seen = new Set<string>();
-  for (const [key, root] of Object.entries({
-    FILES_PATH: filesPath,
-    STORAGE_PATH: storagePath,
-    APPDATA_PATH: appDataPath,
-  })) {
-    fs.mkdirSync(root, { recursive: true });
+  webDistPath,
+}: Pick<typeof environment, 'filesPath' | 'storagePath' | 'appDataPath' | 'webDistPath'> = environment) {
+  const data = { FILES_PATH: filesPath, STORAGE_PATH: storagePath, APPDATA_PATH: appDataPath };
+  const seen = new Map<string, string>();
+  for (const [key, root] of Object.entries({ ...data, WEB_DIST_PATH: webDistPath })) {
+    if (!root) continue;
+    if (key !== 'WEB_DIST_PATH') fs.mkdirSync(root, { recursive: true });
+    const real = fs.realpathSync.native(root);
     const { dev, ino } = fs.statSync(root, { bigint: true });
     const id = `${dev}:${ino}`;
-    if (seen.has(id)) throw new Error(`${key} must have its own data directory`);
-    seen.add(id);
+    if (seen.has(id) || [...seen.values()].some((dir) => isWithin(dir, real) || isWithin(real, dir))) {
+      throw new Error(`${key} must have its own non-overlapping directory`);
+    }
+    seen.set(id, real);
+  }
 
+  // Some Docker mounts accept ordinary writes but cannot safely publish files without overwriting.
+  for (const [key, root] of Object.entries(data)) {
     using probe = fs.mkdtempDisposableSync(path.join(root, '_spacesilo-check-'));
     const source = path.join(probe.path, 'source');
     const target = path.join(probe.path, 'target');
@@ -261,5 +265,14 @@ export class FileScope {
     const { dir, base } = path.posix.parse(fileUri(groupId, uri));
     const parent = this.directory(groupId, dir, false, trash);
     return base ? this.child(parent, base) : parent;
+  }
+
+  // Gallery paths in the index include the group. Never let a stored path select its own group.
+  storedFile(groupId: string, storedPath: string) {
+    const uri = storedPath.slice(groupId.length + 1);
+    if (!storedPath.startsWith(groupId + '/') || !uri || fileUri(groupId, uri) !== uri) throw invalid();
+    const entry = this.entry(groupId, uri);
+    if (!entry.stats.isFile()) throw invalid();
+    return entry;
   }
 }

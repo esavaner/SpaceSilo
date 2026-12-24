@@ -62,7 +62,7 @@ export class UsersService {
       },
       ...this.options,
     });
-    await this.groupsService.create({ id: groupId, name: 'Personal', personal: true }, user.id);
+    await this.groupsService.create({ id: groupId, name: 'Personal', personal: true }, caller, user.id);
     return user;
   }
 

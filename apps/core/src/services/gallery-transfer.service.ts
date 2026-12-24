@@ -15,7 +15,8 @@ import path from 'node:path';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
 import { purge } from '@/common/file-operations';
-import { childPath } from '@/common/file-scope';
+import { childPath, FileScope } from '@/common/file-scope';
+import { environment } from '@/common/env.validation';
 import {
   changed,
   describeMedia,
@@ -24,7 +25,6 @@ import {
   publishMedia,
   verifyMedia,
 } from '@/common/gallery-transfer';
-import { resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
 import { startStaging, withStaging, type TransferStaging } from '@/common/transfer-staging';
@@ -84,7 +84,10 @@ export class GalleryTransferService {
       },
     });
     if (!file) throw changed();
-    return readTransferChunk(resolveStoredMediaPath(dto.groupId, file.path), Number(file.size), dto.offset);
+    using scope = new FileScope(environment.storagePath);
+    const entry = scope.storedFile(dto.groupId, file.path);
+    if (BigInt(entry.stats.size) !== file.size) throw changed();
+    return await readTransferChunk(entry.path, entry.stats.size, dto.offset);
   }
 
   private async checkTarget(user: TokenPayload, groupId: string, dto: CommitGalleryTransferRequest) {
