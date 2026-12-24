@@ -1469,7 +1469,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   return (
     <BaseLayout
-      showsVerticalScrollIndicator={isTv}
+      showsVerticalScrollIndicator={false}
       scrollOverlay={!isTv && <GalleryScrubber ref={scrubberRef} onSeek={seek} onDrag={setScrubbing} />}
       onScroll={handleScroll}
       onScrollBeginDrag={

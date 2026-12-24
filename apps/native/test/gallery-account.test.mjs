@@ -2,7 +2,7 @@ import { act, Children, createElement, useEffect } from 'react';
 import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
-async function setupGallery(isTV = false) {
+async function setupGallery(platform = 'android') {
   const root = createTestRoot(() => {
     vi.resetModules();
   });
@@ -50,7 +50,7 @@ async function setupGallery(isTV = false) {
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
     Linking: { openSettings },
-    Platform: { OS: 'android', isTV },
+    Platform: platform === 'web' ? { OS: 'web' } : { OS: 'android', isTV: platform === 'tv' },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
@@ -201,8 +201,15 @@ async function setupGallery(isTV = false) {
   };
 }
 
+it('hides the web scrollbar while keeping the Gallery date handle available', async () => {
+  const { layout, show } = await setupGallery('web');
+  show();
+  expect(layout().showsVerticalScrollIndicator).toBe(false);
+  expect(layout().scrollOverlay.props.onSeek).toBeTypeOf('function');
+});
+
 it('remembers TV focus for refresh without requesting focus on every delayed native event', async () => {
-  const { grid, layout, show } = await setupGallery(true);
+  const { grid, layout, show } = await setupGallery('tv');
   show();
   for (const key of ['s:copy', 'other:copy', 's:copy']) {
     act(() => grid().onItemFocus(key));
@@ -213,7 +220,7 @@ it('remembers TV focus for refresh without requesting focus on every delayed nat
 });
 
 it('returns TV focus to the viewed photo and each album on the way back to Gallery', async () => {
-  const { feed, grid, layout, show, viewer } = await setupGallery(true);
+  const { feed, grid, layout, show, viewer } = await setupGallery('tv');
   feed.items.push({ ...feed.items[0], id: 'next' });
   show();
   expect(layout().action).toBe(false);
@@ -237,7 +244,7 @@ it('returns TV focus to the viewed photo and each album on the way back to Galle
 });
 
 it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %s', async (result) => {
-  const { feed, loader, loadingState, startup } = await setupGallery(true);
+  const { feed, loader, loadingState, startup } = await setupGallery('tv');
   const photos = feed.items;
   feed.items = [];
   feed.isPending = true;
@@ -709,7 +716,7 @@ it('pages the camera roll inside the viewer and returns to the last viewed tile'
 });
 
 it('pages past albums on TV, pauses on a stalled server and restores focus to the final photo', async () => {
-  const { feed, grid, show, viewer } = await setupGallery(true);
+  const { feed, grid, show, viewer } = await setupGallery('tv');
   feed.hasMore = true;
   show();
   act(() => grid().onSelectPhoto('s:copy'));
