@@ -24,6 +24,7 @@ import {
 import { FormModal } from './modals/Confirm.modal';
 import { toast } from '@/lib/toast';
 import {
+  canManageAccount,
   hasServerWideAccess,
   type PersonalGroupDeleteAction,
   type UpdateUserRequest,
@@ -229,8 +230,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   );
 
   const renderActions = (user: UserResponse) => {
-    const isSelf = user.id === account.id;
-    if (isSelf || user.role === 'owner' || (!isOwner && user.role !== 'user')) return null;
+    if (user.id === account.id || !canManageAccount(account.role, user.role)) return null;
 
     const isDisabled = !!user.disabledAt;
     const actions = [

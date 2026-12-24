@@ -9,9 +9,7 @@ import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { type CoreFixture, coreFixture, expectJson, httpRequest, importBuilt, setupAccounts } from './core-fixture';
-
-const startCore = coreFixture();
+import { type CoreFixture, startCore, expectJson, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 async function signIn(base: string) {
   const api = base + '/api';
@@ -255,7 +253,7 @@ it('pairs two cores, resumes a failed HTTPS run, restores retained data and unli
 
   const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const runner = app.get(BackupRunner);
-  await prisma.backup.update({ where: { id: outgoing.id }, data: { running: true, lastStartedAt: new Date(0) } });
+  await prisma.backup.update({ where: { id: outgoing.id }, data: { running: true, lastRunAt: new Date(0) } });
   using find = vi.spyOn(prisma.backup, 'findMany').mockRejectedValueOnce(new Error('Offline'));
   await runner.poll();
   expect((await read()).running).toBe(true);

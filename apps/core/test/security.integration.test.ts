@@ -24,11 +24,10 @@ import { dirname, join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, expectJson, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
 
 type NoteVersion = { id: string; updatedAt: string };
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let authService: import('../src/services/auth.service').AuthService;
 let usersService: import('../src/services/users.service').UsersService;
@@ -1343,10 +1342,9 @@ describe('backend permissions', () => {
     expect(report.status).toBe('completed');
     expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
     expect(report.unknownRoots).toContain('unknown-root');
-    expect(report.failedFiles).toBe(0);
-    expect(report.filesSeen).toBeGreaterThan(0);
+    expect(report.failures.length).toBe(0);
     expect(report.sidecarFiles).toBeGreaterThan(0);
-    expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.filesSeen);
+    expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.totalFiles);
     expect(await prisma.mediaFile.findFirst({ where: { originalName: 'linked-backup.bin' } })).toBeNull();
 
     const indexed = await prisma.mediaFile.findFirstOrThrow({
@@ -1526,7 +1524,7 @@ describe('backend permissions', () => {
     expect(organizedReport.skippedItems).toBeGreaterThan(0);
     expect(organizedReport.movedFiles).toBeGreaterThan(0);
     expect(organizedReport.failedItems).toBeGreaterThan(0);
-    expect(organizedReport.failedFiles).toBeGreaterThan(0);
+    expect(organizedReport.failures.length).toBeGreaterThan(0);
 
     const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
     const expectPair = async (id: string, fileIds: string[], path: string) => {
@@ -1589,7 +1587,7 @@ describe('backend permissions', () => {
     expect(retryReport.mode).toBe('index-and-organize');
     expect(retryReport.reset).toBe(false);
     expect(retryReport.failedItems).toBe(0);
-    expect(retryReport.failedFiles).toBe(0);
+    expect(retryReport.failures.length).toBe(0);
     expect(retryReport.movedItems).toBeGreaterThan(0);
 
     await expectPair(failureMediaId, failureFileIds, 'shared-group/_media/2023/04/spa84-failure.jpg');

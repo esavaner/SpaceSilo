@@ -16,18 +16,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import {
-  coreFixture,
-  expectJson,
-  expectStatus,
-  httpRequest,
-  importBuilt,
-  setupDevice,
-  uploadForm,
-} from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, importBuilt, setupDevice, uploadForm } from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let deviceMedia: import('../src/services/device-media.service').DeviceMediaService;
 let purges: import('../src/services/gallery-purge.service').GalleryPurgeService;

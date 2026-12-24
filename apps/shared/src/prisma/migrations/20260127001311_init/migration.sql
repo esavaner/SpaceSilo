@@ -280,8 +280,6 @@ CREATE TABLE "Backup" (
     "runCount" INTEGER NOT NULL DEFAULT 0,
     "running" BOOLEAN NOT NULL DEFAULT false,
     "lastRunAt" TIMESTAMP(3),
-    "lastStartedAt" TIMESTAMP(3),
-    "lastFinishedAt" TIMESTAMP(3),
     "lastSuccessAt" TIMESTAMP(3),
     "lastError" TEXT,
     "nextRunAt" TIMESTAMP(3),

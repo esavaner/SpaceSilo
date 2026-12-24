@@ -1,3 +1,4 @@
+import { fileResources, galleryResources, invalidateServerQueries } from '@/utils/list-state';
 import type { TransferAction } from '@repo/shared/common';
 import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { useRequiredContext } from '../hooks/useRequiredContext';
@@ -82,13 +83,8 @@ function useTransferQueue() {
     for (const [batchId, batch] of refreshes.current) {
       if (jobs.some((job) => job.batchId === batchId && active(job) && belongs(job))) continue;
       refreshes.current.delete(batchId);
-      const resources =
-        batch.kind === 'gallery'
-          ? ['gallery', 'albums', 'album-search', 'server-gallery-stats', 'media-info', 'trash']
-          : ['files', 'file-search', 'server-file-storage', 'trash'];
-      for (const serverId of batch.servers) {
-        for (const resource of resources) void query.invalidateQueries({ queryKey: [resource, serverId] });
-      }
+      const resources = batch.kind === 'gallery' ? [...galleryResources, 'media-info'] : fileResources;
+      for (const serverId of batch.servers) invalidateServerQueries(query, serverId, [...resources, 'trash']);
     }
     const job = jobs.find((job) => job.status === 'queued' && belongs(job));
     if (!job) return;

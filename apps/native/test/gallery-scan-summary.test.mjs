@@ -76,13 +76,7 @@ const empty = { count: 0, bytes: 0 };
 function renderStorage(groups, files, derivatives) {
   view.fills = [];
   view.calculate = vi.fn();
-  view['server-gallery-stats'] = groups && {
-    groups,
-    totalFiles: groups.reduce((sum, g) => sum + g.totalFiles, 0),
-    storageSize: groups.reduce((sum, g) => sum + g.storageSize, 0),
-    trash: groups.reduce((sum, g) => ({ bytes: sum.bytes + g.trash.bytes, count: sum.count + g.trash.count }), empty),
-    derivatives,
-  };
+  view['server-gallery-stats'] = groups && { groups, derivatives };
   return renderSummary(
     createElement(ServerStorage, {
       server: { id: 'home', client: {} },
@@ -99,7 +93,7 @@ function renderStorage(groups, files, derivatives) {
 
 it('groups slices by path with separate trash entries and only one overall total', async () => {
   await renderStorage(
-    [{ groupId: 'home', storageSize: 6144, totalFiles: 3, trash: { bytes: 512, count: 1 } }],
+    [{ groupId: 'home', files: { bytes: 6144, count: 3 }, trash: { bytes: 512, count: 1 } }],
     [{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
     { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
   );
@@ -146,7 +140,7 @@ it('shows gallery data during a cold Files measurement and handles zero storage'
 });
 
 it('offers a manual calculation instead of counting missing groups as zero', async () => {
-  await renderStorage([{ groupId: 'home', storageSize: 1024, totalFiles: 1, trash: empty }], []);
+  await renderStorage([{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }], []);
   expect(view.text).toContain(en.connections.filesExcluded);
   expect(view.text).not.toContain('FILES_PATH');
   expect(view.button.children).toBe(en.connections.calculateFiles);
@@ -171,8 +165,8 @@ it('keeps gallery storage visible when file stats fail', async () => {
 
 it('uses the combined file count across groups without a duplicate group view', async () => {
   const groups = [
-    { groupId: 'a', groupName: 'A', storageSize: 1024, totalFiles: 1, totalImages: 1, indexedImages: 0, trash: empty },
-    { groupId: 'b', groupName: 'B', storageSize: 9216, totalFiles: 3, totalImages: 2, indexedImages: 2, trash: empty },
+    { groupId: 'a', files: { bytes: 1024, count: 1 }, trash: empty },
+    { groupId: 'b', files: { bytes: 9216, count: 3 }, trash: empty },
   ];
   await renderStorage(
     groups,
@@ -215,7 +209,6 @@ it('opens a modal with the headline, all counts, operation, failed paths and rea
     processedFiles: 100,
     indexedFiles: 10,
     movedItems: 7,
-    failedFiles: 1,
     failedItems: 1,
     failures: [{ path: 'album/file.jpg', messageKey: 'api.galleryScanOrganizeFailed' }],
     unknownRoots: ['unknown-folder'],

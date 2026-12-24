@@ -123,8 +123,6 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   createdAt: Date;
   updatedAt: Date;
   lastRunAt?: Date | null;
-  lastStartedAt?: Date | null;
-  lastFinishedAt?: Date | null;
   lastSuccessAt?: Date | null;
   nextRunAt?: Date | null;
   lastError?: ApiMessageKey | null;

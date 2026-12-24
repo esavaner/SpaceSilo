@@ -1,3 +1,4 @@
+import { fileResources, invalidateServerQueries } from '@/utils/list-state';
 import { toast } from '@/lib/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useServerClient } from '@/hooks/useServerQueries';
@@ -28,8 +29,7 @@ export const useFileActions = (clearSelection?: () => void) => {
     ({ message }: FileActionResponse, { serverId }: { serverId: string }) => {
       closeModal();
       toast.success('fileSaved', translateDescriptor(t, message, fallbackKey));
-      for (const resource of ['files', 'file-search'])
-        void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
+      invalidateServerQueries(queryClient, serverId, ['files', 'file-search']);
     };
 
   const onError = (key: string) => (error: Error) => {
@@ -63,13 +63,13 @@ export const useFileActions = (clearSelection?: () => void) => {
       }
       return { moved, failures };
     },
-    onSuccess: ({ moved, failures }) => {
+    onSuccess: ({ moved, failures }, items) => {
       if (moved) {
         closeModal();
         clearSelection?.();
         toast.success('movedToTrash', t('trashActions.moved', { count: moved }));
-        for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
-          queryClient.invalidateQueries({ queryKey: [resource] });
+        for (const serverId of new Set(items.map((item) => item.serverId)))
+          invalidateServerQueries(queryClient, serverId, [...fileResources, 'trash']);
       }
       for (const [serverId, error] of failures) {
         const server = allServers.find((candidate) => candidate.id === serverId)?.label ?? serverId;

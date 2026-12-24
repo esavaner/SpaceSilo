@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { createHookRenderer, createTestRoot } from './react-root.mjs';
 
 export function createQueryRoot({ fakeTimers = false, staleTime = Infinity } = {}) {
   if (fakeTimers) vi.useFakeTimers();
@@ -11,5 +11,5 @@ export function createQueryRoot({ fakeTimers = false, staleTime = Infinity } = {
     if (fakeTimers) vi.useRealTimers();
   });
   const render = (child) => act(async () => root.render(createElement(QueryClientProvider, { client }, child)));
-  return { client, render };
+  return { client, render, renderHook: (useHook) => createHookRenderer(render, useHook) };
 }

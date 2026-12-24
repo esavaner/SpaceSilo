@@ -1,8 +1,7 @@
 import type { GalleryImagePageResponse, TokenPayload } from '@repo/shared/server';
 import { beforeAll, expect, it } from 'vitest';
-import { coreFixture, expectJson, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let gallery: import('../src/services/gallery.service').GalleryService;
 let api: string;

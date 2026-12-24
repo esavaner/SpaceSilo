@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { compareNewest, hasServerWideAccess } from '@repo/shared/common';
+import { ACTIVITY_HISTORY_LIMIT, compareNewest, hasServerWideAccess } from '@repo/shared/common';
 import type {
   NotificationEvent,
   NotificationResponse,
@@ -10,7 +10,6 @@ import type {
 import { PrismaService } from '@/common/prisma.service';
 import { GroupsService } from './groups.service';
 
-const historyLimit = 50;
 type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
 
 function visibleOutcomes(user: TokenPayload) {
@@ -41,7 +40,7 @@ export class NotificationsService {
       await this.prisma.$executeRaw`
         DELETE FROM "Notification" WHERE "id" IN (
           SELECT "id" FROM "Notification" WHERE "userId" = ${userId}
-          ORDER BY "createdAt" DESC, "id" DESC OFFSET ${historyLimit}
+          ORDER BY "createdAt" DESC, "id" DESC OFFSET ${ACTIVITY_HISTORY_LIMIT}
         )
       `;
     }
@@ -55,7 +54,7 @@ export class NotificationsService {
         where: visibleOutcomes(user),
         select: { id: true, createdAt: true, read: true, event: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: historyLimit,
+        take: ACTIVITY_HISTORY_LIMIT,
       }),
     ]);
     return [

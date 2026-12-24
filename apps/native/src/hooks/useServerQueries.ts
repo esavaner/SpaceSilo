@@ -84,6 +84,17 @@ export const useServerQueries = <T extends object>({
   };
 };
 
+export function useServerPaging(scope: string) {
+  const [paging, setPaging] = useState<{ scope: string; counts: Record<string, number> }>({ scope, counts: {} });
+  const counts = paging.scope === scope ? paging.counts : {};
+  if (paging.scope !== scope) setPaging({ scope, counts });
+  return {
+    pageCount: (server: ServerConnectionWithClient) => counts[server.id] ?? 1,
+    loadPage: ({ serverId, page }: { serverId: string; page: number }) =>
+      setPaging({ scope, counts: { ...counts, [serverId]: page + 1 } }),
+  };
+}
+
 export function useDebouncedQuery(input: string, delay: number) {
   const [query, setQuery] = useState('');
   const search = input.trim();

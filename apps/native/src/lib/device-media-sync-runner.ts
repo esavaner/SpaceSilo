@@ -25,7 +25,7 @@ import { deviceMediaRequest, DeviceMediaUnavailable } from './device-media-reque
 import { verifyDeviceMedia } from './device-media-verification';
 import { beginDiscovery } from './device-media-discovery';
 import { syncCreationKey } from './device-media-sync-policy';
-import { createSyncProgress, type SyncProgressTracker } from './device-media-sync-progress';
+import { createSyncProgress, type ScopeOutcome, type SyncProgressTracker } from './device-media-sync-progress';
 import { writeDeviceMediaPlacements, type DeviceMediaStatusRow } from './device-media-store';
 import {
   acknowledgedPlacement,
@@ -37,7 +37,7 @@ import {
   placementKey,
 } from '../utils/device-media-status-cache';
 import {
-  getDeviceMediaSyncScopes,
+  DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID,
   type DeviceMediaSyncProfile,
   type DeviceMediaSyncScope,
   type SyncRunSummary,
@@ -348,7 +348,6 @@ type DeviceMediaSyncRunnerResult = {
   waitingError?: string;
 };
 
-type ScopeOutcome = DeviceMediaSyncBatchItem & { item: Pick<DeviceMediaItem, 'platformAssetId'> };
 type PlacementRecord = {
   item: ScopeOutcome['item'];
   status?: DeviceMediaResolvedStatus | 'failed';
@@ -754,7 +753,10 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
 }
 
 async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncProgressTracker) {
-  const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
+  const scopes: DeviceMediaSyncScope[] = [
+    { id: DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID, mapping: null },
+    ...options.profile.mappings.map((mapping) => ({ id: mapping.id, mapping })),
+  ];
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const permissionDenied = () => ({
     summary: progress.summary,

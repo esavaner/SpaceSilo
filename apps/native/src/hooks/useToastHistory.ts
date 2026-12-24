@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { ACTIVITY_HISTORY_LIMIT } from '@repo/shared/common';
 import { Platform } from 'react-native';
 import { subscribeToasts } from '@/lib/toast';
 import { z } from 'zod';
@@ -11,7 +12,6 @@ import { storage } from '@/utils/storage';
 
 const storageKey = 'activity-history';
 const filename = 'activity-history.json';
-const limit = 50;
 const entry = z.object({
   id: z.string(),
   createdAt: z.number(),
@@ -31,7 +31,7 @@ function restore(): ToastEntry[] {
     return entry
       .array()
       .parse(JSON.parse(raw ?? '[]'))
-      .slice(0, limit);
+      .slice(0, ACTIVITY_HISTORY_LIMIT);
   } catch {
     return [];
   }
@@ -55,7 +55,7 @@ export function useToastHistory(pathname: string) {
             : allServers.flatMap(({ id, client }) => (client.account ? [`${id}:${client.account.id}`] : [])));
         if (!scope.length) return;
         const item = { ...message, id: createId(), createdAt: Date.now(), read: false, accounts: scope, source };
-        setHistory((previous) => [item, ...previous].slice(0, limit));
+        setHistory((previous) => [item, ...previous].slice(0, ACTIVITY_HISTORY_LIMIT));
       }),
     [accounts, allServers, source]
   );

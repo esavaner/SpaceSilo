@@ -69,7 +69,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       const claimed = await this.prisma.backup.findMany({ where: { direction: 'outgoing', running: true } });
       for (const backup of claimed) {
         const job = this.jobs.get(backup.id);
-        const overdue = Date.now() - (backup.lastStartedAt?.getTime() ?? 0) >= maxDuration;
+        const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= maxDuration;
         if (!job && !this.busy.has(backup.id)) await this.finish(backup, 'api.backup.interrupted');
         else if (job && overdue) job.abort.abort();
       }
@@ -101,7 +101,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         unlinked: false,
         ...(scheduled && { active: true, nextRunAt: { lte: started } }),
       },
-      data: { running: true, lastRunAt: started, lastStartedAt: started, lastError: null },
+      data: { running: true, lastRunAt: started, lastError: null },
     });
     if (!backup) {
       if (!scheduled) throw Err.Conflict('api.backupsAlreadyRunning');
@@ -170,10 +170,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private async finish(backup: Backup, result: BackupStatsResponse | ApiMessageKey) {
     const finishedAt = new Date();
     const saved = await this.prisma.backup.updateMany({
-      where: { id: backup.id, running: true, lastStartedAt: backup.lastStartedAt },
+      where: { id: backup.id, running: true, lastRunAt: backup.lastRunAt },
       data: {
         running: false,
-        lastFinishedAt: finishedAt,
         nextRunAt: backup.active ? nextRun(backup.schedule) : null,
         ...(typeof result === 'string'
           ? { lastError: result }
@@ -187,7 +186,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         where: { role: 'admin', disabledAt: null, deletedAt: null },
         select: { id: true },
       });
-      const start = (backup.lastStartedAt ?? finishedAt).getTime();
+      const start = (backup.lastRunAt ?? finishedAt).getTime();
       await Promise.all(
         admins.map(({ id }) =>
           this.notifications.record(id, backup.id + ':' + start, {

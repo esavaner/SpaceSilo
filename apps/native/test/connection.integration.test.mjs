@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
-import { readHomeSetupState, requestHomeSetup } from '../src/lib/home';
+import { requestHomeSetup } from '../src/lib/home';
 import { createQueryRoot } from './query-root.mjs';
 import { stubNativeModule } from './native-module.mjs';
 
@@ -332,15 +332,6 @@ describe('server connections', () => {
     const owner = { email: setupAuth.user.email, password: input.password, name: 'Owner' };
     await requestHomeSetup(input.baseUrl, { ...owner, serverName: ' Home ', serverUrl: '' });
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...owner, serverName: 'Home' });
-  });
-
-  it('reads only supported bundled-home marker states', () => {
-    const root = (state) => ({
-      querySelector: () => (state ? { content: state } : null),
-    });
-    expect(readHomeSetupState(root('configured'))).toBe('configured');
-    expect(readHomeSetupState(root('unknown'))).toBeUndefined();
-    expect(readHomeSetupState(root(undefined))).toBeUndefined();
   });
 
   it('marks a stable login error and does not persist disabled availability', async () => {

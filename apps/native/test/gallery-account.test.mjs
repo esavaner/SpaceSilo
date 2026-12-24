@@ -146,7 +146,6 @@ async function setupGallery(isTV = false) {
     }),
     getGroupKey: (group) => group.serverId + ':' + (group.groupId ?? group.id),
     canEditGroup: (group) => !!group && group.access !== 'read',
-    canAdminGroup: vi.fn(),
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   const invalidateQueries = vi.fn();

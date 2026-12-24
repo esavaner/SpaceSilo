@@ -3,11 +3,13 @@ import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
 import {
   API_PREFIX_PATH,
+  getFileExtension,
   getFileMimeType,
   mediaPath,
   numberedFilename,
   storedComponentRole,
   uniqueIds,
+  isCaptureOffset,
   isSupportedMedia,
   isSupportedVideo,
 } from '@repo/shared/common';
@@ -139,7 +141,7 @@ export class MediaService {
     if (
       (date !== undefined) === (offsetMinutes !== undefined) ||
       (date && (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999)) ||
-      (offsetMinutes !== undefined && (!offsetMinutes || Math.abs(offsetMinutes) > 10_000 * 366 * 24 * 60))
+      (offsetMinutes !== undefined && !isCaptureOffset(offsetMinutes))
     ) {
       throw Err.BadRequest('api.photosCaptureDate');
     }
@@ -169,15 +171,30 @@ export class MediaService {
     });
   }
 
-  async findGalleryPhotos(db: Prisma.TransactionClient, ids: string[]) {
-    if (!ids.length) return [];
-    return db.media.findMany({
-      where: { id: { in: ids } },
-      select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
-    });
+  // Both Gallery and Trash hydrate only the IDs authorized for this page.
+  async galleryTiles(db: Prisma.TransactionClient, photoIds: string[], albumIds: string[], includeMainSizes = false) {
+    const photos = photoIds.length
+      ? await db.media.findMany({
+          where: { id: { in: photoIds } },
+          select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
+        })
+      : [];
+    const albums = await this.albumService.findGalleryAlbums(db, albumIds);
+    return [
+      ...photos.map((photo) => {
+        const item = this.toGalleryImageResponse(photo);
+        if (includeMainSizes)
+          item.mainSize = Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
+        return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
+      }),
+      ...albums.map((album) => ({
+        item: this.albumService.toGalleryItemResponse(album),
+        path: album.derivativeDueAt ? null : album.thumbnailPath,
+      })),
+    ];
   }
 
-  toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
+  private toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
     const base = API_PREFIX_PATH + mediaPath(media.id);
     const imagePath = base + '/file';
     const revision = this.assets.activePreviewRevision;
@@ -202,15 +219,8 @@ export class MediaService {
     };
   }
 
-  private async getPhotoOrThrow(id: string, user: TokenPayload) {
-    const photo = await this.prisma.media.findUnique({
-      where: { id },
-      select: { ...MEDIA_SUMMARY_SELECT, groupId: true, deletedAt: true },
-    });
-    if (!photo) {
-      throw Err.NotFound('api.photosErrorNotFound');
-    }
-
+  private async requirePhoto<T extends { groupId: string }>(photo: T | null, user: TokenPayload) {
+    if (!photo) throw Err.NotFound('api.photosErrorNotFound');
     const access = await this.groupAccess.assert(user, photo.groupId);
     return { ...photo, access };
   }
@@ -763,8 +773,11 @@ export class MediaService {
   }
 
   async findOne(id: string, user: TokenPayload): Promise<GalleryImageResponse> {
-    const photo = await this.getPhotoOrThrow(id, user);
-    return this.toGalleryImageResponse(photo);
+    const photo = await this.prisma.media.findUnique({
+      where: { id },
+      select: { ...MEDIA_SUMMARY_SELECT, groupId: true, deletedAt: true },
+    });
+    return this.toGalleryImageResponse(await this.requirePhoto(photo, user));
   }
 
   private async readImageDetails(groupId: string, storedPath: string): Promise<Partial<MediaFileInfoResponse>> {
@@ -830,16 +843,23 @@ export class MediaService {
   }
 
   async findInfo(id: string, user: TokenPayload): Promise<MediaInfoResponse> {
-    const media = await this.getPhotoOrThrow(id, user);
-    const files = await this.prisma.mediaFile.findMany({
-      where: { mediaId: media.id },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
+    const media = await this.requirePhoto(
+      await this.prisma.media.findUnique({
+        where: { id },
+        select: {
+          ...MEDIA_SUMMARY_SELECT,
+          groupId: true,
+          deletedAt: true,
+          files: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        },
+      }),
+      user
+    );
     const fileInfos = await Promise.all(
-      files.map(async (file): Promise<MediaFileInfoResponse> => ({
+      media.files.map(async (file): Promise<MediaFileInfoResponse> => ({
         id: file.id,
         originalName: file.originalName,
-        extension: path.extname(file.originalName).toLowerCase(),
+        extension: getFileExtension(file.originalName),
         mimeType: getFileMimeType(file.originalName),
         size: Number(file.size),
         hash: file.hash,
@@ -858,7 +878,7 @@ export class MediaService {
     );
 
     return {
-      id: media.id,
+      id,
       groupId: media.groupId,
       groupName: media.group.name,
       access: media.access,
@@ -871,32 +891,30 @@ export class MediaService {
   }
 
   async remove(id: string, user: TokenPayload) {
-    const photo = await this.getPhotoOrThrow(id, user);
-
-    if (!photo.deletedAt) {
-      await this.bulkAction('trash', user, [photo.id]);
-      return this.findOne(photo.id, user);
-    }
-
-    return this.bulkAction('delete-permanently', user, [photo.id]);
+    const photo = await this.prisma.media.findUnique({ where: { id }, select: { groupId: true, deletedAt: true } });
+    const { deletedAt } = await this.requirePhoto(photo, user);
+    if (deletedAt) return this.bulkAction('delete-permanently', user, [id]);
+    await this.bulkAction('trash', user, [id]);
+    return this.findOne(id, user);
   }
 
   private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {
-    const photo = await this.prisma.media.findUnique({
-      where: { id },
-      select: {
-        groupId: true,
-        path: true,
-        hash: true,
-        thumbnailPath: true,
-        files: {
-          where: { id: fileId, available: true },
-          select: { path: true, hash: true, originalName: true, fileVersion: true, size: true },
+    const photo = await this.requirePhoto(
+      await this.prisma.media.findUnique({
+        where: { id },
+        select: {
+          groupId: true,
+          path: true,
+          hash: true,
+          thumbnailPath: true,
+          files: {
+            where: { id: fileId, available: true },
+            select: { path: true, hash: true, originalName: true, fileVersion: true, size: true },
+          },
         },
-      },
-    });
-    if (!photo) throw Err.NotFound('api.photosErrorNotFound');
-    await this.groupAccess.assert(user, photo.groupId);
+      }),
+      user
+    );
     const file = fileId ? photo.files[0] : photo.files.find((f) => f.path === photo.path && f.hash === photo.hash);
     if (!file) throw Err.NotFound('api.photosErrorNotFound');
     const { groupId, hash, thumbnailPath } = photo;

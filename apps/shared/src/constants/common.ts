@@ -1,7 +1,14 @@
+import type { TrashActionRequest } from '../dto/trash.dto';
 import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
 
+export const ACTIVITY_HISTORY_LIMIT = 50;
+export const NOTE_PAGE_SIZE = 40;
+export const TRASH_PAGE_SIZE = 10;
 export const MAX_TRASH_RETENTION_DAYS = 3650;
 export const TRASH_DAY_MS = 86_400_000;
+
+export const requiredTrashAccess = (kind: TrashActionRequest['kind'], action: TrashActionRequest['action']) =>
+  action === 'purge' && kind !== 'file' ? 'admin' : 'edit';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -33,10 +40,10 @@ export type DatedItem = {
   createdAt: Date | string;
 };
 
-// Newest first; ties broken by id so paging stays stable.
-export const compareNewest = (left: DatedItem, right: DatedItem) =>
-  +new Date(right.capturedAt ?? right.createdAt) - +new Date(left.capturedAt ?? left.createdAt) ||
-  right.id.localeCompare(left.id);
+export const compareDates = (a: DatedItem, b: DatedItem) =>
+  +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt);
+
+export const compareNewest = (a: DatedItem, b: DatedItem) => compareDates(a, b) || b.id.localeCompare(a.id);
 
 export const sanitizeServerKey = (value: string) =>
   value
@@ -67,6 +74,10 @@ export function normalizeServerUrl(value: string) {
 }
 
 export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
+
+// Account administration excludes the owner. Profile edits use separate rules.
+export const canManageAccount = (caller: Role, target: Role) =>
+  target !== 'owner' && (caller === 'owner' || (caller === 'admin' && target === 'user'));
 
 export type GroupAccessRequirement = GroupAccessLevel | 'owner';
 const accessRank: Record<GroupAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };

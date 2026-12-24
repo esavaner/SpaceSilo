@@ -1,16 +1,11 @@
 import type { Role } from '../prisma/generated/client';
 
-type TokenType = 'access' | 'refresh';
-
-export type TokenClaims = {
+export type TokenPayload = {
   sub: string;
   email: string;
   role: Role;
-};
-
-export type TokenPayload = TokenClaims & {
   sid: string;
-  typ: TokenType;
+  typ: 'access' | 'refresh';
   iat?: number;
   exp?: number;
 };

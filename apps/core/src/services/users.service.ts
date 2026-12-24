@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { defaultPasswordRequirements, fitsPasswordLimit, hasServerWideAccess } from '@repo/shared/common';
+import {
+  canManageAccount,
+  defaultPasswordRequirements,
+  fitsPasswordLimit,
+  hasServerWideAccess,
+} from '@repo/shared/common';
 import {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -52,10 +57,7 @@ export class UsersService {
   async create(dto: CreateUserRequest, caller: TokenPayload) {
     const groupId = dto.groupId ?? `personal-${randomUUID()}`;
     checkFileGroup(groupId);
-    const existingUser = await this.findByEmail(dto.email);
-    if (existingUser) {
-      throw Err.Conflict('api.authUserAlreadyExists');
-    }
+    if (await this.findByEmail(dto.email)) throw Err.Conflict('api.authUserAlreadyExists');
     if (caller.role === 'owner' && dto.role === 'owner') {
       throw Err.Forbidden('api.usersOwnerRoleForbidden');
     }
@@ -94,9 +96,7 @@ export class UsersService {
       ...this.options,
     });
 
-    if (!user) {
-      throw Err.NotFound('api.usersErrorNotFound');
-    }
+    if (!user) throw Err.NotFound('api.usersErrorNotFound');
 
     return user;
   }
@@ -183,9 +183,7 @@ export class UsersService {
       where: { id: caller.sub },
       select: { password: true },
     });
-    if (!user) {
-      throw Err.NotFound('api.usersErrorNotFound');
-    }
+    if (!user) throw Err.NotFound('api.usersErrorNotFound');
     if (!fitsPasswordLimit(dto.currentPassword) || !(await compare(dto.currentPassword, user.password))) {
       throw Err.Forbidden('api.usersCurrentPasswordInvalid');
     }
@@ -206,7 +204,7 @@ export class UsersService {
     if (target.role === 'owner') {
       throw Err.Forbidden('api.usersOwnerDeleteForbidden');
     }
-    if (caller.role !== 'owner' && target.role !== 'user') {
+    if (!canManageAccount(caller.role, target.role)) {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 

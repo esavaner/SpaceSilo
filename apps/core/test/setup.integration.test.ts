@@ -3,9 +3,8 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let tempDir: string;
 let baseUrl: string;

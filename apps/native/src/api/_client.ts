@@ -1,5 +1,6 @@
 import {
   API_PREFIX_PATH,
+  DEFAULT_MIME_TYPE,
   normalizeServerUrl,
   readApiMessage,
   SERVER_DISABLED_MESSAGE,
@@ -181,8 +182,9 @@ export abstract class ApiClient {
 
   protected async rawRequest<Res>(
     path: string,
-    config: Pick<RequestInit, 'method' | 'body' | 'signal'>,
-    mode: 'json' | 'raw' | 'auth' = 'json'
+    config: Pick<RequestInit, 'method' | 'signal'> & { body?: string | Blob },
+    mode: 'json' | 'raw' | 'auth' = 'json',
+    request = fetch
   ) {
     // A stalled session refresh also blocks the initial restore of other servers.
     const timed = mode === 'auth' || (mode === 'json' && config.method === 'GET');
@@ -194,12 +196,14 @@ export abstract class ApiClient {
       else config.signal?.addEventListener('abort', abort);
     }
     try {
-      const response = await fetch(this.buildApiUrl(path), {
+      const response = await request(this.buildApiUrl(path), {
         ...config,
         ...(timeout ? { signal: timeout.signal } : {}),
         headers: {
           ...(mode === 'auth' ? {} : this.getAuthHeaders()),
-          ...(config.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(config.body === undefined
+            ? {}
+            : { 'Content-Type': typeof config.body === 'string' ? 'application/json' : DEFAULT_MIME_TYPE }),
         },
       });
       if (!response.ok) {

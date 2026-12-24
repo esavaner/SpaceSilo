@@ -6,9 +6,8 @@ import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectJson, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let baseUrl: string;
 let token: string;

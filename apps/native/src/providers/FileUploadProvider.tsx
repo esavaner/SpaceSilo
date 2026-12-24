@@ -1,3 +1,4 @@
+import { fileResources, galleryLists, galleryResources, invalidateServerQueries } from '@/utils/list-state';
 import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useTranslation } from 'react-i18next';
@@ -264,15 +265,10 @@ function useFileUploadQueue() {
       if (notifiedBatches.current.has(batchId) || batch.some(isActive)) return;
       notifiedBatches.current.add(batchId);
       const { serverId, kind } = batch[0].target;
-      if (batch.some((item) => item.status === 'uploaded')) {
-        const resources =
-          kind === 'gallery' ? ['server-gallery-stats'] : ['files', 'file-search', 'server-file-storage'];
-        for (const resource of resources) void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
-      }
-      if (kind === 'gallery') {
-        for (const resource of ['gallery', 'albums', 'album-search'])
-          void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
-      }
+      const uploaded = batch.some((item) => item.status === 'uploaded');
+      if (kind === 'gallery')
+        invalidateServerQueries(queryClient, serverId, uploaded ? galleryResources : galleryLists);
+      else if (uploaded) invalidateServerQueries(queryClient, serverId, fileResources);
       const server = serversRef.current.find((candidate) => candidate.id === serverId);
       notifyUpload(t, queryClient, server, kind === 'file' ? 'files' : 'gallery', batch);
     });

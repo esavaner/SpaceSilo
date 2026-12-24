@@ -21,6 +21,7 @@ import {
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
+  type StorageUsage,
   Prisma,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -48,9 +49,6 @@ import { Err } from '@/common/api-message';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
 import { NotificationsService } from './notifications.service';
-
-const DEFAULT_GALLERY_PAGE_SIZE = 50;
-const MAX_GALLERY_PAGE_SIZE = 200;
 
 type ScannedFile = {
   groupId: string;
@@ -105,7 +103,6 @@ const newScanStatus = (mode: GalleryScanResponse['mode'] = 'index', reset = fals
   progress: 0,
   totalFiles: 0,
   processedFiles: 0,
-  filesSeen: 0,
   imageFiles: 0,
   sidecarFiles: 0,
   otherFiles: 0,
@@ -115,7 +112,6 @@ const newScanStatus = (mode: GalleryScanResponse['mode'] = 'index', reset = fals
   collisionRenamedItems: 0,
   skippedFiles: 0,
   skippedItems: 0,
-  failedFiles: 0,
   failedItems: 0,
   reservedRoots: [],
   unknownRoots: [],
@@ -137,66 +133,26 @@ export class GalleryService {
     private readonly notifications: NotificationsService
   ) {}
 
-  private async accessibleGroups(user: TokenPayload) {
-    return this.prisma.group.findMany({
-      where: this.groupAccess.accessibleGroupFilter(user),
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    });
-  }
-
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
-    const groups = await this.accessibleGroups(user);
-    const ids = groups.map((group) => group.id);
-    // Aggregate the index in one pass. Each available sidecar belongs to the same bucket as its parent.
-    const rows = ids.length
-      ? await this.prisma.$queryRaw<
-          {
-            groupId: string;
-            totalFiles: number;
-            totalImages: number;
-            indexedImages: number;
-            storageSize: number;
-            trashCount: number;
-            trashBytes: number;
-          }[]
-        >`
-      SELECT m."groupId",
-        count(*) FILTER (WHERE m."deletedAt" IS NULL)::int AS "totalFiles",
-        count(*) FILTER (WHERE m."deletedAt" IS NULL AND f.displayable)::int AS "totalImages",
-        count(DISTINCT m.id) FILTER (WHERE m."deletedAt" IS NULL)::int AS "indexedImages",
-        coalesce(sum(f.size) FILTER (WHERE m."deletedAt" IS NULL), 0)::float8 AS "storageSize",
-        count(*) FILTER (WHERE m."deletedAt" IS NOT NULL)::int AS "trashCount",
-        coalesce(sum(f.size) FILTER (WHERE m."deletedAt" IS NOT NULL), 0)::float8 AS "trashBytes"
-      FROM "Media" m JOIN "MediaFile" f ON f."mediaId" = m.id
-      WHERE f.available AND m."groupId" IN (${Prisma.join(ids)})
-      GROUP BY m."groupId"`
-      : [];
-    const byGroup = new Map(rows.map((row) => [row.groupId, row]));
-    const stats = groups.map(({ id, name }) => {
-      const row = byGroup.get(id);
-      return {
-        groupId: id,
-        groupName: name,
-        totalFiles: row?.totalFiles ?? 0,
-        totalImages: row?.totalImages ?? 0,
-        indexedImages: row?.indexedImages ?? 0,
-        storageSize: row?.storageSize ?? 0,
-        trash: { count: row?.trashCount ?? 0, bytes: row?.trashBytes ?? 0 },
-      };
-    });
-
+    const ids = await this.groupAccess.findAccessibleGroupIds(user);
+    // Include empty groups so Files and Gallery can agree on the scope of the totals.
+    const groups = new Map(
+      ids.map((groupId) => [groupId, { groupId, files: { count: 0, bytes: 0 }, trash: { count: 0, bytes: 0 } }])
+    );
+    if (ids.length) {
+      // Available sidecars count in the same bucket as their parent.
+      const rows = await this.prisma.$queryRaw<(StorageUsage & { groupId: string; trashed: boolean })[]>`
+        SELECT m."groupId", m."deletedAt" IS NOT NULL AS trashed, count(*)::int AS count, sum(f.size)::float8 AS bytes
+        FROM "Media" m JOIN "MediaFile" f ON f."mediaId" = m.id
+        WHERE f.available AND m."groupId" IN (${Prisma.join(ids)})
+        GROUP BY m."groupId", trashed`;
+      for (const { groupId, trashed, count, bytes } of rows) {
+        groups.get(groupId)![trashed ? 'trash' : 'files'] = { count, bytes };
+      }
+    }
     return {
-      totalFiles: stats.reduce((total, group) => total + group.totalFiles, 0),
-      totalImages: stats.reduce((total, group) => total + group.totalImages, 0),
-      indexedImages: stats.reduce((total, group) => total + group.indexedImages, 0),
-      storageSize: stats.reduce((total, group) => total + group.storageSize, 0),
-      trash: {
-        count: stats.reduce((total, group) => total + group.trash.count, 0),
-        bytes: stats.reduce((total, group) => total + group.trash.bytes, 0),
-      },
+      groups: [...groups.values()],
       derivatives: user.role === 'owner' ? await this.assets.storage() : undefined,
-      groups: stats,
     };
   }
 
@@ -232,7 +188,6 @@ export class GalleryService {
 
   private addFailure(path: string, messageKey: ApiMessageKey = 'api.galleryScanFileFailed') {
     this.scanStatus.failures.push({ path, messageKey });
-    this.scanStatus.failedFiles = this.scanStatus.failures.length;
     this.logger.warn(`Gallery scan failed for ${path}: ${messageKey}`);
   }
 
@@ -308,7 +263,6 @@ export class GalleryService {
 
     Object.assign(scan, {
       totalFiles,
-      filesSeen: totalFiles,
       imageFiles,
       sidecarFiles,
       otherFiles: totalFiles - imageFiles - sidecarFiles,
@@ -771,7 +725,7 @@ export class GalleryService {
   }
 
   findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
-    const take = Math.min(Math.max(query.take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
+    const take = query.take ?? 50;
     return this.readGallery(query, user, async (db, groups, parentId) => {
       if (!groups.length) return { items: [], hasMore: false };
       const rows = await db.$queryRaw<GalleryRow[]>(galleryPageQuery(query, groups, take + 1));
@@ -780,25 +734,7 @@ export class GalleryService {
       const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
       const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
       const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
-      const photos = await this.mediaService.findGalleryPhotos(db, photoIds);
-      const albums = await this.albumService.findGalleryAlbums(db, albumIds);
-
-      // Storage paths remain private and IDs may overlap across the two tables.
-      const tiles = [
-        ...photos.map((photo) => {
-          const item = this.mediaService.toGalleryImageResponse(photo);
-          if (query.includeMainSizes) {
-            item.mainSize =
-              Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
-          }
-          if (parentId && directIds.has(photo.id)) item.parentAlbumId = parentId;
-          return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
-        }),
-        ...albums.map((album) => ({
-          item: this.albumService.toGalleryItemResponse(album),
-          path: album.derivativeDueAt ? null : album.thumbnailPath,
-        })),
-      ];
+      const tiles = await this.mediaService.galleryTiles(db, photoIds, albumIds, query.includeMainSizes);
       const paths = tiles.flatMap(({ path }) => (path ? [path] : []));
       const thumbnails = paths.length
         ? await db.mediaDerivative.findMany({
@@ -809,6 +745,7 @@ export class GalleryService {
       const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
       const items = tiles
         .map(({ item, path }) => {
+          if (item.type === 'photo' && parentId && directIds.has(item.id)) item.parentAlbumId = parentId;
           const thumbnail = path ? byPath.get(path) : undefined;
           if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
           if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;

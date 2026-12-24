@@ -2,7 +2,7 @@ import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import { coreFixture, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
+import { startCore, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';
@@ -15,7 +15,6 @@ import { cacheCommittedUpload } from '../../native/src/utils/device-media-status
 import { createDefaultSyncProfile } from '../../native/src/utils/device-media-sync-state';
 import { openSyncProgress } from '../../native/src/lib/device-media-sync-progress';
 
-const startCore = coreFixture();
 const now = () => performance.now();
 const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringify(data) + '\n');
 const emptyCounts = { check: 0, start: 0, chunk: 0, finalize: 0 };

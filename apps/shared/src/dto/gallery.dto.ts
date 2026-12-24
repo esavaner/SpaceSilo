@@ -1,5 +1,5 @@
 import type { ApiMessageKey } from '../constants/api';
-import type { StorageUsage } from './files.dto';
+import type { GroupStorage, StorageUsage } from './files.dto';
 import { ArrayMaxSize, ArrayNotEmpty, IsIn, IsOptional, MaxLength } from 'class-validator';
 import { OptionalBoolean, OptionalString, OriginalValue, PageSize, QueryBoolean, QueryStrings } from './validation';
 import {
@@ -107,22 +107,9 @@ export interface GalleryTimelineGroup {
   mainSizes?: (number | null)[];
 }
 
-interface GalleryTotals {
-  totalFiles: number;
-  totalImages: number;
-  indexedImages: number;
-  storageSize: number;
-  trash: StorageUsage;
-}
-
-export interface GalleryStatsResponse extends GalleryTotals {
-  groups: GalleryGroupStatsResponse[];
+export interface GalleryStatsResponse {
+  groups: GroupStorage[];
   derivatives?: { thumbnails: StorageUsage; previews: StorageUsage };
-}
-
-interface GalleryGroupStatsResponse extends GalleryTotals {
-  groupId: string;
-  groupName: string;
 }
 
 interface GalleryScanFailureResponse {
@@ -138,7 +125,6 @@ export interface GalleryScanResponse {
   progress: number;
   totalFiles: number;
   processedFiles: number;
-  filesSeen: number;
   imageFiles: number;
   sidecarFiles: number;
   otherFiles: number;
@@ -148,7 +134,6 @@ export interface GalleryScanResponse {
   collisionRenamedItems: number;
   skippedFiles: number;
   skippedItems: number;
-  failedFiles: number;
   failedItems: number;
   reservedRoots: string[];
   unknownRoots: string[];

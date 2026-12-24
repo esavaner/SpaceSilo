@@ -23,7 +23,7 @@ RUN pnpm install --frozen-lockfile
 COPY --chown=node:node tsconfig.json ./
 # .dockerignore limits this copy to build inputs and excludes generated Prisma files.
 COPY --chown=node:node apps/ apps/
-RUN --network=none NODE_ENV=production pnpm build:core
+RUN --network=none NODE_ENV=production pnpm build
 RUN --network=none EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 pnpm --filter @repo/native export:web
 
 FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS debian

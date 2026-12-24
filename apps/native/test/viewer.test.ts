@@ -1,11 +1,7 @@
 import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
 import { formatMediaLocation } from '../src/utils/common';
-import {
-  DEFAULT_SLIDESHOW_DURATION_SECONDS,
-  getTvViewerAction,
-  resolveSlideshowDurationSeconds,
-} from '../src/utils/viewer-slideshow';
+import { getTvViewerAction, resolveSlideshowDurationSeconds } from '../src/utils/viewer-slideshow';
 import { mediaViewerSourceKey } from '../src/components/media/MediaViewer.types';
 
 describe('media info', () => {
@@ -25,8 +21,8 @@ describe('media info', () => {
 describe('viewer slideshow', () => {
   it('accepts supported local durations and falls back for invalid values', () => {
     expect(resolveSlideshowDurationSeconds('15')).toBe(15);
-    expect(resolveSlideshowDurationSeconds(7)).toBe(DEFAULT_SLIDESHOW_DURATION_SECONDS);
-    expect(resolveSlideshowDurationSeconds(null)).toBe(DEFAULT_SLIDESHOW_DURATION_SECONDS);
+    expect(resolveSlideshowDurationSeconds(7)).toBe(5);
+    expect(resolveSlideshowDurationSeconds(null)).toBe(5);
   });
 
   it.each([

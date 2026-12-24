@@ -1,4 +1,4 @@
-import type { TrashPageResponse, TrashSection } from '@repo/shared/common';
+import { TRASH_PAGE_SIZE, type TrashPageResponse, type TrashSection } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
 import type { GroupListItem } from './useGroupList';
@@ -6,7 +6,12 @@ import { sortedGroupIds } from '../utils/list-state';
 import { useServerQueries } from './useServerQueries';
 import { observeServerMedia } from '../lib/device-media-refresh';
 
-export function useTrashSection(section: TrashSection, groups: GroupListItem[], enabled: boolean, pageSize = 10) {
+export function useTrashSection(
+  section: TrashSection,
+  groups: GroupListItem[],
+  enabled: boolean,
+  pageSize = TRASH_PAGE_SIZE
+) {
   const { filteredServers } = useServerContext();
   // Keep the first visible item on screen when the gallery column count changes.
   const [{ offset, perPage, previous }, setPaging] = useState<{

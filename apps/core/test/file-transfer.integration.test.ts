@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
@@ -13,7 +13,6 @@ import {
   type TransferFixture,
 } from './core-fixture';
 
-const startCore = coreFixture();
 let fixture: CoreFixture;
 let team: TransferFixture;
 let post: TransferFixture['post'];

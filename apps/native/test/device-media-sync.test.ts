@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { recordDeviceMediaSyncScope, summarizeDeviceMediaSyncBatch } from '../src/utils/device-media-sync-run';
 import {
-  canEnableDeviceMediaSync,
   createDefaultSyncProfile,
   createEmptySyncRunSummary,
   createSyncMapping,
   getNextSyncDeadline,
-  getDeviceMediaSyncScopes,
   parsePersistedSyncProfile,
   serializeSyncProfile,
   startSyncRun,
@@ -76,12 +74,6 @@ describe('device media sync state', () => {
     });
   });
 
-  it('keeps the full library scope even when there are no sync albums', () => {
-    const profile = createDefaultSyncProfile(profileBindings);
-    expect(canEnableDeviceMediaSync(profile)).toBe(true);
-    expect(getDeviceMediaSyncScopes(profile.mappings)).toEqual([{ id: 'library', mapping: null }]);
-  });
-
   it('only restores known, non-negative counts from a saved backup', () => {
     const lastResult = { uploaded: 2.5, excluded: -1, failed: '3', extra: 7 };
     expect(parsePersistedSyncProfile({ ...createDefaultSyncProfile(), lastResult })?.lastResult).toEqual({
@@ -103,11 +95,9 @@ describe('device media sync state', () => {
 
 describe('device media sync run results', () => {
   it('records an incomplete scan without advancing its verification time', () => {
-    const mapping = {
-      ...createSyncMapping(albumBindings),
-      lastVerifiedAt: 42,
-    };
+    const mapping = { ...createSyncMapping({ ...albumBindings, status: 'healthy' }), lastVerifiedAt: 42 };
     const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
+    expect(recordDeviceMediaSyncScope(profile, mapping.id).mappings[0].status).toBe('pending');
     const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'read failed' }], false);
 
     expect(recordDeviceMediaSyncScope(profile, mapping.id, result).mappings).toEqual([
@@ -126,11 +116,5 @@ describe('device media sync run results', () => {
     ] as const) {
       expect(summarizeDeviceMediaSyncBatch([item], true).health).toBe('attention');
     }
-  });
-
-  it('keeps an interrupted mapping pending until it has been checked again', () => {
-    const mapping = createSyncMapping({ ...albumBindings, status: 'healthy' });
-    const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
-    expect(recordDeviceMediaSyncScope(profile, mapping.id).mappings[0].status).toBe('pending');
   });
 });

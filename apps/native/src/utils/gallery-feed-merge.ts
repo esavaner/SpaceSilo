@@ -1,4 +1,5 @@
 import {
+  compareDates,
   compareGalleryItems,
   compareText,
   type DatedItem,
@@ -23,9 +24,7 @@ export const compareMixedItems = (a: DatedItem & { serverId: string }, b: DatedI
   const localA = a.serverId === 'device';
   const localB = b.serverId === 'device';
   if (!localA && !localB) return compareGalleryItems(a, b);
-  return (
-    +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || Number(localA) - Number(localB)
-  );
+  return compareDates(a, b) || Number(localA) - Number(localB);
 };
 
 // An empty page with a next cursor has no date yet. Try it first, subject

@@ -1,3 +1,4 @@
+import { invalidateServerQueries } from '@/utils/list-state';
 import type { MediaJobAction } from '@repo/shared/common';
 import { Button, Icon, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
@@ -30,10 +31,12 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
     if (!watching.current || !data) return;
     const id = watching.current;
     watching.current = null;
-    void queryClient.invalidateQueries({ queryKey: ['server-has-previews', server.id] });
-    void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', server.id] });
-    void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-    void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id] });
+    invalidateServerQueries(queryClient, server.id, [
+      'server-has-previews',
+      'server-gallery-stats',
+      'gallery',
+      'viewer-media',
+    ]);
     if (job?.id !== id || job.status === 'failed') {
       toast.error('mediaJobFailed', t('mediaSettings.failed'));
     } else if (job.failed) {
@@ -48,10 +51,11 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
     onSuccess: (state) => {
       watching.current = state.job?.id ?? null;
       queryClient.setQueryData(queryKey, state);
-      void queryClient.invalidateQueries({ queryKey });
     },
     onError: (error) => {
       toast.error('mediaJobFailed', tApiErr(t, error, 'mediaSettings.failed'));
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey });
     },
   });

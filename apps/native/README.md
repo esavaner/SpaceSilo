@@ -18,23 +18,14 @@ On Windows use JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If 
 
 ## Android TV
 
-Stop Metro before switching targets. **Clean prebuild replaces the generated Android project.**
+Stop Metro and set `$env:EXPO_TV = '1'` for TV or run `Remove-Item Env:EXPO_TV` to switch back to phone builds. Then run both commands below. **Clean prebuild replaces the generated Android project.**
 
 ```powershell
-$env:EXPO_TV = '1'
-pnpm.cmd --filter @repo/native prebuild:android:tv
+pnpm.cmd --filter @repo/native prebuild:android
 pnpm.cmd --filter @repo/native android
 ```
 
 For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and use `pnpm.cmd --filter @repo/native tv`.
-
-### Switch back to phone builds
-
-```powershell
-Remove-Item Env:EXPO_TV
-pnpm.cmd --filter @repo/native exec expo prebuild --clean --platform android
-pnpm.cmd --filter @repo/native android
-```
 
 ## Localization and errors
 

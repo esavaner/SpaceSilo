@@ -12,8 +12,8 @@ type SyncActivity = 'scanning' | 'hashing' | 'checking' | 'uploading' | 'placing
 export type SyncProgress = { activity: SyncActivity; summary: SyncRunSummary };
 
 type Outcome = Exclude<keyof SyncRunSummary, 'attention'> | 'resolved';
-type ScopedResult = DeviceMediaSyncBatchItem & { item: Pick<DeviceMediaItem, 'platformAssetId'> };
-type Result = ScopedResult & ({ item: DeviceMediaItem; version?: undefined } | { version: string });
+export type ScopeOutcome = DeviceMediaSyncBatchItem & { item: Pick<DeviceMediaItem, 'platformAssetId'> };
+type Result = ScopeOutcome & ({ item: DeviceMediaItem; version?: undefined } | { version: string });
 
 function outcomeOf(result: Result): Outcome {
   switch (result.status) {
@@ -109,7 +109,7 @@ export function createSyncProgress(
       }
       return update(changes);
     },
-    scope(id: string, complete: boolean, results: ScopedResult[]) {
+    scope(id: string, complete: boolean, results: ScopeOutcome[]) {
       const changes: [string, Outcome][] = [['scope:' + id, complete ? 'resolved' : 'incompleteScopes']];
       for (const result of results) {
         changes.push([

@@ -20,7 +20,8 @@ import {
 import { fileSortFields, type FileSort } from '../constants/files';
 
 export type StorageUsage = { count: number; bytes: number };
-export type FileStorageStats = { groupId: string; files: StorageUsage; trash: StorageUsage; measuredAt: number };
+export type GroupStorage = { groupId: string; files: StorageUsage; trash: StorageUsage };
+export type FileStorageStats = GroupStorage & { measuredAt: number };
 // Missing measurements must not be presented as zero bytes or partial totals.
 export type FileStorageResponse = { groups: FileStorageStats[] | null };
 

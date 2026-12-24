@@ -1,5 +1,5 @@
 import { type INestApplication } from '@nestjs/common';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, HOME_META_NAME } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -118,7 +118,7 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
       const page = findPage(root, normalizedPath);
       const htmlPath = page ?? safePath(root, '/+not-found.html');
       if (htmlPath) {
-        const marker = `<meta name="spacesilo-home" content="${state}">`;
+        const marker = `<meta name="${HOME_META_NAME}" content="${state}">`;
         const template = pages.get(htmlPath) ?? loadPage(htmlPath);
         pages.set(htmlPath, template);
         response.status(page ? 200 : 404).set({

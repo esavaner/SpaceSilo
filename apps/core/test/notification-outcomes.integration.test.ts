@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
@@ -12,7 +12,6 @@ import {
   setupAccounts,
 } from './core-fixture';
 
-const startCore = coreFixture();
 let fixture: CoreFixture;
 let url: string;
 let owner: string;

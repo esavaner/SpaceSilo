@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { TRASH_DAY_MS } from '@repo/shared/common';
+import { requiredTrashAccess, TRASH_DAY_MS, TRASH_PAGE_SIZE } from '@repo/shared/common';
 import {
   Prisma,
   type TokenPayload,
@@ -63,19 +63,18 @@ export class TrashService {
         const counts = await tx.$queryRaw<TrashPageResponse['counts']>`
         SELECT kind, "groupId", count(*)::int AS count FROM (${rows}) t GROUP BY kind, "groupId"`;
         const items = await tx.$queryRaw<TrashPageResponse['items']>`
-        SELECT * FROM (${rows}) t ORDER BY "deletedAt" DESC, kind, id DESC LIMIT ${take ?? 10} OFFSET ${skip}`;
+        SELECT * FROM (${rows}) t ORDER BY "deletedAt" DESC, kind, id DESC LIMIT ${take ?? TRASH_PAGE_SIZE} OFFSET ${skip}`;
         if (section === 'photos' && items.length) {
           const { days } = await this.retention(tx);
           // Only hydrate the current page with the same thumbnail and media metadata as Gallery.
           const ids = (kind: 'photo' | 'album') => items.filter((item) => item.kind === kind).map((item) => item.id);
-          const photos = await this.media.findGalleryPhotos(tx, ids('photo'));
-          const albums = await this.albums.findGalleryAlbums(tx, ids('album'));
-          const photoTiles = new Map(photos.map((photo) => [photo.id, this.media.toGalleryImageResponse(photo)]));
-          const albumTiles = new Map(albums.map((album) => [album.id, this.albums.toGalleryItemResponse(album)]));
+          const tiles = await this.media.galleryTiles(tx, ids('photo'), ids('album'));
+          // Photos and albums can have the same ID.
+          const byId = new Map(tiles.map(({ item }) => [item.type + ':' + item.id, item]));
           for (const item of items) {
             if (days && item.kind === 'photo')
               item.expiresAt = new Date(item.deletedAt.getTime() + days * TRASH_DAY_MS);
-            item.gallery = (item.kind === 'photo' ? photoTiles : albumTiles).get(item.id);
+            item.gallery = byId.get(item.kind + ':' + item.id);
           }
         }
         return { items, counts };
@@ -86,7 +85,7 @@ export class TrashService {
 
   async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload) {
     const restore = action === 'restore';
-    const required = restore || kind === 'file' ? 'edit' : 'admin';
+    const required = requiredTrashAccess(kind, action);
     const allowed = new Set(await this.access.findAccessibleGroupIds(user, required, groupIds));
     if (groupIds.some((id) => !allowed.has(id))) throw Err.Forbidden('api.groupsAccessDenied');
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { canEditGroup, isOwnPersonalGroup, useGroupList } from './useGroupList';
-import { useServerQueries } from './useServerQueries';
+import { useServerPaging, useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
@@ -73,12 +73,10 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     queryServers.map((server) => [server.id, server.client.account?.id]),
     !folder && excludedGroupKeys,
   ]);
-  const [paging, setPaging] = useState<{ key: string; counts: Record<string, number> }>({ key: listKey, counts: {} });
-  const counts = paging.key === listKey ? paging.counts : {};
+  const { pageCount, loadPage } = useServerPaging(listKey);
 
   useEffect(() => {
     setSelectedKeys(new Set());
-    setPaging({ key: listKey, counts: {} });
   }, [listKey]);
 
   useEffect(() => {
@@ -101,7 +99,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
       comparator,
       directoriesOnly,
     ],
-    pageCount: (server) => counts[server.id] ?? 1,
+    pageCount,
     queryFn: (server, page) =>
       server.client.files.findAll({
         items: (groupIdsByServer.get(server.id) ?? []).map((groupId) => ({ groupId, path: currentPath })),
@@ -119,7 +117,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const { items, next } = mergeFilePages(unavailable ? [] : sources, comparator);
   const loadMore = () => {
     if (!enabled || !next) return;
-    setPaging({ key: listKey, counts: { ...counts, [next.serverId]: next.page + 1 } });
+    loadPage(next);
   };
   const selectedItems = items.filter((item) => selectedKeys.has(getFileKey(item)));
 

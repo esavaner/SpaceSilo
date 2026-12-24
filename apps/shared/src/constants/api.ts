@@ -1,4 +1,5 @@
 export const CORE_PORT = 3100;
+export const HOME_META_NAME = 'spacesilo-home';
 export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;

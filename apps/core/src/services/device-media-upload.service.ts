@@ -306,7 +306,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       where: { id: album.id },
       data: { media: { connect: { id: mediaId } } },
     });
-    await this.album.refreshAlbumCapturedAtCascade(album.id);
+    await this.album.refreshAlbums([album.id]);
     return 'placed';
   }
 
@@ -925,7 +925,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         if (!(await this.recoverReplacement(session.id))) return committed;
       }
       await this.removeStaging(session.id);
-      if (!replacing && session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
+      if (!replacing && session.albumId) await this.album.refreshAlbums([session.albumId]);
       return committed;
     } catch (error) {
       if (committed) {

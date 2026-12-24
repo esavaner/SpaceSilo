@@ -1,8 +1,7 @@
 import type { NotificationResponse, UploadNotificationRequest } from '@repo/shared/common';
 import { beforeAll, beforeEach, expect, it } from 'vitest';
-import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupAccounts } from './core-fixture';
+import { type CoreFixture, startCore, expectStatus, httpRequest, setupAccounts } from './core-fixture';
 
-const startCore = coreFixture();
 let fixture: CoreFixture;
 let url: string;
 let owner: string;

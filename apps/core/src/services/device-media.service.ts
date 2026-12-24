@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
 import {
   appendToGroup,
@@ -19,11 +18,13 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
-import { hashFile, mediaContentVersion, mediaFileVersion, resolveStoredMediaPath } from '@/common/media-assets';
+import { mediaContentVersion, resolveStoredMediaPath, verifiedMediaVersion } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { GroupAccessService } from './group-access.service';
 
-type Manifest = Array<{ role: string; sha256: string }>;
+type Manifest = { role: string; sha256: string }[];
+
+const componentKey = ({ role, sha256 }: DeviceMediaManifestComponent) => `${role}\0${sha256}`;
 
 type CandidateMedia = Prisma.MediaGetPayload<{
   include: {
@@ -37,16 +38,6 @@ type CandidateVerification = {
   complete: boolean;
   uncertain: boolean;
 };
-
-async function verifyStoredFile(groupId: string, file: CandidateMedia['files'][number], strict: boolean) {
-  const filePath = resolveStoredMediaPath(groupId, file.path);
-  const stat = await fs.promises.lstat(filePath, { bigint: true });
-  if (!stat.isFile() || stat.size !== file.size) return false;
-  const version = mediaFileVersion(stat);
-  if (!strict && file.fileVersion === version) return true;
-  if ((await hashFile(filePath)) !== file.hash) return false;
-  return mediaFileVersion(await fs.promises.lstat(filePath, { bigint: true })) === version;
-}
 
 const match = (media: CandidateMedia) => ({
   mediaId: media.id,
@@ -67,28 +58,16 @@ type CommitReceiptInput = ReceiptSource & {
 };
 
 export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest => {
-  const components = manifest.map((component) => ({
-    role: component.role,
-    sha256: component.sha256.toLowerCase(),
-  }));
-  const identity = new Set<string>();
-  for (const component of components) {
-    const key = `${component.role}\0${component.sha256}`;
-    if (identity.has(key)) {
-      throw Err.BadRequest('api.deviceMediaInvalidManifest');
-    }
-    identity.add(key);
-  }
-
-  return components.sort((left, right) =>
-    left.role === right.role ? left.sha256.localeCompare(right.sha256) : left.role.localeCompare(right.role)
+  const components = manifest.map(({ role, sha256 }) => ({ role, sha256: sha256.toLowerCase() }));
+  if (new Set(components.map(componentKey)).size !== components.length)
+    throw Err.BadRequest('api.deviceMediaInvalidManifest');
+  return components.sort((a, b) =>
+    a.role === b.role ? a.sha256.localeCompare(b.sha256) : a.role.localeCompare(b.role)
   );
 };
 
 export const manifestKey = (manifest: Manifest) =>
-  createHash('sha256')
-    .update(manifest.map((component) => `${component.role}\0${component.sha256}`).join('\n'))
-    .digest('hex');
+  createHash('sha256').update(manifest.map(componentKey).join('\n')).digest('hex');
 
 type StoredComponent = { role: string; hash: string };
 
@@ -182,7 +161,8 @@ export class DeviceMediaService {
       try {
         let check = fileChecks?.get(file.id);
         if (!check) {
-          check = verifyStoredFile(media.groupId, file, strict);
+          const path = resolveStoredMediaPath(media.groupId, file.path);
+          check = verifiedMediaVersion(path, file, strict ? 'rehash' : 'stored').then(Boolean);
           fileChecks?.set(file.id, check);
         }
         if (!(await check)) {

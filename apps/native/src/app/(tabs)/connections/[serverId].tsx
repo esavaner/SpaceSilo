@@ -1,3 +1,4 @@
+import { invalidateServerQueries } from '@/utils/list-state';
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
@@ -131,9 +132,7 @@ export default function ConnectionDetailsPage() {
       return;
     }
 
-    void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
-    void queryClient.invalidateQueries({ queryKey: ['server-has-previews', serverId] });
-    void queryClient.invalidateQueries({ queryKey: ['gallery'] });
+    invalidateServerQueries(queryClient, serverId, ['server-gallery-stats', 'server-has-previews', 'gallery']);
   }, [checkedScan, queryClient, scanStatus?.status, serverId]);
 
   const { mutate: triggerScan, isPending: isScanning } = useMutation({
@@ -148,9 +147,7 @@ export default function ConnectionDetailsPage() {
         toast.error('serverScan', translateDescriptor(t, result.errorKey, 'scan.error'));
       }
 
-      queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
-      queryClient.invalidateQueries({ queryKey: ['server-gallery-scan-status', serverId] });
-      queryClient.invalidateQueries({ queryKey: ['gallery'] });
+      invalidateServerQueries(queryClient, serverId, ['server-gallery-stats', 'server-gallery-scan-status', 'gallery']);
     },
     onError: (error, variables) => {
       toast.error('scanStartFailed', tApiErr(t, error, variables.reset ? 'scan.resetFailed' : 'scan.failed'));

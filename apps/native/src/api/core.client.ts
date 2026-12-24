@@ -3,7 +3,6 @@ import {
   ApiError,
   ClientStatus,
   buildQuery,
-  createApiError,
   parseApiResponse,
   type ApiClientOptions,
   type UploadRequestOptions,
@@ -195,8 +194,7 @@ export class CoreApiClient extends ApiClient {
       this.applyServerName(await this.send<Api.SettingsResponse>('PATCH', '/settings', dto)),
     mediaJob: () => this.get<Api.MediaJobResponse>('/settings/media/jobs'),
     hasPreviews: () => this.get<boolean>('/settings/media/has-previews'),
-    startMediaJob: (dto: Api.StartMediaJobRequest) =>
-      this.send<Api.MediaJobResponse>('POST', '/settings/media/jobs', dto),
+    startMediaJob: this.mutation<Api.StartMediaJobRequest, Api.MediaJobResponse>('POST', '/settings/media/jobs'),
   };
 
   private async applyServerName<T extends { serverName: string }>(response: T, error = 'Invalid settings response') {
@@ -269,22 +267,18 @@ export class CoreApiClient extends ApiClient {
     selection?: Api.DownloadArchiveRequest | Api.ReadGalleryChunkRequest,
     signal?: AbortSignal
   ) {
-    return this.authenticatedRequest(async () => {
-      const fetchStream = getDownloadFetch();
-      const response = await fetchStream(
-        this.buildApiUrl(path),
-        selection
-          ? {
-              method: 'POST',
-              signal,
-              headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/json' },
-              body: JSON.stringify(selection),
-            }
-          : { headers: this.getAuthHeaders() }
-      );
-      if (!response.ok) throw await createApiError(response);
-      return response;
-    });
+    return this.authenticatedRequest(() =>
+      this.rawRequest<Response>(
+        path,
+        selection ? { method: 'POST', signal, body: JSON.stringify(selection) } : {},
+        'raw',
+        getDownloadFetch()
+      )
+    );
+  }
+
+  private mutation<Request, Result>(method: 'POST' | 'PATCH' | 'DELETE', path: string) {
+    return (dto: Request) => this.send<Result>(method, path, dto);
   }
 
   private transferPost<Request, Result>(path: string) {
@@ -314,16 +308,13 @@ export class CoreApiClient extends ApiClient {
     read: (dto: Api.ReadTransferChunkRequest, signal: AbortSignal) =>
       this.readTransferChunk(`${FILE_TRANSFER_PATH}/read`, dto, signal),
     write: (dto: Api.WriteTransferChunkRequest, body: Blob, signal: AbortSignal) =>
-      this.authenticatedRequest(async () => {
-        const response = await fetch(this.buildApiUrl(buildQuery(`${FILE_TRANSFER_PATH}/write`, dto)), {
+      this.authenticatedRequest(() =>
+        this.rawRequest<{ offset: number }>(buildQuery(`${FILE_TRANSFER_PATH}/write`, dto), {
           method: 'POST',
           body,
           signal,
-          headers: { ...this.getAuthHeaders(), 'Content-Type': DEFAULT_MIME_TYPE },
-        });
-        if (!response.ok) throw await createApiError(response);
-        return (await response.json()) as { offset: number };
-      }),
+        })
+      ),
     commit: this.transferPost<Api.CommitTransferRequest, Api.TransferReceipt>(`${FILE_TRANSFER_PATH}/commit`),
     complete: this.transferPost<Api.CompleteTransferRequest, { moved: boolean }>(`${FILE_TRANSFER_PATH}/complete`),
   };
@@ -347,7 +338,7 @@ export class CoreApiClient extends ApiClient {
     storage: () => this.get<Api.FileStorageResponse>('/files/storage'),
     refreshStorage: () => this.send<Api.FileStorageResponse>('POST', '/files/storage'),
     info: (dto: Api.FileLookupRequest) => this.get<Api.FileInfoResponse>(buildQuery('/files/info', dto)),
-    findAll: (dto: Api.FindAllFilesRequest) => this.send<Api.FileEntryResponse[]>('POST', '/files/all', dto),
+    findAll: this.mutation<Api.FindAllFilesRequest, Api.FileEntryResponse[]>('POST', '/files/all'),
     checkUpload: (dto: Api.CheckFileRequest, signal?: AbortSignal) =>
       this.send<Api.FileUploadCheckResponse>('POST', '/files/upload-check', dto, signal),
     search: (dto: Api.SearchFilesRequest) => this.get<Api.FileSearchResponse[]>(buildQuery('/files/search', dto)),
@@ -369,10 +360,10 @@ export class CoreApiClient extends ApiClient {
         fileName,
         options
       ),
-    createFolder: (dto: Api.CreateEntryRequest) => this.send<Api.FileActionResponse>('POST', '/files/folder', dto),
-    move: (dto: Api.MoveOrCopyFileRequest) => this.send<Api.FileTransferResponse>('PATCH', '/files', dto),
-    copy: (dto: Api.MoveOrCopyFileRequest) => this.send<Api.FileTransferResponse>('POST', '/files/copy', dto),
-    remove: (dto: Api.FilePathRequest) => this.send<Api.FileActionResponse>('DELETE', '/files', dto),
+    createFolder: this.mutation<Api.CreateEntryRequest, Api.FileActionResponse>('POST', '/files/folder'),
+    move: this.mutation<Api.MoveOrCopyFileRequest, Api.FileTransferResponse>('PATCH', '/files'),
+    copy: this.mutation<Api.MoveOrCopyFileRequest, Api.FileTransferResponse>('POST', '/files/copy'),
+    remove: this.mutation<Api.FilePathRequest, Api.FileActionResponse>('DELETE', '/files'),
     archive: (dto: Api.DownloadArchiveRequest, signal?: AbortSignal) =>
       this.downloadResponse('/files/archive', dto, signal),
     archiveOriginals: (dto: Api.ArchiveSelectionRequest, signal: AbortSignal) =>
@@ -381,7 +372,7 @@ export class CoreApiClient extends ApiClient {
       this.downloadResponse('/files/archive/read', dto, signal),
     downloadUrl: (dto: Api.FileLookupRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(FILE_DOWNLOAD_PATH, { ...dto, viewerToken })),
-    viewerToken: (dto: Api.FileLookupRequest) => this.send<Api.ViewerTokenResponse>('POST', '/files/viewer-token', dto),
+    viewerToken: this.mutation<Api.FileLookupRequest, Api.ViewerTokenResponse>('POST', '/files/viewer-token'),
     download: (dto: Api.FileLookupRequest) => this.downloadResponse(buildQuery(FILE_DOWNLOAD_PATH, dto)),
     downloadText: (dto: Api.FileLookupRequest) => this.getText(buildQuery(FILE_DOWNLOAD_PATH, dto)),
   };
@@ -389,12 +380,12 @@ export class CoreApiClient extends ApiClient {
   public readonly notifications = {
     list: (revision?: string) =>
       this.get<Api.NotificationFeedResponse | undefined>(buildQuery('/notifications', { revision })),
-    setRead: (dto: Api.SetNotificationReadRequest) => this.send<void>('PATCH', '/notifications', dto),
-    upload: (dto: Api.UploadNotificationRequest) => this.send<void>('POST', '/notifications/upload', dto),
+    setRead: this.mutation<Api.SetNotificationReadRequest, void>('PATCH', '/notifications'),
+    upload: this.mutation<Api.UploadNotificationRequest, void>('POST', '/notifications/upload'),
   };
 
   public readonly shares = {
-    create: (dto: Api.CreateShareRequest) => this.send<Api.ShareUrlResponse>('POST', '/shares', dto),
+    create: this.mutation<Api.CreateShareRequest, Api.ShareUrlResponse>('POST', '/shares'),
     list: () => this.get<Api.ShareLinkResponse[]>('/shares'),
     update: (id: string, settings: Api.UpdateShareRequest) =>
       this.send<void>('PATCH', `/shares/${encodeURIComponent(id)}`, settings),
@@ -403,7 +394,7 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly groups = {
-    create: (dto: Api.CreateGroupRequest) => this.send<Api.GroupResponse>('POST', '/groups', dto),
+    create: this.mutation<Api.CreateGroupRequest, Api.GroupResponse>('POST', '/groups'),
     addMembers: (id: string, dto: Api.AddGroupMembersRequest) =>
       this.send<Api.GroupResponse>('PATCH', `/groups/${id}/add_members`, dto),
     removeMember: (id: string, dto: Api.GroupUserRequest) =>
@@ -425,13 +416,13 @@ export class CoreApiClient extends ApiClient {
 
   public readonly trash = {
     retention: () => this.get<Api.TrashRetention>('/trash/retention'),
-    updateRetention: (dto: Api.TrashRetention) => this.send<Api.TrashRetention>('PATCH', '/trash/retention', dto),
-    page: (dto: Api.TrashPageRequest) => this.send<Api.TrashPageResponse>('POST', '/trash/page', dto),
-    change: (dto: Api.TrashActionRequest) => this.send<{ count: number; renamed?: number }>('PATCH', '/trash', dto),
+    updateRetention: this.mutation<Api.TrashRetention, Api.TrashRetention>('PATCH', '/trash/retention'),
+    page: this.mutation<Api.TrashPageRequest, Api.TrashPageResponse>('POST', '/trash/page'),
+    change: this.mutation<Api.TrashActionRequest, { count: number; renamed?: number }>('PATCH', '/trash'),
   };
 
   public readonly notes = {
-    create: (dto: Api.CreateNoteRequest) => this.send<Api.NoteResponse>('POST', '/notes', dto),
+    create: this.mutation<Api.CreateNoteRequest, Api.NoteResponse>('POST', '/notes'),
     findTrashed: (id: string) => this.get<Api.NoteResponse>(`/notes/${id}/trash`),
     findAll: (dto: Api.FindNotesRequest) => this.get<Api.NoteResponse[]>(buildQuery('/notes', dto)),
     update: (id: string, dto: Api.UpdateNoteRequest) => this.send<Api.NoteResponse>('PATCH', `/notes/${id}`, dto),
@@ -440,10 +431,10 @@ export class CoreApiClient extends ApiClient {
 
   public readonly users = {
     findAll: () => this.get<Api.UserResponse[]>('/users'),
-    create: (dto: Api.CreateUserRequest) => this.send<Api.UserResponse>('POST', '/users', dto),
+    create: this.mutation<Api.CreateUserRequest, Api.UserResponse>('POST', '/users'),
     getMe: () => this.get<Api.UserResponse>('/users/me'),
-    updateMe: (dto: Api.UpdateProfileRequest) => this.send<Api.UserResponse>('PATCH', '/users/me', dto),
-    changePassword: (dto: Api.ChangePasswordRequest) => this.send<void>('POST', '/users/me/password', dto),
+    updateMe: this.mutation<Api.UpdateProfileRequest, Api.UserResponse>('PATCH', '/users/me'),
+    changePassword: this.mutation<Api.ChangePasswordRequest, void>('POST', '/users/me/password'),
     findOne: (id: string) => this.get<Api.UserResponse>(`/users/${id}`),
     update: (id: string, dto: Api.UpdateUserRequest) => this.send<Api.UserResponse>('PATCH', `/users/${id}`, dto),
     remove: (id: string, dto: Api.DeleteUserRequest) => this.send<Api.UserResponse>('DELETE', `/users/${id}`, dto),
@@ -452,8 +443,8 @@ export class CoreApiClient extends ApiClient {
 
   public readonly backups = {
     findAll: () => this.get<Api.BackupResponse[]>('/backups'),
-    createIncoming: (dto: Api.CreateBackupRequest) => this.send<Api.BackupResponse>('POST', '/backups/incoming', dto),
-    createOutgoing: (dto: Api.CreateBackupRequest) => this.send<Api.BackupResponse>('POST', '/backups/outgoing', dto),
+    createIncoming: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('POST', '/backups/incoming'),
+    createOutgoing: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('POST', '/backups/outgoing'),
     update: (id: string, dto: Api.UpdateBackupRequest) =>
       this.send<Api.BackupResponse>('PATCH', `/backups/${encodeURIComponent(id)}`, dto),
     trigger: (id: string) => this.send<Api.BackupResponse>('POST', `/backups/${encodeURIComponent(id)}/trigger`),
@@ -497,7 +488,7 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly album = {
-    create: (dto: Api.CreateAlbumRequest) => this.send<Api.AlbumResponse>('POST', ALBUM_PATH, dto),
+    create: this.mutation<Api.CreateAlbumRequest, Api.AlbumResponse>('POST', ALBUM_PATH),
     findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumSummary[]>(buildQuery(ALBUM_PATH, dto)),
     syncMembership: (id: string, dto: Api.SyncAlbumMembershipRequest, signal?: AbortSignal) =>
       this.send<Api.SyncAlbumMembershipResponse>(
@@ -520,8 +511,10 @@ export class CoreApiClient extends ApiClient {
   public readonly photo = {
     thumbnailUrl: (id: string) => this.buildApiUrl(`${mediaPath(id)}/thumbnail`),
     info: (id: string, signal?: AbortSignal) => this.get<Api.MediaInfoResponse>(`${mediaPath(id)}/info`, signal),
-    changeCaptureDate: (dto: Api.ChangeCaptureDateRequest) =>
-      this.send<{ count: number }>('PATCH', `${PHOTO_PATH}/capture-date`, dto),
+    changeCaptureDate: this.mutation<Api.ChangeCaptureDateRequest, { count: number }>(
+      'PATCH',
+      `${PHOTO_PATH}/capture-date`
+    ),
     fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
       this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
     previewUrl: (id: string, revision?: number, viewerToken?: string) =>
@@ -544,7 +537,6 @@ export class CoreApiClient extends ApiClient {
         fileName,
         options
       ),
-    trashMany: (dto: Api.PhotoSelectionRequest) =>
-      this.send<Api.MediaBulkActionResponse>('PATCH', `${PHOTO_PATH}/trash`, dto),
+    trashMany: this.mutation<Api.PhotoSelectionRequest, Api.MediaBulkActionResponse>('PATCH', `${PHOTO_PATH}/trash`),
   };
 }

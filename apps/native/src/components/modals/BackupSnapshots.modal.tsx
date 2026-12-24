@@ -1,3 +1,4 @@
+import { fileResources, galleryResources, invalidateServerQueries } from '@/utils/list-state';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -72,9 +73,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
       toast.error('snapshotRestoreFailed', tApiErr(t, problem, 'backups.snapshots.restoreFailed'));
     } finally {
       // A partial restore can leave verified items in place even if a later item failed.
-      for (const resource of ['files', 'file-search', 'gallery', 'notes', 'trash', 'backups']) {
-        void queries.invalidateQueries({ queryKey: [resource, server.id] });
-      }
+      invalidateServerQueries(queries, server.id, [...fileResources, ...galleryResources, 'notes', 'trash', 'backups']);
       setRestoring(false);
     }
   };

@@ -1,5 +1,5 @@
 import type { AlbumSearchPathItem } from '../dto/album.dto';
-import { compareText, type DatedItem } from './common';
+import { compareDates, compareText, type DatedItem } from './common';
 import { fileBasename, getFileExtension, HEIF_IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS } from './mime';
 
 export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
@@ -48,6 +48,10 @@ export function buildAlbumPath(
   return path.reverse();
 }
 
+// The per-photo check in Core also verifies the resulting date is within years 1–9999.
+export const isCaptureOffset = (minutes: number) =>
+  Number.isInteger(minutes) && minutes !== 0 && Math.abs(minutes) <= 10_000 * 366 * 24 * 60;
+
 export const GALLERY_PAGE_SIZE = 60;
 
 export const MAX_DERIVATIVE_SIZE = 8192;
@@ -66,7 +70,7 @@ export const compareGalleryTie = (a: GalleryIdentity, b: GalleryIdentity) =>
   compareText(a.serverId ?? '', b.serverId ?? '');
 
 export const compareGalleryItems = (a: GalleryPosition, b: GalleryPosition) =>
-  +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || compareGalleryTie(a, b);
+  compareDates(a, b) || compareGalleryTie(a, b);
 
 export const galleryViewModes = [
   'photos-only',

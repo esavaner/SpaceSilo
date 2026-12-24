@@ -133,11 +133,6 @@ export function parsePersistedSyncProfile(value: unknown): DeviceMediaSyncProfil
 
 export const serializeSyncProfile = (value: DeviceMediaSyncProfile) => JSON.stringify(profile.parse(value));
 
-export const getDeviceMediaSyncScopes = (mappings: SyncMapping[]): DeviceMediaSyncScope[] => [
-  { id: DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID, mapping: null },
-  ...mappings.map((mapping) => ({ id: mapping.id, mapping })),
-];
-
 export const canEnableDeviceMediaSync = (profile: DeviceMediaSyncProfile) =>
   Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
 

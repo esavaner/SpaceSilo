@@ -1,6 +1,6 @@
 import type { ViewerFileKind } from '@repo/shared/common';
 
-export const DEFAULT_SLIDESHOW_DURATION_SECONDS = 5;
+const DEFAULT_SLIDESHOW_DURATION_SECONDS = 5;
 export const SLIDESHOW_DURATION_OPTIONS = [3, 5, 10, 15, 30, 60] as const;
 
 export const resolveSlideshowDurationSeconds = (value?: number | string | null) => {

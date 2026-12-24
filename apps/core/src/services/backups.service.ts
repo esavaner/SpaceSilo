@@ -203,7 +203,6 @@ export class BackupsService {
             data: {
               runCount: { increment: 1 },
               lastRunAt: finished,
-              lastFinishedAt: finished,
               lastSuccessAt: finished,
               lastStats: backupStats(result),
             },

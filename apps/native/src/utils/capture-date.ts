@@ -1,3 +1,5 @@
+import { isCaptureOffset } from '@repo/shared/common';
+
 const pad = (value: number) => String(value).padStart(2, '0');
 
 export const formatCaptureDate = (value: Date | string) => {
@@ -18,5 +20,5 @@ export const parseCaptureDate = (input: string) => {
 export const captureOffsetMinutes = (days: string, hours: string, minutes: string, earlier: boolean) => {
   if (![days, hours, minutes].every((part) => /^\d*$/.test(part))) return null;
   const total = (Number(days) * 24 + Number(hours)) * 60 + Number(minutes);
-  return total && Number.isSafeInteger(total) ? (earlier ? -total : total) : null;
+  return isCaptureOffset(total) ? (earlier ? -total : total) : null;
 };

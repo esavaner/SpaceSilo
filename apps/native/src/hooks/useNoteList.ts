@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import { mergePages } from '../utils/merge-pages';
 import type { GroupListItem } from './useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
-import { compareNewest, type NoteResponse } from '@repo/shared/common';
+import { compareNewest, NOTE_PAGE_SIZE, type NoteResponse } from '@repo/shared/common';
 import { sortedGroupIds } from '../utils/list-state';
-import { useDebouncedQuery, useServerQueries } from './useServerQueries';
+import { useDebouncedQuery, useServerPaging, useServerQueries } from './useServerQueries';
 
 export type NoteListItem = NoteResponse & {
   serverId: string;
@@ -14,8 +13,6 @@ const compareNotes = (left: NoteListItem, right: NoteListItem) =>
   Number(right.pinned) - Number(left.pinned) ||
   +new Date(right.updatedAt) - +new Date(left.updatedAt) ||
   compareNewest(left, right);
-
-const pageSize = 40;
 
 export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: string) => {
   const { filteredServers } = useServerContext();
@@ -27,27 +24,26 @@ export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: st
     query,
     servers.map((server) => [server.id, server.client.account?.id, groupIds.get(server.id)!]),
   ]);
-  const [paging, setPaging] = useState<{ scope: string; counts: Record<string, number> }>({ scope, counts: {} });
-  const counts = paging.scope === scope ? paging.counts : {};
+  const { pageCount, loadPage } = useServerPaging(scope);
   const { sources, isFetching, errors } = useServerQueries({
     resource: 'notes',
     enabled,
     servers,
     params: (server) => [server.client.account?.id, groupIds.get(server.id)!, query, server.label],
-    pageCount: (server) => counts[server.id] ?? 1,
+    pageCount,
     queryFn: (server, page) =>
       server.client.notes.findAll({
         groupIds: groupIds.get(server.id)!,
         query: server.label.toLowerCase().includes(query.toLowerCase()) ? undefined : query,
-        skip: page * pageSize,
-        take: pageSize + 1,
+        skip: page * NOTE_PAGE_SIZE,
+        take: NOTE_PAGE_SIZE + 1,
       }),
   });
-  const { items, next } = mergePages(sources, pageSize, compareNotes, (note) => note.serverId + ':' + note.id);
+  const { items, next } = mergePages(sources, NOTE_PAGE_SIZE, compareNotes, (note) => note.serverId + ':' + note.id);
   return {
     notes: items,
     isNotesFetching: isFetching || pending,
     noteErrors: errors,
-    loadMore: next ? () => setPaging({ scope, counts: { ...counts, [next.serverId]: next.page + 1 } }) : undefined,
+    loadMore: next ? () => loadPage(next) : undefined,
   };
 };

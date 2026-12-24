@@ -1,3 +1,4 @@
+import { fileResources, invalidateServerQueries } from '@/utils/list-state';
 import { childFileUri, type TransferAction } from '@repo/shared/common';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -66,8 +67,7 @@ export function useFileTransfer() {
       const { succeeded, skipped, failed, firstError } = result;
       if (succeeded) {
         onSuccess?.();
-        for (const resource of ['files', 'file-search', 'server-file-storage'])
-          void queryClient.invalidateQueries({ queryKey: [resource, target.serverId] });
+        invalidateServerQueries(queryClient, target.serverId, fileResources);
       }
       const message = summary(t, request, result);
       if (failed) {

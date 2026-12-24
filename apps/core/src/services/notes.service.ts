@@ -1,3 +1,4 @@
+import { NOTE_PAGE_SIZE } from '@repo/shared/common';
 import { Injectable } from '@nestjs/common';
 import {
   type CreateNoteRequest,
@@ -74,7 +75,7 @@ export class NotesService {
         ...(search && { OR: [{ title: filter }, { content: filter }, { group: { name: filter } }] }),
       },
       skip: dto.skip,
-      take: dto.take ?? 40,
+      take: dto.take ?? NOTE_PAGE_SIZE,
       orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: NOTE_RESPONSE_SELECT,
     });

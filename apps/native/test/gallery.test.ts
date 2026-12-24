@@ -81,7 +81,7 @@ describe('Gallery date corrections', () => {
   it('shifts earlier and later by whole minutes and rejects empty or ambiguous changes', () => {
     expect(captureOffsetMinutes('1', '2', '15', true)).toBe(-1575);
     expect(captureOffsetMinutes('', '2', '', false)).toBe(120);
-    for (const invalid of ['', '0', '-1', '1.5', '12abc']) {
+    for (const invalid of ['', '0', '-1', '1.5', '12abc', '9999999999']) {
       expect(captureOffsetMinutes('', '', invalid, false)).toBeNull();
     }
   });

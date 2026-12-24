@@ -1,29 +1,25 @@
-import { API_PREFIX_PATH, type AuthResponse, type SetupRequest } from '@repo/shared/common';
+import {
+  API_PREFIX_PATH,
+  HOME_META_NAME,
+  type InstanceSetupState,
+  type AuthResponse,
+  type SetupRequest,
+} from '@repo/shared/common';
 import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 
 export const SETUP_COMPLETE_KEY = 'spacesilo-setup-complete';
-type BundledHome = {
-  state: 'unconfigured' | 'configured';
-  baseUrl: string;
-};
+type BundledHome = { state: InstanceSetupState; baseUrl: string };
 
-export function readHomeSetupState(
-  root: ParentNode | undefined = typeof document === 'undefined' ? undefined : document
-) {
-  const state = root?.querySelector<HTMLMetaElement>('meta[name="spacesilo-home"]')?.content;
-  return state === 'unconfigured' || state === 'configured' ? state : undefined;
-}
-
-function readBundledHome(): BundledHome | undefined {
-  const state = readHomeSetupState();
-  if (!state || typeof window === 'undefined') return undefined;
-  return { state, baseUrl: window.location.origin };
+function readBundledHome(): BundledHome | null {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null;
+  const state = document.querySelector<HTMLMetaElement>(`meta[name="${HOME_META_NAME}"]`)?.content;
+  return state === 'unconfigured' || state === 'configured' ? { state, baseUrl: window.location.origin } : null;
 }
 
 export function useBundledHome() {
   const [home, setHome] = useState<BundledHome | null>();
-  useEffect(() => setHome(readBundledHome() ?? null), []);
+  useEffect(() => setHome(readBundledHome()), []);
   return home;
 }
 

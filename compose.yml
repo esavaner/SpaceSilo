@@ -1,3 +1,7 @@
+x-data-mount: &data-mount
+  type: bind
+  bind: { create_host_path: false }
+
 services:
   app:
     build:
@@ -21,21 +25,15 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
     volumes:
-      - type: bind
+      - <<: *data-mount
         source: ${FILES_PATH:?FILES_PATH is required}
         target: /data/files
-        bind:
-          create_host_path: false
-      - type: bind
+      - <<: *data-mount
         source: ${STORAGE_PATH:?STORAGE_PATH is required}
         target: /data/storage
-        bind:
-          create_host_path: false
-      - type: bind
+      - <<: *data-mount
         source: ${APPDATA_PATH:?APPDATA_PATH is required}
         target: /data/appdata
-        bind:
-          create_host_path: false
     ports:
       - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8310}:3100'
     networks:

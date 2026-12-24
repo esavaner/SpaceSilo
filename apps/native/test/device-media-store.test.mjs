@@ -9,7 +9,7 @@ import { photo } from './device-media';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 import { act, createElement } from 'react';
-import { advance, createTestRoot } from './react-root.mjs';
+import { advance, createHookRenderer, createTestRoot } from './react-root.mjs';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
@@ -453,7 +453,7 @@ async function mountDeviceGallery(page, cameraRollTimeline = library.cameraRollT
     client: { account: { id: target.accountId }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
   };
   return {
-    root,
+    renderHook: (useHook) => createHookRenderer((child) => act(async () => root.render(child)), useHook),
     useDeviceMediaGallery,
     useGalleryPairReservations,
     server,
@@ -473,14 +473,13 @@ it('keeps the deep Camera Roll extent during re-enumeration and clears it when a
     companions: { access: 'all', groups: new Map() },
     nextCursor: cameraRollIds ? null : 'more',
   }));
-  const { root, useDeviceMediaGallery, changed } = await mountDeviceGallery(page, timeline);
+  const { renderHook, useDeviceMediaGallery, changed } = await mountDeviceGallery(page, timeline);
   const wanted = [last.platformAssetId];
   let state;
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, wanted });
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   expect(state.items).toEqual([first, last]);
   await act(async () => changed([]));
   expect(state.timeline).toEqual(positions);
@@ -504,19 +503,18 @@ it('keeps the viewed Camera Roll photo mounted on return from sharing until the 
   };
   const deep = { permission: head.permission, items: [viewed], nextCursor: null };
   const page = vi.fn(async ({ cameraRollIds }) => (cameraRollIds ? deep : head));
-  const { root, useDeviceMediaGallery } = await mountDeviceGallery(page, async () => positions);
+  const { renderHook, useDeviceMediaGallery } = await mountDeviceGallery(page, async () => positions);
   const { AppState } = await import('react-native');
   const listener = vi.spyOn(AppState, 'addEventListener');
   onTestFinished(() => listener.mockRestore());
   const wanted = [viewed.platformAssetId];
   const visible = [];
-  function Read({ viewerId }) {
+  const render = renderHook(({ viewerId }) => {
     const state = useDeviceMediaGallery({ enabled: true, wanted, viewerId });
     if (viewerId) visible.push(state.items.some(({ id }) => id === viewerId));
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
-  await act(async () => root.render(createElement(Read, { viewerId: viewed.id })));
+  });
+  await render();
+  await render({ viewerId: viewed.id });
   const change = listener.mock.calls.find(([event]) => event === 'change')[1];
   await act(async () => change('background'));
   page.mockResolvedValueOnce(head).mockReturnValueOnce(refresh.promise);
@@ -543,15 +541,14 @@ it('keeps already paged phone items open while reconnect restores a pair with a 
     items: [cursor ? light : first],
     nextCursor: cursor ? null : 'more',
   }));
-  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
+  const { renderHook, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
   let state;
-  function Read({ connected }) {
+  const render = renderHook(({ connected }) => {
     state = useDeviceMediaGallery({ enabled: true, server: connected ? server : undefined });
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   await act(async () => state.loadMore());
-  await act(async () => root.render(createElement(Read, { connected: true })));
+  await render({ connected: true });
   expect(contentSize).toHaveBeenCalledOnce();
   expect(state.items).toEqual([first, light]);
   expect(state.mediaIds[second.id]).toBeUndefined();
@@ -567,13 +564,12 @@ it('drops the old Gallery match and digest when only the separately listed compa
   await hashDeviceMediaItem(item);
   await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'old' }]);
   const page = async () => ({ permission: { granted: true }, items: [{ ...item }], nextCursor: null });
-  const { root, useDeviceMediaGallery, server, check, changed } = await mountDeviceGallery(page);
+  const { renderHook, useDeviceMediaGallery, server, check, changed } = await mountDeviceGallery(page);
   let state;
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   expect(state.mediaIds[item.id]).toBe('old');
   await act(async () => state.onVisibleDeviceIds([item.id]));
   const edited = Uint8Array.of(3, 2, 1);
@@ -732,17 +728,15 @@ it('drops late Gallery reservations after a permission change, invalidation or a
     changeVersion: first.changeVersion,
   };
   await cacheVerifiedDeviceMediaItems([{ ...target, item: later, mediaId: 'copy' }]);
-  const { root, useGalleryPairReservations, server } = await mountDeviceGallery();
+  const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
   const photos = [{ id: 'copy', type: 'photo', serverId: target.serverId }];
   const device = { items: [first], hasMore: true, permission: { granted: true }, statuses: {}, mediaIds: {} };
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockReturnValueOnce(delayed.promise).mockResolvedValue([member]);
   let state;
-  function Read() {
+  const render = renderHook(() => {
     state = useGalleryPairReservations(device, server, photos);
-    return null;
-  }
-  const render = () => act(async () => root.render(createElement(Read)));
+  });
   await render();
   expect(state.pending).toBe(true);
   server.client.account = { id: 'other' };
@@ -788,7 +782,7 @@ it('drops late Gallery reservations after a permission change, invalidation or a
 it('releases unrelated rows before membership finishes and keeps a candidate until its check settles', async () => {
   const [first, later] = galleryFixture(2);
   await cacheVerifiedDeviceMediaItems([{ ...target, item: later, mediaId: 'known' }]);
-  const { root, useGalleryPairReservations, server } = await mountDeviceGallery();
+  const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockReturnValueOnce(delayed.promise);
   const device = { items: [first], hasMore: true, permission: { granted: true }, statuses: {}, mediaIds: {} };
@@ -801,11 +795,9 @@ it('releases unrelated rows before membership finishes and keeps a candidate unt
     { ...remote('second', first.filename), serverId: 'different' },
   ];
   let state;
-  function Read() {
+  const render = renderHook(() => {
     state = useGalleryPairReservations(device, server, photos, 'home');
-    return null;
-  }
-  const render = () => act(async () => root.render(createElement(Read)));
+  });
   await render();
   expect([...state.reserved]).toEqual(['known', 'plausible']);
   await advance(230);
@@ -877,7 +869,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
     nextCursor: cameraRollIds ? null : 'more',
   }));
   const delayed = Promise.withResolvers();
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
     page,
     async () => local
   );
@@ -887,7 +879,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
   });
   const frames = [];
   let demand, reservations, timeline;
-  function Read() {
+  const render = renderHook(() => {
     const state = useDeviceMediaGallery({ enabled: true, server, wanted: demand?.device, checks: demand?.checks });
     reservations = useGalleryPairReservations(state, server, [], 'personal', index);
     const matches = new Map(Object.entries(state.mediaIds).filter(([, id]) => id));
@@ -897,16 +889,14 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
     timeline = galleryTimeline(index, state.timeline ?? [], server.id, matches, undefined, reservations.reserved);
     if (state.timeline)
       frames.push(timeline.entries.map((entry) => entry.serverId + ':' + entry.type + ':' + entry.id));
-    return null;
-  }
-  const render = (key) => act(async () => root.render(createElement(Read, { key })));
-  await render('cold');
+  });
+  await render({ key: 'cold' });
   const checks = galleryChecks(reservations.checks, timeline, 0, 15);
   expect([...checks.keys()]).toEqual([displaced.id]);
   demand = galleryDemand(timeline, 0, checks);
   expect(demand.device).toContain(displaced.platformAssetId);
   expect(demand.device).not.toContain('141');
-  await render('cold');
+  await render({ key: 'cold' });
   await advance(5000);
   expect(check).toHaveBeenCalledOnce();
   expect(timeline.index.has('server:media')).toBe(false);
@@ -919,7 +909,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
   expect(timeline.index.has('server:same-size')).toBe(true);
   const settled = frames.at(-1);
   expect(settled).toHaveLength(149);
-  await render('warm');
+  await render({ key: 'warm' });
   await advance(500);
   expect(check).toHaveBeenCalledOnce();
   expect(frames.at(-1)).toEqual(settled);
@@ -935,7 +925,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
 it('releases an indexed server photo when its only candidate disappears before the direct read', async () => {
   const [first, gone] = galleryFixture(2);
   const index = [{ id: 'media', type: 'photo', serverId: target.serverId, time: 10, mainSize: 4 }];
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
     async ({ cameraRollIds }) => ({
       permission: { granted: true, accessPrivileges: 'all' },
       items: cameraRollIds ? [] : [first],
@@ -948,21 +938,20 @@ it('releases an indexed server photo when its only candidate disappears before t
     ]
   );
   let reservations;
-  function Read({ wanted }) {
+  const render = renderHook(({ wanted }) => {
     const state = useDeviceMediaGallery({ enabled: true, server, wanted });
     reservations = useGalleryPairReservations(state, server, [], 'personal', index);
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   expect(reservations.reserved.has('media')).toBe(true);
-  await act(async () => root.render(createElement(Read, { wanted: [gone.platformAssetId] })));
+  await render({ wanted: [gone.platformAssetId] });
   expect(reservations.reserved.size).toBe(0);
   expect(check).not.toHaveBeenCalled();
 });
 
 it('releases failed candidates under limited access without immediately repeating the check', async () => {
   const [item] = galleryFixture(1);
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
     async () => ({
       permission: { status: 'limited', granted: true },
       items: [item],
@@ -972,20 +961,18 @@ it('releases failed candidates under limited access without immediately repeatin
   check.mockRejectedValue(new Error('offline'));
   const photos = [{ id: 'media', type: 'photo', serverId: target.serverId, mainSize: item.size }];
   let state, reservations;
-  function Read({ checks }) {
+  const render = renderHook(({ checks }) => {
     state = useDeviceMediaGallery({ enabled: true, server, checks });
     reservations = useGalleryPairReservations(state, server, photos);
-    return null;
-  }
-  const render = (checks) => act(async () => root.render(createElement(Read, { checks })));
-  await render([]);
+  });
+  await render({ checks: [] });
   expect(reservations.reserved.has('media')).toBe(true);
   await act(async () => state.onVisibleDeviceIds([item.id]));
-  await render([...galleryChecks(reservations.checks).keys()]);
+  await render({ checks: [...galleryChecks(reservations.checks).keys()] });
   await advance(100);
   expect(reservations.reserved.size).toBe(0);
   expect(state.mediaIds[item.id]).toBeUndefined();
-  await render([...galleryChecks(reservations.checks).keys()]);
+  await render({ checks: [...galleryChecks(reservations.checks).keys()] });
   await advance(1000);
   expect(check).toHaveBeenCalledOnce();
   expect(cameraRollMembers).not.toHaveBeenCalled();
@@ -998,7 +985,7 @@ it('lets the next Camera Roll page paint while an earlier pair is restoring', as
   const delayed = Promise.withResolvers();
   contentSize.mockReturnValueOnce(delayed.promise);
   const light = { ...full, components: [{ ...full.components[0], size: null }] };
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
     async ({ cursor }) => ({
       items: [cursor ? second : light],
       nextCursor: cursor ? null : 'more',
@@ -1008,16 +995,15 @@ it('lets the next Camera Roll page paint while an earlier pair is restoring', as
   const photos = ['match', 'remote'].map((id) => ({ id, type: 'photo', serverId: target.serverId }));
   const frames = [];
   let state;
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
     const { reserved } = useGalleryPairReservations(state, server, photos);
     frames.push([
       ...state.items.map((item) => item.id),
       ...photos.filter(({ id }) => !reserved.has(id)).map(({ id }) => id),
     ]);
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   expect(frames.at(-1)).toEqual([first.id, 'remote']);
   expect(state.loading).toBe(false);
   await act(async () => state.loadMore());
@@ -1047,10 +1033,11 @@ it('keeps the same verified prefix across independently delayed server and Camer
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockImplementation(async (ids) => ids.map(member)).mockReturnValueOnce(delayed.promise);
   const page = vi.fn(async (options) => libraryPage(originals, options));
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(page);
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } =
+    await mountDeviceGallery(page);
   const frames = [];
   let state;
-  function Read({ count }) {
+  const show = renderHook(({ count }) => {
     state = useDeviceMediaGallery({ enabled: true, server });
     const photos = cloud.slice(0, count);
     const { reserved } = useGalleryPairReservations(state, server, photos);
@@ -1079,15 +1066,13 @@ it('keeps the same verified prefix across independently delayed server and Camer
         photos
       ).map((tile) => [tile.deviceId ?? tile.id, +tile.createdAt])
     );
-    return null;
-  }
-  const show = (count) => act(async () => root.render(createElement(Read, { count })));
-  await show(60);
+  });
+  await show({ count: 60 });
   expect(cameraRollMembers.mock.calls[0][0]).toHaveLength(20);
   await act(async () => delayed.resolve(cameraRollMembers.mock.calls[0][0].map(member)));
-  await show(120);
+  await show({ count: 120 });
   await act(async () => state.loadMore());
-  await show(127);
+  await show({ count: 127 });
   await act(async () => state.loadMore());
   await act(async () => state.loadMore());
   const expected = originals.map(({ id }, i) => [id, 200 - i]);
@@ -1120,22 +1105,21 @@ it('keeps limited rows usable, retries the failed cursor and isolates overlappin
     .mockResolvedValueOnce({ permission, items: [second, third], nextCursor: 'repeat' })
     .mockResolvedValueOnce({ permission, items: [], nextCursor: 'repeat' })
     .mockResolvedValueOnce({ permission: { granted: false }, items: [], nextCursor: null, error: 'permission-denied' });
-  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
+  const { renderHook, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
   let state;
   const beginLoad = () =>
     act(async () => {
       void state.loadMore();
     });
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   await beginLoad();
   expect(state.loadingMore).toBe(true);
   expect(state.items).toEqual([first]);
   server.client.account = { id: 'other' };
-  await act(async () => root.render(createElement(Read)));
+  await render();
   await beginLoad();
   expect(page).toHaveBeenCalledTimes(4);
   await act(async () => old.resolve({ permission, items: [third], nextCursor: null }));
@@ -1177,12 +1161,13 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
     items: [light(cursor ? second : first)],
     nextCursor: cursor ? null : 'more',
   }));
-  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(page);
+  const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } =
+    await mountDeviceGallery(page);
   const remote = (id) => ({ id, serverId: 'server', type: 'photo', mainSize: 3, createdAt: new Date(500) });
   const photos = [remote('media')];
   let state;
   const frames = [];
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
     const { reserved } = useGalleryPairReservations(state, server, photos);
     const mixed = mergeGalleryFeedSources([
@@ -1211,14 +1196,12 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
         reserved
       ).map((tile) => tile.deviceId ?? tile.id)
     );
-    return null;
-  }
-  const render = (key) => act(async () => root.render(createElement(Read, { key })));
+  });
   const visible = async (...ids) => {
     await act(async () => state.onVisibleDeviceIds(ids));
     await advance(100);
   };
-  await render('cold');
+  await render({ key: 'cold' });
   expect(frames.at(-1)).toEqual([first.id]);
   expect(frames.flat()).not.toContain('media');
   expect(check).not.toHaveBeenCalled();
@@ -1227,7 +1210,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   expect(check).toHaveBeenCalledOnce();
   expect(nativeHash).toHaveBeenCalledOnce();
   frames.length = 0;
-  await render('warm');
+  await render({ key: 'warm' });
   await visible(first.id);
   await visible();
   await visible(first.id);
@@ -1238,7 +1221,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   await act(async () => state.loadMore());
   expect(frames.at(-1)).toEqual([first.id, second.id]);
   photos.push(remote('later'));
-  await render('warm');
+  await render({ key: 'warm' });
   await visible(second.id);
   await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
   await act(async () => refresh.publishDeviceMediaStatuses(target, [second.platformAssetId]));
@@ -1254,17 +1237,17 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   expect(state.mediaIds[second.id]).toBe('later');
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[second.id])).toBe('on-server');
   server.client.account = { id: 'other' };
-  await render('warm');
+  await render({ key: 'warm' });
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[second.id])).toBeUndefined();
   expect(state.mediaIds[second.id]).toBeUndefined();
   expect(state.mediaIds[first.id]).toBeUndefined();
 
   // Expiry can happen offscreen, before a visible job has a chance to publish.
   await cacheVerifiedDeviceMediaItems([{ ...target, accountId: 'other', item: first, mediaId: 'media' }]);
-  await render('other');
+  await render({ key: 'other' });
   expect(state.statuses[first.id]).toBe('on-server');
   await advance(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
-  await render('other');
+  await render({ key: 'other' });
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[first.id]).toBeUndefined();
 });
@@ -1272,19 +1255,18 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
 it('keeps a verified pair visible through manual refresh and releases it on a changed answer', async () => {
   const [item] = galleryFixture(1);
   await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'media' }]);
-  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(async () => ({
+  const { renderHook, useDeviceMediaGallery, server, check } = await mountDeviceGallery(async () => ({
     permission: { granted: true },
     items: [item],
     nextCursor: null,
   }));
   let state;
   const frames = [];
-  function Read() {
+  const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
     if (state.items.length) frames.push(state.mediaIds[item.id]);
-    return null;
-  }
-  await act(async () => root.render(createElement(Read)));
+  });
+  await render();
   await act(async () => state.onVisibleDeviceIds([item.id]));
   await advance(100);
   expect(check).not.toHaveBeenCalled();

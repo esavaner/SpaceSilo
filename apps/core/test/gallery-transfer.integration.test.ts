@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
@@ -15,7 +15,6 @@ import {
   type TransferFixture,
 } from './core-fixture';
 
-const startCore = coreFixture();
 let fixture: CoreFixture;
 let team: TransferFixture;
 let post: TransferFixture['post'];
@@ -204,7 +203,7 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   });
   const stats = await expectJson(200, httpRequest(team.url + '/gallery/stats', { token: team.token }));
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
-  expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).storageSize).toBeGreaterThan(
+  expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).files.bytes).toBeGreaterThan(
     transferChunkSize
   );
   await expectStatus(

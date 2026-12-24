@@ -1,3 +1,4 @@
+import { fileResources, galleryResources } from '@/utils/list-state';
 import type { GalleryAlbumItem, GalleryPhotoItem } from '@/components/gallery/GalleryBrowserGrid';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
 import type { TrashActionRequest, TrashItem, TrashPageResponse } from '@repo/shared/common';
@@ -45,19 +46,14 @@ export function trashRefreshKeys(tasks: ReturnType<typeof trashRequests>) {
   const galleryServers = new Set<string>();
   for (const { kind, serverId } of tasks) {
     if (kind === 'file') {
-      keys.push(
-        ['trash', serverId, 'files'],
-        ['files', serverId],
-        ['file-search', serverId],
-        ['server-file-storage', serverId]
-      );
+      keys.push(['trash', serverId, 'files']);
+      for (const resource of fileResources) keys.push([resource, serverId]);
     } else if (kind === 'note') {
       keys.push(['trash', serverId, 'notes'], ['notes', serverId]);
     } else if (!galleryServers.has(serverId)) {
       galleryServers.add(serverId);
       keys.push(['trash', serverId, 'photos']);
-      for (const resource of ['gallery', 'albums', 'album-search', 'server-gallery-stats'])
-        keys.push([resource, serverId]);
+      for (const resource of galleryResources) keys.push([resource, serverId]);
     }
   }
   return keys;

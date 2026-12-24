@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, vi } from 'vitest';
 
-export type CoreFixture = Awaited<ReturnType<ReturnType<typeof coreFixture>>>;
+export type CoreFixture = Awaited<ReturnType<typeof startCore>>;
 
 const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
 
@@ -183,50 +183,48 @@ export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'g
 
 export type TransferFixture = Awaited<ReturnType<typeof setupTransfer>>;
 
-export function coreFixture() {
-  const cleanup = new AsyncDisposableStack();
-  afterAll(() => cleanup.disposeAsync(), 60_000);
+const cleanup = new AsyncDisposableStack();
+afterAll(() => cleanup.disposeAsync(), 60_000);
 
-  return async function startCore(prepare?: (dir: string) => Promise<void>) {
-    const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'spacesilo-test-')));
-    cleanup.defer(() => {
-      vi.unstubAllEnvs();
-    });
-    vi.stubEnv('TRUSTED_PROXY_IP', '');
-    await prepare?.(tempDir);
-    // The test cleanup container has Docker socket access.
-    vi.stubEnv(
-      'RYUK_CONTAINER_IMAGE',
-      'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0'
-    );
-    const container = await new PostgreSqlContainer(
-      'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
-    )
-      .withDatabase('spacesilo_test')
-      .withUsername('test')
-      .withPassword('test')
-      .start();
-    cleanup.defer(async () => {
-      await container.stop();
-    });
-    vi.stubEnv('DATABASE_URL', container.getConnectionUri());
-    vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
-    vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
-    vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-    vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
+export async function startCore(prepare?: (dir: string) => Promise<void>) {
+  const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'spacesilo-test-')));
+  cleanup.defer(() => {
+    vi.unstubAllEnvs();
+  });
+  vi.stubEnv('TRUSTED_PROXY_IP', '');
+  await prepare?.(tempDir);
+  // The test cleanup container has Docker socket access.
+  vi.stubEnv(
+    'RYUK_CONTAINER_IMAGE',
+    'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0'
+  );
+  const container = await new PostgreSqlContainer(
+    'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
+  )
+    .withDatabase('spacesilo_test')
+    .withUsername('test')
+    .withPassword('test')
+    .start();
+  cleanup.defer(async () => {
+    await container.stop();
+  });
+  vi.stubEnv('DATABASE_URL', container.getConnectionUri());
+  vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
+  vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
+  vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
+  vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
 
-    prismaCli('migrate', 'deploy');
+  prismaCli('migrate', 'deploy');
 
-    const { AppModule } = await importBuilt('app.module');
-    const { PrismaService } = await importBuilt('common/prisma.service');
-    const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-    const prisma = app.get(PrismaService);
-    cleanup.defer(() => prisma.$disconnect());
-    cleanup.defer(() => app.close());
-    const { configureApp } = await importBuilt('common/configure-app');
-    configureApp(app);
-    await app.listen(0, '127.0.0.1');
-    const baseUrl = await app.getUrl();
-    return { app, prisma, tempDir, baseUrl, apiUrl: baseUrl + '/api' };
-  };
+  const { AppModule } = await importBuilt('app.module');
+  const { PrismaService } = await importBuilt('common/prisma.service');
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  const prisma = app.get(PrismaService);
+  cleanup.defer(() => prisma.$disconnect());
+  cleanup.defer(() => app.close());
+  const { configureApp } = await importBuilt('common/configure-app');
+  configureApp(app);
+  await app.listen(0, '127.0.0.1');
+  const baseUrl = await app.getUrl();
+  return { app, prisma, tempDir, baseUrl, apiUrl: baseUrl + '/api' };
 }

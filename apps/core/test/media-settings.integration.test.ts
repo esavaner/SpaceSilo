@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
@@ -15,7 +15,6 @@ import {
   uploadForm,
 } from './core-fixture';
 
-const startCore = coreFixture();
 let fixture: CoreFixture;
 let url: string;
 let token: string;
@@ -90,10 +89,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   const stats = () => expectJson(200, httpRequest(url + '/gallery/stats', { token }));
   const derivatives = { thumbnails: { count: 1, bytes: old.length }, previews: { count: 1, bytes: original.length } };
   expect(await stats()).toMatchObject({
-    totalFiles: 1,
-    storageSize: original.length,
-    indexedImages: 1,
-    trash: { count: 0, bytes: 0 },
+    groups: [{ groupId: photo.groupId, files: { count: 1, bytes: original.length }, trash: { count: 0, bytes: 0 } }],
     derivatives,
   });
   const photoAction = (action: string) =>
@@ -107,10 +103,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     );
   await photoAction('trash');
   expect(await stats()).toMatchObject({
-    totalFiles: 0,
-    storageSize: 0,
-    indexedImages: 0,
-    trash: { count: 1, bytes: original.length },
+    groups: [{ groupId: photo.groupId, files: { count: 0, bytes: 0 }, trash: { count: 1, bytes: original.length } }],
     derivatives,
   });
   await photoAction('restore');

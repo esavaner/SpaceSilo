@@ -134,9 +134,8 @@ model Backup {
   monthly                  Int             @default(12)
   runCount                 Int             @default(0)
   running                  Boolean         @default(false)
+  // Start of the outgoing run (also its claim), or last completed incoming snapshot.
   lastRunAt                DateTime?
-  lastStartedAt            DateTime?
-  lastFinishedAt           DateTime?
   lastSuccessAt            DateTime?
   lastError                String?
   nextRunAt                DateTime?

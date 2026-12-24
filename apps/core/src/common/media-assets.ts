@@ -7,6 +7,7 @@ import * as path from 'path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import {
+  getFileExtension,
   getFileMimeType,
   isRecord,
   getMediaFileStem,
@@ -84,19 +85,23 @@ export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = '
 // Never share or cache a replacement under the old original's identity. Removing a temporary
 // hard link can change ctime, so check the bytes when the indexed version no longer matches.
 export async function verifiedMediaVersion(
-  pinnedPath: string,
-  file: { size: bigint; hash: string; fileVersion: string | null }
+  path: string,
+  file: { size: bigint; hash: string; fileVersion: string | null },
+  mode: 'pinned' | 'stored' | 'rehash' = 'pinned'
 ) {
-  const stats = await fs.promises.stat(pinnedPath, { bigint: true });
-  if (!stats.isFile() || stats.nlink !== 1n || stats.size !== file.size) return;
+  // FileScope pins paths via an open descriptor. Device checks must not follow symlinks.
+  const stat = () =>
+    mode === 'pinned' ? fs.promises.stat(path, { bigint: true }) : fs.promises.lstat(path, { bigint: true });
+  const stats = await stat();
+  if (!stats.isFile() || stats.size !== file.size || (mode === 'pinned' && stats.nlink !== 1n)) return;
   const version = mediaFileVersion(stats);
-  if (version === file.fileVersion) return version;
-  if ((await hashFile(pinnedPath)) !== file.hash) return;
-  if (mediaFileVersion(await fs.promises.stat(pinnedPath, { bigint: true })) === version) return version;
+  if (mode !== 'rehash' && version === file.fileVersion) return version;
+  if ((await hashFile(path)) !== file.hash) return;
+  if (mediaFileVersion(await stat()) === version) return version;
 }
 
 export function requiresImageDerivative(filePath: string) {
-  const extension = path.extname(filePath).toLowerCase();
+  const extension = getFileExtension(filePath);
   return HEIF_IMAGE_EXTENSIONS.has(extension) || RAW_IMAGE_EXTENSIONS.has(extension);
 }
 
@@ -346,7 +351,7 @@ async function withStillImageSource<T>(
   mediaName: string,
   operation: (preparedSource: Buffer | string) => Promise<T>
 ) {
-  const extension = path.extname(mediaName).toLowerCase();
+  const extension = getFileExtension(mediaName);
 
   if (RAW_IMAGE_EXTENSIONS.has(extension)) {
     return await operation(await extractRawPreview(childProcessPath(mediaPath)));
@@ -463,7 +468,7 @@ export async function prepareMediaDerivatives(input: {
 
 export async function readImageDimensions(filePath: string, mediaName = filePath) {
   // Embedded RAW preview dimensions do not describe the original image.
-  if (RAW_IMAGE_EXTENSIONS.has(path.extname(mediaName).toLowerCase())) {
+  if (RAW_IMAGE_EXTENSIONS.has(getFileExtension(mediaName))) {
     return { width: 0, height: 0 };
   }
 

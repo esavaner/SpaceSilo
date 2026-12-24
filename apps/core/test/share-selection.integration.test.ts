@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
@@ -13,7 +13,6 @@ import {
   uploadForm,
 } from './core-fixture';
 
-const startCore = coreFixture();
 const groupId = 'trips';
 const origin = 'http://localhost:8081';
 let team: Awaited<ReturnType<typeof setupTransferGroups>>;

@@ -30,7 +30,8 @@ import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerBadge } from '@/components/ServerBadge';
 import { ServerErrors } from '@/components/ServerErrors';
-import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { hasGroupAccess, requiredTrashAccess, type TrashActionRequest } from '@repo/shared/common';
+import { getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { tApiErr } from '@/i18n/translate';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -100,12 +101,12 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const counts = sections.flatMap((section) => section.counts);
   const refreshing = isGroupsFetching || sections.some((section) => section.isFetching);
   const errors = mergeServerErrors(groupErrors, ...sections.map((section) => section.errors));
-  const canAct = (entry: TrashCount | TrashEntry, purge = false) => {
+  const canAct = (entry: TrashCount | TrashEntry, action: TrashActionRequest['action'] = 'restore') => {
     const group = groupMap.get(getGroupKey(entry));
-    return !Platform.isTV && !!group && (purge && entry.kind !== 'file' ? canAdminGroup(group) : canEditGroup(group));
+    return !Platform.isTV && !!group && hasGroupAccess(group.access, requiredTrashAccess(entry.kind, action));
   };
 
-  const run = async (action: 'restore' | 'purge', targets: TrashEntry[] | TrashCount[]) => {
+  const run = async (action: TrashActionRequest['action'], targets: TrashEntry[] | TrashCount[]) => {
     setPending(true);
     try {
       const tasks = trashRequests(action, targets);
@@ -154,7 +155,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       />
     );
   const restorable = counts.filter((entry) => canAct(entry));
-  const deletable = counts.filter((entry) => canAct(entry, true));
+  const deletable = counts.filter((entry) => canAct(entry, 'purge'));
   const selectedKeys = new Set(selected.map(trashKey));
   const toggle = (item: TrashEntry) => {
     if (!canAct(item) || pending) return;
@@ -261,7 +262,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         icon={Icon.Trash}
                         destructive
                         label={t('gallery.delete')}
-                        disabled={!selected.every((item) => canAct(item, true))}
+                        disabled={!selected.every((item) => canAct(item, 'purge'))}
                         onPress={() => closeAndRun(() => confirmPurge(selected, t('trashActions.confirmSelection')))}
                       />
                     </>
@@ -294,7 +295,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       {sections.map(({ section, items, counts, pagination, total, isLoading }) => {
         if (!total) return null;
         const restoreScope = counts.filter((entry) => canAct(entry));
-        const purgeScope = counts.filter((entry) => canAct(entry, true));
+        const purgeScope = counts.filter((entry) => canAct(entry, 'purge'));
         return (
           <TrashSection key={section}>
             <SectionHeading>

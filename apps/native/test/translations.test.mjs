@@ -1,4 +1,4 @@
-import { apiMessageKeys, fileSortFields, galleryScanPhases, SERVER_DISABLED_MESSAGE } from '@repo/shared/common';
+import { apiMessageKeys, fileSortFields, galleryScanPhases } from '@repo/shared/common';
 import { i18n, t } from './i18n';
 import { expect, it } from 'vitest';
 import { ApiError, ConnectionStatus } from '../src/api/_client';
@@ -7,8 +7,6 @@ import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/tra
 it('translates existing server responses and accepts new keys directly', () => {
   const error = new ApiError(403, JSON.stringify({ statusCode: 403, message: 'api.usersSelfCredentialsFlowRequired' }));
   expect(tApiErr(t, error)).toBe(t('api.user.credentials'));
-  expect(translateDescriptor(t, SERVER_DISABLED_MESSAGE)).toBe('This server is temporarily disabled');
-  expect(translateDescriptor(t, 'api.filesCopySuccess')).toBe('File copied');
   expect(translateDescriptor(t, 'api.user.notFound')).toBe('User not found');
   expect(translateDescriptor(t, 'api.unknown', 'scan.error')).toBe(t('scan.error'));
 });

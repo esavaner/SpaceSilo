@@ -38,8 +38,6 @@ export const isOwnPersonalGroup = (group: GroupListItem | undefined, accountId: 
 export const compareGroups = (left: GroupListItem, right: GroupListItem) =>
   Number(Boolean(right.personal)) - Number(Boolean(left.personal)) || left.name.localeCompare(right.name);
 
-export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) => hasGroupAccess(group.access, 'admin');
-
 type UseGroupListOptions = {
   enabled?: boolean;
   serverId?: string;

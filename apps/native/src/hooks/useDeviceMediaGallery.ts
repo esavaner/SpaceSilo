@@ -25,7 +25,7 @@ import {
 } from '@/lib/device-media-library';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS } from '@/utils/device-media-status-cache';
+import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS, isRecentVerification } from '@/utils/device-media-status-cache';
 import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
 import { cameraRollPositions, galleryCandidates, type ServerPosition } from '@/utils/gallery-timeline';
 
@@ -171,13 +171,7 @@ export function useGalleryPairReservations(
       (groupId !== match.movedGroupId || (photo && photo.contentVersion !== match.movedVersion))
     )
       continue;
-    if (
-      match &&
-      !loaded.has(match.assetId) &&
-      device.hasMore &&
-      match.lastVerifiedAt <= now &&
-      now - match.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
-    ) {
+    if (match && !loaded.has(match.assetId) && device.hasMore && isRecentVerification(match.lastVerifiedAt, now)) {
       reserved.add(id);
       offPage.set(match.assetId, id);
       wakeAt = Math.min(wakeAt, match.lastVerifiedAt + DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
@@ -731,10 +725,7 @@ export const useDeviceMediaGallery = ({
     const now = Date.now();
     const canReachTarget = signedIn && online !== false;
     for (const [id, evidence] of Object.entries(badges.entries)) {
-      if (
-        evidence.verifiedAt !== undefined &&
-        (evidence.verifiedAt > now || now - evidence.verifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS)
-      ) {
+      if (evidence.verifiedAt !== undefined && !isRecentVerification(evidence.verifiedAt, now)) {
         statuses[id] = canReachTarget ? 'unchecked' : 'stale';
         continue;
       }

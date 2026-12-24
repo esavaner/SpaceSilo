@@ -6,14 +6,13 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { mediaFileVersion } from '../src/common/media-assets';
 import {
   type CoreFixture,
-  coreFixture,
+  startCore,
   expectJson,
   expectStatus,
   httpRequest,
   setupTransferGroups,
 } from './core-fixture';
 
-const startCore = coreFixture();
 const groupId = 'shared';
 let db: CoreFixture['prisma'];
 let team: Awaited<ReturnType<typeof setupTransferGroups>>;

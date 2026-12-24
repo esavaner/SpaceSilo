@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { advance } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 import { expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
 
 it('keeps the head usable during indexing and aborts outdated direct reads on reversal and account switch', async () => {
-  const { render: mountView } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const index = Promise.withResolvers();
   const timeline = vi.fn(() => index.promise);
   const photo = (id) => ({ id, createdAt: new Date(2), groupId: 'g', type: 'photo' });
@@ -21,17 +21,16 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
   const servers = [server];
   const getRequest = () => ({ excludedGroupIds: ['excluded'] });
   let feed;
-  function Read({ id }) {
+  const show = renderHook(({ id }) => {
     feed = useGalleryFeed({
       servers,
       getRequest,
       indexed: true,
       wanted: id && new Map([['s', [[{ id, type: 'photo' }]]]]),
     });
-    return null;
-  }
+  });
   const render = async (id) => {
-    await mountView(createElement(Read, { id }));
+    await show({ id });
     await advance(20);
   };
   await render();
@@ -56,7 +55,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
 });
 
 it('polls only pending thumbnails in a deep window and stops after they are ready', async () => {
-  const { render } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const photo = (id) => ({ id, type: 'photo', groupId: 'g', createdAt: new Date(2) });
   const rows = Array.from({ length: 60 }, (_, i) => photo(String(i)));
   const findAll = vi.fn(async ({ itemIds }) => {
@@ -68,16 +67,15 @@ it('polls only pending thumbnails in a deep window and stops after they are read
   const timeline = vi.fn(async () => []);
   const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline } } };
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useGalleryFeed({
       servers: [server],
       getRequest: () => ({ parentAlbumId: 'album' }),
       indexed: true,
       wanted: new Map([['s', [rows]]]),
     });
-    return null;
-  }
-  await render(createElement(Read));
+  });
+  await render();
   await advance(20);
   await advance(20);
   expect(feed.items).toHaveLength(61);
@@ -92,7 +90,7 @@ it('polls only pending thumbnails in a deep window and stops after they are read
 });
 
 it('abandons pending-thumbnail reads after scrolling away from a window', async () => {
-  const { render, client } = createQueryRoot({ fakeTimers: true });
+  const { renderHook, client } = createQueryRoot({ fakeTimers: true });
   const late = Promise.withResolvers();
   const pending = { id: 'old', type: 'photo', groupId: 'group', thumbnailPending: true };
   const findAll = vi
@@ -101,46 +99,43 @@ it('abandons pending-thumbnail reads after scrolling away from a window', async 
     .mockResolvedValueOnce({ items: [pending], hasMore: false })
     .mockReturnValueOnce(late.promise);
   const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline: async () => [] } } };
-  function Read({ show }) {
+  const render = renderHook(({ show }) => {
     useGalleryFeed({
       servers: [server],
       indexed: true,
       getRequest: () => ({}),
       wanted: show ? new Map([['s', [[pending]]]]) : undefined,
     });
-    return null;
-  }
-  await render(createElement(Read, { show: true }));
+  });
+  await render({ show: true });
   await advance(20);
   await advance(20);
   await advance(2100);
   expect(findAll).toHaveBeenCalledTimes(3);
   const signal = findAll.mock.lastCall[1];
-  await render(createElement(Read, { show: false }));
+  await render({ show: false });
   expect(signal.aborted).toBe(true);
   await act(async () => late.resolve({ items: [], hasMore: false }));
   expect(client.getQueryData(['gallery', 's', 'a', {}, 'window', ['old']]).items).toEqual([pending]);
 });
 
 it('cancels the obsolete page request when the logged-in account changes', async () => {
-  const { render: mountView } = createQueryRoot();
+  const { renderHook } = createQueryRoot();
   const findAll = vi.fn(() => new Promise(() => {}));
-  function Read({ account }) {
+  const render = renderHook(({ account }) => {
     const server = { id: 'server', client: { account: { id: account }, gallery: { findAll } } };
     useGalleryFeed({ servers: [server], getRequest: () => ({}) });
-    return null;
-  }
-  const render = (account) => mountView(createElement(Read, { account }));
-  await render('before');
+  });
+  await render({ account: 'before' });
   const first = findAll.mock.lastCall[1];
   expect(first.aborted).toBe(false);
-  await render('after');
+  await render({ account: 'after' });
   expect(first.aborted).toBe(true);
   expect(findAll.mock.lastCall[1].aborted).toBe(false);
 });
 
 it('holds settled rows across slow cursor pages, bounds overlap and drops late results on account change', async () => {
-  const { render: mountView } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const items = Array.from({ length: 60 }, (_, i) => ({ id: String(i), createdAt: new Date(100 - i) }));
   const delayed = Promise.withResolvers();
   const late = Promise.withResolvers();
@@ -154,11 +149,9 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
   const server = { id: 's', client: { account: { id: 'first' }, gallery: { findAll } } };
   const servers = [server];
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useGalleryFeed({ servers, getRequest: () => ({}) });
-    return null;
-  }
-  const render = () => mountView(createElement(Read));
+  });
   const flush = () => advance(10);
   await render();
   await flush();
@@ -200,7 +193,7 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
 });
 
 it('pages raw server boundaries independently of connection order, failures and delayed first pages', async () => {
-  const { render: mountView } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const page = (date, hasMore = true, id = 'same') => ({
     items: [{ id, createdAt: new Date(date) }],
     hasMore,
@@ -219,12 +212,11 @@ it('pages raw server boundaries independently of connection order, failures and 
     .mockResolvedValueOnce(page(30, false, 'last'));
   const servers = [server('c', () => slow.promise), server('b', b), server('a', a)];
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
-    return null;
-  }
+  });
   const flush = () => advance(20);
-  await mountView(createElement(Read));
+  await render();
   await flush();
   expect(feed.items.map((row) => row.serverId)).toEqual(['a', 'b']);
   expect(feed.boundary.serverId).toBe('a');
@@ -245,7 +237,7 @@ it('pages raw server boundaries independently of connection order, failures and 
 });
 
 it('rebuilds the whole loaded range from fresh cursors and publishes it together after inserts and edits', async () => {
-  const { client, render: mountView } = createQueryRoot();
+  const { client, renderHook } = createQueryRoot();
   const row = (id, time) => ({ id, type: 'photo', createdAt: new Date(time) });
   const tail = Promise.withResolvers();
   const findAll = vi
@@ -257,12 +249,11 @@ it('rebuilds the whole loaded range from fresh cursors and publishes it together
     .mockResolvedValueOnce({ items: [], hasMore: false });
   const server = { id: 's', client: { account: { id: 'me' }, gallery: { findAll } } };
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({}) });
-    return null;
-  }
+  });
   const ids = () => feed.items.map((row) => row.id);
-  await mountView(createElement(Read));
+  await render();
   await act(async () => feed.loadMore());
   expect(ids()).toEqual(['a', 'b', 'c']);
   expect(+feed.boundary.createdAt).toBe(4);
@@ -285,7 +276,7 @@ it('rebuilds the whole loaded range from fresh cursors and publishes it together
 });
 
 it('advances past a page of confirmed pairs and leaves the other server on its own cursor', async () => {
-  const { render: mountView } = createQueryRoot();
+  const { renderHook } = createQueryRoot();
   const photo = (id, time) => ({ id, type: 'photo', createdAt: new Date(time) });
   const paired = Array.from({ length: 60 }, (_, i) => photo('pair' + i, 500 - i));
   const local = paired.map((row) => ({ ...row, serverId: 'device', id: 'local' + row.id, type: 'device-photo' }));
@@ -303,11 +294,10 @@ it('advances past a page of confirmed pairs and leaves the other server on its o
     client: { account: { id: 'me' }, gallery: { findAll } },
   }));
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
-    return null;
-  }
-  await mountView(createElement(Read));
+  });
+  await render();
   const visible = () => mergeGalleryPairs([...feed.items, ...local], 'a', matches, (_, device) => device);
   expect(visible().filter((row) => row.serverId === 'a')).toEqual([]);
   expect(feed.boundary.serverId).toBe('a');
@@ -326,7 +316,7 @@ it('advances past a page of confirmed pairs and leaves the other server on its o
 });
 
 it('keeps the original cursor when polling removes the last tile, and starts a filtered feed at the head', async () => {
-  const { render: mountView } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const item = { id: 'pending', type: 'photo', createdAt: new Date(500), thumbnailPending: true };
   const findAll = vi
     .fn()
@@ -336,12 +326,10 @@ it('keeps the original cursor when polling removes the last tile, and starts a f
     .mockResolvedValueOnce({ items: [], hasMore: false });
   const server = { id: 's', client: { account: { id: 'me' }, gallery: { findAll } } };
   let feed;
-  function Read({ group }) {
+  const render = renderHook(({ group }) => {
     feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({ groupIds: [group] }) });
-    return null;
-  }
-  const render = (group) => mountView(createElement(Read, { group }));
-  await render('a');
+  });
+  await render({ group: 'a' });
   await advance(1800);
   expect(findAll.mock.lastCall[0]).toMatchObject({ itemIds: ['pending'], groupIds: ['a'] });
   expect(feed.items).toEqual([]);
@@ -349,7 +337,7 @@ it('keeps the original cursor when polling removes the last tile, and starts a f
   await act(async () => feed.loadMore());
   const [request, signal] = findAll.mock.lastCall;
   expect(request.cursor).toBe('raw');
-  await render('b');
+  await render({ group: 'b' });
   expect(signal.aborted).toBe(true);
   expect(findAll.mock.lastCall[0]).toMatchObject({ groupIds: ['b'], cursor: undefined });
   expect(feed.hasMore).toBe(false);

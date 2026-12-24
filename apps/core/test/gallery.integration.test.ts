@@ -4,9 +4,8 @@ import { access, mkdir, readFile, rename, utimes, writeFile } from 'node:fs/prom
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, importBuilt } from './core-fixture';
+import { startCore, importBuilt } from './core-fixture';
 
-const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let mediaService: import('../src/services/media.service').MediaService;
 let gallery: import('../src/services/gallery.service').GalleryService;
@@ -92,7 +91,7 @@ async function indexFile(originalName: string, content: Buffer) {
   expect(indexed).toHaveProperty('duplicate', false);
   const media = await prisma.media.findUniqueOrThrow({
     where: { groupId_stemKey: { groupId, stemKey } },
-    include: { group: { select: { id: true, name: true } }, files: true, _count: { select: { files: true } } },
+    include: { files: true },
   });
   return { media, filePath };
 }
@@ -148,7 +147,7 @@ it('keeps content versions through metadata edits and refreshes the right deriva
   };
   const scan = async () => {
     gallery.scan(user.sub);
-    await vi.waitFor(() => expect(gallery.getScanStatus()).toMatchObject({ status: 'completed', failedFiles: 0 }), {
+    await vi.waitFor(() => expect(gallery.getScanStatus()).toMatchObject({ status: 'completed', failures: [] }), {
       timeout: 10000,
     });
     const { items } = await gallery.findAll({}, user);
@@ -237,6 +236,14 @@ describe('automatic album covers', () => {
     expect((await mediaService.findOne(a.id, user)).capturedAt).toEqual(newest);
     expect((await mediaService.findOne(b.id, user)).capturedAt).toEqual(new Date('2021-12-31T22:30:00Z'));
     expect(await prisma.album.count({ where: { id: { in: [parent.id, child.id] }, capturedAt: newest } })).toBe(2);
+
+    const sibling = await createAlbum({ name: 'Other trip', parentId: parent.id });
+    const date = '2022-05-01T00:00:00Z';
+    const other = await createMedia({ albumId: sibling.id, capturedAt: date });
+    await mediaService.changeCaptureDate({ photoIds: [other.id], capturedAt: date }, reader);
+    await prisma.album.update({ where: { id: parent.id }, data: { media: { connect: { id: b.id } } } });
+    await mediaService.changeCaptureDate({ photoIds: [a.id, b.id], capturedAt: '2021-01-01T00:00:00Z' }, reader);
+    expect((await prisma.album.findUniqueOrThrow({ where: { id: parent.id } })).capturedAt).toEqual(new Date(date));
   });
 
   it('prefers the newest eligible direct photo over newer ineligible and descendant photos', async () => {
@@ -319,16 +326,15 @@ describe('media derivative indexing', () => {
     expect(media.thumbnailPath).toBeNull();
     expect(media.metadata).toMatchObject({ mediaType: 'video' });
     expect(media.files[0]).toMatchObject({ displayable: true });
-    expect(mediaService.toGalleryImageResponse(media).displayable).toBe(true);
+    expect((await mediaService.findOne(media.id, user)).displayable).toBe(true);
     await expect(access(derivativePath('previews', media.capturedAt, media.hash))).rejects.toMatchObject({
       code: 'ENOENT',
     });
-    expect(
-      mediaService.toGalleryImageResponse({
-        ...media,
-        metadata: { mediaType: 'video', duration: 8.5, width: 1920, height: 1080 },
-      })
-    ).toMatchObject({ displayable: true, duration: 8.5 });
+    await prisma.media.update({
+      where: { id: media.id },
+      data: { metadata: { mediaType: 'video', duration: 8.5, width: 1920, height: 1080 } },
+    });
+    expect((await mediaService.findOne(media.id, user)).duration).toBe(8.5);
   });
 
   it('generates displayable derivatives for HEIF-family content supported by Sharp', async () => {

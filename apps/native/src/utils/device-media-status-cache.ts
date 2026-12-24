@@ -37,13 +37,13 @@ export async function reconcileUnconfirmedUploads(
 export const deviceMediaObservation = (installationId: string, item: DeviceMediaItem) =>
   JSON.stringify([installationId, getDeviceMediaSourceId(item), item.platformAssetId]);
 
+export const isRecentVerification = (verifiedAt: number, now: number) =>
+  verifiedAt <= now && now - verifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS;
+
 export const isFreshDeviceMediaStatus = (
   row: Pick<DeviceMediaStatusRow, 'status' | 'lastVerifiedAt'>,
   now = Date.now()
-) =>
-  row.status !== 'unknown' &&
-  row.lastVerifiedAt <= now &&
-  now - row.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS;
+) => row.status !== 'unknown' && isRecentVerification(row.lastVerifiedAt, now);
 
 export const hasComponentVersions = (item: DeviceMediaItem) =>
   !item.unsupported &&

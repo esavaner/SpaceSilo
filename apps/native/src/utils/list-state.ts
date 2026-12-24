@@ -1,5 +1,14 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { ServerQueryError } from '@/hooks/useServerQueries';
 import { appendToGroup } from '@repo/shared/common';
+
+export const fileResources = ['files', 'file-search', 'server-file-storage'];
+export const galleryLists = ['gallery', 'albums', 'album-search'];
+export const galleryResources = [...galleryLists, 'server-gallery-stats'];
+
+export function invalidateServerQueries(client: QueryClient, serverId: string, resources: string[]) {
+  for (const resource of resources) void client.invalidateQueries({ queryKey: [resource, serverId] });
+}
 
 // Count visible results so a slower server never replaces rows that are already on screen.
 export function getListState(visibleCount: number, fetching: boolean, loadingMore = false) {
