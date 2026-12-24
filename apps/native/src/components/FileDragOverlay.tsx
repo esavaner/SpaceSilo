@@ -77,7 +77,7 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
             }}
           >
             <Text>
-              {preview.count} {t('count.items', { count: preview.count })}
+              {preview.count} {t('count.item', { count: preview.count })}
             </Text>
             {problem && <Text.S color={borderColor}>{t(problem)}</Text.S>}
           </Badge>

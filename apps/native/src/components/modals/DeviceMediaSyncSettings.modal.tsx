@@ -43,13 +43,13 @@ export const DeviceMediaSyncSettingsModal = () => {
         collisionPolicy: draftCollisionPolicy,
       });
       if (!saved) {
-        toast.error('syncSettingsFailed', t('sync.settings.saveFailed'));
+        toast.error('syncSettingsFailed', t('sync.saveFailed'));
         return;
       }
       closeModal();
     } catch (error) {
       console.error('Failed to save device sync settings', error);
-      toast.error('syncSettingsFailed', t('sync.settings.saveFailed'));
+      toast.error('syncSettingsFailed', t('sync.saveFailed'));
     } finally {
       setSaving(false);
     }

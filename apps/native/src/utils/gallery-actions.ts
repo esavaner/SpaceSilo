@@ -3,27 +3,20 @@ import type { CoreApiClient } from '@/api/core.client';
 import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
+const countLabel = (t: TFunction, noun: 'album' | 'photo', count?: number) =>
+  count ? `${count} ${t(`count.${noun}`, { count })}` : '';
+
 export function formatAlbumCounts(
   t: TFunction,
   { subalbumCount, photoCount }: Pick<GalleryImageResponse, 'subalbumCount' | 'photoCount'>
 ) {
-  return [
-    subalbumCount && t('count.album', { count: subalbumCount }),
-    photoCount && t('count.photo', { count: photoCount }),
-  ]
-    .filter(Boolean)
-    .join(' / ');
+  return [countLabel(t, 'album', subalbumCount), countLabel(t, 'photo', photoCount)].filter(Boolean).join(' / ');
 }
 
-export const formatSelectionCount = (t: TFunction, photoCount: number, albumCount: number) => {
-  const photoLabel = photoCount ? t('count.photo', { count: photoCount }) : '';
-  const albumLabel = albumCount ? t('count.album', { count: albumCount }) : '';
-
-  if (photoLabel && albumLabel) {
-    return t('gallery.mixed', { photoCount: photoLabel, albumCount: albumLabel });
-  }
-
-  return photoLabel || albumLabel;
+export const formatSelectionCount = (t: TFunction, photos: number, albums = 0) => {
+  const photoCount = countLabel(t, 'photo', photos);
+  const albumCount = countLabel(t, 'album', albums);
+  return photoCount && albumCount ? t('gallery.mixed', { photoCount, albumCount }) : photoCount || albumCount;
 };
 
 export const invalidateGalleryQueries = (

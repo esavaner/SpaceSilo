@@ -8,7 +8,6 @@ import {
   primaryRoutes,
   routeHref,
   routeIcons,
-  routeLabels,
   routes,
   tvRoutes,
   type AppRoute,
@@ -167,7 +166,7 @@ function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProp
   const Item = Platform.isTV ? TvItem : MenuItem;
   const Label = Platform.isTV ? Text.L : Text;
   const color = Platform.isTV && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
-  const label = t(routeLabels[route]);
+  const label = t(`nav.${route}`);
   return (
     <Item
       onPress={() => {
@@ -228,7 +227,7 @@ export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () =
         const more = route === 'more';
         const selected = more ? !!active && !primaryRoutes.includes(active) : active === route;
         const RouteIcon = more ? Icon.Ellipsis : routeIcons[route];
-        const label = t(more ? 'nav.more' : routeLabels[route]);
+        const label = t(`nav.${route}`);
         return (
           <BarItem
             key={route}

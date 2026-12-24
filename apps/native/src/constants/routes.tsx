@@ -42,20 +42,6 @@ export const isTvRoute = (pathname: string) =>
     return pathname === href || pathname.startsWith(`${href}/`);
   });
 
-export const routeLabels: Record<keyof typeof routes, string> = {
-  [routes.components]: 'nav.components',
-  [routes.gallery]: 'nav.gallery',
-  [routes.trash]: 'trash',
-  [routes.files]: 'nav.files',
-  [routes.notes]: 'nav.notes',
-  [routes.sharing]: 'nav.sharing',
-  [routes.notifications]: 'nav.notifications',
-  [routes.sync]: 'nav.sync',
-  [routes.backups]: 'nav.backups',
-  [routes.settings]: 'nav.settings',
-  [routes.connections]: 'nav.connections',
-};
-
 export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.components]: Icon.Code,
   [routes.gallery]: Icon.Image,

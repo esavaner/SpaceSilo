@@ -155,7 +155,7 @@ export const useServerClient = () => {
   const { allServers } = useServerContext();
   return (serverId: string) => {
     const server = allServers.find((item) => item.id === serverId);
-    if (!server) throw new LocalMessageError('connections.missing', { serverId });
+    if (!server) throw new LocalMessageError('connections.notFound');
     return server.client;
   };
 };

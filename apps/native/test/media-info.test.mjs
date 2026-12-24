@@ -145,7 +145,7 @@ it('shares the order and translated labels across drawers and targets the select
   }
   expect(view.labels).not.toContain('Edit capture date');
   expect(view.labels).not.toContain('Camera settings');
-  expect(view.tabs.items.map(({ label }) => label)).toEqual(['Main · JPG', 'Sidecar · XMP']);
+  expect(view.tabs.items.map(({ label }) => label)).toEqual(['Main · JPG', 'Related file · XMP']);
   expect(view.tabs.value).toBe('main');
   expect(view.actions.media.name).toBe('photo.jpg');
   await act(async () => view.tabs.onValueChange('side'));
@@ -163,8 +163,8 @@ it('distinguishes matching sidecar types by filename and hides actions for unava
   await render('media', [...media.files, other]);
   expect(view.select.options.map(({ label }) => label)).toEqual([
     'Main · photo.jpg',
-    'Sidecar · photo.xmp',
-    'Sidecar · edited.xmp',
+    'Related file · photo.xmp',
+    'Related file · edited.xmp',
   ]);
   view.actions = undefined;
   await act(async () => view.select.onValueChange('other'));

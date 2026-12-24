@@ -27,7 +27,7 @@ function StorageRow({ label, bytes, count, color }: Slice) {
       <Dot style={{ backgroundColor: color }} />
       <ItemDetails>
         <Text.M weight={600}>{label}</Text.M>
-        <SecondaryText>{`${count.toLocaleString(i18n.language)} ${t(count === 1 ? 'count.file' : 'count.files')}`}</SecondaryText>
+        <SecondaryText>{`${count.toLocaleString(i18n.language)} ${t('count.file', { count })}`}</SecondaryText>
       </ItemDetails>
       <Sizes>
         <Text.M weight={700}>{fileSize(bytes)}</Text.M>

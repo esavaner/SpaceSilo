@@ -59,7 +59,7 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
     }
     case 'backup': {
       const details = [event.destination, `${Math.round(event.durationMs / 1000)} ${t('notifications.seconds')}`];
-      if (event.count !== undefined) details.push(`${event.count} ${t('count.items', { count: event.count })}`);
+      if (event.count !== undefined) details.push(`${event.count} ${t('count.item', { count: event.count })}`);
       if (event.error) details.push(translateDescriptor(t, event.error));
       return {
         title: t(event.error ? 'notifications.backupFailed' : 'notifications.backupComplete'),

@@ -78,7 +78,7 @@ export const FileOptionsDropdown = ({ file, path, canEdit, onOpenChange }: FileO
   }
   if (canEdit) {
     items.push({
-      label: t('trashActions.move'),
+      label: t('trash.move'),
       icon: <Icon.Trash size={18} />,
       onPress: () => openModal(<FileRemoveModal files={[file]} />),
     });

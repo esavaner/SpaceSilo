@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { subscribeToasts } from '@/lib/toast';
 import { z } from 'zod';
 import { ClientStatus } from '../api/_client';
-import { activeRoute, routeLabels } from '@/constants/routes';
+import { activeRoute } from '@/constants/routes';
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { useServerContext } from '@/providers/ServerProvider';
 import { createId } from '@/utils/common';
@@ -40,8 +40,8 @@ function restore(): ToastEntry[] {
 export function useToastHistory(pathname: string) {
   const { filteredServers, allServers, isLoading, restoreError } = useServerContext();
   const [history, setHistory] = useState(restore);
-  const route = activeRoute(pathname);
-  const source = route ? routeLabels[route] : pathname.startsWith('/view') ? 'nav.viewer' : 'nav.connections';
+  const route = activeRoute(pathname) ?? (pathname.startsWith('/view') ? 'viewer' : 'connections');
+  const source = `nav.${route}`;
   const accounts = filteredServers.map(({ id, client }) => `${id}:${client.account?.id}`);
 
   useLayoutEffect(

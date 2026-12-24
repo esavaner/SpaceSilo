@@ -35,7 +35,7 @@ const Track = styled.View<ToggleVisualProps>`
         ? theme.colors.primary.default
         : $error
           ? theme.colors.error.base
-          : theme.colors.switchOff};
+          : theme.colors.surface.darker};
   ${({ $active, $disabled }) =>
     $active &&
     !$disabled &&

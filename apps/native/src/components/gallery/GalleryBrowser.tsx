@@ -263,7 +263,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     deviceTargets.find((server) => server.id === defaultDestination?.id) ??
     deviceTargets[0];
   const formatGroup = useMemo(() => galleryDateFormatter(groupBy, i18n.language), [groupBy, i18n.language]);
-  const formatPhotoCount = (count: number) => t('count.photo', { count });
   const scopedServers = useMemo(
     () => (currentAlbum ? galleryServers.filter((server) => server.id === currentAlbum.serverId) : galleryServers),
     [currentAlbum, galleryServers]
@@ -1038,25 +1037,26 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
               : 'gallerySelectionSaved',
           action.type === 'capture-date'
             ? t('gallery.capture.saved', { count })
-            : t(action.type === 'trash' ? 'gallery.trashed' : 'albums.removed', { photoCount: formatPhotoCount(count) })
+            : t(action.type === 'trash' ? 'gallery.trashed' : 'albums.removed', {
+                photoCount: formatSelectionCount(t, count),
+              })
         );
       }
       const failures = settled.flatMap((result, index) =>
         result.status === 'rejected' ? [{ serverId: tasks[index].server.id, reason: tApiErr(t, result.reason) }] : []
       );
       if (failures.length) {
-        const serverCount = t('count.server', { count: new Set(failures.map(({ serverId }) => serverId)).size });
         toast.error(
           'gallerySelectionFailed',
           t('gallery.serverFailed', {
             actionFailure:
               action.type === 'capture-date'
                 ? t('gallery.capture.failed')
-                : t(action.type === 'trash' ? 'gallery.trashFailed' : 'albums.removeFailed', { serverCount }),
+                : t(action.type === 'trash' ? 'gallery.trashFailed' : 'albums.removeFailed'),
             server: [...new Set(failures.map(({ serverId }) => serversById.get(serverId)?.label ?? serverId))].join(
               ', '
             ),
-            reason: [...new Set(failures.map(({ reason }) => reason))].join('; '),
+            reason: [...new Set(failures.map(({ reason }) => reason))].join(' '),
           })
         );
       }
@@ -1086,7 +1086,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       <ConfirmModal
         title={t('albums.remove')}
         message={t('albums.confirmRemove', {
-          photoCount: formatPhotoCount(selectedCurrentAlbumPhotos.length),
+          photoCount: formatSelectionCount(t, selectedCurrentAlbumPhotos.length),
           albumName: currentAlbum.name,
         })}
         confirmLabel={t('continue')}
@@ -1150,11 +1150,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         const policies = await Promise.allSettled(targets.map((server) => server.client.trash.retention()));
         const expiring = policies.flatMap((result, index) => {
           const server = serverLabel(targets[index], galleryServers);
-          if (result.status === 'rejected') return [t('trashExpiry.checkFailed', { server })];
+          if (result.status === 'rejected') return [t('trash.expiry.checkFailed', { server })];
           const { days } = result.value;
-          return days ? [t('trashExpiry.source', { server, count: days })] : [];
+          return days ? [t('trash.expiry.source', { server, count: days })] : [];
         });
-        if (expiring.length) warning = [...expiring, t('trashExpiry.warning')].join('\n');
+        if (expiring.length) warning = [...expiring, t('trash.expiry.warning')].join('\n');
       } finally {
         setActionPending(false);
       }
@@ -1167,7 +1167,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           <ConfirmModal
             title={t('albums.trashSelection')}
             message={warning}
-            confirmLabel={t('trash')}
+            confirmLabel={t('trash.move')}
             destructive
             onConfirm={() => runPhotoAction(selectedPhotos, { type: 'trash' })}
           />
@@ -1450,7 +1450,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           <MenuAction
             icon={Icon.Trash}
             destructive
-            label={t('trashActions.move')}
+            label={t('trash.move')}
             onPress={() => closeAndRun(handleTrashSelected)}
             disabled={!canTrashSelection || actionPending}
             hint={selection.hasAlbums ? albumHint : editHint}
@@ -1539,7 +1539,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       selection={
         isSelectionMode
           ? {
-              label: t('gallery.selected', { itemCount: selectionCount }),
+              label: t('selected', { itemCount: selectionCount }),
               onClear: handleClearSelection,
               actions: selectionActions,
             }
@@ -1548,7 +1548,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       subheader={
         download.isPending ? (
           <WrappingRow style={{ justifyContent: 'center' }}>
-            <Text.S>{t('gallery.archive.preparing')}</Text.S>
+            <Text.S>{t('downloads.archive.preparing')}</Text.S>
             <Button size="small" variant="secondary" onPress={download.cancel}>
               {t('cancel')}
             </Button>

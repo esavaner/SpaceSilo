@@ -24,8 +24,8 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
   return (
     <FormModal
       title={t('files.remove')}
-      message={t('trashActions.moveHelp')}
-      confirmLabel={t('trashActions.move')}
+      message={t('trash.moveHelp')}
+      confirmLabel={t('trash.move')}
       destructive
       loading={isPending}
       confirmDisabled={!canRemove}
@@ -35,10 +35,7 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
         remove(files.map(({ uri, groupId, serverId }) => ({ fileUri: uri, groupId, serverId })));
       }}
     >
-      <FileSelection
-        files={files}
-        title={files.length > 1 ? t('gallery.selected', { itemCount: files.length }) : undefined}
-      >
+      <FileSelection files={files} title={files.length > 1 ? t('selected', { itemCount: files.length }) : undefined}>
         {(file) => {
           const ItemIcon = file.isDirectory ? Icon.Folder : Icon.FileText;
           return (

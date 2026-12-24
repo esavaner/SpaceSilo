@@ -116,7 +116,7 @@ it.each([
       view.button.onPress();
       await view.pending;
       expect(share).toHaveBeenCalledTimes(attempt);
-      expect(share).toHaveBeenLastCalledWith(sharedUri, { mimeType: 'image/jpeg', dialogTitle: 'saveShare' });
+      expect(share).toHaveBeenLastCalledWith(sharedUri, { mimeType: 'image/jpeg', dialogTitle: 'downloads.saveShare' });
     }
     if (os === 'android') expect(copy).toHaveBeenLastCalledWith(localUri, sharedUri);
     else expect(copy).not.toHaveBeenCalled();
@@ -135,11 +135,14 @@ it('shows a native error over the photo viewer and shares the streamed original 
   await view.pending;
   expect(removeDirectory).toHaveBeenCalled();
   expect(share).not.toHaveBeenCalled();
-  expect(alert).toHaveBeenCalledWith('saveShare', 'viewer.downloadFailed');
+  expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'viewer.downloadFailed');
   view.button.onPress();
   await view.pending;
   expect(write.mock.lastCall[0]).toEqual(bytes);
-  expect(share).toHaveBeenCalledWith('cache/original.jpg', { mimeType: 'image/jpeg', dialogTitle: 'saveShare' });
+  expect(share).toHaveBeenCalledWith('cache/original.jpg', {
+    mimeType: 'image/jpeg',
+    dialogTitle: 'downloads.saveShare',
+  });
 });
 
 it('downloads a file or a folder ZIP from the read-only dropdown on web', async () => {
@@ -150,7 +153,7 @@ it('downloads a file or a folder ZIP from the read-only dropdown on web', async 
   for (const isDirectory of [false, true]) {
     const file = isDirectory ? { ...item, name: 'dir', uri: 'dir', isDirectory } : item;
     act(() => root.render(createElement(FileOptionsDropdown, { file, canEdit: false })));
-    expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloadZip' : 'download']);
+    expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloads.zip' : 'download']);
     view.menu[1].onPress();
     await view.pending;
     expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
@@ -203,7 +206,7 @@ it('shares a streamed Files ZIP and blocks mixed groups or servers', async () =>
   ]) {
     render(other);
     expect(view.button.disabled).toBe(true);
-    expect(view.hint).toBe('downloadOneGroup');
+    expect(view.hint).toBe('downloads.oneGroup');
   }
 });
 
@@ -295,10 +298,10 @@ it.each(['android', 'web'])(
     expect(close).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     if (os === 'web') {
-      expect(toast.error).toHaveBeenCalledWith('gallery.archive.failed');
+      expect(toast.error).toHaveBeenCalledWith('downloads.archive.failed');
       expect(abort).toHaveBeenCalledOnce();
     } else {
-      expect(alert).toHaveBeenCalledWith('saveShare', 'gallery.archive.failed');
+      expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'downloads.archive.failed');
       expect(removeDirectory).toHaveBeenCalledOnce();
     }
     await save();
@@ -345,7 +348,7 @@ it.each(['changed account', 'missing ID', 'unsafe name', 'truncated chunk', 'wro
     expect(abort).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('gallery.archive.failed');
+    expect(toast.error).toHaveBeenCalledWith('downloads.archive.failed');
     if (problem === 'changed account') expect(second.archiveOriginals).not.toHaveBeenCalled();
     if (problem === 'unsafe name') expect(second.readArchiveChunk).not.toHaveBeenCalled();
     if (problem === 'wrong hash') expect(second.readArchiveChunk).toHaveBeenCalledTimes(2);

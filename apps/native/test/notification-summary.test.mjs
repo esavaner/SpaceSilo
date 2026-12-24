@@ -42,7 +42,7 @@ it('distinguishes clean, incomplete and failed Gallery scans', () => {
   const incomplete = { ...event, unrecognized: 1 };
   expect(notificationSummary(t, incomplete)).toEqual({
     title: 'Gallery · Scan finished with issues',
-    details: 'Index and organize · 8 processed · 3 indexed · 1 moved · 4 skipped · 1 unrecognized location',
+    details: 'Find and organize · 8 processed · 3 added to Gallery · 1 moved · 4 skipped · 1 unrecognized location',
     tone: 'warning',
   });
   expect(notificationSummary(t, { ...incomplete, error: true })).toMatchObject({
@@ -56,8 +56,10 @@ it('uses only translated backup errors and distinguishes missing counters from z
   expect(notificationSummary(t, { ...event, count: 0 }).details).toBe('Archive · 4 sec · 0 items');
   expect(notificationSummary(t, { ...event, error: 'api.backup.syncFailed' })).toEqual({
     title: 'Backup failed',
-    details: 'Archive · 4 sec · Backup sync failed',
+    details: "Archive · 4 sec · The backup couldn't finish. Check both servers and try again.",
     tone: 'error',
   });
-  expect(notificationSummary(t, { ...event, error: 'private' }).details).toBe('Archive · 4 sec · Something went wrong');
+  expect(notificationSummary(t, { ...event, error: 'private' }).details).toBe(
+    'Archive · 4 sec · Something went wrong. Please try again.'
+  );
 });

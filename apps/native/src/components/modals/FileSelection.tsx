@@ -25,7 +25,7 @@ export function FileSelection<T>({ files, title, children }: Props<T>) {
         totalCount={totalCount}
         perPage={itemsPerPage}
         paginate={paginate}
-        labels={{ previous: t('previousPage'), next: t('nextPage'), jump: t('jumpToPage') }}
+        labels={{ previous: t('pagination.previous'), next: t('pagination.next'), jump: t('pagination.jump') }}
       />
     </InsetPanel>
   );

@@ -300,7 +300,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
       selection={
         hasSelectedItems
           ? {
-              label: t('gallery.selected', { itemCount: selectedItems.length }),
+              label: t('selected', { itemCount: selectedItems.length }),
               onClear: handleClearSelection,
               actions: (
                 <PageOptionsDropdown kind="actions" label={t('actions')}>
@@ -335,7 +335,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                       {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
                       <MenuAction
                         icon={Icon.Trash}
-                        label={t('trashActions.move')}
+                        label={t('trash.move')}
                         destructive
                         disabled={!canEditSelection}
                         onPress={() =>

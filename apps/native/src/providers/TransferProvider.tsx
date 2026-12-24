@@ -122,7 +122,7 @@ function useTransferQueue() {
                 source: source.label + ' /' + job.uri,
                 destination: destination.label + ' /' + job.path,
               });
-              if (choice === 'replace') throw new LocalMessageError('api.filesUploadCollision');
+              if (choice === 'replace') throw new LocalMessageError('api.file.exists');
               if (choice === 'cancel' && !signal.aborted) {
                 setJobs((list) =>
                   list.map((other) =>

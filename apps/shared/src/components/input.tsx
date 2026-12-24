@@ -77,7 +77,7 @@ const commonInputStyles = css<InputInfoProps>`
       $disabled
         ? 'transparent'
         : $isError
-          ? theme.colors.error.default
+          ? theme.colors.text.error
           : $isActive
             ? theme.colors.neutral.active
             : 'transparent'};

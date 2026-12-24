@@ -92,7 +92,7 @@ export function GroupList({ groups }: { groups: GroupListItem[] }) {
                         </Text.S>
                         <Row>
                           <Icon.Users size={16} color={colors.text.secondary} aria-hidden />
-                          <SecondaryText>{`${count} ${t(count === 1 ? 'count.member' : 'count.members')}`}</SecondaryText>
+                          <SecondaryText>{`${count} ${t('count.member', { count })}`}</SecondaryText>
                         </Row>
                       </Membership>
                     )}

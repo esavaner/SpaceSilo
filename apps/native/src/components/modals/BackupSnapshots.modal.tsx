@@ -172,7 +172,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
                 variant="secondary"
                 onPress={() => setHistory([...history, { snapshot, path, offset: data.nextOffset! }])}
               >
-                {t('nextPage')}
+                {t('pagination.next')}
               </Button>
             </WrappingRow>
           )}

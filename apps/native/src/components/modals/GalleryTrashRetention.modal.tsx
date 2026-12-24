@@ -38,8 +38,8 @@ export function GalleryTrashRetentionModal({
 
   return (
     <FormModal
-      title={t('trashExpiry.title')}
-      message={t('trashExpiry.scope', { server: server.label })}
+      title={t('trash.expiry.title')}
+      message={t('trash.expiry.scope', { server: server.label })}
       confirmLabel={t('save')}
       confirmDisabled={invalid || next === current || (shortens && !confirmed)}
       destructive={shortens}
@@ -49,7 +49,7 @@ export function GalleryTrashRetentionModal({
     >
       <Switch
         reverse
-        label={t('trashExpiry.enable')}
+        label={t('trash.expiry.enable')}
         checked={enabled}
         disabled={isPending}
         onValueChange={(value) => {
@@ -60,21 +60,21 @@ export function GalleryTrashRetentionModal({
       {enabled && (
         <>
           <Input
-            label={t('trashExpiry.days')}
+            label={t('trash.expiry.days')}
             keyboardType="number-pad"
             value={days}
             disabled={isPending}
-            error={invalid ? t('trashExpiry.invalid', { max: MAX_TRASH_RETENTION_DAYS }) : undefined}
+            error={invalid ? t('trash.expiry.invalid', { max: MAX_TRASH_RETENTION_DAYS }) : undefined}
             onChangeText={(value) => {
               setDays(value);
               setConfirmed(false);
             }}
           />
-          <SecondaryText>{t('trashExpiry.help')}</SecondaryText>
-          <Text.S color={theme.colors.error.default}>{t('trashExpiry.warning')}</Text.S>
+          <SecondaryText>{t('trash.expiry.help')}</SecondaryText>
+          <Text.S color={theme.colors.error.default}>{t('trash.expiry.warning')}</Text.S>
           {shortens && (
             <Checkbox
-              label={t('trashExpiry.confirm')}
+              label={t('trash.expiry.confirm')}
               checked={confirmed}
               disabled={isPending}
               onValueChange={setConfirmed}

@@ -31,7 +31,7 @@ export function ArchiveButton(props: Props & Pick<DropdownState, 'closeAndRun'>)
           })
         }
       />
-      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>}
+      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloads.oneGroup')}</Text.S>}
     </>
   );
 }

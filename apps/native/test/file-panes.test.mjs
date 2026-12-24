@@ -788,7 +788,7 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(right.list.selectedItems).toEqual([]);
   expect(left.list.selectedItems).toHaveLength(1);
   await change(right.list.handleSelectAll);
-  await change(right['trashActions.move']);
+  await change(right['trash.move']);
   await change(app.modal.props.onSuccess);
   expect(right.list.selectedItems).toEqual([]);
   expect(left.list.selectedItems).toHaveLength(1);

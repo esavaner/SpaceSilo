@@ -4239,7 +4239,7 @@ it('returns to idle if disabled while waiting for the first run to start', async
   expect(page).not.toHaveBeenCalled();
 });
 
-it('clears the previous account’s completion when saving a new destination', async () => {
+it("clears the previous account's completion when saving a new destination", async () => {
   const { view, render, reopen } = await mountInterruptedRun({ fresh: true });
   await render();
   expect(view.status).toBe('sync.status.complete');

@@ -89,7 +89,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const files = useTrashSection('files', includedGroups, enabled);
   const notes = useTrashSection('notes', includedGroups, enabled);
   const sections = [photos, files, notes];
-  const titles = { photos: t('trashActions.photos'), files: t('nav.files'), notes: t('nav.notes') };
+  const titles = { photos: t('trash.photos'), files: t('nav.files'), notes: t('nav.notes') };
   const servers = new Map(filteredServers.map((server) => [server.id, server]));
   const groupMap = new Map(includedGroups.map((group) => [getGroupKey(group), group]));
   const [selected, setSelected] = useState<TrashEntry[]>([]);
@@ -115,10 +115,10 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           const server = servers.get(serverId)!;
           try {
             const result = await server.client.trash.change(request);
-            if (result.renamed) toast.info('restoredWithNewName', t('trashActions.renamed', { server: server.label }));
+            if (result.renamed) toast.info('restoredWithNewName', t('trash.renamed', { server: server.label }));
             return result.count;
           } catch (error) {
-            toast.error('trashFailed', t('trashActions.failed', { server: server.label, reason: tApiErr(t, error) }));
+            toast.error('trashFailed', t('trash.failed', { server: server.label, reason: tApiErr(t, error) }));
             return 0;
           } finally {
             const accountId = server.client.account?.id;
@@ -134,7 +134,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       if (count)
         toast.success(
           action === 'restore' ? 'restoredFromTrash' : 'permanentlyDeleted',
-          t(action === 'restore' ? 'trashActions.restored' : 'trashActions.purged', { count })
+          t(action === 'restore' ? 'trash.restored' : 'trash.purged', { count })
         );
       setSelected([]);
 
@@ -147,9 +147,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const confirmPurge = (targets: TrashEntry[] | TrashCount[], message: string) =>
     openModal(
       <ConfirmModal
-        title={t('gallery.delete')}
+        title={t('trash.delete')}
         message={message}
-        confirmLabel={t('gallery.delete')}
+        confirmLabel={t('trash.delete')}
         destructive
         onConfirm={() => run('purge', targets)}
       />
@@ -211,7 +211,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       scrollEventThrottle={16}
       refresh={{ page: 'trash' }}
       refreshing={refreshing}
-      title={t('trash')}
+      title={t('nav.trash')}
       active={!preview}
       options={
         <PageOptionsDropdown
@@ -227,7 +227,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 {restorable.length > 0 && (
                   <MenuAction
                     icon={Icon.Undo2}
-                    label={t('gallery.restoreAll')}
+                    label={t('trash.restoreAll')}
                     onPress={() => closeAndRun(() => void run('restore', restorable))}
                   />
                 )}
@@ -235,8 +235,8 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                   <MenuAction
                     icon={Icon.Trash}
                     destructive
-                    label={t('gallery.clearTrash')}
-                    onPress={() => closeAndRun(() => confirmPurge(deletable, t('trashActions.confirmAll')))}
+                    label={t('trash.deleteAll')}
+                    onPress={() => closeAndRun(() => confirmPurge(deletable, t('trash.confirmAll')))}
                   />
                 )}
               </>
@@ -247,7 +247,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       selection={
         selected.length
           ? {
-              label: t('gallery.selected', { itemCount: selected.length }),
+              label: t('selected', { itemCount: selected.length }),
               onClear: () => setSelected([]),
               actions: (
                 <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending}>
@@ -255,16 +255,16 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     <>
                       <MenuAction
                         icon={Icon.Undo2}
-                        label={t('gallery.restoreSelected')}
+                        label={t('trash.restoreSelected')}
                         disabled={!selected.every((item) => canAct(item))}
                         onPress={() => closeAndRun(() => void run('restore', selected))}
                       />
                       <MenuAction
                         icon={Icon.Trash}
                         destructive
-                        label={t('gallery.delete')}
+                        label={t('trash.delete')}
                         disabled={!selected.every((item) => canAct(item, 'purge'))}
-                        onPress={() => closeAndRun(() => confirmPurge(selected, t('trashActions.confirmSelection')))}
+                        onPress={() => closeAndRun(() => confirmPurge(selected, t('trash.confirmSelection')))}
                       />
                     </>
                   )}
@@ -281,7 +281,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           !counts.length &&
           !refreshing && (
             <EmptyState
-              title={t(filtered ? 'trashActions.noMatches' : 'gallery.emptyTrash')}
+              title={t(filtered ? 'trash.noMatches' : 'trash.empty')}
               action={
                 filtered && (
                   <Button variant="tertiary" onPress={groupList.resetGroupFilter}>
@@ -309,9 +309,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                   variant="simple"
                   jumper
                   labels={{
-                    previous: t('previousPage'),
-                    next: t('nextPage'),
-                    jump: t('jumpToPage'),
+                    previous: t('pagination.previous'),
+                    next: t('pagination.next'),
+                    jump: t('pagination.jump'),
                   }}
                 />
                 {!selected.length && restoreScope.length > 0 && (
@@ -321,7 +321,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     disabled={pending || isLoading}
                     onPress={() => run('restore', restoreScope)}
                   >
-                    {t('trashActions.restoreSection')}
+                    {t('trash.restoreSection')}
                   </Button>
                 )}
                 {!selected.length && purgeScope.length > 0 && (
@@ -329,11 +329,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     variant="destructive"
                     size="small"
                     disabled={pending || isLoading}
-                    onPress={() =>
-                      confirmPurge(purgeScope, t('trashActions.confirmSection', { section: titles[section] }))
-                    }
+                    onPress={() => confirmPurge(purgeScope, t('trash.confirmSection', { section: titles[section] }))}
                   >
-                    {t('trashActions.deleteSection')}
+                    {t('trash.deleteSection')}
                   </Button>
                 )}
               </WrappingRow>
@@ -381,7 +379,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                       as={Pressable}
                       disabled={pending || isLoading || (!editable && !previewable)}
                       accessibilityRole="button"
-                      accessibilityLabel={showPreview ? t('trashActions.preview', { name: item.name }) : item.name}
+                      accessibilityLabel={showPreview ? t('trash.preview', { name: item.name }) : item.name}
                       onPress={() => {
                         if (!showPreview) return toggle(item);
                         if (item.kind !== 'note') return setPreview(trashViewer(items, item));

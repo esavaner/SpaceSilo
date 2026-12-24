@@ -115,7 +115,7 @@ async function saveWebArchive(target: StreamArchive, signal: AbortSignal) {
   const output = new WritableStream<Uint8Array>({
     write(chunk) {
       bytes += chunk.length;
-      if (bytes > 128 * 1024 * 1024) throw new LocalMessageError('gallery.archive.browserLimit');
+      if (bytes > 128 * 1024 * 1024) throw new LocalMessageError('downloads.archive.browserLimit');
       parts.push(new Uint8Array(chunk));
     },
   });
@@ -197,7 +197,7 @@ export function useDownload() {
         const file = await nativeFile(target, signal);
         if (signal.aborted) return file.cleanup?.();
         try {
-          await Sharing.shareAsync(file.uri, { mimeType: target.mimeType, dialogTitle: t('saveShare') });
+          await Sharing.shareAsync(file.uri, { mimeType: target.mimeType, dialogTitle: t('downloads.saveShare') });
         } catch (error) {
           file.cleanup?.();
           throw error;
@@ -214,7 +214,7 @@ export function useDownload() {
       const message = tApiErr(t, error, 'viewer.downloadFailed');
       // The Gallery viewer opens in a native Modal above the app's toast host.
       if (web) toast.error('downloadFailed', message);
-      else Alert.alert(t('saveShare'), message);
+      else Alert.alert(t('downloads.saveShare'), message);
     },
   });
   return {
@@ -222,7 +222,7 @@ export function useDownload() {
     mutate: mutation.mutate,
     isPending: mutation.isPending,
     DownloadIcon: web ? Icon.Download : Icon.Share,
-    fileLabel: web ? t('download') : t('saveShare'),
-    zipLabel: web ? t('downloadZip') : t('saveShareZip'),
+    fileLabel: web ? t('download') : t('downloads.saveShare'),
+    zipLabel: web ? t('downloads.zip') : t('downloads.saveShareZip'),
   };
 }

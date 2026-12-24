@@ -74,7 +74,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
             </WrappingRow>
             <SecondaryText>{t('sessions.created', { date: formatDate(session.createdAt) })}</SecondaryText>
             <SecondaryText>{t('sessions.lastUsed', { date: formatDate(session.lastUsedAt) })}</SecondaryText>
-            <SecondaryText>{t('sessions.expires', { date: formatDate(session.expiresAt) })}</SecondaryText>
+            <SecondaryText>{t('expires', { date: formatDate(session.expiresAt) })}</SecondaryText>
             {!session.isCurrent && (
               <FormActions>
                 <Button

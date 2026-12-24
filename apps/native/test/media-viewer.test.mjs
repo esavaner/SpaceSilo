@@ -702,8 +702,8 @@ it('lets gestures through while an image is loading and clears the spinner after
 
 it.each([
   ['web', 'download'],
-  ['android', 'saveShare'],
-  ['ios', 'saveShare'],
+  ['android', 'downloads.saveShare'],
+  ['ios', 'downloads.saveShare'],
 ])('shows the %s viewer action for a single file or photo', async (os, label) => {
   const viewer = await mountViewer({ os, isTV: false });
   for (const item of [photos[0], { kind: 'file', serverId: 's', groupId: 'g', fileUri: 'photo.jpg' }]) {
@@ -810,7 +810,7 @@ it.each(['early error', 'unsupported video track'])('recovers from %s during a T
   viewer.render(playlist, 1);
   viewer.press('down');
   expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
-  expect(viewer.buttons.has('saveShare')).toBe(false);
+  expect(viewer.buttons.has('downloads.saveShare')).toBe(false);
   elapse(5000);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
 });

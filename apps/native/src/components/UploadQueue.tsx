@@ -132,7 +132,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
             {t('uploads.previous')}
           </Button>
           <Text.Caption color={theme.colors.text.secondary}>
-            {t('uploads.page', { current: currentPage + 1, total: pageCount })}
+            {t('pagination.page', { current: currentPage + 1, total: pageCount })}
           </Text.Caption>
           <Button
             variant="secondary"

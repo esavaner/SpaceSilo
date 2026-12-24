@@ -44,7 +44,7 @@ function endpoints() {
 }
 
 it.each(['files', 'gallery'])(
-  'relays %s using each server’s credentials and keeps the cleanup ticket on the source',
+  "relays %s using each server's credentials and keeps the cleanup ticket on the source",
   async (kind) => {
     const data = Uint8Array.from([0, 0xff, 0x80, 0x1f]);
     const path = kind === 'gallery' ? 'component-id' : 'folder/100% + ł.txt';

@@ -137,7 +137,7 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
         <Row>
           <Icon.Folder size={18} color={colors.primary.inverted} aria-hidden />
           <Text weight={700} style={{ flex: 1 }}>
-            {count === 1 && item.name ? item.name : `${count} ${t('count.items', { count })}`}
+            {count === 1 && item.name ? item.name : `${count} ${t('count.item', { count })}`}
           </Text>
         </Row>
         <WrappingRow>

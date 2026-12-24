@@ -115,7 +115,7 @@ const reportSelectionFailure = (
 ) => {
   const itemCount = formatSelectionCount(t, result.failedPhotos, result.failedAlbums);
   if (!itemCount) return;
-  const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join('; ');
+  const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join(' ');
   toast.error('gallerySelectionFailed', t(key, { itemCount, group, server, reason }));
 };
 
@@ -588,7 +588,7 @@ export const GalleryTrashSelectionModal = ({
       ]
         .filter(Boolean)
         .join('\n\n')}
-      confirmLabel={t('trash')}
+      confirmLabel={t('trash.move')}
       isPending={isPending}
       loadingAlbums={isLoadingAlbums}
       error={albumsError}

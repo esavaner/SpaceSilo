@@ -187,17 +187,17 @@ it('shows progress during the scan', async () => {
 
 it('keeps unchanged and reserved files out of the scan result headline', async () => {
   await renderScan({ processedFiles: 7000, skippedFiles: 7000, reservedRoots: ['_internal'] });
-  expect(view.text).toEqual(['Scan complete', 'No new files to index.', '7,000', 'Files checked']);
+  expect(view.text).toEqual(['Scan complete', 'No new files found.', '7,000', 'Files checked']);
   expect(view.progress).toBeUndefined();
   await openDetails();
-  expect(view.text).toContain('No new files to index.');
+  expect(view.text).toContain('No new files found.');
   expect(view.text).toContain('Unchanged or skipped files');
   expect(view.text.join(' ')).toContain('_internal');
 });
 
 it('distinguishes a rebuilt index from new files', async () => {
   await renderScan({ reset: true, processedFiles: 4, indexedFiles: 4 });
-  expect(view.text).toEqual(['Scan complete', '4', 'Files reindexed', '4', 'Files checked']);
+  expect(view.text).toEqual(['Scan complete', '4', 'Files added back to Gallery', '4', 'Files checked']);
   expect(view.button).toBeUndefined();
 });
 
@@ -216,22 +216,22 @@ it('opens a modal with the headline, all counts, operation, failed paths and rea
   expect(view.text).toEqual([
     'Scan finished with issues',
     '1',
-    'Failed paths',
+    'Files with errors',
     '1',
     'Unrecognized locations',
     '10',
-    'Files indexed',
+    'Files added to Gallery',
   ]);
   await openDetails();
   expect(view.dialog).toBe('Scan finished with issues');
-  expect(view.text).toContain('Index and organize new files');
-  expect(view.text).toContain('Files indexed');
+  expect(view.text).toContain('Find and organize new files');
+  expect(view.text).toContain('Files added to Gallery');
   expect(view.text).toContain('Files checked');
   expect(view.text).toContain('Items organized');
-  expect(view.text).toContain('Sidecar files');
+  expect(view.text).toContain('Related files');
   expect(view.text).toContain('Photo and video files');
   expect(view.text).toContain('album/file.jpg');
-  expect(view.text).toContain('This media item could not be organized');
+  expect(view.text).toContain("Gallery couldn't organize this item.");
   expect(view.text.join(' ')).toContain('unknown-folder');
 });
 
@@ -258,5 +258,5 @@ it('shows everything in an existing dialog without replacing it', async () => {
 
 it('reports a stopped scan without implying that the library is up to date', async () => {
   await renderScan({ status: 'failed', errorKey: 'api.galleryScanFailed' });
-  expect(view.text).toEqual(['Scan failed', 'Gallery scan could not finish']);
+  expect(view.text).toEqual(['Scan failed', "The Gallery scan couldn't finish."]);
 });

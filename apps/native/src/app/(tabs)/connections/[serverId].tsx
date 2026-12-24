@@ -144,7 +144,7 @@ export default function ConnectionDetailsPage() {
       if (result.status === 'running') {
         toast.info('scanStarted', t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
       } else if (result.status === 'failed') {
-        toast.error('serverScan', translateDescriptor(t, result.errorKey, 'scan.error'));
+        toast.error('serverScan', translateDescriptor(t, result.errorKey, 'api.scan.failed'));
       }
 
       invalidateServerQueries(queryClient, serverId, ['server-gallery-stats', 'server-gallery-scan-status', 'gallery']);
@@ -324,7 +324,7 @@ export default function ConnectionDetailsPage() {
         )}
         {(selectedTab === 'overview' || selectedTab === 'settings') && (
           <SettingsPanel>
-            <SettingsHeading icon={Icon.Trash} title={t('trashExpiry.title')} />
+            <SettingsHeading icon={Icon.Trash} title={t('trash.expiry.title')} />
             <WrappingRow>
               <ItemDetails>
                 <SecondaryText>
@@ -333,8 +333,8 @@ export default function ConnectionDetailsPage() {
                     : !retention
                       ? t('loading')
                       : retention.days
-                        ? t('trashExpiry.summary', { count: retention.days })
-                        : t('trashExpiry.off')}
+                        ? t('trash.expiry.summary', { count: retention.days })
+                        : t('trash.expiry.off')}
                 </SecondaryText>
               </ItemDetails>
               {canManageServerSettings && selectedTab === 'settings' && retention && !retentionFailed && (

@@ -33,7 +33,7 @@ function ShareCard({ link }: { link: Link }) {
       : t('sharing.noExpiry');
   const first = link.items[0];
   const multiple = link.itemCount > 1;
-  const name = multiple ? `${link.itemCount} ${t('count.items', { count: link.itemCount })}` : first.name;
+  const name = multiple ? `${link.itemCount} ${t('count.item', { count: link.itemCount })}` : first.name;
   const KindIcon = multiple
     ? Icon.Copy
     : { folder: Icon.Folder, file: Icon.FileText, media: Icon.Image, album: Icon.Image }[first.kind];
@@ -83,7 +83,7 @@ function ShareCard({ link }: { link: Link }) {
             {serverLabel(server, servers)} · {link.groupName}
           </SecondaryText>
         </ItemDetails>
-        <Badge>{`${link.views} ${t(link.views === 1 ? 'sharing.viewCount' : 'sharing.views')}`}</Badge>
+        <Badge>{`${link.views} ${t('count.view', { count: link.views })}`}</Badge>
       </Row>
       {multiple && <SecondaryText numberOfLines={2}>{shareItemNames(link.items, link.itemCount)}</SecondaryText>}
       <SecondaryText>

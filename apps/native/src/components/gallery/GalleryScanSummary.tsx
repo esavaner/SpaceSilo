@@ -33,7 +33,7 @@ function ScanDetails({ scan, breakdown }: Props & { breakdown: [string, number][
           <Text.S weight={600} selectable>
             {path}
           </Text.S>
-          <Text.S color={theme.colors.error.default}>{translateDescriptor(t, messageKey, 'scan.fileFailed')}</Text.S>
+          <Text.S color={theme.colors.error.default}>{translateDescriptor(t, messageKey, 'api.scan.file')}</Text.S>
         </CompactStack>
       ))}
       {scan.unknownRoots.length > 0 && (
@@ -97,7 +97,7 @@ export function GalleryScanSummary({ scan }: Props) {
       details={hasDetails && <ScanDetails scan={scan} breakdown={breakdown} />}
     >
       {failed && (
-        <Text.S color={theme.colors.error.default}>{translateDescriptor(t, scan.errorKey, 'scan.error')}</Text.S>
+        <Text.S color={theme.colors.error.default}>{translateDescriptor(t, scan.errorKey, 'api.scan.failed')}</Text.S>
       )}
       {unchanged && <SecondaryText>{t(scan.processedFiles ? 'scan.noNewFiles' : 'scan.empty')}</SecondaryText>}
     </SummaryCard>

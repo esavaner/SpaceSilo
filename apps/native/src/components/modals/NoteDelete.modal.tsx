@@ -16,8 +16,8 @@ export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
   return (
     <FormModal
       title={t('notes.trash')}
-      message={t('trashActions.moveHelp')}
-      confirmLabel={t('trashActions.move')}
+      message={t('trash.moveHelp')}
+      confirmLabel={t('trash.move')}
       destructive
       loading={isPending}
       disableClickOutside={isPending}

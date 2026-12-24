@@ -30,7 +30,8 @@ For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and us
 ## Localization and errors
 
 - In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes.
-- Compose counts as `${count} ${t('files')}`. Reserve interpolation for sentences with named parameters.
+- Address the reader as "you" and avoid "we". Use straight quotes and apostrophes. Give people the next step in error messages and keep server identifiers out of the text.
+- Compose counts as `${count} ${t('count.file', { count })}` using `_one` and `_other`. Reserve interpolation for sentences with named parameters.
 - Register backend keys in the [API catalog](../shared/src/constants/api.ts) and validate public parameters in `readApiMessage`. Use [`tApiErr` for API errors and `LocalMessageError` for client validation](src/i18n/translate.ts). Never expose exceptions, paths or secrets.
 - Let [server queries](src/hooks/useServerQueries.ts) throw. Key by `[resource, serverId, ...params]`. Keep successes visible beside [ServerErrors](src/components/ServerErrors.tsx), retry only failures and hide stale search errors. Use `disconnected="visible"` for visible connections.
 - Invalidate affected queries after mutations. Use the [app toast helper](src/lib/toast.ts) once per batch. Name failed servers and skip background successes. Enable [device history](src/constants/toast-history.ts) only for outcomes worth revisiting that server Activity doesn't already record.

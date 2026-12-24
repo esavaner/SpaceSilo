@@ -121,7 +121,7 @@ export const baseColors = {
     100: '#fceef4',
     200: '#f6d0df',
     300: '#eca2b3',
-    400: '#e26a70',
+    400: '#e44a4a',
     500: '#d73e2d',
     600: '#b11e16',
     700: '#8f0e0a',

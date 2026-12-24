@@ -143,7 +143,7 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
         <ModalButtons>
           <Button variant="secondary" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
             <Icon.Trash size={18} aria-hidden />
-            {t('trashActions.move')}
+            {t('trash.move')}
           </Button>
           <Button onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}>
             <Icon.Pencil size={18} aria-hidden />

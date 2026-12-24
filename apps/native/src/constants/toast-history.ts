@@ -1,4 +1,4 @@
-// One switch per event for “This device”. Use stable events because display text, API errors
+// One switch per event for "This device". Use stable events because display text, API errors
 // and even the tone of a batch result can vary. Every event still shows a live toast.
 export const toastHistory = {
   // The server already supplies these rows. Only save an upload locally if reporting fails.

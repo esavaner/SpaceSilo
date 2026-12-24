@@ -47,7 +47,6 @@ async function mount(os = 'web', initial) {
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
   vi.doMock('@/constants/routes', () => ({
     activeRoute: (path) => path.slice(1),
-    routeLabels: { files: 'nav.files', notes: 'nav.notes' },
   }));
   vi.doMock('@/utils/storage', () => ({
     storage: {

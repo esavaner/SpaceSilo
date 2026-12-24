@@ -44,7 +44,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
     const request = { groupId, items: [...new Set(items.map((item) => item.id))] };
     const files = () => {
       if (!server || !accountId || server.client.account?.id !== accountId || server.baseUrl !== baseUrl) {
-        throw new LocalMessageError('gallery.archive.failed', { source: label });
+        throw new LocalMessageError('downloads.archive.failed', { source: label });
       }
       return server.client.files;
     };
@@ -58,7 +58,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
         try {
           return await files().archive({ ...request, source: 'gallery' }, signal);
         } catch {
-          throw new LocalMessageError('gallery.archive.failed', { source: label });
+          throw new LocalMessageError('downloads.archive.failed', { source: label });
         }
       },
     };
@@ -93,7 +93,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
           }
         } catch (error) {
           if (error instanceof LocalMessageError) throw error;
-          throw new LocalMessageError('gallery.archive.failed', { source: label });
+          throw new LocalMessageError('downloads.archive.failed', { source: label });
         }
       }
       if (signal.aborted) throw signal.reason;

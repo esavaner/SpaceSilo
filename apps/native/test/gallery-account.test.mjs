@@ -310,7 +310,7 @@ it('keeps an open server photo during Camera Roll matching but closes it on loss
   expect(unmounted).toHaveBeenCalledOnce();
 });
 
-it('shares current credentials across a server’s tiles and refreshes them on the next render', async () => {
+it("shares current credentials across a server's tiles and refreshes them on the next render", async () => {
   const { grid, feed, server, show } = await setupGallery();
   feed.items.push({ ...feed.items[0], id: 'second' });
   let token = 'first';
@@ -423,7 +423,7 @@ it('shows a verified move on the phone day with only current destination actions
   ]);
   act(() => grid().onToggleItemSelection(tiles()[0]));
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(true);
-  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(true);
+  expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
   group.access = 'edit';
   show();
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
@@ -500,11 +500,11 @@ it('warns once for multiple groups on a server with automatic expiry', async () 
   server.client.photo = { trashMany };
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  await act(async () => galleryAction(layout, 'trash.move').onPress());
   expect(server.client.trash.retention).toHaveBeenCalledOnce();
   expect(trashMany).not.toHaveBeenCalled();
   const confirmation = openModal.mock.lastCall[0].props;
-  expect(confirmation.message).toBe('trashExpiry.source\ntrashExpiry.warning');
+  expect(confirmation.message).toBe('trash.expiry.source\ntrash.expiry.warning');
   await act(async () => confirmation.onConfirm());
   expect(trashMany).toHaveBeenCalledWith({ photoIds: expect.arrayContaining(['copy', 'other']) });
 });
@@ -518,9 +518,9 @@ it('keeps the warning for the available server when another expiry check fails',
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  await act(async () => galleryAction(layout, 'trash.move').onPress());
   expect(openModal.mock.lastCall[0].props.message).toBe(
-    'trashExpiry.source\ntrashExpiry.checkFailed\ntrashExpiry.warning'
+    'trash.expiry.source\ntrash.expiry.checkFailed\ntrash.expiry.warning'
   );
 });
 
@@ -534,7 +534,7 @@ it('clears only successfully trashed photos and their device matches across serv
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  await act(async () => galleryAction(layout, 'trash.move').onPress());
   expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
   expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
   expect(grid().selectedItemKeys).toEqual(new Set(['s2:copy']));
@@ -577,11 +577,11 @@ it('distinguishes identical group IDs and initials across servers and keeps cros
   expect(grid().showSourceMarks).toBe(true);
   expect(galleryAction(layout, 'albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
-  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
+  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
   groups[1].access = 'read';
   show();
   expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({ disabled: true, hint: 'gallery.review.edit' });
-  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(true);
+  expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
   galleryAction(layout, 'gallery.review.title').onPress();
   const { selected, onDeselect } = openModal.mock.lastCall[0].props;
   expect(selected.map((source) => source.items.length)).toEqual([1, 1]);
@@ -615,7 +615,7 @@ it('identifies incomplete files and albums independently and narrows a selection
     disabled: true,
     hint: 'gallery.review.noAlbums · gallery.review.incomplete',
   });
-  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
+  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
   expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
   galleryAction(layout, 'gallery.review.title').onPress();
   const {
@@ -657,7 +657,7 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   show();
   expect(grid().sources.get('s:family').label).toBe('Home / Family');
   selectServerItems(grid);
-  expect(galleryAction(layout, 'trashActions.move')).toMatchObject({
+  expect(galleryAction(layout, 'trash.move')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.oneSource · gallery.review.unknown',
   });
@@ -668,12 +668,12 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   show();
   expect(grid().sources.get('s:family').mark).toBe('HFa');
   expect(grid().sources.get('s:friends').mark).toBe('HFr');
-  expect(galleryAction(layout, 'trashActions.move')).toMatchObject({
+  expect(galleryAction(layout, 'trash.move')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.oneSource',
   });
   act(() => grid().onToggleItemSelection(family));
-  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
+  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
 });
 
 async function setupPagedGallery() {

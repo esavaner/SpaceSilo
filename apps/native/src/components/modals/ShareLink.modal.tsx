@@ -151,7 +151,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
     >
       <Section>
         <Text weight={700} numberOfLines={2}>
-          {count > 1 ? `${count} ${t('count.items', { count })}` : items[0].name}
+          {count > 1 ? `${count} ${t('count.item', { count })}` : items[0].name}
         </Text>
         {count > 1 && <SecondaryText numberOfLines={3}>{shareItemNames(items, count)}</SecondaryText>}
         <SecondaryText>{[server?.label, current?.groupName].filter(Boolean).join(' · ')}</SecondaryText>

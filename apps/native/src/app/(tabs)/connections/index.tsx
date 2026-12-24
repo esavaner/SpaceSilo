@@ -57,13 +57,7 @@ export default function ConnectionsPage() {
         password: values.password,
       });
 
-      toast.success(
-        'connectionAdded',
-        t('connections.added', {
-          provider: t('connections.nas'),
-          name: savedServer.label,
-        })
-      );
+      toast.success('connectionAdded', t('connections.added', { name: savedServer.label }));
       reset();
       setAdding(false);
       if (isTv) router.replace('/gallery');
