@@ -104,22 +104,7 @@ export class TrashService {
         : this.prisma.note.deleteMany({ where });
     }
     if (kind === 'album') {
-      if (!restore) return this.prisma.album.deleteMany({ where });
-      const albums = await this.prisma.album.findMany({ where, select: { id: true, parentId: true } });
-      // Restore selected ancestors first so recursive deletions retain their hierarchy.
-      const pending = new Map(albums.map(({ id, parentId }) => [id, parentId]));
-      for (const album of albums) {
-        const chain: string[] = [];
-        let id: string | null = album.id;
-        while (id && pending.has(id)) {
-          chain.push(id);
-          const parent: string | null = pending.get(id) ?? null;
-          pending.delete(id);
-          id = parent;
-        }
-        for (const albumId of chain.reverse()) await this.albums.restore(albumId, user);
-      }
-      return { count: albums.length };
+      return restore ? this.albums.restoreTrashed(groupIds, ids, cutoff) : this.prisma.album.deleteMany({ where });
     }
 
     // Reuse the media lifecycle for sidecars, album dates and phone backup receipts.

@@ -102,21 +102,17 @@ export function useGalleryPairReservations(
     () => device.timeline && new Map(device.timeline.map((row) => [row.assetId, row.id])),
     [device.timeline]
   );
-  const verified = new Set<string>();
-  for (const id of members?.values() ?? Object.keys(mediaIds)) {
-    const mediaId = mediaIds[id];
-    if (mediaId) verified.add(mediaId);
-  }
   const canCheck = enabled && !device.offline && !device.checkUnavailable && permission?.granted;
   // Hydrated rows are recreated for token rotation and badge updates. Index
   // candidates again only when a possible match or its outcome changed.
   const photoKey = JSON.stringify(
-    [...hydrated.values()].map(({ id, name, mainSize, capturedAt, createdAt, groupId }) => [
+    [...hydrated.values()].map(({ id, name, mainSize, capturedAt, createdAt, groupId, contentVersion }) => [
       id,
       name,
       mainSize,
       capturedAt ?? createdAt,
       groupId,
+      contentVersion,
     ])
   );
   const statusKey = JSON.stringify(statuses);
@@ -134,71 +130,99 @@ export function useGalleryPairReservations(
     }
     return checks;
   }, [canCheck, device.timeline, items, index, photoKey, statusKey, personalGroupId, serverId]);
-  const now = Date.now();
-  const reserved = new Set<string>();
-  const offPage = new Map<string, string>();
-  const pending: string[] = [];
-  let wakeAt = Infinity;
-  let waiting = false;
-  for (const row of rows) {
-    const { id, type, serverId: source, groupId } = row;
-    if (!enabled || type !== 'photo' || source !== serverId) continue;
-    if (verified.has(id)) {
-      reserved.add(id);
-      continue;
-    }
-    const photo = hydrated.get(id);
-    if (checks.has(id)) reserved.add(id);
-    // The local head can finish before the membership index, or after the
-    // server. Neither order should briefly expose the rest of the phone roll.
-    if (device.indexing || (device.loading && !items.length)) {
-      reserved.add(id);
-      waiting = true;
-    }
-    if (permission?.status === 'limited') continue;
-    const lookup = entries?.get(id);
-    if (!lookup) {
-      // With the full roll restored there cannot be an off-page match.
-      if (!device.hasMore && !device.restoring?.size) continue;
-      pending.push(id);
-      reserved.add(id);
-      continue;
-    }
-    const { match, batch, assetId } = lookup;
-    if (match && members && !members.has(match.assetId)) continue;
-    if (
-      match?.movedGroupId &&
-      (groupId !== match.movedGroupId || (photo && photo.contentVersion !== match.movedVersion))
-    )
-      continue;
-    if (match && !loaded.has(match.assetId) && device.hasMore && isRecentVerification(match.lastVerifiedAt, now)) {
-      reserved.add(id);
-      offPage.set(match.assetId, id);
-      wakeAt = Math.min(wakeAt, match.lastVerifiedAt + DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
-      continue;
-    }
-    // A confirmed off-page reservation hands off directly to the real page.
-    // Do not expose a server-only tile between enumeration and restoration.
-    const restoring = assetId && device.restoring?.has(assetId);
-    if (restoring && match) {
-      reserved.add(id);
-      offPage.set(match.assetId, id);
-      continue;
-    }
-    const deadline = batch.deadline;
-    if (now < deadline && (lookup.pending || restoring)) {
-      waiting = true;
-      reserved.add(id);
-      wakeAt = Math.min(wakeAt, deadline);
-    }
-  }
 
-  const [, wake] = useReducer((value: number) => value + 1, 0);
+  // A scroll or selection can render the same two indexes many times. Only
+  // revisit reservations when the evidence changes or a deadline passes.
+  const [tick, wake] = useReducer((value: number) => value + 1, 0);
+  const pairKey = JSON.stringify(mediaIds);
+  const { reserved, offPage, pending, wakeAt, waiting } = useMemo(() => {
+    const verified = new Set<string>();
+    for (const id of members?.values() ?? Object.keys(mediaIds)) {
+      const mediaId = mediaIds[id];
+      if (mediaId) verified.add(mediaId);
+    }
+    const now = Date.now();
+    const reserved = new Set<string>();
+    const offPage = new Map<string, string>();
+    const pending: string[] = [];
+    let wakeAt = Infinity;
+    let waiting = false;
+    for (const row of rows) {
+      const { id, type, serverId: source, groupId } = row;
+      if (!enabled || type !== 'photo' || source !== serverId) continue;
+      if (verified.has(id)) {
+        reserved.add(id);
+        continue;
+      }
+      const photo = hydrated.get(id);
+      if (checks.has(id)) reserved.add(id);
+      // The local head can finish before the membership index, or after the
+      // server. Neither order should briefly expose the rest of the phone roll.
+      if (device.indexing || (device.loading && !items.length)) {
+        reserved.add(id);
+        waiting = true;
+      }
+      if (permission?.status === 'limited') continue;
+      const lookup = entries?.get(id);
+      if (!lookup) {
+        // With the full roll restored there cannot be an off-page match.
+        if (!device.hasMore && !device.restoring?.size) continue;
+        pending.push(id);
+        reserved.add(id);
+        continue;
+      }
+      const { match, batch, assetId } = lookup;
+      if (match && members && !members.has(match.assetId)) continue;
+      if (
+        match?.movedGroupId &&
+        (groupId !== match.movedGroupId || (photo && photo.contentVersion !== match.movedVersion))
+      )
+        continue;
+      if (match && !loaded.has(match.assetId) && device.hasMore && isRecentVerification(match.lastVerifiedAt, now)) {
+        reserved.add(id);
+        offPage.set(match.assetId, id);
+        wakeAt = Math.min(wakeAt, match.lastVerifiedAt + DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
+        continue;
+      }
+      // A confirmed off-page reservation hands off directly to the real page.
+      // Do not expose a server-only tile between enumeration and restoration.
+      const restoring = assetId && device.restoring?.has(assetId);
+      if (restoring && match) {
+        reserved.add(id);
+        offPage.set(match.assetId, id);
+        continue;
+      }
+      const deadline = batch.deadline;
+      if (now < deadline && (lookup.pending || restoring)) {
+        waiting = true;
+        reserved.add(id);
+        wakeAt = Math.min(wakeAt, deadline);
+      }
+    }
+    return { reserved, offPage, pending, wakeAt, waiting };
+  }, [
+    scope,
+    entries,
+    loaded,
+    members,
+    index,
+    checks,
+    photoKey,
+    pairKey,
+    tick,
+    device.indexing,
+    device.loading,
+    device.hasMore,
+    device.restoring,
+    device.restoring?.size,
+    permission?.status,
+  ]);
+
   useEffect(() => {
     if (!Number.isFinite(wakeAt)) return;
     const timer = setTimeout(wake, Math.max(0, wakeAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [wakeAt]);
+  }, [wakeAt, tick]);
 
   // Appending either timeline must not cancel an in-flight batch or extend
   // its deadline. Ignore results from obsolete accounts and library snapshots.
@@ -730,7 +754,7 @@ export const useDeviceMediaGallery = ({
         continue;
       }
       statuses[id] = !canReachTarget && evidence.verifiedAt !== undefined ? 'stale' : evidence.status;
-      mediaIds[id] = evidence.mediaId;
+      if (evidence.mediaId) mediaIds[id] = evidence.mediaId;
       if (canReachTarget && evidence.movedTo) moves[id] = evidence.movedTo;
       previous[id] = evidence.previous;
     }

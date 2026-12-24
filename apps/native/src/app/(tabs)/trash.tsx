@@ -20,7 +20,7 @@ import { BaseLayout } from '@/components/base-layout';
 import { MenuAction, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
 import { GroupBadge } from '@/components/GroupBadge';
 import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
-import { galleryColumnCount, hydrateGalleryItem } from '@/components/gallery/gallery-items';
+import { createGalleryItemResolver, galleryColumnCount } from '@/components/gallery/gallery-items';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
 import { groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
@@ -166,11 +166,12 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         : [...current, item]
     );
   };
-  const galleryItems = photos.items.map((entry) => {
-    const server = servers.get(entry.serverId);
-    const tile = entry.gallery && server ? hydrateGalleryItem(entry.gallery, server)[0] : undefined;
-    return { ...entry, createdAt: entry.deletedAt, tile };
-  });
+  const hydrate = createGalleryItemResolver(filteredServers);
+  const galleryItems = photos.items.map((entry) => ({
+    ...entry,
+    createdAt: entry.deletedAt,
+    tile: entry.gallery && hydrate(entry.gallery, entry.serverId),
+  }));
   const galleryEntries = new Map(galleryItems.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const expiryDate = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);

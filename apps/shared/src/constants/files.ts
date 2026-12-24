@@ -19,11 +19,19 @@ export function numberedFilename(filename: string, index: number, directory = fa
 // Scope collisions to one ZIP directory and preserve the original spelling in the archive.
 export function createArchiveNamer(key = (name: string) => name.normalize().toLowerCase()) {
   const names = new Set<string>();
+  const next = new Map<string, number>();
   return (original: string, directory = false) => {
-    let name = original;
-    for (let i = 1; names.has(key(name)); i++) name = numberedFilename(original, i, directory);
-    names.add(key(name));
-    return name;
+    // Files and folders put the suffix on opposite sides of the extension.
+    const series = (directory ? 'd' : 'f') + original;
+    let index = next.get(series) ?? 0;
+    for (;;) {
+      const name = numberedFilename(original, index++, directory);
+      const candidate = key(name);
+      if (names.has(candidate)) continue;
+      names.add(candidate);
+      if (index > 1) next.set(series, index);
+      return name;
+    }
   };
 }
 

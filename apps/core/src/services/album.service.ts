@@ -450,37 +450,45 @@ export class AlbumService {
     };
   }
 
+  // Both callers supply groups already checked for edit access. Walk up once to collect
+  // deleted ancestors, then pass the nearest surviving parent down each branch.
+  restoreTrashed(groupIds: string[], ids: string[] | 'all', cutoff: Date) {
+    return this.prisma.$transaction(async (tx) => {
+      const restored = await tx.$queryRaw<{ id: string }[]>`
+        WITH RECURSIVE selected AS (
+          SELECT id, "parentId", "groupId" FROM "Album"
+          WHERE "groupId" = ANY(${groupIds}::text[]) AND "deletedAt" <= ${cutoff}
+            ${ids === 'all' ? Prisma.empty : Prisma.sql`AND id = ANY(${ids}::text[])`}
+          ORDER BY id FOR UPDATE
+        ), branch AS (
+          SELECT * FROM selected
+          UNION
+          SELECT p.id, p."parentId", p."groupId" FROM "Album" p
+          JOIN branch c ON p.id = c."parentId" AND p."groupId" = c."groupId"
+          WHERE p."deletedAt" IS NOT NULL
+        ), placement AS (
+          SELECT b.id, b."groupId", p.id AS parent FROM branch b
+          LEFT JOIN "Album" p ON p.id = b."parentId" AND p."groupId" = b."groupId"
+          WHERE p."deletedAt" IS NULL
+          UNION ALL
+          SELECT c.id, c."groupId", COALESCE(s.id, p.parent) FROM placement p
+          JOIN branch c ON c."parentId" = p.id AND c."groupId" = p."groupId"
+          LEFT JOIN selected s ON s.id = p.id
+        )
+        UPDATE "Album" a SET "deletedAt" = NULL, "updatedAt" = ${new Date()}, "parentId" = p.parent
+        FROM selected s LEFT JOIN placement p ON p.id = s.id
+        WHERE a.id = s.id RETURNING a.id`;
+      await this.refreshAlbums(
+        restored.map(({ id }) => id),
+        tx
+      );
+      return { count: restored.length };
+    });
+  }
+
   async restore(id: string, user: TokenPayload) {
     const album = await this.findAccessibleAlbumOrThrow(id, user, 'edit', 'deleted');
-    let parentId = album.parentId;
-    const seenParentIds = new Set([album.id]);
-
-    while (parentId) {
-      if (seenParentIds.has(parentId)) {
-        parentId = null;
-        break;
-      }
-      seenParentIds.add(parentId);
-
-      const parent = await this.prisma.album.findUnique({
-        where: { id: parentId },
-        select: { parentId: true, deletedAt: true, groupId: true },
-      });
-
-      if (!parent || parent.groupId !== album.groupId) {
-        parentId = null;
-        break;
-      }
-      if (!parent.deletedAt) break;
-      parentId = parent.parentId;
-    }
-
-    await this.prisma.album.update({
-      where: { id: album.id },
-      data: { deletedAt: null, parentId },
-    });
-    await this.refreshAlbums([album.id]);
-
+    await this.restoreTrashed([album.groupId], [id], album.deletedAt!);
     return this.findOne(album.id, user);
   }
 }

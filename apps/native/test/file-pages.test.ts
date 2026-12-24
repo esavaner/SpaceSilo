@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileComparator, numberedFilename } from '@repo/shared/common';
+import { createArchiveNamer, fileComparator, numberedFilename } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '../src/utils/file-pages';
 
 const byName = { sort: 'name', order: 1 } as const;
@@ -19,6 +19,20 @@ it('keeps literal names and extension case when numbering upload collisions', ()
   expect(numberedFilename('a#b.edit.JPG', 2)).toBe('a#b.edit (2).JPG');
   expect(numberedFilename('.env', 1)).toBe('.env (1)');
   expect(numberedFilename('folder.v2', 1, true)).toBe('folder.v2 (1)');
+});
+
+it('resumes ZIP numbering past occupied names and keeps folder suffixes separate', () => {
+  let probes = 0;
+  const name = createArchiveNamer((value) => {
+    probes++;
+    return value.toLowerCase();
+  });
+  expect(name('PHOTO (1).jpg')).toBe('PHOTO (1).jpg');
+  expect(name('photo.JPG')).toBe('photo.JPG');
+  for (let i = 2; i <= 100; i++) expect(name('photo.JPG')).toBe(`photo (${i}).JPG`);
+  expect(name('photo.JPG', true)).toBe('photo.JPG (1)');
+  expect(name('photo.JPG')).toBe('photo (101).JPG');
+  expect(probes).toBeLessThan(400);
 });
 
 it('advances the earliest unfinished server without exposing later rows ahead of unseen files', () => {

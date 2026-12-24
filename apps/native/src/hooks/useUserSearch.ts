@@ -7,6 +7,6 @@ export const useUserSearch = (serverId: string) => {
     resource: 'users',
     servers: allServers.filter((server) => server.id === serverId),
     delay: 300,
-    queryFn: (server, query) => server.client.users.search(query),
+    queryFn: (server, query, signal) => server.client.users.search(query, signal),
   });
 };

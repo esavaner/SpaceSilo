@@ -168,17 +168,18 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
           await this.deviceMedia.lockReceiptOwners([id], tx);
           await tx.$queryRaw`SELECT id FROM "Media" WHERE id = ${id} FOR UPDATE`;
           await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" = ${id} ORDER BY id FOR UPDATE`;
-          await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR SHARE`;
+          const [lockedGroup] = await tx.$queryRaw<{ personal: boolean }[]>`
+            SELECT personal FROM "Group" WHERE id = ${groupId} FOR SHARE`;
+          if (!lockedGroup) return;
           const item = await tx.media.findFirst({
             where,
             select: {
               id: true,
               ownerId: true,
-              group: { select: { personal: true } },
               hash: true,
               thumbnailPath: true,
               files: { orderBy: { id: 'asc' } },
-              cleanupProtections: { select: { operationId: true }, take: 1 },
+              _count: { select: { cleanupProtections: true } },
             },
           });
           if (!item || !isDeepStrictEqual(candidate.files, item.files)) return;
@@ -194,13 +195,13 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
             )
               return;
           }
-          if (item.cleanupProtections.length) {
+          if (item._count.cleanupProtections) {
             if (automatic) return;
             throw Err.Conflict('api.photo.cleanupPending');
           }
 
           await tx.galleryPurge.update({ where: { id: job.id }, data: { committed: true } });
-          await this.deviceMedia.markPurged(item, tx);
+          await this.deviceMedia.markPurged({ ...item, group: lockedGroup }, tx);
           await tx.media.delete({ where });
           // Move every component out of view before committing. A rollback restores the original names.
           for (const [index, version] of versions.entries()) {

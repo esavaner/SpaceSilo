@@ -69,7 +69,11 @@ it('retries only the failed page on the named server', async () => {
   expect(result.data.map((item) => item.name)).toEqual(['first', 'other']);
   result.errors[0].refetch();
   await vi.waitFor(() => expect(client.getQueryData(failed)).toEqual([{ name: 'recovered', serverId: 'a' }]));
-  expect(queryFn).toHaveBeenCalledExactlyOnceWith(servers[0], 1);
+  expect(queryFn).toHaveBeenCalledExactlyOnceWith(
+    servers[0],
+    1,
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
 });
 
 it('keeps files from a fast server visible while another server is still loading', () => {

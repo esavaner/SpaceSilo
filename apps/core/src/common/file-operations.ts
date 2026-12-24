@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import {
+  childFileUri,
   fileComparator,
   getFileExtension,
   numberedFilename,
@@ -7,7 +8,6 @@ import {
   type StorageUsage,
 } from '@repo/shared/common';
 import fs from 'node:fs';
-import path from 'node:path';
 import { Err } from './api-message';
 import {
   childPath,
@@ -88,7 +88,12 @@ export async function prepareTransfer(
   }
 }
 
-type ListOptions = { entrySort?: FileSort; directoriesOnly?: boolean };
+type ListOptions = {
+  entrySort?: FileSort;
+  directoriesOnly?: boolean;
+  includeFile?: (uri: string) => boolean;
+  signal?: AbortSignal;
+};
 
 // Keep the directory open until its iterator closes, including on early return.
 export async function* listEntries(
@@ -110,7 +115,7 @@ export async function* listEntries(
 export async function* listChildren(
   directory: FileEntry,
   uri: string,
-  { entrySort, directoriesOnly }: ListOptions = {}
+  { entrySort, directoriesOnly, includeFile, signal }: ListOptions = {}
 ) {
   const batch: string[] = [];
   async function* flush() {
@@ -120,7 +125,7 @@ export async function* listChildren(
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') throw result.reason;
       const name = names[index];
-      if (result.value) yield { name, stats: result.value, uri: path.posix.join(uri, name) };
+      if (result.value) yield { name, stats: result.value, uri: childFileUri(uri, name) };
     }
   }
   // Name and type are known before opening files. Only verified entries count toward the page.
@@ -139,8 +144,11 @@ export async function* listChildren(
   } else {
     entries = await fs.promises.opendir(directory.path);
   }
-  for await (const { name } of entries) {
-    batch.push(name);
+  for await (const entry of entries) {
+    signal?.throwIfAborted();
+    // Search still needs every directory. Only skip known nonmatching files before opening handles.
+    if (includeFile && 'isFile' in entry && entry.isFile() && !includeFile(childFileUri(uri, entry.name))) continue;
+    batch.push(entry.name);
     if (batch.length === 16) yield* flush();
   }
   if (batch.length) yield* flush();

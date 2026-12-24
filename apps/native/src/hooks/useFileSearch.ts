@@ -15,6 +15,7 @@ export const useFileSearch = (groupIdsByServer: Map<string, string[]>) => {
     enabled: isFocused,
     servers: filteredServers.filter((server) => groupIdsByServer.has(server.id)),
     params: (server) => [groupIdsByServer.get(server.id), server.client.account?.id],
-    queryFn: (server, query) => server.client.files.search({ query, groupIds: groupIdsByServer.get(server.id)! }),
+    queryFn: (server, query, signal) =>
+      server.client.files.search({ query, groupIds: groupIdsByServer.get(server.id)! }, signal),
   });
 };

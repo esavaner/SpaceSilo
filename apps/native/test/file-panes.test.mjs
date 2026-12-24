@@ -803,7 +803,10 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await change(() => right.input.onChangeText('hit'));
   await advance(1100);
   await advance(10);
-  expect(servers[0].client.files.search).toHaveBeenCalledExactlyOnceWith({ query: 'hit', groupIds: ['two'] });
+  expect(servers[0].client.files.search).toHaveBeenCalledExactlyOnceWith(
+    { query: 'hit', groupIds: ['two'] },
+    expect.any(AbortSignal)
+  );
   expect(servers[1].client.files.search).not.toHaveBeenCalled();
   await change(() => right.results.renderItem({ item: right.results.data[0] }).props.onPress());
   expect(right.list.folder).toMatchObject({ serverId: 'a', groupId: 'two', path: 'same/hit' });
@@ -818,8 +821,14 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await change(() => right.input.onChangeText('hit'));
   await advance(1100);
   await advance(10);
-  expect(servers[0].client.files.search).toHaveBeenLastCalledWith({ query: 'hit', groupIds: ['one', 'two'] });
-  expect(servers[1].client.files.search).toHaveBeenCalledExactlyOnceWith({ query: 'hit', groupIds: ['one'] });
+  expect(servers[0].client.files.search).toHaveBeenLastCalledWith(
+    { query: 'hit', groupIds: ['one', 'two'] },
+    expect.any(AbortSignal)
+  );
+  expect(servers[1].client.files.search).toHaveBeenCalledExactlyOnceWith(
+    { query: 'hit', groupIds: ['one'] },
+    expect.any(AbortSignal)
+  );
   expect(right.results.data).toHaveLength(3);
   await change(() => right.input.onChangeText(''));
   await change(() => right.list.handleSort('name'));

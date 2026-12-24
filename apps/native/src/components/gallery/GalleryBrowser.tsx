@@ -5,7 +5,7 @@ import {
   type GallerySelectionActionResult,
 } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
-import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
+import { createGalleryItemResolver, galleryColumnCount } from './gallery-items';
 import { GalleryScrubber, type GalleryScrubberHandle } from './GalleryScrubber';
 import {
   cameraRollPositions,
@@ -344,20 +344,20 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const hasAccess = (item: { serverId: string; groupId: string }) =>
     !excludedGroupIdsByServer.get(item.serverId)?.includes(item.groupId) &&
     (!loadedGroupServers.has(item.serverId) || groupsByKey.has(getGroupKey(item)));
-  // Auth headers are attached at render time so thumbnails keep working after a token rotation.
-  const serverGalleryItems = feedItems.flatMap((item) => {
-    if (!hasAccess(item)) return [];
-    const server = serversById.get(item.serverId);
-    const hydrated = server ? hydrateGalleryItem(item, server) : [];
-    if (item.type !== 'album' || item.serverId !== syncProfile.serverId) {
-      return hydrated;
-    }
-    return hydrated.map((galleryItem) =>
-      galleryItem.type === 'album' && syncProfile.mappings.some((mapping) => mapping.targetAlbumId === galleryItem.id)
-        ? { ...galleryItem, syncMapped: true }
-        : galleryItem
-    );
-  });
+  const hydrate = createGalleryItemResolver(servers);
+  const serverGalleryItems: (GalleryPhotoItem | GalleryAlbumItem)[] = [];
+  for (const item of feedItems) {
+    if (!hasAccess(item)) continue;
+    const tile = hydrate(item, item.serverId);
+    if (!tile) continue;
+    if (
+      tile.type === 'album' &&
+      tile.serverId === syncProfile.serverId &&
+      syncProfile.mappings.some((mapping) => mapping.targetAlbumId === tile.id)
+    )
+      tile.syncMapped = true;
+    serverGalleryItems.push(tile);
+  }
   const deviceGalleryItemCacheRef = useRef(new Map<string, GalleryDevicePhotoItem>());
   useEffect(() => {
     const retained = new Set(deviceMedia.items.map((item) => item.id));
@@ -427,21 +427,25 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     [usePositions, positions, accessKey]
   );
   const targetId = deviceMediaServer?.id ?? '';
-  const matches = new Map<string, string>();
+  const unloadedMoves = new Map<string, string>();
   // Only a current, visible destination can turn a local tile into a group action target.
   const moves = Object.entries(deviceMedia.moves);
+  const hasMoves = moves.length > 0;
+  const indexedGroups = useMemo(() => {
+    if (!hasMoves || !remoteIndex) return;
+    const groups = new Map<string, string>();
+    for (const row of remoteIndex) {
+      if (row.serverId === targetId && row.type === 'photo') groups.set(row.id, row.groupId);
+    }
+    return groups;
+  }, [remoteIndex, targetId, hasMoves]);
   let pairIds = deviceMedia.mediaIds;
-  if (moves.length) {
+  if (hasMoves) {
     pairIds = { ...pairIds };
     const destinations = new Map(
       serverGalleryItems
         .filter((item) => item.type === 'photo' && item.serverId === targetId)
         .map((item) => [item.id, item])
-    );
-    const indexedGroups = new Map(
-      remoteIndex
-        ?.filter((row) => row.serverId === targetId && row.type === 'photo')
-        .map((row) => [row.id, row.groupId])
     );
     for (const [id, move] of moves) {
       if (!move) continue;
@@ -449,7 +453,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       if (photo && !photo.incomplete && photo.groupId === move.groupId && photo.contentVersion === move.contentVersion)
         pairIds[id] = photo.id;
       // Fetch an unloaded destination at the local position, without granting actions yet.
-      if (!photo && indexedGroups.get(move.mediaId) === move.groupId) matches.set(id, move.mediaId);
+      if (!photo && indexedGroups?.get(move.mediaId) === move.groupId) unloadedMoves.set(id, move.mediaId);
     }
   }
   const reservations = useGalleryPairReservations(
@@ -468,14 +472,18 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     () => (!showDeviceItems ? [] : (localIndex ?? cameraRollPositions(deviceMedia.items))),
     [showDeviceItems, localIndex, localIndex ? undefined : deviceMedia.items]
   );
-  if (remoteIndex && showDeviceItems && (reservations.offPage?.size || Object.keys(pairIds).length)) {
+  const pairKey = JSON.stringify([pairIds, ...unloadedMoves]);
+  const { matches, matchKey } = useMemo(() => {
+    const matches = new Map(unloadedMoves);
     // Keep the key stable as verified off-page pairs become visible.
-    for (const item of localPositions) {
-      const mediaId = pairIds[item.id] ?? reservations.offPage?.get(item.assetId);
-      if (mediaId) matches.set(item.id, mediaId);
+    if (remoteIndex && (reservations.offPage?.size || Object.keys(pairIds).length)) {
+      for (const item of localPositions) {
+        const mediaId = pairIds[item.id] ?? reservations.offPage?.get(item.assetId);
+        if (mediaId) matches.set(item.id, mediaId);
+      }
     }
-  }
-  const matchKey = JSON.stringify([[...matches], [...(reservations.reserved ?? [])]]);
+    return { matches, matchKey: JSON.stringify([[...matches], [...reservations.reserved]]) };
+  }, [remoteIndex, localPositions, pairKey, reservations.offPage, reservations.reserved]);
   const timeline = useMemo(
     () =>
       remoteIndex &&
@@ -647,10 +655,16 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     showDeviceItems,
   ]);
   const serverErrors = mergeServerErrors(groupErrors, feedErrors);
-  const loadedPhotos = galleryItems.filter(
-    (item): item is GalleryPhotoItem | GalleryDevicePhotoItem =>
-      item.type === 'photo' || (item.type === 'device-photo' && Boolean(item.localUri))
+  const selectedItems = Object.values(selectedItemMap).filter(
+    (item) => item.type === 'device-photo' || hasAccess(item)
   );
+  const needsPhotos = viewerKey || (showDeviceItems && selectedItems.length);
+  const loadedPhotos = needsPhotos
+    ? galleryItems.filter(
+        (item): item is GalleryPhotoItem | GalleryDevicePhotoItem =>
+          item.type === 'photo' || (item.type === 'device-photo' && Boolean(item.localUri))
+      )
+    : [];
   let photos = activeTimeline && viewerKey ? viewerWindow(activeTimeline, loadedPhotos, viewerKey) : loadedPhotos;
   // Matching can temporarily hide the server tile after a foreground refresh.
   // Keep the open photo only while it is still in the authorized server feed.
@@ -668,9 +682,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   useEffect(() => {
     if (viewerPosition !== undefined) requestPosition(viewerPosition);
   }, [requestPosition, viewerPosition]);
-  const selectedItems = Object.values(selectedItemMap).filter(
-    (item) => item.type === 'device-photo' || hasAccess(item)
-  );
   const selectedPhotos = selectedItems.filter((item) => item.type === 'photo');
   const selectedDevicePhotos = selectedItems.filter((item) => item.type === 'device-photo');
   const selectedAlbums = selectedItems.filter((item) => item.type === 'album');

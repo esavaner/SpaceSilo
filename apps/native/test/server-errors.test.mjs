@@ -88,6 +88,17 @@ it.each([
   expect(search.results).toEqual([]);
   await act(async () => search.clearSearch());
   expect(search.errors).toEqual([]);
+
+  const slow = Promise.withResolvers();
+  first.mockReturnValueOnce(slow.promise);
+  await act(async () => search.setQuery('slow'));
+  await advance(1000);
+  const signal = first.mock.lastCall[1];
+  expect(signal?.aborted).toBe(false);
+  await act(async () => search.setQuery('slowly'));
+  expect(signal.aborted).toBe(true);
+  await act(async () => slow.resolve([{ id: 'outdated' }]));
+  expect(search.results).toEqual([]);
 });
 
 it('reconnects only the visible offline session and keeps disabled recovery distinct', async () => {

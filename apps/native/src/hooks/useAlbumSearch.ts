@@ -11,7 +11,7 @@ export const useAlbumSearch = (servers: ServerConnectionWithClient[], enabled: b
   useDebouncedServerSearch({
     resource: 'album-search',
     servers,
-    queryFn: async (server, search) =>
-      (await server.client.album.search(search)).map((album) => ({ ...album, label: server.label })),
+    queryFn: async (server, search, signal) =>
+      (await server.client.album.search(search, signal)).map((album) => ({ ...album, label: server.label })),
     enabled,
   });

@@ -217,41 +217,49 @@ export class GalleryService {
         continue;
       }
 
-      const discovered: ScannedFile[] = [];
-      for (const filePath of groupFiles) {
+      const imageStems = new Set<string>();
+      const inspect = async (filePath: string): Promise<ScannedFile | undefined> => {
         if (isIgnoredFile(filePath)) {
           scan.skippedFiles++;
-          continue;
+          return;
         }
 
         try {
           const stats = await fs.promises.lstat(filePath, { bigint: true });
           if (!stats.isFile() || stats.nlink !== 1n) {
             scan.skippedFiles++;
-            continue;
+            return;
           }
 
-          discovered.push({
+          const stemKey = getStemKeyForStoredFile(filePath, groupPath);
+          const image = isSupportedMedia(filePath);
+          if (image) imageStems.add(stemKey);
+          return {
             groupId: group.id,
             ownerId: group.ownerId,
             filePath,
             storedPath: getStoredMediaPath(filePath),
             originalName: path.basename(filePath),
-            stemKey: getStemKeyForStoredFile(filePath, groupPath),
+            stemKey,
             size: Number(stats.size),
             modifiedAt: stats.mtime,
             fileVersion: mediaFileVersion(stats),
-            image: isSupportedMedia(filePath),
-          });
+            image,
+          };
         } catch (error) {
           const storedPath = getStoredMediaPath(filePath);
           this.addFailure(storedPath);
           failedPaths.add(storedPath);
           this.logger.warn(`Gallery scan could not inspect ${storedPath}`, error);
         }
-      }
+      };
 
-      const imageStems = new Set(discovered.filter((file) => file.image).map((file) => file.stemKey));
+      // Bound filesystem work and preserve discovery order when choosing among duplicates.
+      const discovered: ScannedFile[] = [];
+      for (let i = 0; i < groupFiles.length; i += 16) {
+        const batch = await Promise.all(groupFiles.slice(i, i + 16).map(inspect));
+        for (const file of batch) if (file) discovered.push(file);
+      }
       for (const file of discovered) {
         if (file.image) imageFiles++;
         else if (imageStems.has(file.stemKey)) sidecarFiles++;
@@ -605,6 +613,7 @@ export class GalleryService {
       scan.phase = 'hashing';
       for (const [groupId, files] of filesByGroup) {
         await this.processGroupFiles(groupId, files, failedPaths);
+        files.length = 0; // Organization only needs the group IDs.
       }
       for (const move of moves) {
         const destination = await this.prisma.media.findUnique({

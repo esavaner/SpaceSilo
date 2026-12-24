@@ -414,6 +414,10 @@ describe('backend permissions', () => {
     expect(await search(owner, both)).toHaveLength(2);
     expect(await search(reader, both)).toEqual([expect.objectContaining({ groupId: 'shared-group' })]);
     expect(await search(reader, 'groupIds=personal-owner')).toEqual([]);
+    await writeFile(join(tempDir, 'files', 'shared-group', uri, 'Report.txt'), 'hello');
+    expect(await requestJson(200, '/files/search?query=MATCH%2Frep&groupIds=shared-group', reader)).toEqual([
+      expect.objectContaining({ uri: 'pane-match/Report.txt', isDirectory: false }),
+    ]);
     await expectRequest(404, '/files/all', owner, 'POST', {
       items: [{ groupId: 'shared-group', path: 'missing-pane-folder' }],
     });
@@ -772,18 +776,44 @@ describe('backend permissions', () => {
     expect((await page(0)).items).toEqual([]);
   });
 
-  it('restores nested albums in parent order', async () => {
+  it('restores all nested albums in the requested group without touching other groups', async () => {
     const deletedAt = new Date();
-    const parent = await createAlbum('parent-trash', { deletedAt });
-    const child = await createAlbum('child-trash', { parentId: parent.id, deletedAt });
-    const ids = [child.id, parent.id];
+    const { id: groupId } = await createEditableGroup('restore-albums');
+    const parent = await createAlbum('parent-trash', { groupId, deletedAt });
+    const child = await createAlbum('child-trash', { groupId, parentId: parent.id, deletedAt });
+    const other = await createAlbum('other-trash', { deletedAt });
+    const action = { groupIds: [groupId], kind: 'album', ids: 'all', action: 'restore' };
+    try {
+      expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: 2 });
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({
+        deletedAt: null,
+        parentId: parent.id,
+      });
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ deletedAt });
+    } finally {
+      await removeAlbums([child.id, parent.id, other.id]);
+      await prisma.group.delete({ where: { id: groupId } });
+    }
+  });
+
+  it('restores under the nearest selected ancestor even when a skipped parent stays in Trash', async () => {
+    const deletedAt = new Date();
+    const child = await createAlbum('leaf', { deletedAt });
+    const root = await createAlbum('root', { deletedAt });
+    const middle = await createAlbum('middle', { deletedAt, parentId: root.id });
+    await prisma.album.update({ where: { id: child.id }, data: { parentId: middle.id } });
+    const ids = [child.id, root.id];
     const action = { groupIds: ['shared-group'], kind: 'album', ids, action: 'restore' };
-    await expectRequest(200, '/trash', editor, 'PATCH', action);
-    expect(await prisma.album.findUnique({ where: { id: child.id } })).toMatchObject({
-      deletedAt: null,
-      parentId: parent.id,
-    });
-    await removeAlbums(ids);
+    try {
+      expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: 2 });
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({
+        deletedAt: null,
+        parentId: root.id,
+      });
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: middle.id } })).toMatchObject({ deletedAt });
+    } finally {
+      await removeAlbums([...ids, middle.id]);
+    }
   });
 
   it('searches and pages active notes and purges beyond the first Trash page', async () => {
@@ -1129,10 +1159,10 @@ describe('backend permissions', () => {
     ).toBe(2);
   });
 
-  it('keeps albums and their media in one group', async () => {
-    const personalPhoto = await prisma.media.findFirstOrThrow({
-      where: { ownerId: owner.user.id, group: { personal: true } },
-      select: { id: true },
+  it('keeps albums and their media in one group', async ({ onTestFinished }) => {
+    const personalPhoto = await createGalleryMedia('private-album-photo', { groupId: 'personal-owner' });
+    onTestFinished(async () => {
+      await prisma.media.delete({ where: { id: personalPhoto.id } });
     });
 
     await expectRequest(403, '/gallery/album', reader, 'POST', {

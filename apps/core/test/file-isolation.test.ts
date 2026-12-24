@@ -90,6 +90,30 @@ it('orders names before inspecting a page and counts only safe entries', async (
   expect(lookups.mock.calls.length).toBeLessThan(50);
 });
 
+it('inspects only search candidates and folders, keeping unsafe matches hidden', async () => {
+  for (let i = 0; i < 50; i++) fs.writeFileSync(join(folder, 'other' + i), '');
+  fs.mkdirSync(join(folder, 'nested'));
+  fs.linkSync(join(other, 'data'), join(folder, 'data-private'));
+  using lookups = vi.spyOn(fs.promises, process.platform === 'win32' ? 'lstat' : 'open');
+  const entries: string[] = [];
+  const includeFile = (uri: string) => uri.includes('folder/data');
+  for await (const { name } of listEntries('one', 'folder', { includeFile })) entries.push(name);
+  expect(entries.sort()).toEqual(['data', 'nested']);
+  expect(lookups.mock.calls.length).toBeLessThan(5);
+});
+
+it('stops a canceled search even when no file matches', async () => {
+  const controller = new AbortController();
+  fs.writeFileSync(join(folder, 'second'), '');
+  const includeFile = vi.fn(() => {
+    controller.abort();
+    return false;
+  });
+  const entries = listEntries('one', 'folder', { includeFile, signal: controller.signal });
+  await expect(entries.next()).rejects.toMatchObject({ name: 'AbortError' });
+  expect(includeFile).toHaveBeenCalledOnce();
+});
+
 it('treats a move onto the same name as a collision', () => {
   using scope = new FileScope();
   const parent = scope.directory('one', 'folder');

@@ -6,31 +6,20 @@ import type { GalleryAlbumItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 export const galleryColumnCount = (width: number) =>
   Math.max(3, Math.floor(width / (width > theme.breakpointNumbers.sm ? 250 : 190)));
 
-export const hydrateGalleryItem = (
-  item: GalleryImageResponse,
-  server: ServerConnectionWithClient
-): (GalleryPhotoItem | GalleryAlbumItem)[] => {
-  const base = {
-    ...item,
-    serverId: server.id,
-    accountId: server.client.account?.id,
-    baseUrl: server.baseUrl,
-    label: server.label,
-    headers: server.client.getAuthHeaders(),
+// Read credentials once per server per render, including after a token rotation.
+export function createGalleryItemResolver(servers: ServerConnectionWithClient[]) {
+  const sources = new Map(
+    servers.map(({ id, client, baseUrl, label }) => [
+      id,
+      { serverId: id, accountId: client.account?.id, baseUrl, label, headers: client.getAuthHeaders() },
+    ])
+  );
+
+  return (item: GalleryImageResponse, serverId: string): GalleryPhotoItem | GalleryAlbumItem | undefined => {
+    const source = sources.get(serverId);
+    if (!source) return;
+    const { name, imagePath, previewPath } = item;
+    if (item.type === 'album') return name ? { ...item, ...source, type: 'album', name } : undefined;
+    if (imagePath && previewPath) return { ...item, ...source, type: 'photo', imagePath, previewPath };
   };
-
-  if (item.type === 'album') {
-    return item.name ? [{ ...base, type: 'album', name: item.name }] : [];
-  }
-
-  return item.imagePath && item.previewPath
-    ? [
-        {
-          ...base,
-          type: 'photo',
-          imagePath: item.imagePath,
-          previewPath: item.previewPath,
-        },
-      ]
-    : [];
-};
+}

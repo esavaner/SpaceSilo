@@ -35,7 +35,7 @@ it('searches and creates on the selected server without sending server IDs or fa
   expect(find).not.toHaveBeenCalled();
   expect(search.isLoading).toBe(true);
   await advance(1);
-  expect(find).toHaveBeenCalledExactlyOnceWith('sam');
+  expect(find).toHaveBeenCalledExactlyOnceWith('sam', expect.any(AbortSignal));
   await advance(1);
   expect(search.results).toMatchObject([{ id: 'sam' }]);
   await act(async () => search.setQuery('samantha'));

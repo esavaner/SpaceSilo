@@ -282,38 +282,30 @@ export class FilesService {
     return files.sort(compare).slice(skip, take == null ? undefined : skip + take);
   }
 
-  async search(dto: SearchFilesRequest, user: TokenPayload): Promise<FileSearchResponse[]> {
+  async search(dto: SearchFilesRequest, user: TokenPayload, signal: AbortSignal): Promise<FileSearchResponse[]> {
     const query = dto.query.trim().toLocaleLowerCase();
     if (!query) {
       return [];
     }
 
     const limit = dto.limit ?? 50;
+    const matches = (uri: string) => `/${uri}`.toLocaleLowerCase().includes(query);
     const groupIds = await this.groupAccess.findAccessibleGroupIds(user, 'read', dto.groupIds);
     const results: FileSearchResponse[] = [];
 
     for (const groupId of groupIds) {
-      if (results.length >= limit) {
-        break;
-      }
-
       const directories = [''];
-      while (directories.length && results.length < limit) {
-        for await (const { name, uri, stats: entry } of listEntries(groupId, directories.pop()!)) {
-          if (results.length >= limit) break;
-          if (`/${uri}`.toLocaleLowerCase().includes(query)) {
-            results.push({
-              name,
-              uri,
-              isDirectory: entry.isDirectory(),
-              groupId,
-              type: entry.isDirectory() ? '' : extensionOf(name),
-            });
-          }
-
-          if (entry.isDirectory()) {
-            directories.push(uri);
-          }
+      while (directories.length) {
+        signal.throwIfAborted();
+        for await (const { name, uri, stats } of listEntries(groupId, directories.pop()!, {
+          includeFile: matches,
+          signal,
+        })) {
+          const isDirectory = stats.isDirectory();
+          if (isDirectory) directories.push(uri);
+          if (!matches(uri)) continue;
+          results.push({ name, uri, isDirectory, groupId, type: isDirectory ? '' : extensionOf(name) });
+          if (results.length >= limit) return results;
         }
       }
     }

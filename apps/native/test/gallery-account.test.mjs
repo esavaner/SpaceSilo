@@ -303,6 +303,21 @@ it('keeps an open server photo during Camera Roll matching but closes it on loss
   expect(unmounted).toHaveBeenCalledOnce();
 });
 
+it('shares current credentials across a server’s tiles and refreshes them on the next render', async () => {
+  const { grid, feed, server, show } = await setupGallery();
+  feed.items.push({ ...feed.items[0], id: 'second' });
+  let token = 'first';
+  server.client.getAuthHeaders = () => ({ Authorization: token });
+  const photos = () => galleryTiles(grid).filter((item) => item.type === 'photo');
+  show();
+  const [first, second] = photos();
+  expect(first.headers.Authorization).toBe('first');
+  expect(second.headers).toBe(first.headers);
+  token = 'rotated';
+  show();
+  expect(photos()[0].headers.Authorization).toBe('rotated');
+});
+
 it('keeps a single-source grid in place and offers review in Actions without adding a subheader', async () => {
   const { grid, layout, openModal, show } = await setupGallery();
   show();

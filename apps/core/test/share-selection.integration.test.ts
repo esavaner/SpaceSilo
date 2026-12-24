@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, expect, it, vi } from 'vitest';
@@ -202,8 +202,17 @@ it('keeps children inside the chosen folder even with a valid grant', async () =
   await folder.get('/download?item=0/../private.txt', 400);
   await folder.get('/archive?item=0/..', 400);
   expect(Object.keys(await zip(await folder.get('/archive?item=0')))).toEqual(['note.txt']);
+  // A folder includes future children. Its ZIP should walk it once even when browsing needs three pages.
+  for (let i = 0; i < 200; i++) writeFileSync(join(root, 'folder', i + '.txt'), String(i));
+  const page = await (await folder.get('?item=0')).json();
+  expect(page.items).toHaveLength(100);
+  expect(page.hasMore).toBe(true);
+  using walks = vi.spyOn(fs, 'opendir');
   const nested = await zip(await folder.get('/archive'));
-  expect(Object.keys(nested)).toEqual(['folder/', 'folder/note.txt', 'draft1.txt']);
+  expect(walks).toHaveBeenCalledOnce();
+  expect(Object.keys(nested)).toHaveLength(203);
+  expect(Object.keys(nested)).toEqual(expect.arrayContaining(['folder/', 'folder/note.txt', 'draft1.txt']));
+  expect(strFromU8(nested['folder/199.txt'])).toBe('199');
   expect(strFromU8(nested['folder/note.txt'])).toBe('folder note');
 });
 

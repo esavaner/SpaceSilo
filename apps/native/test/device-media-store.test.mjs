@@ -743,6 +743,42 @@ it('keeps an off-page server photo visible after a same-size edit to its compani
   expect(nativeHash).not.toHaveBeenCalled();
 });
 
+it('reuses Gallery reservations until pairing evidence changes', async () => {
+  const [first] = galleryFixture(1);
+  const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
+  const read = vi.fn(() => 'copy');
+  const index = [
+    {
+      get id() {
+        return read();
+      },
+      type: 'photo',
+      serverId: target.serverId,
+      time: 1,
+    },
+  ];
+  const device = {
+    items: [first],
+    permission: { granted: true },
+    statuses: {},
+    timeline: [{ id: first.id, assetId: first.platformAssetId, time: 1 }],
+    mediaIds: { [first.id]: 'copy' },
+  };
+  let state;
+  const render = renderHook(() => {
+    state = useGalleryPairReservations({ ...device, mediaIds: { ...device.mediaIds } }, server, [], 'home', index);
+  });
+  await render();
+  expect([...state.reserved]).toEqual(['copy']);
+  read.mockClear();
+  await render();
+  expect(read).not.toHaveBeenCalled();
+  device.mediaIds = {};
+  device.statuses[first.id] = 'local-only';
+  await render();
+  expect(state.reserved.size).toBe(0);
+});
+
 it('drops late Gallery reservations after a permission change, invalidation or account switch', async () => {
   const [first, later] = galleryFixture(2);
   const member = {

@@ -17,7 +17,7 @@ type UseServerQueriesOptions<T> = {
   servers: ServerConnectionWithClient[];
   params?: (server: ServerConnectionWithClient) => readonly unknown[];
   pageCount?: (server: ServerConnectionWithClient) => number;
-  queryFn: (server: ServerConnectionWithClient, page: number) => Promise<T[]>;
+  queryFn: (server: ServerConnectionWithClient, page: number, context: { signal: AbortSignal }) => Promise<T[]>;
   enabled?: boolean;
   refetchInterval?: number;
 };
@@ -40,7 +40,9 @@ export const useServerQueries = <T extends object>({
     queries: servers.flatMap((server, index) =>
       Array.from({ length: counts[index] }, (_, page) => ({
         queryKey: [resource, server.id, ...(params?.(server) ?? []), ...(pageCount ? [page] : [])],
-        queryFn: async () => (await queryFn(server, page)).map((item) => ({ ...item, serverId: server.id })),
+        // Let each resource opt into cancellation by reading the query's signal.
+        queryFn: async (context) =>
+          (await queryFn(server, page, context)).map((item) => ({ ...item, serverId: server.id })),
         // A self-hosted server can still be reachable on a LAN without internet access.
         networkMode: 'always' as const,
         refetchInterval,
@@ -124,7 +126,7 @@ export const useDebouncedServerSearch = <T extends object>({
   resource: string;
   servers: ServerConnectionWithClient[];
   params?: UseServerQueriesOptions<T>['params'];
-  queryFn: (server: ServerConnectionWithClient, query: string) => Promise<T[]>;
+  queryFn: (server: ServerConnectionWithClient, query: string, signal: AbortSignal) => Promise<T[]>;
   enabled?: boolean;
   delay?: number;
 }) => {
@@ -133,10 +135,9 @@ export const useDebouncedServerSearch = <T extends object>({
   const active = enabled && Boolean(query) && !pending;
   const { data, errors, refetch, isLoading } = useServerQueries({
     resource,
-    servers,
+    servers: active ? servers : [],
     params: (server) => [query, ...(params?.(server) ?? [])],
-    queryFn: (server) => queryFn(server, query),
-    enabled: active,
+    queryFn: (server, _, { signal }) => queryFn(server, query, signal),
   });
 
   return {
@@ -144,8 +145,8 @@ export const useDebouncedServerSearch = <T extends object>({
     refetch: active ? refetch : undefined,
     isLoading: pending || isLoading,
     query: input,
-    results: active ? data : [],
-    errors: active ? errors : [],
+    results: data,
+    errors,
     setQuery: setInput,
   };
 };

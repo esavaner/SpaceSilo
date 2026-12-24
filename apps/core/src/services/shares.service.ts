@@ -206,8 +206,8 @@ export class SharesService {
       include: { items: orderedItems },
     });
     if (!link) throw unavailable();
-    if (link.items.length === 1) await this.describe({ ...link.items[0], groupId: link.groupId });
-    else await this.selectionPage(link, 0);
+    // Copy only needs one surviving item.
+    if ((await this.selectedItems(link).next()).done) throw unavailable();
     return linkUrl(id);
   }
 
@@ -348,37 +348,41 @@ export class SharesService {
     return { name, fileIdentity };
   }
 
-  private async selectionPage(link: Link, skip: number, limit = pageSize): Promise<GuestPage> {
-    const items: GuestItem[] = [];
-    let remaining = skip;
-    let hasMore = false;
+  private async *selectedItems(link: Link, signal?: AbortSignal): AsyncGenerator<GuestItem> {
     for (const source of link.items) {
+      signal?.throwIfAborted();
       try {
         const { name } = await this.describe({ ...source, groupId: link.groupId });
-        if (remaining-- > 0) continue;
-        if (items.length === limit) {
-          hasMore = true;
-          break;
-        }
         const folder = source.kind === 'folder' || source.kind === 'album';
-        items.push({
+        yield {
           name,
           item: String(source.position),
           kind: source.kind,
           preview: folder ? 'folder' : getGuestPreview(name, source.kind === 'media'),
-        });
+        };
       } catch (error) {
         // A removed item must neither expose its former name nor renumber siblings.
         if (!(error instanceof NotFoundException || error instanceof BadRequestException)) throw error;
       }
     }
-    if (!items.length && skip === 0) throw unavailable();
-    return { name: null, collection: true, items, hasMore };
   }
 
-  async page(link: Link, item = '', skip = 0): Promise<GuestPage> {
+  async page(link: Link, item = '', skip = 0, archive?: AbortSignal): Promise<GuestPage> {
+    // A ZIP needs every child. Reopening at each browser page would rescan all earlier entries.
+    const collect = async (name: string | null, children: AsyncIterable<GuestItem>): Promise<GuestPage> => {
+      const items: GuestItem[] = [];
+      let remaining = skip;
+      for await (const child of children) {
+        archive?.throwIfAborted();
+        if (remaining-- > 0) continue;
+        if (!archive && items.length === pageSize) return { name, collection: true, items, hasMore: true };
+        items.push(child);
+      }
+      if (name === null && !items.length && !skip) throw unavailable();
+      return { name, collection: true, items, hasMore: false };
+    };
     const selected = link.items;
-    if (selected.length > 1 && !item) return this.selectionPage(link, skip);
+    if (selected.length > 1 && !item) return collect(null, this.selectedItems(link, archive));
     const { source, child, prefix } = resolveItem(selected, item);
     const { kind, target } = source;
     const { groupId } = link;
@@ -409,22 +413,18 @@ export class SharesService {
       using scope = new FileScope();
       const { entry, name } = fileEntry(scope, root, child);
       if (!entry.stats.isDirectory()) throw unavailable();
-      const items: GuestItem[] = [];
-      let hasMore = false;
-      for await (const childEntry of listChildren(entry, child)) {
-        if (skip-- > 0) continue;
-        if (items.length === pageSize) {
-          hasMore = true;
-          break;
+      async function* children(): AsyncGenerator<GuestItem> {
+        for await (const { name, uri, stats } of listChildren(entry, child, { signal: archive })) {
+          const folder = stats.isDirectory();
+          yield {
+            name,
+            item: prefix + uri,
+            kind: folder ? 'folder' : 'file',
+            preview: folder ? 'folder' : getGuestPreview(name),
+          };
         }
-        items.push({
-          name: childEntry.name,
-          item: prefix + childEntry.uri,
-          kind: childEntry.stats.isDirectory() ? 'folder' : 'file',
-          preview: childEntry.stats.isDirectory() ? 'folder' : getGuestPreview(childEntry.name),
-        });
       }
-      return { name, collection: true, items, hasMore };
+      return await collect(name, children());
     }
     if (child || prefix) throw unavailable();
     const { name } = await this.describe(root);
@@ -446,10 +446,7 @@ export class SharesService {
       let skip = 0;
       for (;;) {
         signal.throwIfAborted();
-        const page =
-          !directory && link.items.length > 1
-            ? await this.selectionPage(link, 0, link.items.length)
-            : await this.page(link, directory, skip);
+        const page = await this.page(link, directory, skip, signal);
         if (!page.collection) throw unavailable();
         for (const child of page.items) {
           signal.throwIfAborted();

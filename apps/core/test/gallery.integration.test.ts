@@ -1,5 +1,6 @@
 import type { TokenPayload } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import { access, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
@@ -155,7 +156,19 @@ it('keeps content versions through metadata edits and refreshes the right deriva
   };
   await original('red');
   await write('version.xmp', 'first');
+  const inspect = fs.lstat;
+  let pending = 0;
+  let peak = 0;
+  using lookups = vi.spyOn(fs, 'lstat').mockImplementation((path, options) => {
+    const result = inspect(path, options);
+    if (dirname(String(path)) !== directory) return result;
+    peak = Math.max(peak, ++pending);
+    return result.finally(() => pending--);
+  });
   const initial = await scan();
+  lookups.mockRestore();
+  expect(peak).toBe(2);
+  expect(gallery.getScanStatus()).toMatchObject({ imageFiles: 1, sidecarFiles: 1 });
   expect(initial.contentVersion).toBeTruthy();
   expect(initial.thumbnailVersion).toBeTruthy();
   const album = await createAlbum({ name: 'Versions' });

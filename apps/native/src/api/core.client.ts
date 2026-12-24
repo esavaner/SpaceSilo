@@ -341,7 +341,8 @@ export class CoreApiClient extends ApiClient {
     findAll: this.mutation<Api.FindAllFilesRequest, Api.FileEntryResponse[]>('POST', '/files/all'),
     checkUpload: (dto: Api.CheckFileRequest, signal?: AbortSignal) =>
       this.send<Api.FileUploadCheckResponse>('POST', '/files/upload-check', dto, signal),
-    search: (dto: Api.SearchFilesRequest) => this.get<Api.FileSearchResponse[]>(buildQuery('/files/search', dto)),
+    search: (dto: Api.SearchFilesRequest, signal?: AbortSignal) =>
+      this.get<Api.FileSearchResponse[]>(buildQuery('/files/search', dto), signal),
     createFile: (
       dto: Api.UploadFileRequest,
       file: FileUploadSource,
@@ -442,7 +443,8 @@ export class CoreApiClient extends ApiClient {
     findOne: (id: string) => this.get<Api.UserResponse>(`/users/${id}`),
     update: (id: string, dto: Api.UpdateUserRequest) => this.send<Api.UserResponse>('PATCH', `/users/${id}`, dto),
     remove: (id: string, dto: Api.DeleteUserRequest) => this.send<Api.UserResponse>('DELETE', `/users/${id}`, dto),
-    search: (query: string) => this.get<Api.UserSearchResponse[]>(`/users/search/${encodeURIComponent(query)}`),
+    search: (query: string, signal?: AbortSignal) =>
+      this.get<Api.UserSearchResponse[]>(`/users/search/${encodeURIComponent(query)}`, signal),
   };
 
   public readonly backups = {
@@ -501,7 +503,8 @@ export class CoreApiClient extends ApiClient {
         dto,
         signal
       ),
-    search: (query: string) => this.get<Api.AlbumSearchResponse[]>(buildQuery(`${ALBUM_PATH}/search`, { query })),
+    search: (query: string, signal?: AbortSignal) =>
+      this.get<Api.AlbumSearchResponse[]>(buildQuery(`${ALBUM_PATH}/search`, { query }), signal),
     addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
       this.send<Api.AlbumPlacementResponse>('POST', `${ALBUM_PATH}/${id}/photos`, dto, signal),
     removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>

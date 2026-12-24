@@ -75,8 +75,8 @@ export class FilesController {
   }
 
   @Get('/search')
-  search(@Query() dto: SearchFilesRequest, @User() user: TokenPayload) {
-    return this.filesService.search(dto, user);
+  search(@Query() dto: SearchFilesRequest, @User() user: TokenPayload, @Req() request: Request) {
+    return this.filesService.search(dto, user, request.signal);
   }
 
   @Get()
