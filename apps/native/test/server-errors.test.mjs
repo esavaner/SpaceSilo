@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { advance } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { ClientStatus } from '../src/api/_client';
 import { useFileSearch } from '../src/hooks/useFileSearch';
 import { useAlbumSearch } from '../src/hooks/useAlbumSearch';
@@ -23,7 +23,7 @@ vi.mock('@repo/shared/native/toast', () => ({ toast }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key, params) => (params?.server ? key + ' ' + params.server : key) }),
 }));
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => ({
   ...(await import('./theme.mjs')),
   Icon: { TriangleExclamationPoint: () => null, X: () => null },
@@ -37,15 +37,6 @@ vi.mock('@repo/shared/native', async () => ({
   },
 }));
 
-function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
-  return (child) => act(async () => root.render(createElement(QueryClientProvider, { client }, child)));
-}
-
 it.each([
   [
     'file',
@@ -57,9 +48,9 @@ it.each([
         ])
       ),
   ],
-  ['album', useAlbumSearch],
+  ['album', () => useAlbumSearch(context.filteredServers, true)],
 ])('keeps other %s hits and retries only the current failed search', async (_, useSearch) => {
-  vi.useFakeTimers();
+  const { render } = createQueryRoot({ fakeTimers: true, staleTime: 0 });
   const first = vi.fn().mockResolvedValue([{ id: 'hit' }]);
   const second = vi
     .fn()
@@ -75,14 +66,14 @@ it.each([
     search = useSearch();
     return null;
   }
-  await mount()(createElement(Probe));
+  await render(createElement(Probe));
   await act(async () => search.setQuery(' music '));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
-  await act(async () => vi.advanceTimersByTimeAsync(10));
+  await advance(1000);
+  await advance(10);
   expect(search.results).toMatchObject([{ serverId: '0', id: 'hit' }]);
   expect(search.errors).toMatchObject([{ serverId: '1', label: 'Server 1' }]);
   await act(async () => search.errors[0].refetch());
-  await act(async () => vi.advanceTimersByTimeAsync(10));
+  await advance(10);
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).toHaveBeenCalledTimes(2);
   expect(search.results.map(({ id }) => id)).toEqual(['hit', 'more']);
@@ -90,8 +81,8 @@ it.each([
 
   second.mockRejectedValueOnce(new Error('offline'));
   await act(async () => search.setQuery('next'));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
-  await act(async () => vi.advanceTimersByTimeAsync(10));
+  await advance(1000);
+  await advance(10);
   expect(search.errors).toHaveLength(1);
   await act(async () => search.setQuery('editing'));
   expect(search.errors).toEqual([]);
@@ -111,7 +102,7 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
     { id: 'd', label: 'Signed out', client: { status: ClientStatus.LOGGED_OUT } },
     { id: 'e', label: 'Owner', client: { ...disabled, account: { role: 'owner' } } },
   ];
-  const render = mount();
+  const { render } = createQueryRoot();
   const empty = vi.fn(() => null);
   const banners = () =>
     render(createElement(ServerErrors, { errors: [], disconnected: 'visible', fallback: createElement(empty) }));
@@ -140,7 +131,7 @@ it('dismisses only the affected server across tabs and keeps retry available in 
   context.dismissServerError = vi.fn((id) => {
     context.allServers.find((server) => server.id === id).dismissedError = {};
   });
-  const render = mount();
+  const { render } = createQueryRoot();
   const fallback = vi.fn(() => null);
   const tab = (key, serverId) => {
     buttons.length = 0;

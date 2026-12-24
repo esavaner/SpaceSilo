@@ -11,7 +11,10 @@ vi.mock('react-i18next');
 vi.mock('react-native', () => ({ Platform: platform, View: () => null }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers }) }));
 vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal }) }));
-vi.mock('../../shared/src/assets/icons', () => ({ Icon: new Proxy({}, { get: () => () => null }) }));
+vi.mock('../../shared/src/assets/icons', () => {
+  const icons = new Proxy({}, { get: () => () => null });
+  return { Icon: icons, toastIcons: icons };
+});
 vi.mock('../../shared/src/config/theme', async () => {
   const { theme, useThemeColors } = await import('./theme.mjs');
   return { theme: { ...theme, family: {} }, useThemeColors, useThemeMode: () => ({ scheme: 'light' }) };

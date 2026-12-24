@@ -40,6 +40,16 @@ export const NonEmptyString = () => combine(IsString(), IsNotEmpty());
 export const OptionalNonEmptyString = () => combine(IsOptional(), NonEmptyString());
 export const NonNegativeInt = () => combine(IsInt(), Min(0));
 export const OptionalBoolean = () => combine(IsOptional(), IsBoolean());
+// Implicit conversion treats every non-empty query string, including "false", as true.
+export const QueryBoolean = () =>
+  combine(
+    Transform(({ obj, key }) => {
+      const value = (obj as Record<string, unknown>)[key];
+      return value === 'true' ? true : value === 'false' ? false : value;
+    }),
+    IsOptional(),
+    IsBoolean({ message: 'api.commonFieldMustBeBoolean' })
+  );
 export const OptionalDate = () => combine(IsOptional(), IsDate());
 export const StringArray = () => combine(IsArray(), IsString({ each: true }));
 export const OptionalCount = () => combine(IsOptional(), NonNegativeInt());

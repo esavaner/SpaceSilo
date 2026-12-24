@@ -58,7 +58,6 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     Text: Object.assign(() => null, { Caption: () => null, L: () => null, Label: () => null }),
     Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),
     Switch: visibility,
-    outlineOffset: () => '',
     Button: () => null,
     Badge: ({ children }) => {
       badge = children;

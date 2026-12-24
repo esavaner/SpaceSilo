@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { useCardGrid } from '../src/components/layout';
 
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => {
   const { theme } = await import('./theme.mjs');
   return { theme: { ...theme, spacing: { 300: '12px' } }, Text: {} };

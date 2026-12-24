@@ -84,6 +84,20 @@ export const useServerQueries = <T extends object>({
   };
 };
 
+export function useDebouncedQuery(input: string, delay: number) {
+  const [query, setQuery] = useState('');
+  const search = input.trim();
+  useEffect(() => {
+    if (!search) {
+      setQuery('');
+      return;
+    }
+    const timeout = setTimeout(() => setQuery(search), delay);
+    return () => clearTimeout(timeout);
+  }, [search, delay]);
+  return { query, pending: search !== query };
+}
+
 export const useDebouncedServerSearch = <T extends object>({
   resource,
   servers,
@@ -100,19 +114,8 @@ export const useDebouncedServerSearch = <T extends object>({
   delay?: number;
 }) => {
   const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const normalizedInput = input.trim();
-
-  useEffect(() => {
-    if (!normalizedInput) {
-      setQuery('');
-      return;
-    }
-    const timeout = setTimeout(() => setQuery(normalizedInput), delay);
-    return () => clearTimeout(timeout);
-  }, [normalizedInput, delay]);
-
-  const active = enabled && Boolean(query) && normalizedInput === query;
+  const { query, pending } = useDebouncedQuery(input, delay);
+  const active = enabled && Boolean(query) && !pending;
   const { data, errors, refetch, isLoading } = useServerQueries({
     resource,
     servers,
@@ -124,7 +127,7 @@ export const useDebouncedServerSearch = <T extends object>({
   return {
     clearSearch: () => setInput(''),
     refetch: active ? refetch : undefined,
-    isLoading: normalizedInput !== query || isLoading,
+    isLoading: pending || isLoading,
     query: input,
     results: active ? data : [],
     errors: active ? errors : [],

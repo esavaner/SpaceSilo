@@ -10,3 +10,4 @@ export const theme = {
   zIndex: {},
 };
 export const useThemeColors = () => lightColors;
+export const focusOutline = () => '';

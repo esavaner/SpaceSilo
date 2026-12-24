@@ -1,5 +1,6 @@
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
+  totalFileSize,
   type DeviceMediaResolvedStatus,
   type DeviceMediaUploadResult,
   type UploadConflict,
@@ -205,7 +206,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   };
   await options.onSession?.(sessionId);
   options.onState?.('uploading');
-  const total = request.components.reduce((sum, component) => sum + component.size, 0);
+  const total = totalFileSize(request.components);
   let transferred = started.session.components.reduce((sum, component) => sum + component.bytesReceived, 0);
   let allowDirect = true;
   for (const serverComponent of started.session.components) {

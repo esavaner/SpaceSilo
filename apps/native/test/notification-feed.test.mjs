@@ -34,7 +34,7 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
     feed = useNotifications();
     return null;
   }
-  const render = () => act(async () => mountView(createElement(NotificationsProvider, null, createElement(Read))));
+  const render = () => mountView(createElement(NotificationsProvider, null, createElement(Read)));
   const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   await render();
   await flush();

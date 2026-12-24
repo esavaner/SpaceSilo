@@ -1,6 +1,5 @@
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createContext, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Platform, type PressableProps, type KeyDownEvent } from 'react-native';
-import { createContext, useEffect, useState } from 'react';
 
 export const ModalRegion = createContext<'body' | 'sheetActions' | 'actions' | null>(null);
 
@@ -83,30 +82,30 @@ export const useWebScrollLock = (enabled = true) => {
 
 type Handlers = Pick<PressableProps, 'onFocus' | 'onBlur' | 'onPressIn' | 'onPressOut'>;
 
-export const useNativeInteraction = <T extends Handlers>(callbacks: T) => {
+export const useNativeInteraction = ({ onFocus, onBlur, onPressIn, onPressOut }: Handlers = {}) => {
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
 
   if (Platform.OS === 'web') {
-    return { isActive: false, ...callbacks };
+    return { isActive: false, onFocus, onBlur, onPressIn, onPressOut };
   }
 
   const handlers = {
     onFocus: (event) => {
       setFocused(true);
-      callbacks.onFocus?.(event);
+      onFocus?.(event);
     },
     onBlur: (event) => {
       setFocused(false);
-      callbacks.onBlur?.(event);
+      onBlur?.(event);
     },
     onPressIn: (event) => {
       setPressed(true);
-      callbacks.onPressIn?.(event);
+      onPressIn?.(event);
     },
     onPressOut: (event) => {
       setPressed(false);
-      callbacks.onPressOut?.(event);
+      onPressOut?.(event);
     },
   } satisfies Handlers;
 

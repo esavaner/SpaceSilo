@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { type GestureResponderEvent, type PressableProps, type ViewProps } from 'react-native';
-import { getFieldA11y, InputInfo } from './input';
+import { getFieldA11y } from './input';
 import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
 
 export type ToggleProps = Omit<PressableProps, 'children' | 'disabled' | 'onPress' | 'style'> & {
@@ -36,10 +36,6 @@ export const useToggleField = (
     onPress,
     onValueChange,
     required,
-    onFocus,
-    onBlur,
-    onPressIn,
-    onPressOut,
     ...rest
   }: ToggleProps,
   name?: string
@@ -49,12 +45,12 @@ export const useToggleField = (
   const labelId = `${inputId}-label`;
   const [internalChecked, setInternalChecked] = useState(!!defaultChecked);
   const isChecked = checked === undefined ? internalChecked : checked;
-  const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
-  const { hasInfo, hasError, infoId, errorId, describedBy, accessibilityHint } = getFieldA11y(inputId, {
-    info,
-    error,
-    disabled,
-  });
+  const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
+  const { messages, describedBy, accessibilityHint } = getFieldA11y(
+    inputId,
+    { info, error, disabled },
+    { paddingLeft: 0 }
+  );
 
   const controlProps = {
     ...rest,
@@ -86,19 +82,6 @@ export const useToggleField = (
     labelId,
     style,
     label: children || label,
-    messages: (
-      <>
-        {hasInfo && (
-          <InputInfo id={infoId} style={{ paddingLeft: 0 }}>
-            {info}
-          </InputInfo>
-        )}
-        {hasError && (
-          <InputInfo id={errorId} error style={{ paddingLeft: 0 }}>
-            {error}
-          </InputInfo>
-        )}
-      </>
-    ),
+    messages,
   };
 };

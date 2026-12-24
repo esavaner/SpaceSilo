@@ -26,6 +26,7 @@ import { getGroupKey } from '@/hooks/useGroupList';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
+import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { formatDuration } from '@/utils/common';
 import { galleryTileKey, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import type { GalleryTimeline, TimelinePosition } from '@/utils/gallery-timeline';
@@ -667,14 +668,7 @@ function GalleryTileContent({
               </Text.S>
               <CaptionLine>
                 <Text.Caption color={theme.colors.text.light} numberOfLines={showOrigin ? 2 : 1} style={{ flex: 1 }}>
-                  {showOrigin
-                    ? origin
-                    : [
-                        item.subalbumCount ? t('count.album', { count: item.subalbumCount }) : '',
-                        item.photoCount ? t('count.photo', { count: item.photoCount }) : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' / ') || t('albums.emptyLabel')}
+                  {showOrigin ? origin : formatAlbumCounts(t, item) || t('albums.emptyLabel')}
                 </Text.Caption>
                 {!showOrigin && mark}
               </CaptionLine>

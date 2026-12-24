@@ -9,7 +9,7 @@ export const useGroupDestination = (editor?: Editor) => {
   const { servers, defaultDestination } = useServerContext();
   const { groups, groupErrors, isGroupsLoading } = useGroupList({
     serverId: existing?.serverId,
-    includeAllServers: !existing,
+    serverScope: existing ? undefined : servers,
   });
   const fallback = defaultDestination?.id ?? servers[0]?.id ?? '';
   const [requestedServerId, selectServer] = useState(existing?.serverId ?? fallback);

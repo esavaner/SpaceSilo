@@ -7,15 +7,16 @@ import type { DeviceMediaUploadItem } from '@/providers/DeviceMediaUploadProvide
 import type { FileUploadItem } from '@/providers/FileUploadProvider';
 import type { TransferJob } from '@/providers/TransferProvider';
 import { tApiErr } from '@/i18n/translate';
-import { isUploadFinished } from '@/utils/upload-summary';
+import { isUploadFinished, prioritizeUploadQueue } from '@/utils/upload-summary';
 import { fileSize } from '@/utils/common';
 import { syncErrorText } from '@/utils/device-media-sync-text';
 
+const pageSize = 20;
+
 type UploadQueueProps = {
-  items: FileUploadItem[] | DeviceMediaUploadItem[] | TransferJob[];
+  items: (FileUploadItem | DeviceMediaUploadItem | TransferJob)[];
   onCancel: (id: string) => void;
   onRetry: (id: string) => void;
-  pageSize?: number;
   uploading: boolean;
 };
 
@@ -26,38 +27,15 @@ const QueueItemContainer = styled.View`
   background-color: ${theme.colors.surface.weak};
 `;
 
-const ItemActions = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  gap: ${theme.spacing[200]};
-`;
-
-const PageActions = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[200]};
-`;
-
 export const UploadQueue = (props: UploadQueueProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const [page, setPage] = useState(0);
   if (props.items.length === 0) return null;
 
-  const pageSize = Math.max(1, props.pageSize ?? props.items.length);
   const pageCount = Math.ceil(props.items.length / pageSize);
-  const currentPage = Math.min(page, Math.max(0, pageCount - 1));
-  const pageStart = currentPage * pageSize;
-  const pageEnd = (currentPage + 1) * pageSize;
-  const items = props.items.slice(pageStart, pageEnd);
-
-  const statusColor = (status: string) => {
-    if (['uploaded', 'moved', 'copied'].includes(status)) return colors.text.success;
-    if (status === 'failed') return colors.error.default;
-    return colors.text.secondary;
-  };
+  const currentPage = Math.min(page, pageCount - 1);
+  const items = prioritizeUploadQueue(props.items).slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
   return (
     <>
@@ -89,21 +67,25 @@ export const UploadQueue = (props: UploadQueueProps) => {
           const canRetry = item.status === 'failed' || (!device && item.status === 'canceled');
           const cleanup = transfer && canRetry && item.action === 'move' && item.filePath;
           const progress = Math.max(0, Math.min(100, item.progress));
-          const color = statusColor(item.status);
+          const success = ['uploaded', 'moved', 'copied'].includes(item.status);
+          const color = success
+            ? colors.text.success
+            : item.status === 'failed'
+              ? colors.error.default
+              : colors.text.secondary;
+          const StatusIcon = success
+            ? Icon.CircleCheck
+            : item.status === 'failed'
+              ? Icon.TriangleExclamationPoint
+              : item.status === 'skipped'
+                ? Icon.Info
+                : device || (transfer && item.kind === 'gallery')
+                  ? Icon.Image
+                  : Icon.FileText;
           return (
             <QueueItemContainer key={item.id}>
               <Row>
-                {['uploaded', 'moved', 'copied'].includes(item.status) ? (
-                  <Icon.CircleCheck size={18} color={color} aria-hidden />
-                ) : item.status === 'failed' ? (
-                  <Icon.TriangleExclamationPoint size={18} color={color} aria-hidden />
-                ) : item.status === 'skipped' ? (
-                  <Icon.Info size={18} color={color} aria-hidden />
-                ) : device || (transfer && item.kind === 'gallery') ? (
-                  <Icon.Image size={18} color={color} aria-hidden />
-                ) : (
-                  <Icon.FileText size={18} color={color} aria-hidden />
-                )}
+                <StatusIcon size={18} color={color} aria-hidden />
                 <ItemDetails>
                   <Text.M numberOfLines={1}>{item.name}</Text.M>
                   <Text.Caption color={color}>
@@ -123,7 +105,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
               {error ? <Text.Caption color={colors.error.default}>{error}</Text.Caption> : null}
               {note ? <Text.Caption color={colors.text.secondary}>{note}</Text.Caption> : null}
               {(canCancel || canRetry) && (
-                <ItemActions>
+                <Row style={{ justifyContent: 'flex-end' }}>
                   {canCancel && (
                     <Button
                       variant="secondary"
@@ -145,14 +127,14 @@ export const UploadQueue = (props: UploadQueueProps) => {
                       {t(cleanup ? 'transfers.retryCleanup' : 'retry')}
                     </Button>
                   )}
-                </ItemActions>
+                </Row>
               )}
             </QueueItemContainer>
           );
         })}
       </CompactStack>
       {pageCount > 1 ? (
-        <PageActions>
+        <Row style={{ justifyContent: 'space-between' }}>
           <Button
             variant="secondary"
             size="small"
@@ -172,7 +154,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
           >
             {t('uploads.next')}
           </Button>
-        </PageActions>
+        </Row>
       ) : null}
     </>
   );

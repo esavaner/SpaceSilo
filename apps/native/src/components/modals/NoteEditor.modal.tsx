@@ -1,4 +1,4 @@
-import { CompactStack, SecondaryText } from '../layout';
+import { CompactStack, SecondaryText, WrappingRow } from '../layout';
 import type { GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
@@ -8,17 +8,8 @@ import { formInputActions } from '../FormInput';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Button, ColorPicker, Input, Switch, Textarea, theme, useThemeColors } from '@repo/shared/native';
+import { Button, ColorPicker, Input, Switch, Textarea, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
-import styled from 'styled-components/native';
-
-const ColorRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: ${theme.spacing[200]};
-`;
-
 type NoteEditorModalProps = {
   groups: GroupListItem[];
   note?: NoteListItem;
@@ -32,6 +23,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { targetGroup: selectedGroup } = destination;
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
+  const trimmedContent = content.trim();
   const [submitted, setSubmitted] = useState(false);
   const contentRef = useRef<TextInputInstance>(null);
   const [pinned, setPinned] = useState(note?.pinned ?? false);
@@ -41,7 +33,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const handleSubmit = () => {
     if (isPending) return;
     setSubmitted(true);
-    const trimmedContent = content.trim();
     if (!trimmedContent) contentRef.current?.focus();
     if (!selectedGroup || !trimmedContent) return;
 
@@ -79,7 +70,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         ref={contentRef}
         label={t('content')}
         required
-        error={submitted && !content.trim() ? t('api.note.empty') : undefined}
+        error={submitted && !trimmedContent ? t('api.note.empty') : undefined}
         value={content}
         onChangeText={setContent}
         placeholder={t('notes.body')}
@@ -97,17 +88,17 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
 
       <Switch reverse checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
 
-      <ColorRow>
+      <WrappingRow style={{ alignItems: 'flex-end' }}>
         <ColorPicker
           label={t('notes.color')}
           closeLabel={t('close')}
           value={color || colors.surface.brandPrimary}
           onValueChange={setColor}
         />
-        <Button variant="tertiary" onPress={() => setColor('')} disabled={!color} style={{ alignSelf: 'flex-end' }}>
+        <Button variant="tertiary" onPress={() => setColor('')} disabled={!color}>
           {t('notes.clearColor')}
         </Button>
-      </ColorRow>
+      </WrappingRow>
     </FormModal>
   );
 };

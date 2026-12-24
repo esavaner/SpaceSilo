@@ -56,7 +56,7 @@ async function setupQueue() {
   vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => files }));
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => transfers }));
   vi.doMock('react-i18next');
-  vi.doMock('styled-components/native', () => ({ default: { View: () => container } }));
+  vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     useModal: () => ({ closeModal: vi.fn() }),

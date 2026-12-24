@@ -22,7 +22,7 @@ async function main() {
   await prisma.$transaction(async (tx) => {
     const claim = await tx.instanceSettings.updateMany({
       where: { id: 1, state: 'unconfigured' },
-      data: { state: 'configured', serverName: 'SpaceSilo', setupCompletedAt: new Date() },
+      data: { state: 'configured', serverName: 'SpaceSilo' },
     });
     if (!claim.count || (await tx.user.count()) || (await tx.group.count())) {
       throw new Error('Seed only a fresh, empty development database');

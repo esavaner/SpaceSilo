@@ -341,10 +341,9 @@ export class AlbumService {
       await this.findAccessibleAlbumOrThrow(query.parentId, user, GroupAccess.read);
     }
 
-    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
     const albums = await this.prisma.album.findMany({
       where: {
-        AND: accessScope,
+        group: this.groupAccess.accessibleGroupFilter(user),
         groupId: query.groupId || undefined,
         parentId: query.parentId,
         deletedAt: query.trash ? { not: null } : null,
@@ -375,10 +374,10 @@ export class AlbumService {
       return [];
     }
 
-    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
+    const group = this.groupAccess.accessibleGroupFilter(user);
     const matchingAlbums = await this.prisma.album.findMany({
       where: {
-        AND: accessScope,
+        group,
         groupId: query.groupId || undefined,
         deletedAt: null,
         name: { contains: searchQuery, mode: 'insensitive' },
@@ -397,7 +396,7 @@ export class AlbumService {
       const parentAlbums = await this.prisma.album.findMany({
         where: {
           id: { in: parentIds },
-          ...accessScope,
+          group,
           deletedAt: null,
         },
         select: ALBUM_SEARCH_SELECT,
@@ -495,10 +494,11 @@ export class AlbumService {
   }
 
   async removeAllTrashed(user: TokenPayload, groupIds?: string[]): Promise<AlbumBulkActionResponse> {
-    const accessScope = await this.groupAccess.scope(user, GroupAccess.admin);
     const groups = uniqueIds(groupIds);
     const where: Prisma.AlbumWhereInput = {
-      AND: [accessScope, { deletedAt: { not: null } }, ...(groups.length ? [{ groupId: { in: groups } }] : [])],
+      group: this.groupAccess.accessibleGroupFilter(user, GroupAccess.admin),
+      groupId: groups.length ? { in: groups } : undefined,
+      deletedAt: { not: null },
     };
     const albums = await this.prisma.album.findMany({
       where,

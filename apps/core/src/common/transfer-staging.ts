@@ -3,9 +3,11 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Err } from './api-message';
+import { fileIdentity } from './file-manifest';
 import { purge } from './file-operations';
 import { childPath, FileScope, type FileEntry } from './file-scope';
 import { fileUri } from './group-path';
+import { reserve } from './utils';
 
 type Target = (StartFileTransferRequest & { kind?: 'file' }) | (StartGalleryTransferRequest & { kind: 'gallery' });
 type Destination = Target & { userId: string; privateKey: string };
@@ -13,10 +15,6 @@ type Publication = { name: string; identity: string; operation: string };
 const prefix = 'transfer-';
 const busy = new Set<string>();
 const lifetime = 24 * 60 * 60 * 1000;
-
-function identity(stats: fs.Stats) {
-  return [stats.dev, stats.ino, stats.birthtimeMs].join(':');
-}
 
 export function checkedPath(groupId: string, value: string) {
   if (fileUri(groupId, value) !== value) throw Err.BadRequest('api.filesInvalidPath');
@@ -68,7 +66,7 @@ export class TransferStaging {
   // A lost response or a restart must never cause a second numbered copy.
   record(operation: string) {
     return (name: string, source: string) => {
-      const intent: Publication = { name, operation, identity: identity(fs.lstatSync(source)) };
+      const intent: Publication = { name, operation, identity: fileIdentity(fs.lstatSync(source)) };
       const temp = childPath(this.folder.path, 'next');
       fs.writeFileSync(temp, JSON.stringify(intent), { flush: true });
       const location = childPath(this.folder.path, 'publication');
@@ -91,11 +89,11 @@ export class TransferStaging {
     // The exclusive rename consumes the private staged item. If the original
     // inode is still here, we stopped before it could be published.
     const pending = staged && fs.lstatSync(staged, { throwIfNoEntry: false });
-    if (pending && identity(pending) === intent.identity) return;
+    if (pending && fileIdentity(pending) === intent.identity) return;
     const { groupId, newPath } = this.fileTarget;
     const filePath = path.posix.join(newPath, intent.name);
     const entry = scope.entry(groupId, filePath);
-    if (identity(entry.stats) !== intent.identity) throw Err.Conflict('api.file.verificationFailed');
+    if (fileIdentity(entry.stats) !== intent.identity) throw Err.Conflict('api.file.verificationFailed');
     return { filePath, entry };
   }
 
@@ -107,20 +105,15 @@ export class TransferStaging {
 
 export async function withStaging<T>(id: string, userId: string, work: (session: TransferStaging) => Promise<T>) {
   const name = prefix + id.toLowerCase();
-  if (busy.has(name)) throw Err.Conflict('api.upload.busy');
-  busy.add(name);
-  try {
-    using scope = new FileScope();
-    const folder = scope.child(scope.uploads(), name);
-    const location = childPath(folder.path, 'target');
-    const target: Destination = JSON.parse(await fs.promises.readFile(location, 'utf8'));
-    if (target.userId !== userId) throw Err.Forbidden('api.groupsAccessDenied');
-    const now = new Date();
-    await fs.promises.utimes(location, now, now);
-    return await work(new TransferStaging(folder, target));
-  } finally {
-    busy.delete(name);
-  }
+  using _claim = reserve(busy, name, 'api.upload.busy');
+  using scope = new FileScope();
+  const folder = scope.child(scope.uploads(), name);
+  const location = childPath(folder.path, 'target');
+  const target: Destination = JSON.parse(await fs.promises.readFile(location, 'utf8'));
+  if (target.userId !== userId) throw Err.Forbidden('api.groupsAccessDenied');
+  const now = new Date();
+  await fs.promises.utimes(location, now, now);
+  return await work(new TransferStaging(folder, target));
 }
 
 export async function purgeExpiredTransfers() {
@@ -129,13 +122,9 @@ export async function purgeExpiredTransfers() {
   const cutoff = Date.now() - lifetime;
   for await (const { name } of await fs.promises.opendir(uploads.path)) {
     if (!/^transfer-[a-f0-9-]{36}$/.test(name) || busy.has(name)) continue;
-    busy.add(name);
-    try {
-      const folder = childPath(uploads.path, name);
-      const target = fs.lstatSync(childPath(folder, 'target'), { throwIfNoEntry: false });
-      if ((target ?? fs.lstatSync(folder)).mtimeMs < cutoff) await purge(uploads, name);
-    } finally {
-      busy.delete(name);
-    }
+    using _claim = reserve(busy, name, 'api.upload.busy');
+    const folder = childPath(uploads.path, name);
+    const target = fs.lstatSync(childPath(folder, 'target'), { throwIfNoEntry: false });
+    if ((target ?? fs.lstatSync(folder)).mtimeMs < cutoff) await purge(uploads, name);
   }
 }

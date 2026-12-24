@@ -2,7 +2,7 @@ import { useState, type DragEvent, type ReactNode } from 'react';
 import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { pressableFocus } from './component-utils';
-import { outlineOffset, theme } from '../config/theme';
+import { focusOutline, theme } from '../config/theme';
 
 const Target = styled.Pressable<{ $active: boolean }>`
   width: 100%;
@@ -21,10 +21,7 @@ const Target = styled.Pressable<{ $active: boolean }>`
     css`
       cursor: pointer;
 
-      &:focus-visible {
-        outline: 2px solid ${theme.colors.neutral.active};
-        ${outlineOffset('2px')}
-      }
+      ${focusOutline()}
     `}
 `;
 

@@ -49,7 +49,6 @@ model InstanceSettings {
   previewMaxSize    Int                @default(1920)
   thumbnailRevision Int                @default(0)
   previewRevision   Int                @default(0)
-  setupCompletedAt  DateTime?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 }
@@ -175,7 +174,6 @@ model MediaDerivative {
 // One Gallery entry includes a main file and any sidecars that share its name stem.
 model Media {
   id        String   @id @default(cuid())
-  url       String
   // Relative paths/hash mirror the current main file; thumbnailPath is relative to APPDATA_PATH.
   path      String
   thumbnailPath String?
@@ -283,8 +281,6 @@ model DeviceMediaReceipt {
 model DeviceMediaDeletionMarker {
   userId      String
   manifestKey String
-  manifest    Json
-  purgedAt    DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -298,13 +294,9 @@ model DeviceMediaUploadSession {
   sourceId         String
   assetId          String
   manifestKey      String
-  manifest         Json
   capturedAt       DateTime?
   albumId          String?
   personalGroupId  String
-  collisionMediaId String?
-  collisionVersion String?
-  collisionAction  String?
   // Set together before touching storage. Session status selects rollback or cleanup.
   replacementStemKey   String?
   replacementOriginals String[] @default([])

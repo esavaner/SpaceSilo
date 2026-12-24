@@ -24,19 +24,19 @@ export function readFixture() {
   const root = process.env.DEVICE_MEDIA_BENCHMARK_DIR || join(homedir(), 'Documents', 'sample_photos');
   const mode = process.env.DEVICE_MEDIA_BENCHMARK_MODE || 'photos';
   const limit = Number(process.env.DEVICE_MEDIA_BENCHMARK_LIMIT ?? Number.MAX_SAFE_INTEGER);
-  if (!['photos', 'videos', 'all', 'heic'].includes(mode) || !Number.isSafeInteger(limit) || limit < 1) {
+  const pattern = { photos: /\.jpe?g$/i, videos: /\.mp4$/i, all: /\.(jpe?g|mp4)$/i, heic: /\.heic$/i }[mode];
+  if (!(pattern instanceof RegExp) || !Number.isSafeInteger(limit) || limit < 1) {
     throw new Error('Use photos, videos, all or heic and a positive integer limit.');
   }
   let files;
   try {
     files = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && (mode === 'heic' ? /\.heic$/i : /\.(jpe?g|mp4)$/i).test(entry.name))
+      .filter((entry) => entry.isFile() && pattern.test(entry.name))
       .map(({ name }) => {
         const path = join(root, name);
         const { size, mtimeMs } = statSync(path);
         return { path, size, date: Math.trunc(mtimeMs), video: /\.mp4$/i.test(name) };
       })
-      .filter(({ video }) => mode === 'all' || video === (mode === 'videos'))
       .sort((a, b) => b.date - a.date || a.path.localeCompare(b.path))
       .slice(0, limit);
   } catch {

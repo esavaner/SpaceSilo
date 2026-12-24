@@ -1,5 +1,5 @@
 import { act, createElement, useLayoutEffect } from 'react';
-import { createTestRoot } from './react-root.mjs';
+import { advance, createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
 const local = (id) => ({
@@ -109,46 +109,34 @@ async function mountGrid(os = 'android') {
   vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
-    outlineOffset: () => '',
     Text: counter('headings'),
     Button: retry,
     Icon: { Check: () => null, Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
   vi.doMock('@/hooks/useGroupList', () => ({ getGroupKey: (item) => item.serverId + ':' + item.groupId }));
+  function useImage(uri, props) {
+    useLayoutEffect(() => {
+      counts.mounts++;
+    }, []);
+    useLayoutEffect(() => {
+      counts.loads++;
+    }, [props.source]);
+    useLayoutEffect(() => {
+      images.set(uri, props);
+      return () => images.delete(uri);
+    });
+  }
   vi.doMock('expo', () => ({
     requireNativeView: () =>
       function Phone({ asset, onError }) {
-        useLayoutEffect(() => {
-          counts.mounts++;
-        }, []);
-        useLayoutEffect(() => {
-          counts.loads++;
-        }, [asset]);
-        useLayoutEffect(() => {
-          const uri = 'content://' + asset.id;
-          images.set(uri, { asset, onError, source: asset });
-          return () => {
-            images.delete(uri);
-          };
-        });
+        useImage('content://' + asset.id, { asset, onError, source: asset });
         return null;
       },
   }));
   vi.doMock('expo-image', () => ({
     Image(props) {
-      useLayoutEffect(() => {
-        counts.mounts++;
-      }, []);
-      useLayoutEffect(() => {
-        counts.loads++;
-      }, [props.source]);
-      useLayoutEffect(() => {
-        images.set(props.source.uri, props);
-        return () => {
-          images.delete(props.source.uri);
-        };
-      });
+      useImage(props.source.uri, props);
       return null;
     },
   }));
@@ -627,20 +615,16 @@ it('skips blur for sharp memory and disk hits and removes it when a slow thumbna
   vi.useFakeTimers();
   try {
     const show = (id) => render([{ ...remote(id), thumbHash: 'hash' }]);
-    const wait = () =>
-      act(async () => {
-        await vi.advanceTimersByTimeAsync(80);
-      });
     show('memory');
     act(() => images.get('https://test/memory').onDisplay());
-    await wait();
+    await advance(80);
     expect(images.has(undefined)).toBe(false);
     expect(Image.getCachePathAsync).not.toHaveBeenCalled();
     show('disk');
-    await wait();
+    await advance(80);
     expect(images.has(undefined)).toBe(false);
     show('slow');
-    await wait();
+    await advance(80);
     expect(images.get(undefined).source.thumbhash).toBe('hash');
     act(() => images.get('https://test/slow').onDisplay());
     expect(images.has(undefined)).toBe(false);

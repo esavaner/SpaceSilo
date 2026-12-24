@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
-import { API_PREFIX_PATH, getFileMimeType } from '@repo/shared/common';
+import { API_PREFIX_PATH, getFileMimeType, mediaPath } from '@repo/shared/common';
 import type { MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { open, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -79,7 +79,7 @@ export class MediaDerivativesService {
 
   thumbnailUrl(id: string) {
     const version = this.server.thumbnailRevision ? '?v=' + this.server.thumbnailRevision : '';
-    return `${API_PREFIX_PATH}/gallery/photo/${id}/thumbnail${version}`;
+    return `${API_PREFIX_PATH}${mediaPath(id)}/thumbnail${version}`;
   }
 
   get activePreviewRevision() {

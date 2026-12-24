@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
+import { transferChunkSize, type TransferEntry } from '@repo/shared/common';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFileSync } from 'node:child_process';
 import { mkdtempDisposable } from 'node:fs/promises';
@@ -8,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, vi } from 'vitest';
-import type { PrismaService } from '../src/common/prisma.service';
 
 export type CoreFixture = Awaited<ReturnType<ReturnType<typeof coreFixture>>>;
 
@@ -121,6 +121,16 @@ export async function setupTransferGroups({ apiUrl: url, prisma }: CoreFixture, 
   }
   const access = (groupId: string, value: 'read' | 'edit') =>
     prisma.groupMember.update({ where: { groupId_userId: { groupId, userId } }, data: { access: value } });
+  return { url, owner, userId, token, access };
+}
+
+export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'gallery', groups: string[]) {
+  const team = await setupTransferGroups(fixture, groups);
+  const { url, token } = team;
+  const request = (step: string, body: object, status = 201, kind = resource, actor = token) =>
+    expectStatus(status, httpRequest(url + '/' + kind + '/transfer/' + step, { token: actor, method: 'POST', body }));
+  const post = async (...args: Parameters<typeof request>) => (await request(...args)).json();
+
   function write(id: string, path: string, offset: number, body: BodyInit, status = 201) {
     const params = new URLSearchParams({ id, path, offset: String(offset) });
     return expectStatus(
@@ -132,8 +142,23 @@ export async function setupTransferGroups({ apiUrl: url, prisma }: CoreFixture, 
       })
     );
   }
-  return { url, owner, userId, token, access, write };
+  async function relay(id: string, entries: TransferEntry[], read: (path: string, offset: number) => object) {
+    for (const { path, sha256, size } of entries) {
+      let { offset } = await post('prepare', { id, path, sha256, size }, 201, 'files');
+      while (offset < size) {
+        const bytes = await (await request('read', read(path, offset))).arrayBuffer();
+        expect(bytes.byteLength).toBeGreaterThan(0);
+        expect(bytes.byteLength).toBeLessThanOrEqual(transferChunkSize);
+        const result = await (await write(id, path, offset, bytes)).json();
+        expect(result.offset).toBe(offset + bytes.byteLength);
+        offset = result.offset;
+      }
+    }
+  }
+  return { ...team, post, write, relay };
 }
+
+export type TransferFixture = Awaited<ReturnType<typeof setupTransfer>>;
 
 export function coreFixture() {
   const cleanup = new AsyncDisposableStack();
@@ -172,10 +197,9 @@ export function coreFixture() {
     const { AppModule } = await importBuilt<typeof import('../src/app.module')>('app.module');
     const { PrismaService } = await importBuilt<typeof import('../src/common/prisma.service')>('common/prisma.service');
     const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-    let prisma: PrismaService | undefined;
-    cleanup.defer(() => prisma?.$disconnect());
+    const prisma = app.get(PrismaService);
+    cleanup.defer(() => prisma.$disconnect());
     cleanup.defer(() => app.close());
-    prisma = app.get<PrismaService>(PrismaService);
     const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
     configureApp(app);
     await app.listen(0, '127.0.0.1');

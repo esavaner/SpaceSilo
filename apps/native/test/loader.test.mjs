@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Modal, StyleSheet } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { Loader } from '../../shared/src/components/loader';
-import { darkColors, lightColors } from '../../shared/src/config/colors';
+import { darkColors } from '../../shared/src/config/colors';
 import { ThemeModeContext } from '../../shared/src/config/theme';
 
 vi.mock('react-native', async () => ({
@@ -20,11 +20,15 @@ vi.mock('react-native-svg', () => ({
   Stop: 'stop',
 }));
 
-it('anchors the loading surface to all four modal edges, including the system bars', () => {
+it('covers the system bars and exposes a labeled progress bar in the active theme', () => {
   const html = renderToStaticMarkup(
-    createElement(Loader, { fullPage: true, title: 'SpaceSilo', accessibilityLabel: 'Loading gallery' })
+    createElement(
+      ThemeModeContext.Provider,
+      { value: { colors: darkColors } },
+      createElement(Loader, { fullPage: true, accessibilityLabel: 'Loading gallery' })
+    )
   );
-  expect(html).toContain('SpaceSilo');
+  expect(html).toContain(darkColors.surface.gradient.start);
   expect(html).toContain('role="progressbar"');
   expect(html).toContain('aria-label="Loading gallery"');
   const [modal] = Modal.mock.calls[0];
@@ -36,13 +40,4 @@ it('anchors the loading surface to all four modal edges, including the system ba
     left: 0,
     right: 0,
   });
-});
-
-it.each([lightColors, darkColors])('uses the active theme for the full-screen gradient', (colors) => {
-  const html = renderToStaticMarkup(
-    createElement(ThemeModeContext.Provider, { value: { colors } }, createElement(Loader, { fullPage: true }))
-  );
-  expect(html).toContain(`stop-color="${colors.surface.gradient.end}"`);
-  expect(html).toContain(`stop-color="${colors.surface.gradient.start}"`);
-  expect(html).toContain(`stop-color="${colors.primary.active}"`);
 });

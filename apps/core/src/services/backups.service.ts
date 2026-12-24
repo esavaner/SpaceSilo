@@ -14,7 +14,7 @@ import { Err } from '@/common/api-message';
 import { backupConfig, backupOptions, backupResponse, backupStats, nextRun } from '@/common/backup-config';
 import { approval, createBackupKeys, pairKey, peerCall, receivePeer, type BackupCall } from '@/common/backup-peer';
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
-import { receiveSnapshot } from '@/common/backup-snapshots';
+import { receiveSnapshot } from '@/common/backup-snapshot-receiver';
 import { PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
 import { FileStorageService } from './file-storage.service';

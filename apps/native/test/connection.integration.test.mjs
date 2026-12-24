@@ -6,7 +6,7 @@ import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
 import { readHomeSetupState, requestHomeSetup } from '../src/lib/home';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { stubNativeModule } from './native-module.mjs';
 
 const stored = vi.hoisted(() => new Map());
@@ -178,24 +178,14 @@ describe('device default server', () => {
       if (url.endsWith('/auth/refresh')) return loginResponse(user, name + '-access', name + '-refresh');
       if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
     });
-    const client = new QueryClient();
-    const root = createTestRoot(() => client.clear());
+    const { client, render } = createQueryRoot({ staleTime: 0 });
     let context;
     function Capture() {
       context = useServerContext();
       return null;
     }
     let key = 0;
-    const restart = () =>
-      act(async () => {
-        root.render(
-          createElement(
-            QueryClientProvider,
-            { client },
-            createElement(ServerProvider, { key: ++key }, createElement(Capture))
-          )
-        );
-      });
+    const restart = () => render(createElement(ServerProvider, { key: ++key }, createElement(Capture)));
     const login = (name) => context.loginAndSaveServer({ ...input, baseUrl: 'http://' + name + '.test' });
     await restart();
     await act(async () => {

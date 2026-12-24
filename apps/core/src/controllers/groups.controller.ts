@@ -5,12 +5,10 @@ import {
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
-  type GroupListResponse,
-  type GroupResponse,
+  type TokenPayload,
   GroupUserRequest,
   UpdateGroupRequest,
 } from '@repo/shared/server';
-import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 import { Roles } from '@/decorators/roles.decorator';
 
@@ -19,59 +17,43 @@ export class GroupsController {
   constructor(private readonly groupsService: GroupsService) {}
 
   @Post()
-  create(@Body() dto: CreateGroupRequest, @User() user: TokenPayload): Promise<GroupResponse> {
+  create(@Body() dto: CreateGroupRequest, @User() user: TokenPayload) {
     return this.groupsService.create(dto, user);
   }
 
   @Patch(':id/add_member')
-  addMember(
-    @Param('id') id: string,
-    @Body() dto: GroupMemberRequest,
-    @User() user: TokenPayload
-  ): Promise<GroupResponse> {
-    return this.groupsService.addMember(id, dto, user);
+  addMember(@Param('id') id: string, @Body() dto: GroupMemberRequest, @User() user: TokenPayload) {
+    return this.groupsService.addMembers(id, { members: [dto] }, user);
   }
 
   @Patch(':id/add_members')
-  addMembers(
-    @Param('id') id: string,
-    @Body() dto: AddGroupMembersRequest,
-    @User() user: TokenPayload
-  ): Promise<GroupResponse> {
+  addMembers(@Param('id') id: string, @Body() dto: AddGroupMembersRequest, @User() user: TokenPayload) {
     return this.groupsService.addMembers(id, dto, user);
   }
 
   @Patch(':id/remove_member')
-  removeMember(
-    @Param('id') id: string,
-    @Body() dto: GroupUserRequest,
-    @User() user: TokenPayload
-  ): Promise<GroupResponse> {
+  removeMember(@Param('id') id: string, @Body() dto: GroupUserRequest, @User() user: TokenPayload) {
     return this.groupsService.removeMember(id, dto, user);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateGroupRequest, @User() user: TokenPayload): Promise<GroupResponse> {
+  update(@Param('id') id: string, @Body() dto: UpdateGroupRequest, @User() user: TokenPayload) {
     return this.groupsService.update(id, dto, user);
   }
 
   @Patch(':id/update_member')
-  updateMember(
-    @Param('id') id: string,
-    @Body() dto: GroupMemberRequest,
-    @User() user: TokenPayload
-  ): Promise<GroupResponse> {
+  updateMember(@Param('id') id: string, @Body() dto: GroupMemberRequest, @User() user: TokenPayload) {
     return this.groupsService.updateMember(id, dto, user);
   }
 
   @Get()
-  findUserGroups(@User() user: TokenPayload): Promise<GroupListResponse[]> {
+  findUserGroups(@User() user: TokenPayload) {
     return this.groupsService.findUserGroups(user);
   }
 
   @Get('/all')
   @Roles('admin', 'owner')
-  findAll(@User() user: TokenPayload): Promise<GroupListResponse[]> {
+  findAll(@User() user: TokenPayload) {
     return this.groupsService.findAll(user);
   }
 
@@ -82,39 +64,35 @@ export class GroupsController {
 
   @Post('invites/:inviteId/accept')
   @HttpCode(HttpStatus.OK)
-  acceptInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload): Promise<GroupInviteResponse> {
-    return this.groupsService.acceptInvite(inviteId, user);
+  acceptInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload) {
+    return this.groupsService.respondToInvite(inviteId, user, 'accepted');
   }
 
   @Post('invites/:inviteId/decline')
   @HttpCode(HttpStatus.OK)
-  declineInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload): Promise<GroupInviteResponse> {
-    return this.groupsService.declineInvite(inviteId, user);
+  declineInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload) {
+    return this.groupsService.respondToInvite(inviteId, user, 'declined');
   }
 
   @Post(':id/leave')
   @HttpCode(HttpStatus.OK)
-  leave(@Param('id') id: string, @User() user: TokenPayload): Promise<GroupResponse> {
+  leave(@Param('id') id: string, @User() user: TokenPayload) {
     return this.groupsService.leave(id, user);
   }
 
   @Post(':id/transfer_ownership')
   @HttpCode(HttpStatus.OK)
-  transferOwnership(
-    @Param('id') id: string,
-    @Body() dto: GroupUserRequest,
-    @User() user: TokenPayload
-  ): Promise<GroupResponse> {
+  transferOwnership(@Param('id') id: string, @Body() dto: GroupUserRequest, @User() user: TokenPayload) {
     return this.groupsService.transferOwnership(id, dto, user);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @User() user: TokenPayload): Promise<GroupResponse> {
+  findOne(@Param('id') id: string, @User() user: TokenPayload) {
     return this.groupsService.findOne(id, user);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string, @User() user: TokenPayload): Promise<GroupResponse> {
+  remove(@Param('id') id: string, @User() user: TokenPayload) {
     return this.groupsService.remove(id, user);
   }
 }

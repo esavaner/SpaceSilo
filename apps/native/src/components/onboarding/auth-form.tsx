@@ -1,5 +1,5 @@
 import { FormActions, Panel } from '@/components/layout';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import { Button, PasswordInput, Text, theme } from '@repo/shared/native';
 import { useController, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +26,7 @@ export function EmailPasswordFields<T extends CredentialValues>({
   passwordAutoComplete?: 'current-password' | 'new-password';
 }) {
   const { t } = useTranslation();
-  const { field, fieldState } = useController({ control, name: 'password' as Path<T> });
+  const password = useController({ control, name: 'password' as Path<T> });
   return (
     <>
       <FormInput
@@ -41,11 +41,7 @@ export function EmailPasswordFields<T extends CredentialValues>({
         {...formInputActions(submit, focusPassword)}
       />
       <PasswordInput
-        ref={field.ref}
-        value={field.value}
-        onChangeText={field.onChange}
-        onBlur={field.onBlur}
-        error={fieldState.error?.message}
+        {...formInputProps(password)}
         label={t('form.password')}
         showPasswordLabel={t('password.show')}
         hidePasswordLabel={t('password.hide')}

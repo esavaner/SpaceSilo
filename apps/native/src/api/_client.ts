@@ -11,7 +11,8 @@ const JSON_TIMEOUT_MS = 15_000;
 
 type QueryValue = string | number | boolean | null | undefined;
 
-export function buildQuery(path: string, query: Record<string, QueryValue | QueryValue[]>) {
+export function buildQuery<K extends string>(path: string, query?: Partial<Record<K, QueryValue | QueryValue[]>>) {
+  if (!query) return path;
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     for (const item of Array.isArray(value) ? value : [value]) {

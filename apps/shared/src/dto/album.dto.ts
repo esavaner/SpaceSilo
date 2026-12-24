@@ -1,6 +1,13 @@
-import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { NonEmptyString, OptionalNonEmptyString, OptionalString, OptionalStrings, SearchLimit } from './validation';
+import { ArrayMaxSize, IsIn, IsNotEmpty, MaxLength } from 'class-validator';
+import {
+  NonEmptyString,
+  OptionalNonEmptyString,
+  OptionalString,
+  OptionalStrings,
+  QueryBoolean,
+  SearchLimit,
+  StringArray,
+} from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
@@ -23,9 +30,8 @@ export class CreateAlbumRequest extends AlbumOptions {
 }
 
 export class SyncAlbumMembershipRequest {
-  @IsArray()
+  @StringArray()
   @ArrayMaxSize(DEVICE_MEDIA_CHECK_BATCH_MAX)
-  @IsString({ each: true })
   @IsNotEmpty({ each: true })
   @MaxLength(128, { each: true })
   photoIds!: string[];
@@ -45,12 +51,7 @@ export class FindAlbumsRequest {
   @OptionalString()
   groupId?: string;
 
-  @IsOptional()
-  @Transform(({ obj, key }) => {
-    const value = (obj as Record<string, unknown>)[key];
-    return value === 'true' ? true : value === 'false' ? false : value;
-  })
-  @IsBoolean()
+  @QueryBoolean()
   trash?: boolean;
 }
 

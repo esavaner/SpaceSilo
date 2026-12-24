@@ -29,7 +29,6 @@ CREATE TABLE "InstanceSettings" (
     "previewMaxSize" INTEGER NOT NULL DEFAULT 1920,
     "thumbnailRevision" INTEGER NOT NULL DEFAULT 0,
     "previewRevision" INTEGER NOT NULL DEFAULT 0,
-    "setupCompletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -93,7 +92,6 @@ CREATE TABLE "MediaDerivative" (
 -- CreateTable
 CREATE TABLE "Media" (
     "id" TEXT NOT NULL,
-    "url" TEXT NOT NULL,
     "path" TEXT NOT NULL,
     "thumbnailPath" TEXT,
     "derivativeDueAt" TIMESTAMP(3),
@@ -176,8 +174,6 @@ CREATE TABLE "DeviceMediaReceipt" (
 CREATE TABLE "DeviceMediaDeletionMarker" (
     "userId" TEXT NOT NULL,
     "manifestKey" TEXT NOT NULL,
-    "manifest" JSONB NOT NULL,
-    "purgedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "DeviceMediaDeletionMarker_pkey" PRIMARY KEY ("userId", "manifestKey")
 );
@@ -190,13 +186,9 @@ CREATE TABLE "DeviceMediaUploadSession" (
     "sourceId" TEXT NOT NULL,
     "assetId" TEXT NOT NULL,
     "manifestKey" TEXT NOT NULL,
-    "manifest" JSONB NOT NULL,
     "capturedAt" TIMESTAMP(3),
     "albumId" TEXT,
     "personalGroupId" TEXT NOT NULL,
-    "collisionMediaId" TEXT,
-    "collisionVersion" TEXT,
-    "collisionAction" TEXT,
     "replacementStemKey" TEXT,
     "replacementOriginals" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "replacementTargets" TEXT[] DEFAULT ARRAY[]::TEXT[],

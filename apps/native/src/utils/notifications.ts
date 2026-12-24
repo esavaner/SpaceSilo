@@ -2,7 +2,7 @@ import type { NotificationEvent, NotificationResponse } from '@repo/shared/commo
 import type { TFunction } from 'i18next';
 import { translateDescriptor } from '../i18n/translate';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
-import { getUploadOutcome } from './upload-summary';
+import { getUploadOutcome, uploadSourceLabel } from './upload-summary';
 
 type Entry = NotificationResponse & { serverId: string };
 
@@ -33,10 +33,8 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
       };
     }
     case 'upload': {
-      const source = t(event.source === 'phone' ? 'uploads.phone' : `nav.${event.source}`);
-      const { title, tone, message, metrics } = getUploadOutcome(t, event);
-      const details =
-        event.canceled && metrics.length === 1 ? `${event.canceled} ${t('uploads.result.canceled')}` : message;
+      const source = uploadSourceLabel(t, event.source);
+      const { title, tone, details } = getUploadOutcome(t, event);
       return { title: `${source} · ${title}`, details, tone };
     }
     case 'scan': {

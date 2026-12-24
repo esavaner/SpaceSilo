@@ -1,7 +1,7 @@
 import { forwardRef, type ReactNode } from 'react';
 import { type ViewInstance, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { outlineOffset, theme } from '../config/theme';
+import { focusOutline, theme } from '../config/theme';
 import { pressableFocus, useNativeInteraction } from './component-utils';
 import { Text } from './text';
 
@@ -32,10 +32,7 @@ const Container = styled.Pressable<StyledProps>`
         background-color: ${theme.colors.surface.stronger};
       }
 
-      &:focus-visible {
-        outline: 2px solid ${theme.colors.neutral.active};
-        ${outlineOffset('2px')}
-      }
+      ${focusOutline()}
     `}
 
   ${({ $active, $disabled, $pressable }) =>
@@ -74,22 +71,16 @@ export const ListRow = forwardRef<ViewInstance, Props>(
       padded = true,
       description,
       disabled,
-      focusable,
       leading,
-      onBlur,
-      onFocus,
       onPress,
-      onPressIn,
-      onPressOut,
       selected = false,
       title,
       trailing,
-      tabIndex,
       ...rest
     },
     ref
   ) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
+    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
 
     const interactive = !!onPress || !!rest.onLongPress;
     return (
@@ -105,7 +96,7 @@ export const ListRow = forwardRef<ViewInstance, Props>(
         accessible={accessible ?? interactive}
         accessibilityRole={accessibilityRole ?? (interactive ? 'button' : undefined)}
         onPress={onPress}
-        {...pressableFocus(interactive && !disabled, { focusable, tabIndex })}
+        {...pressableFocus(interactive && !disabled, rest)}
         accessibilityState={{
           ...accessibilityState,
           disabled: !!disabled,

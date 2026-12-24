@@ -2,17 +2,11 @@ import { cloneElement, isValidElement, useContext, type ReactNode } from 'react'
 import { View } from 'react-native';
 import { Toaster as SonnerToaster, toast, type ToastProps } from 'sonner-native';
 import { ToastPressContext, type ToasterProps } from './toast-press';
-import { Icon } from '../assets/icons';
+import { toastIcons } from '../assets/icons';
 import { theme, useThemeColors, useThemeMode } from '../config/theme';
 
 const radius = Number.parseFloat(theme.radius[300]);
 const borderWeight = Number.parseFloat(theme.borderWeight[25]);
-const icons = {
-  success: Icon.CircleCheckBig,
-  error: Icon.OctagonExclamationPoint,
-  warning: Icon.TriangleExclamationPoint,
-  info: Icon.Info,
-};
 
 // Let Sonner's own tap gesture compete with its swipe gesture.
 function ToastWrapper({ children, toastId }: { children: ReactNode; toastId: string | number }) {
@@ -21,7 +15,7 @@ function ToastWrapper({ children, toastId }: { children: ReactNode; toastId: str
   if (!isValidElement<ToastProps>(children)) return children;
   const { action, cancel, onPress: customPress, variant, title } = children.props;
   if (variant === 'loading') return children;
-  const StatusIcon = icons[variant];
+  const StatusIcon = toastIcons[variant];
   const icon = children.props.icon ?? <StatusIcon size={20} color={colors[variant].default} aria-hidden />;
   if (!onPress || action || cancel || customPress) return cloneElement(children, { icon });
   const activate = () => {

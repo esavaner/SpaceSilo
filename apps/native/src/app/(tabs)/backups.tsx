@@ -1,4 +1,4 @@
-import { backupSettings } from '@repo/shared/common';
+import { backupMedia, backupPeriods, backupSettings } from '@repo/shared/common';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -144,9 +144,7 @@ export default function BackupsPage() {
             {!outgoing && !retained && <Badge>{t('backups.incoming')}</Badge>}
             {backup.running && <Badge variant="warning">{t('running')}</Badge>}
             {busy === id && <Badge>{t('loading')}</Badge>}
-            {(['copyPhotos', 'copyFiles', 'copyNotes'] as const).map((key) =>
-              backup[key] ? <Badge key={key}>{t(`backups.media.${key}`)}</Badge> : null
-            )}
+            {backupMedia.map((key) => (backup[key] ? <Badge key={key}>{t(`backups.media.${key}`)}</Badge> : null))}
           </WrappingRow>
           {backup.lastRunAt && <SecondaryText>{t('backups.lastRun', { value: date(backup.lastRunAt) })}</SecondaryText>}
           {ready && backup.nextRunAt && (
@@ -187,7 +185,7 @@ export default function BackupsPage() {
               <SecondaryText>
                 {t('schedule')} · {backup.schedule}
               </SecondaryText>
-              {(['daily', 'weekly', 'monthly'] as const).map((key) => (
+              {backupPeriods.map((key) => (
                 <SecondaryText key={key}>
                   {t(`backups.retention.${key}`)} · {backup[key]}
                 </SecondaryText>

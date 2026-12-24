@@ -136,7 +136,7 @@ export class GalleryTransferService {
     signal.throwIfAborted();
     rollback.defer(session.record(operation)(files[0].originalName, files[0].filePath));
     await this.prisma.media.create({
-      data: { id: dto.id, ownerId: user.sub, groupId, url: '', ...prepared, files: { create: prepared.files } },
+      data: { id: dto.id, ownerId: user.sub, groupId, ...prepared, files: { create: prepared.files } },
     });
     rollback.move();
     this.derivatives.wake();

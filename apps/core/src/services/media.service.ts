@@ -4,6 +4,7 @@ import { AlbumService } from '@/services/album.service';
 import {
   API_PREFIX_PATH,
   getFileMimeType,
+  mediaPath,
   numberedFilename,
   storedComponentRole,
   uniqueIds,
@@ -180,6 +181,9 @@ export class MediaService {
   }
 
   toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
+    const base = API_PREFIX_PATH + mediaPath(media.id);
+    const imagePath = base + '/file';
+    const revision = this.assets.activePreviewRevision;
     return {
       id: media.id,
       type: 'photo',
@@ -187,10 +191,8 @@ export class MediaService {
       version: media.updatedAt.toISOString(),
       contentVersion: mediaContentVersion(media.files),
       incomplete: media.files.some((file) => !file.available),
-      imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
-      previewPath: this.assets.settings.previewsEnabled
-        ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview?v=${this.assets.activePreviewRevision}`
-        : `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
+      imagePath,
+      previewPath: revision === undefined ? imagePath : `${base}/preview?v=${revision}`,
       thumbnailPath: media.thumbnailPath ? this.assets.thumbnailUrl(media.id) : undefined,
       thumbnailPending: Boolean(media.derivativeDueAt && !media.deletedAt),
       groupId: media.group.id,
@@ -238,24 +240,24 @@ export class MediaService {
   }
 
   // Trash, restore and permanent delete act on the whole media item, sidecar files included.
-  // Without `ids` the action applies to everything currently in the trash.
-  private async bulkAction(
+  async bulkAction(
     action: BulkAction,
     user: TokenPayload,
-    ids?: string[],
+    ids: string[] | 'all',
     groupIds?: string[]
   ): Promise<MediaBulkActionResponse> {
-    const scope = ids ? 'selected' : 'all';
+    const scope = ids === 'all' ? 'all' : 'selected';
     const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
-    const required: GroupAccessRequirement = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
-    const accessScope = await this.groupAccess.scope(user, required);
-    const groupScope: Prisma.MediaWhereInput = groupIds?.length ? { groupId: { in: uniqueIds(groupIds) } } : {};
-    const targets = ids
-      ? await this.ensurePhotos(ids, user, state, required)
-      : await this.prisma.media.findMany({
-          where: { AND: [accessScope, groupScope, state] },
-          select: { id: true, groupId: true, deletedAt: true },
-        });
+    const required = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
+    const where = {
+      ...state,
+      group: this.groupAccess.accessibleGroupFilter(user, required),
+      groupId: groupIds?.length ? { in: uniqueIds(groupIds) } : undefined,
+    };
+    const targets =
+      ids === 'all'
+        ? await this.prisma.media.findMany({ where, select: { id: true, groupId: true, deletedAt: true } })
+        : await this.ensurePhotos(ids, user, state, required);
     const photoIds = targets.map((photo) => photo.id);
 
     if (!photoIds.length) {
@@ -273,7 +275,7 @@ export class MediaService {
       changed = await this.prisma.$transaction(async (tx) => {
         await this.deviceMedia.lockReceiptOwners(photoIds, tx);
         const updated = await tx.media.updateManyAndReturn({
-          where: { AND: [accessScope, groupScope, state, { id: { in: photoIds } }] },
+          where: { ...where, id: { in: photoIds } },
           data: { deletedAt: action === 'trash' ? new Date() : null },
           select: { id: true },
         });
@@ -570,7 +572,6 @@ export class MediaService {
       try {
         const media = await this.prisma.media.create({
           data: {
-            url: '',
             path: fileData.path,
             hash,
             stemKey,
@@ -879,31 +880,11 @@ export class MediaService {
     const photo = await this.getPhotoOrThrow(id, user);
 
     if (!photo.deletedAt) {
-      await this.trashMany([photo.id], user);
+      await this.bulkAction('trash', user, [photo.id]);
       return this.findOne(photo.id, user);
     }
 
-    return this.removeManyPermanently([photo.id], user);
-  }
-
-  trashMany(photoIds: string[], user: TokenPayload) {
-    return this.bulkAction('trash', user, photoIds);
-  }
-
-  restoreMany(photoIds: string[], user: TokenPayload) {
-    return this.bulkAction('restore', user, photoIds);
-  }
-
-  restoreAll(user: TokenPayload, groupIds?: string[]) {
-    return this.bulkAction('restore', user, undefined, groupIds);
-  }
-
-  removeManyPermanently(photoIds: string[], user: TokenPayload) {
-    return this.bulkAction('delete-permanently', user, photoIds);
-  }
-
-  removeAllTrashed(user: TokenPayload, groupIds?: string[]) {
-    return this.bulkAction('delete-permanently', user, undefined, groupIds);
+    return this.bulkAction('delete-permanently', user, [photo.id]);
   }
 
   private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {

@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common';
-import { getFileMimeType } from '@repo/shared/common';
+import { DEFAULT_MIME_TYPE, getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import { open } from 'node:fs/promises';
 
@@ -105,7 +105,7 @@ function streamOptions(
   return {
     range,
     options: {
-      type: inline ? mimeType : 'application/octet-stream',
+      type: inline ? mimeType : DEFAULT_MIME_TYPE,
       disposition: contentDisposition(fileName, inline ? 'inline' : 'attachment'),
       length: range ? range.end - range.start + 1 : size,
     },

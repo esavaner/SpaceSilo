@@ -1,4 +1,4 @@
-import type { GalleryTransferSnapshot } from '@repo/shared/common';
+import { transferChunkSize, type GalleryTransferSnapshot } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
@@ -10,17 +10,14 @@ import {
   expectStatus,
   httpRequest,
   importBuilt,
-  setupTransferGroups,
+  setupTransfer,
+  type TransferFixture,
 } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: CoreFixture;
-let url: string;
-let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
-let write: Awaited<ReturnType<typeof setupTransferGroups>>['write'];
-let token: string;
-let owner: string;
-let userId: string;
+let team: TransferFixture;
+let post: TransferFixture['post'];
 let storage: string;
 const groupId = 'from';
 const target = 'to';
@@ -29,14 +26,15 @@ const capturedAt = new Date('2024-07-14T15:00:00Z');
 beforeAll(async () => {
   fixture = await startCore();
   storage = join(fixture.tempDir, 'storage');
-  ({ url, userId, token, owner, access, write } = await setupTransferGroups(fixture, [groupId, target]));
+  team = await setupTransfer(fixture, 'gallery', [groupId, target]);
+  post = team.post;
   for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
 }, 120_000);
 
 async function seed(stem: string, large = false) {
   const files = ['.jpg', '.jpg.xmp', '.mov'].map((suffix, index) => {
     const originalName = stem + suffix;
-    const bytes = large && !index ? Buffer.alloc(2 * 1024 * 1024 + 9, 88) : Buffer.from(originalName);
+    const bytes = large && !index ? Buffer.alloc(transferChunkSize + 9, 88) : Buffer.from(originalName);
     fs.writeFileSync(join(storage, groupId, originalName), bytes);
     return {
       originalName,
@@ -50,42 +48,33 @@ async function seed(stem: string, large = false) {
   const item = await fixture.prisma.media.create({
     data: {
       groupId,
-      ownerId: userId,
-      url: '',
+      ownerId: team.userId,
       stemKey: stem,
       capturedAt,
       metadata: { captureDateEdited: true },
       hash: files[0].hash,
       path: files[0].path,
       files: { create: files },
-      albums: { create: { name: stem, groupId, capturedAt, ownerId: userId } },
+      albums: { create: { name: stem, groupId, capturedAt, ownerId: team.userId } },
     },
     include: { albums: true, files: true },
   });
   return { ...item, origin: { mediaId: item.id, groupId, version: item.updatedAt.toISOString() } };
 }
 
-const post = (step: string, body: object, status = 201, resource = 'gallery') =>
-  expectStatus(status, httpRequest(url + '/' + resource + '/transfer/' + step, { token, method: 'POST', body }));
-
 async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', localTransfer = false) {
-  const { id, publicKey } = await (await post('start', { groupId: target, action })).json();
+  const { id, publicKey } = await post('start', { groupId: target, action });
   const request = { ...item.origin, action, id, publicKey, destinationGroupId: localTransfer ? target : undefined };
-  const { ticket, ...manifest }: GalleryTransferSnapshot = await (await post('snapshot', request)).json();
+  const { ticket, ...manifest }: GalleryTransferSnapshot = await post('snapshot', request);
   const commit = { id, ...manifest };
   const local = { ...commit, localGroupId: groupId };
-  const relay = async (count = manifest.entries.length) => {
-    for (const { path, sha256, size } of manifest.entries.slice(0, count)) {
-      let { offset } = await (await post('prepare', { id, path, sha256, size }, 201, 'files')).json();
-      while (offset < size) {
-        const response = await post('read', { groupId, mediaId: item.id, fileId: path, offset });
-        const bytes = await response.arrayBuffer();
-        expect(bytes.byteLength).toBeLessThanOrEqual(2 * 1024 * 1024);
-        const written = await write(id, path, offset, bytes);
-        offset = (await written.json()).offset;
-      }
-    }
-  };
+  const relay = (count = manifest.entries.length) =>
+    team.relay(id, manifest.entries.slice(0, count), (fileId, offset) => ({
+      groupId,
+      mediaId: item.id,
+      fileId,
+      offset,
+    }));
   return { id, commit, local, ticket, request, relay };
 }
 
@@ -97,11 +86,14 @@ it('allows archive reads without edit access and rechecks the group and main fil
   const main = source.files.find((file) => file.path === source.path)!;
   const sidecar = source.files.find((file) => file.role === 'sidecar:xmp')!;
   const request = (route: string, body: object, status = 200) =>
-    expectStatus(status, httpRequest(url + '/files/archive/' + route, { token, method: 'POST', body }));
+    expectStatus(
+      status,
+      httpRequest(team.url + '/files/archive/' + route, { token: team.token, method: 'POST', body })
+    );
   const selection = { groupId, items: [source.id, source.id] };
   const chunk = { groupId, mediaId: source.id, fileId: main.id, offset: 0 };
-  const membership = { groupId, userId };
-  await access(groupId, 'read');
+  const membership = { groupId, userId: team.userId };
+  await team.access(groupId, 'read');
   try {
     await fixture.prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: false } });
     const manifest = await request('originals', selection);
@@ -121,8 +113,8 @@ it('allows archive reads without edit access and rechecks the group and main fil
     await request('read', { ...chunk, offset: -1 }, 400);
     const first = await request('read', chunk);
     expect(first.headers.get('cache-control')).toContain('no-store');
-    expect((await first.arrayBuffer()).byteLength).toBe(2 * 1024 * 1024);
-    const next = { ...chunk, offset: 2 * 1024 * 1024 };
+    expect((await first.arrayBuffer()).byteLength).toBe(transferChunkSize);
+    const next = { ...chunk, offset: transferChunkSize };
     await fixture.prisma.groupMember.delete({ where: { groupId_userId: membership } });
     await request('read', next, 401);
     await request('originals', selection, 401);
@@ -148,9 +140,9 @@ it('copies a whole bundle locally, numbers all names together and skips a comple
   const directory = join(storage, target, '_media', '2024', '07');
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(join(directory, 'sun.txt'), 'existing');
-  const receipt = await (await post('commit', job.local)).json();
+  const receipt = await post('commit', job.local);
   expect(receipt).toMatchObject({ filePath: 'sun (1).jpg', duplicate: false });
-  expect(await (await post('commit', job.local)).json()).toEqual(receipt);
+  expect(await post('commit', job.local)).toEqual(receipt);
   const saved = await get(job.id);
   expect(saved).toMatchObject({ groupId: target, capturedAt, metadata: { captureDateEdited: true }, albums: [] });
   expect(saved.files).toHaveLength(3);
@@ -161,7 +153,7 @@ it('copies a whole bundle locally, numbers all names together and skips a comple
   }
   expect(fs.readFileSync(join(directory, 'sun.txt'), 'utf8')).toBe('existing');
   const duplicate = await begin(source);
-  expect(await (await post('commit', duplicate.local)).json()).toEqual({ duplicate: true, filePath: 'sun (1).jpg' });
+  expect(await post('commit', duplicate.local)).toEqual({ duplicate: true, filePath: 'sun (1).jpg' });
   expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: source.albums });
   expect(await fixture.prisma.media.count({ where: { groupId: target, hash: source.hash } })).toBe(1);
 });
@@ -170,7 +162,7 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   const source = await seed('wave', true);
   const receipt = await fixture.prisma.deviceMediaReceipt.create({
     data: {
-      userId,
+      userId: team.userId,
       installationId: 'phone',
       sourceId: 'library',
       assetId: 'one',
@@ -186,18 +178,18 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   await job.relay();
   await post('commit', { ...job.commit, entries: job.commit.entries.slice(0, 1) }, 409);
   await post('commit', { id: job.id, digest: job.commit.digest, challenge: job.commit.challenge }, 409, 'files');
-  await access(target, 'read');
+  await team.access(target, 'read');
   await post('commit', job.commit, 403);
-  await access(target, 'edit');
-  const published = await (await post('commit', job.commit)).json();
+  await team.access(target, 'edit');
+  const published = await post('commit', job.commit);
   const cleanup = { ticket: job.ticket, signature: published.signature };
   await post('complete', { ...cleanup, signature: 'A'.repeat(86) }, 409);
   await post('complete', cleanup, 409, 'files');
-  await access(groupId, 'read');
+  await team.access(groupId, 'read');
   await post('complete', cleanup, 403);
-  await access(groupId, 'edit');
+  await team.access(groupId, 'edit');
   expect((await get(source.id)).deletedAt).toBeNull();
-  expect(await (await post('commit', job.commit)).json()).toEqual(published);
+  expect(await post('commit', job.commit)).toEqual(published);
   await post('complete', cleanup);
   await post('complete', cleanup);
   const moved = await get(source.id);
@@ -209,15 +201,15 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
     mediaId: source.id,
     movedToId: null,
   });
-  const stats = await (await expectStatus(200, httpRequest(url + '/gallery/stats', { token }))).json();
+  const stats = await (await expectStatus(200, httpRequest(team.url + '/gallery/stats', { token: team.token }))).json();
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).storageSize).toBeGreaterThan(
-    2 * 1024 * 1024
+    transferChunkSize
   );
   await expectStatus(
     200,
-    httpRequest(url + '/gallery/photo/restore', {
-      token,
+    httpRequest(team.url + '/gallery/photo/restore', {
+      token: team.token,
       method: 'PATCH',
       body: { photoIds: [source.id] },
     })
@@ -234,10 +226,10 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
   const source = await seed('sky');
   const job = await begin(source);
   await post('snapshot', { ...job.request, version: capturedAt.toISOString() }, 409);
-  await access(groupId, 'read');
+  await team.access(groupId, 'read');
   await post('snapshot', { ...job.request, action: 'copy' }, 403);
   await post('commit', job.local, 403);
-  await access(groupId, 'edit');
+  await team.access(groupId, 'edit');
   const alias = join(storage, 'linked-source.jpg');
   fs.linkSync(join(storage, source.path), alias);
   try {
@@ -246,7 +238,7 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
   } finally {
     fs.unlinkSync(alias);
   }
-  const result = await (await post('commit', job.local)).json();
+  const result = await post('commit', job.local);
   fs.writeFileSync(join(storage, groupId, 'sky.jpg.xmp'), 'new.jpg.xmp');
   await post('complete', { ticket: job.ticket, signature: result.signature }, 409);
   expect((await get(source.id)).deletedAt).toBeNull();
@@ -254,7 +246,7 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
   await post('commit', job.local, 409);
   await fixture.prisma.mediaFile.deleteMany({ where: { mediaId: job.id, role: 'sidecar:xmp' } });
   const duplicate = await begin(source);
-  expect(await (await post('commit', duplicate.local, 409)).json()).toMatchObject({
+  expect(await post('commit', duplicate.local, 409)).toMatchObject({
     message: 'api.photo.transferConflict',
   });
   expect((await get(source.id)).deletedAt).toBeNull();
@@ -263,11 +255,11 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
 it('rechecks both ends of local moves and never republishes a removed destination on retry', async () => {
   const source = await seed('lake');
   const job = await begin(source, 'move', true);
-  const { signature } = await (await post('commit', job.local)).json();
+  const { signature } = await post('commit', job.local);
   const cleanup = { ticket: job.ticket, signature };
-  await access(target, 'read');
+  await team.access(target, 'read');
   await post('complete', cleanup, 403);
-  await access(target, 'edit');
+  await team.access(target, 'edit');
   const saved = await get(job.id);
   const sidecar = join(storage, saved.files.find((file) => file.role === 'sidecar:xmp')!.path);
   fs.writeFileSync(sidecar, 'fake.jpg.xmp');
@@ -294,11 +286,11 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
     .toBuffer();
   const hash = createHash('sha256').update(photo).digest('hex');
   const asset = { sourceId: 'camera', assetId: 'image', components: [{ role: 'main', sha256: hash }] };
-  const check = async (auth = token) => {
+  const check = async (auth = team.token) => {
     const body = { installationId: 'phone', assets: [asset] };
     const result = await expectStatus(
       201,
-      httpRequest(url + '/gallery/device-media/check', { token: auth, method: 'POST', body })
+      httpRequest(team.url + '/gallery/device-media/check', { token: auth, method: 'POST', body })
     );
     return (await result.json()).results[0];
   };
@@ -308,17 +300,16 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   const item = await fixture.prisma.media.create({
     data: {
       groupId: personal,
-      ownerId: userId,
+      ownerId: team.userId,
       path,
       hash,
       stemKey: 'original',
-      url: '',
       capturedAt,
       files: { create: { path, hash, size: photo.length, originalName: 'original.jpg', displayable: true } },
     },
   });
   await fixture.app.get(DeviceMediaService).commitReceipt({
-    userId,
+    userId: team.userId,
     installationId: 'phone',
     sourceId: asset.sourceId,
     assetId: asset.assetId,
@@ -326,19 +317,17 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
     manifest: asset.components,
   });
   const transfer = async (destinationGroupId: string, action: string) => {
-    const { id, publicKey } = await (await post('start', { groupId: destinationGroupId, action })).json();
-    const { ticket, ...manifest } = await (
-      await post('snapshot', {
-        id,
-        publicKey,
-        action,
-        mediaId: item.id,
-        groupId: personal,
-        destinationGroupId,
-        version: item.updatedAt.toISOString(),
-      })
-    ).json();
-    const { signature } = await (await post('commit', { id, ...manifest, localGroupId: personal })).json();
+    const { id, publicKey } = await post('start', { groupId: destinationGroupId, action });
+    const { ticket, ...manifest } = await post('snapshot', {
+      id,
+      publicKey,
+      action,
+      mediaId: item.id,
+      groupId: personal,
+      destinationGroupId,
+      version: item.updatedAt.toISOString(),
+    });
+    const { signature } = await post('commit', { id, ...manifest, localGroupId: personal });
     if (ticket) await post('complete', { ticket, signature });
     return id;
   };
@@ -346,8 +335,8 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   expect(await check()).not.toHaveProperty('movedTo');
   const moved = await transfer(target, 'move');
   expect(await check()).toMatchObject({ movedTo: { mediaId: moved } });
-  expect(await check(owner)).not.toHaveProperty('movedTo');
-  gallery.scan(userId, { reset: true });
+  expect(await check(team.owner)).not.toHaveProperty('movedTo');
+  gallery.scan(team.userId, { reset: true });
   await vi.waitFor(() => expect(gallery.getScanStatus().status).toBe('completed'), { timeout: 15000 });
   const rebuilt = await check();
   expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { groupId: target } });
@@ -355,8 +344,8 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   expect((await get(rebuilt.movedTo.mediaId)).hash).toBe(hash);
   await expectStatus(
     200,
-    httpRequest(url + '/gallery/photo/restore', {
-      token,
+    httpRequest(team.url + '/gallery/photo/restore', {
+      token: team.token,
       method: 'PATCH',
       body: { photoIds: [rebuilt.mediaId] },
     })

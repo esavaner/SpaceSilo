@@ -24,7 +24,7 @@ vi.mock('@/components/FormInput', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));
 vi.mock('@repo/shared/native/toast', () => ({}));
 vi.mock('../src/components/dropdowns/ItemActions.dropdown', () => ({ ItemActionsDropdown: () => null }));
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => {
   const stub = () => null;
   return {

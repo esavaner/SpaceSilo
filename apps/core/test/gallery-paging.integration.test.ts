@@ -30,7 +30,6 @@ const photo = (id: string, group = groupId, capturedAt = date) =>
       id,
       groupId: group,
       ownerId: owner.sub,
-      url: '',
       path: id,
       hash: id,
       stemKey: id,
@@ -72,6 +71,8 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
   for (const query of ['cursor=bad', 'cursor=', 'cursor=999999999999999999:album:a', 'skip=1']) {
     await expectStatus(400, httpRequest(api + '/gallery?' + query, { token }));
   }
+  const invalid = await expectStatus(400, httpRequest(api + '/gallery?trash=maybe', { token }));
+  expect(await invalid.json()).toMatchObject({ message: 'api.commonFieldMustBeBoolean' });
 });
 
 it('keeps the original position when a boundary changes and reconciles edits from the head', async () => {
@@ -178,7 +179,10 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   await photo('first', id);
   await photo('deep', id, old);
   await photo('private', await group('Excluded'), old);
-  const response = await expectStatus(200, httpRequest(api + '/gallery/timeline?groupIds=' + id, { token }));
+  const response = await expectStatus(
+    200,
+    httpRequest(api + '/gallery/timeline?trash=false&includeMainSizes=false&groupIds=' + id, { token })
+  );
   const [scope] = await response.json();
   expect(Object.keys(scope).sort()).toEqual(['dates', 'groupId', 'ids', 'type']);
   expect(scope.ids).toHaveLength(2);
@@ -201,7 +205,7 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   expect(mixed.mainSizes?.[mixed.ids.indexOf('deep')]).toBe(5_000_000_000);
   const mixedPage = await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' });
   expect(mixedPage.items[0].mainSize).toBe(5_000_000_000);
-  const result = await page({ groupIds: id, itemIds: 'deep' });
+  const result = await page({ groupIds: id, itemIds: 'deep', trash: 'false', includeMainSizes: 'false' });
   expect(result.items[0].mainSize).toBeUndefined();
   expect(result.items.map((row) => row.id)).toEqual(['deep']);
 });
@@ -210,8 +214,8 @@ it('seeks to deep mixed pages without walking the earlier rows in a crowded date
   const id = await group('Benchmark');
   const query = { groupIds: [id], viewMode: 'photos-and-albums' as const, take: 60 };
   await prisma.$executeRaw`
-    INSERT INTO "Media" (id, url, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt")
-    SELECT 'p' || n, '', n, n, n, ${owner.sub}, ${id}, ${date}, now() FROM generate_series(10000, 33999, 2) n`;
+    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt")
+    SELECT 'p' || n, n, n, n, ${owner.sub}, ${id}, ${date}, now() FROM generate_series(10000, 33999, 2) n`;
   await prisma.$executeRaw`
     INSERT INTO "MediaFile" (id, "mediaId", "originalName", path, hash, size, displayable)
     SELECT id, id, path, path, hash, 1, true FROM "Media" WHERE "groupId" = ${id}`;
@@ -219,8 +223,8 @@ it('seeks to deep mixed pages without walking the earlier rows in a crowded date
     INSERT INTO "Album" (id, name, "ownerId", "groupId", "createdAt", "updatedAt")
     SELECT 'p' || n, n, ${owner.sub}, ${id}, ${date}, now() FROM generate_series(10001, 33999, 2) n`;
   await prisma.$executeRaw`
-    INSERT INTO "Media" (id, url, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt", "thumbnailPath")
-    SELECT 'cover-' || id, '', id, id, 'cover-' || id, ${owner.sub}, ${id}, ${new Date(+date - 1000)}, now(), id
+    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt", "thumbnailPath")
+    SELECT 'cover-' || id, id, id, 'cover-' || id, ${owner.sub}, ${id}, ${new Date(+date - 1000)}, now(), id
       FROM "Album" WHERE "groupId" = ${id}`;
   await prisma.$executeRaw`
     INSERT INTO "_AlbumToMedia" ("A", "B") SELECT id, 'cover-' || id FROM "Album" WHERE "groupId" = ${id}`;

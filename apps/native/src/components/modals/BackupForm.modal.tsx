@@ -8,10 +8,9 @@ import { ApiError } from '@/api/_client';
 import { SecondaryText, Section, WrappingGrid } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { backupSettings, MAX_BACKUP_RETENTION } from '@repo/shared/common';
+import { backupMedia, backupPeriods, backupSettings, hasBackupMedia, MAX_BACKUP_RETENTION } from '@repo/shared/common';
 import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
 
-const periods = ['daily', 'weekly', 'monthly'] as const;
 const initial = { schedule: '0 2 * * *' };
 
 type Props = { servers: ServerConnectionWithClient[]; pair?: BackupPair };
@@ -48,12 +47,13 @@ export function BackupFormModal({ servers, pair }: Props) {
   }));
   const schedule = settings.schedule.trim();
   const scheduleError = !schedule || schedule === invalidSchedule;
-  const mediaError = !settings.copyFiles && !settings.copyPhotos && !settings.copyNotes;
-  const retentionError = periods.some(
+  const mediaError = !hasBackupMedia(settings);
+  const retentionError = backupPeriods.some(
     (key) => !/^\d+$/.test(retention[key]) || Number(retention[key]) > MAX_BACKUP_RETENTION
   );
   const current = pair?.outgoing;
-  const reducesRetention = current && !retentionError && periods.some((key) => Number(retention[key]) < current[key]);
+  const reducesRetention =
+    current && !retentionError && backupPeriods.some((key) => Number(retention[key]) < current[key]);
   const needsHttps = !source?.baseUrl.startsWith('https://') || !destination?.baseUrl.startsWith('https://');
   const title = t(pair ? 'backups.edit' : 'backups.create');
 
@@ -124,7 +124,7 @@ export function BackupFormModal({ servers, pair }: Props) {
       {needsHttps && <InputInfo error>{t('api.backup.https')}</InputInfo>}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>
-        {(['copyPhotos', 'copyFiles', 'copyNotes'] as const).map((key) => (
+        {backupMedia.map((key) => (
           <Checkbox
             key={key}
             checked={settings[key]}
@@ -157,7 +157,7 @@ export function BackupFormModal({ servers, pair }: Props) {
         <Text.M weight={600}>{t('backups.retention.title')}</Text.M>
         <SecondaryText>{t('backups.retention.help')}</SecondaryText>
         <WrappingGrid>
-          {periods.map((key) => (
+          {backupPeriods.map((key) => (
             <Input
               key={key}
               label={t(`backups.retention.${key}`)}

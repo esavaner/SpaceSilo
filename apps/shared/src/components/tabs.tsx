@@ -1,6 +1,6 @@
 import { Platform, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { outlineOffset, theme } from '../config/theme';
+import { focusOutline, theme } from '../config/theme';
 import { useNativeInteraction, webGroupNavigation, webSpaceActivation } from './component-utils';
 import { Text } from './text';
 
@@ -43,10 +43,7 @@ const TabButton = styled.Pressable<StyledProps>`
     `
   }
 
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('1px')}
-  }
+  ${focusOutline('1px')}
 
   ${({ $active, $disabled, $selected }) =>
     !$disabled && ($active || $selected)
@@ -71,7 +68,7 @@ type TabProps = {
 };
 
 const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({});
+  const { isActive, ...interactionHandlers } = useNativeInteraction();
 
   return (
     <TabButton

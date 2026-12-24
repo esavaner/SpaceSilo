@@ -61,7 +61,7 @@ const SyncPage = () => {
   const notificationPermission = useForegroundValue(readSyncNotificationPermission, focused);
   const { groups, isGroupsFetching } = useGroupList({
     enabled: focused && !!profile.serverId,
-    includeAllServers: true,
+    serverScope: servers,
     serverId: profile.serverId,
   });
   const server = servers.find((candidate) => candidate.id === profile.serverId);

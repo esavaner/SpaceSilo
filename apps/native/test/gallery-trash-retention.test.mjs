@@ -11,7 +11,7 @@ async function setup(current) {
   const toggle = vi.fn(() => null);
   const days = vi.fn(() => null);
   const confirm = vi.fn(() => null);
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     useModal: () => ({ closeModal }),

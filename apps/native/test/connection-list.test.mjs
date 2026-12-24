@@ -10,7 +10,7 @@ vi.mock('react-i18next');
 vi.mock('expo-router', () => ({
   Link: ({ href, children }) => createElement('a', { href: href.params.serverId }, children),
 }));
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native/toast', () => ({}));
 vi.mock('@repo/shared/native', async () => {
   const content = ({ children }) => children;

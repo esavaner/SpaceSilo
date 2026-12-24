@@ -5,7 +5,7 @@ import { Icon } from '../assets/icons';
 import { theme } from '../config/theme';
 import { Button } from './button';
 import { DropdownMenu } from './dropdown';
-import { getFieldA11y, InputInfo } from './input';
+import { getFieldA11y } from './input';
 import { Text } from './text';
 
 const Field = styled.View`
@@ -41,7 +41,7 @@ export type ColorPickerProps = {
 };
 
 export const ColorPicker = ({ label, closeLabel, value, onValueChange, disabled, error }: ColorPickerProps) => {
-  const { hasError, errorId, describedBy, accessibilityHint } = getFieldA11y(useId(), { error, disabled });
+  const { hasError, messages, describedBy, accessibilityHint } = getFieldA11y(useId(), { error, disabled });
   const hex = value.toUpperCase();
 
   return (
@@ -82,11 +82,7 @@ export const ColorPicker = ({ label, closeLabel, value, onValueChange, disabled,
           </Panel>
         )}
       </DropdownMenu>
-      {hasError && (
-        <InputInfo id={errorId} error>
-          {error}
-        </InputInfo>
-      )}
+      {messages}
     </Field>
   );
 };

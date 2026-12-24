@@ -1,19 +1,11 @@
 {
+  "extends": "../../tsconfig.json",
+  "include": ["**/*"],
   "compilerOptions": {
-    "noEmit": true,
     "types": ["node", "multer"],
     "paths": {
       "@/*": ["./src/*"]
     },
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "resolvePackageJsonExports": true,
-    "esModuleInterop": true,
-    "isolatedModules": true,
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true,
-    "target": "ES2024",
-    "skipLibCheck": true
+    "module": "esnext"
   }
 }

@@ -11,6 +11,7 @@ import { fileSize, formatMediaLocation } from '@/utils/common';
 import {
   DEFAULT_MIME_TYPE,
   getViewerFileKind,
+  hasGroupAccess,
   type MediaFileInfoResponse,
   type ViewerFileKind,
 } from '@repo/shared/common';
@@ -287,8 +288,7 @@ export function MediaViewerInfo({
   const access = file?.group.access ?? media?.access;
   const path = selectedFile?.path ?? file?.uri;
   const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile ?? {};
-  const editable =
-    media && !media.deletedAt && !Platform.isTV && (access === 'owner' || access === 'admin' || access === 'edit');
+  const editable = media && !media.deletedAt && !Platform.isTV && hasGroupAccess(media.access, 'edit');
   const updateDate = useMutation({
     mutationFn: (change: CaptureDateChange) =>
       server!.client.photo.changeCaptureDate({ photoIds: [media!.id], ...change }),

@@ -1,5 +1,5 @@
 import { type AlbumSearchResponse } from '@repo/shared/common';
-import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
+import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useDebouncedServerSearch } from './useServerQueries';
 
 export type AlbumSearchItem = AlbumSearchResponse & {
@@ -7,19 +7,11 @@ export type AlbumSearchItem = AlbumSearchResponse & {
   label: string;
 };
 
-export const useAlbumSearch = ({
-  enabled = true,
-  serverScope,
-}: {
-  enabled?: boolean;
-  serverScope?: ServerConnectionWithClient[];
-} = {}) => {
-  const { filteredServers } = useServerContext();
-  return useDebouncedServerSearch({
+export const useAlbumSearch = (servers: ServerConnectionWithClient[], enabled: boolean) =>
+  useDebouncedServerSearch({
     resource: 'album-search',
-    servers: serverScope ?? filteredServers,
+    servers,
     queryFn: async (server, search) =>
       (await server.client.album.search(search)).map((album) => ({ ...album, label: server.label })),
     enabled,
   });
-};

@@ -1,7 +1,7 @@
 import { useContext, type CSSProperties } from 'react';
 import { Toaster as SonnerToaster, toast as sonner, type ExternalToast } from 'sonner';
 import { ToastPressContext, type ToasterProps } from './toast-press';
-import { Icon } from '../assets/icons';
+import { Icon, toastIcons } from '../assets/icons';
 import { theme, useThemeColors, useThemeMode } from '../config/theme';
 
 type ToastCssProperties = CSSProperties & Record<`--${string}`, string>;
@@ -95,10 +95,10 @@ export const Toaster = ({ offset, onPress, pressLabel }: ToasterProps) => {
         offset={offset}
         mobileOffset={offset ? { bottom: offset } : undefined}
         icons={{
-          success: <Icon.CircleCheckBig size={20} color={colors.text.success} aria-hidden />,
-          error: <Icon.OctagonExclamationPoint size={20} color={colors.error.default} aria-hidden />,
-          warning: <Icon.TriangleExclamationPoint size={20} color={colors.text.warning} aria-hidden />,
-          info: <Icon.Info size={20} color={colors.primary.inverted} aria-hidden />,
+          success: <toastIcons.success size={20} color={colors.text.success} aria-hidden />,
+          error: <toastIcons.error size={20} color={colors.error.default} aria-hidden />,
+          warning: <toastIcons.warning size={20} color={colors.text.warning} aria-hidden />,
+          info: <toastIcons.info size={20} color={colors.primary.inverted} aria-hidden />,
           close: <Icon.X size={14} color={colors.text.secondary} aria-hidden />,
         }}
         richColors

@@ -1,4 +1,11 @@
-import { backupSettings, isRecord, parseServerBaseUrl, readApiMessage, sanitizeServerKey } from '@repo/shared/common';
+import {
+  backupSettings,
+  hasBackupMedia,
+  isRecord,
+  parseServerBaseUrl,
+  readApiMessage,
+  sanitizeServerKey,
+} from '@repo/shared/common';
 import type {
   Backup,
   BackupResponse,
@@ -28,8 +35,7 @@ export function backupOptions(dto: UpdateBackupRequest, previous?: Backup) {
   const settings = backupSettings(dto, previous);
   settings.schedule = requireText(settings.schedule, 'api.backupsInvalidSchedule');
   nextRun(settings.schedule);
-  if (!settings.copyPhotos && !settings.copyFiles && !settings.copyNotes)
-    throw Err.BadRequest('api.backupsSelectMediaType');
+  if (!hasBackupMedia(settings)) throw Err.BadRequest('api.backupsSelectMediaType');
   return settings;
 }
 

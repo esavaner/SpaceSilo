@@ -51,6 +51,9 @@ export const groupUploadBatches = <T extends { batchId: string }>(items: T[]) =>
 const hasAlbumWarning = (item: UploadSummaryItem) =>
   item.status === 'uploaded' && (Boolean(item.warning) || item.placement === 'not-in-target-album');
 
+export const uploadSourceLabel = (t: TFunction, source: UploadNotificationRequest['source']) =>
+  t(source === 'phone' ? 'uploads.phone' : `nav.${source}`);
+
 export function getUploadResult(t: TFunction, items: UploadSummaryItem[]) {
   const counts = { uploaded: 0, duplicates: 0, failed: 0, skipped: 0, canceled: 0, suspended: 0 };
   for (const { status, result } of items) {
@@ -78,11 +81,13 @@ export function getUploadOutcome(
     ? t('uploads.batchFailed')
     : t(stopped ? 'uploads.stopped' : suspended ? 'uploads.paused' : warning ? 'uploads.issues' : 'uploads.completed');
   const message = outcomes.map(([key, count]) => `${count} ${t(`uploads.result.${key}`)}`).join(' · ');
+  const details = albumMessage && !stopped ? message + ' · ' + albumMessage : message;
   return {
     title,
     tone: allFailed ? 'error' : warning ? 'warning' : 'success',
     metrics: outcomes.map(([key, count]): [string, number] => [t(`uploads.status.${key}`), count]),
     albumWarning: albumMessage,
-    message: stopped ? t('uploads.canceled') : albumMessage ? message + ' · ' + albumMessage : message,
+    details,
+    message: stopped ? t('uploads.canceled') : details,
   } as const;
 }

@@ -9,6 +9,7 @@ import {
   appendToGroup,
   compareGalleryItems,
   getMediaFileStem,
+  numberedFilename,
   uniqueIds,
   type ApiMessageKey,
 } from '@repo/shared/common';
@@ -23,6 +24,7 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import {
+  componentSuffixes,
   getStoredMediaPath,
   getStoredThumbnailPathForMedia,
   getStemKeyForStoredFile,
@@ -69,7 +71,6 @@ const organizationSelect = {
   thumbnailPath: true,
   derivativeDueAt: true,
   capturedAt: true,
-  createdAt: true,
   files: {
     where: { available: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -340,7 +341,6 @@ export class GalleryService {
     const mediaById = new Map(existingMedia.map((media) => [media.id, media]));
     const activeFileIds = new Set<string>();
     const affectedMediaIds = new Set<string>();
-    const failedExistingIds = new Set<string>();
 
     const keepExisting = (file: (typeof existingFiles)[number]) => {
       activeFileIds.add(file.id);
@@ -427,9 +427,6 @@ export class GalleryService {
         filesByPath.set(file.storedPath, indexedFile);
         appendToGroup(filesByHash, hash, indexedFile);
       } catch (error) {
-        if (existingAtPath) {
-          failedExistingIds.add(existingAtPath.id);
-        }
         failedPaths.add(file.storedPath);
         this.addFailure(file.storedPath);
         this.logger.warn(`Gallery scan could not index ${file.storedPath}`, error);
@@ -441,7 +438,7 @@ export class GalleryService {
 
     const unavailableIds: string[] = [];
     for (const file of existingFiles) {
-      if (activeFileIds.has(file.id) || failedExistingIds.has(file.id) || failedPaths.has(file.path)) continue;
+      if (activeFileIds.has(file.id) || failedPaths.has(file.path)) continue;
       affectedMediaIds.add(file.mediaId);
       unavailableIds.push(file.id);
     }
@@ -474,26 +471,12 @@ export class GalleryService {
     const main = media.files.find((file) => file.path === media.path) ?? media.files.find((file) => file.displayable);
     const mainFile = main ?? media.files[0];
     const baseStem = getMediaFileStem(mainFile.originalName);
-    if (!baseStem || baseStem === '.' || baseStem === '..') {
-      throw new Error('Media item has an invalid file stem.');
-    }
-
-    const suffixes = media.files.map((file) => {
-      const fileStem = getMediaFileStem(file.originalName);
-      if (
-        !fileStem ||
-        fileStem === '.' ||
-        fileStem === '..' ||
-        path.win32.basename(path.posix.basename(file.originalName)) !== file.originalName
-      ) {
-        throw new Error('Media item contains an unsafe file name.');
-      }
-      return file.originalName.slice(fileStem.length);
-    });
-
-    const capturedAt = media.capturedAt ?? media.createdAt;
-    const directory = getUploadDirectory(groupId, capturedAt);
-    const segments = ['_media', ...mediaDateParts(capturedAt)];
+    const suffixes = componentSuffixes(
+      media.files.map((file) => file.originalName),
+      () => new Error('Media item contains unsafe or duplicate file names.')
+    );
+    const directory = getUploadDirectory(groupId, media.capturedAt);
+    const segments = ['_media', ...mediaDateParts(media.capturedAt)];
     await fs.promises.mkdir(directory, { recursive: true });
     const safeDirectory = await resolveStorageGroupPathAsync(groupId, ...segments);
     if (path.relative(directory, safeDirectory)) {
@@ -501,35 +484,20 @@ export class GalleryService {
     }
 
     for (let collisionIndex = 0; ; collisionIndex += 1) {
-      const candidateStem = collisionIndex === 0 ? baseStem : `${baseStem} (${collisionIndex})`;
-      const targetNames = suffixes.map((suffix) => `${candidateStem}${suffix}`);
-      if (new Set(targetNames.map((name) => name.toLowerCase())).size !== targetNames.length) {
-        throw new Error('Media item resolves to duplicate target names.');
-      }
-
+      const candidateStem = numberedFilename(baseStem, collisionIndex, true);
       const moves: OrganizationMove[] = [];
-      let collision = false;
-      for (let index = 0; index < media.files.length; index += 1) {
-        const file = media.files[index];
-        const targetName = targetNames[index];
+      for (const [index, file] of media.files.entries()) {
+        const targetName = candidateStem + suffixes[index];
         const sourcePath = resolveStoredMediaPath(groupId, file.path);
         const targetPath = await resolveStorageGroupPathAsync(groupId, ...segments, targetName);
         const targetStoredPath = getStoredMediaPath(targetPath);
         const move = { file, sourcePath, targetPath, targetStoredPath, targetName };
-        if (await this.organizationCollision(media.id, move)) {
-          collision = true;
-          break;
-        }
+        if (await this.organizationCollision(media.id, move)) break;
         moves.push(move);
       }
-      if (collision) {
-        continue;
-      }
+      if (moves.length !== media.files.length) continue;
 
-      const mainMove = moves.find((move) => move.file.id === mainFile.id);
-      if (!mainMove) {
-        throw new Error('Media main file is missing from the organization plan.');
-      }
+      const mainMove = moves[media.files.indexOf(mainFile)];
       const stemKey = getStemKeyForStoredPath(mainMove.targetStoredPath, groupId);
       const stemOwner = await this.prisma.media.findUnique({
         where: { groupId_stemKey: { groupId, stemKey } },
@@ -552,10 +520,10 @@ export class GalleryService {
   private async verifyOrganizedFile(file: OrganizationFile, filePath: string) {
     const stats = await fs.promises.lstat(filePath);
     if (!stats.isFile() || stats.nlink !== 1) {
-      throw new Error('Organization target is not a regular file.');
+      throw new Error('Organization path is not a regular file.');
     }
     if (BigInt(stats.size) !== file.size || (await hashFile(filePath)) !== file.hash) {
-      throw new Error('Organization target changed or contains different content.');
+      throw new Error('Organization file changed or contains different content.');
     }
     return stats;
   }
@@ -565,21 +533,9 @@ export class GalleryService {
     const verifyTarget = () => this.verifyOrganizedFile(file, targetPath);
     if (!path.relative(sourcePath, targetPath)) return (await verifyTarget()).mtime;
 
-    const sourceStats = await fs.promises.lstat(sourcePath).catch(ignoreMissing);
-    if (sourceStats) {
-      if (!sourceStats.isFile() || sourceStats.nlink !== 1) {
-        throw new Error('Organization source is not a regular file.');
-      }
-      if (BigInt(sourceStats.size) !== file.size || (await hashFile(sourcePath)) !== file.hash) {
-        throw new Error('Organization source changed during the scan.');
-      }
-    }
-
+    const sourceStats = await this.verifyOrganizedFile(file, sourcePath).catch(ignoreMissing);
+    if (!sourceStats) return (await verifyTarget()).mtime;
     const existing = await verifyTarget().catch(ignoreMissing);
-    if (!sourceStats) {
-      if (!existing) throw new Error('Neither the organization source nor target is available.');
-      return (await verifyTarget()).mtime;
-    }
 
     const rollback = async (error: unknown): Promise<never> => {
       if (!existing) await fs.promises.rm(targetPath, { force: true });
@@ -778,7 +734,13 @@ export class GalleryService {
     }
   }
 
-  private async galleryScope(query: FindGalleryImagesRequest, user: TokenPayload) {
+  // Keep the selected keys and the hydrated dates, memberships and permissions
+  // on one snapshot. The next request always resolves access again.
+  private async readGallery<T>(
+    query: FindGalleryImagesRequest,
+    user: TokenPayload,
+    read: (db: Prisma.TransactionClient, groups: string[], parentId?: string) => Promise<T>
+  ) {
     const parent =
       query.parentAlbumId && !query.trash
         ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, GroupAccess.read)
@@ -789,86 +751,71 @@ export class GalleryService {
       ...this.groupAccess.accessibleGroupFilter(user),
       id: { equals: parent?.groupId, in: included.length ? included : undefined, notIn: excluded },
     };
-    return { parent, where };
-  }
-
-  async timeline(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryTimelineGroup[]> {
-    const { where } = await this.galleryScope(query, user);
     return this.prisma.$transaction(
       async (db) => {
         const groups = await db.group.findMany({ where, select: { id: true } });
-        if (!groups.length) return [];
-        return db.$queryRaw<GalleryTimelineGroup[]>(
-          galleryPageQuery(
-            query,
-            groups.map(({ id }) => id)
-          )
+        return read(
+          db,
+          groups.map(({ id }) => id),
+          parent?.id
         );
       },
       { isolationLevel: 'RepeatableRead' }
     );
   }
 
-  async findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
+  timeline(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryTimelineGroup[]> {
+    return this.readGallery(query, user, async (db, groups) =>
+      groups.length ? db.$queryRaw<GalleryTimelineGroup[]>(galleryPageQuery(query, groups)) : []
+    );
+  }
+
+  findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
     const take = Math.min(Math.max(query.take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
-    const { parent, where } = await this.galleryScope(query, user);
+    return this.readGallery(query, user, async (db, groups, parentId) => {
+      if (!groups.length) return { items: [], hasMore: false };
+      const rows = await db.$queryRaw<GalleryRow[]>(galleryPageQuery(query, groups, take + 1));
+      const hasMore = rows.length > take;
+      const page = rows.slice(0, take);
+      const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
+      const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
+      const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
+      const photos = await this.mediaService.findGalleryPhotos(db, photoIds);
+      const albums = await this.albumService.findGalleryAlbums(db, albumIds);
 
-    // Keep the selected keys and the hydrated dates, memberships and permissions
-    // on one snapshot. The next request always resolves access again.
-    return this.prisma.$transaction(
-      async (db) => {
-        const groups = await db.group.findMany({ where, select: { id: true } });
-        if (!groups.length) return { items: [], hasMore: false };
-        const rows = await db.$queryRaw<GalleryRow[]>(
-          galleryPageQuery(
-            query,
-            groups.map((group) => group.id),
-            take + 1
-          )
-        );
-        const hasMore = rows.length > take;
-        const page = rows.slice(0, take);
-        const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
-        const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
-        const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
-        const photos = await this.mediaService.findGalleryPhotos(db, photoIds);
-        const albums = await this.albumService.findGalleryAlbums(db, albumIds);
-
-        // Storage paths remain private and IDs may overlap across the two tables.
-        const tiles = [
-          ...photos.map((photo) => {
-            const item = this.mediaService.toGalleryImageResponse(photo);
-            if (query.includeMainSizes) {
-              item.mainSize =
-                Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
-            }
-            if (parent && directIds.has(photo.id)) item.parentAlbumId = parent.id;
-            return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
-          }),
-          ...albums.map((album) => ({
-            item: this.albumService.toGalleryItemResponse(album),
-            path: album.derivativeDueAt ? null : album.thumbnailPath,
-          })),
-        ];
-        const paths = tiles.flatMap(({ path }) => (path ? [path] : []));
-        const thumbnails = paths.length
-          ? await db.mediaDerivative.findMany({
-              where: { path: { in: paths } },
-              select: { path: true, thumbnailVersion: true, thumbHash: true },
-            })
-          : [];
-        const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
-        const items = tiles
-          .map(({ item, path }) => {
-            const thumbnail = path ? byPath.get(path) : undefined;
-            if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
-            if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
-            return item;
+      // Storage paths remain private and IDs may overlap across the two tables.
+      const tiles = [
+        ...photos.map((photo) => {
+          const item = this.mediaService.toGalleryImageResponse(photo);
+          if (query.includeMainSizes) {
+            item.mainSize =
+              Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
+          }
+          if (parentId && directIds.has(photo.id)) item.parentAlbumId = parentId;
+          return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
+        }),
+        ...albums.map((album) => ({
+          item: this.albumService.toGalleryItemResponse(album),
+          path: album.derivativeDueAt ? null : album.thumbnailPath,
+        })),
+      ];
+      const paths = tiles.flatMap(({ path }) => (path ? [path] : []));
+      const thumbnails = paths.length
+        ? await db.mediaDerivative.findMany({
+            where: { path: { in: paths } },
+            select: { path: true, thumbnailVersion: true, thumbHash: true },
           })
-          .sort(compareGalleryItems);
-        return { items, hasMore, nextCursor: hasMore ? galleryCursor(page[take - 1]) : undefined };
-      },
-      { isolationLevel: 'RepeatableRead' }
-    );
+        : [];
+      const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
+      const items = tiles
+        .map(({ item, path }) => {
+          const thumbnail = path ? byPath.get(path) : undefined;
+          if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
+          if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
+          return item;
+        })
+        .sort(compareGalleryItems);
+      return { items, hasMore, nextCursor: hasMore ? galleryCursor(page[take - 1]) : undefined };
+    });
   }
 }

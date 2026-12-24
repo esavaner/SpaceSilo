@@ -20,6 +20,7 @@ import {
 } from '../src/utils/gallery-feed-merge';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../src/utils/capture-date';
 import { galleryDateFormatter, shortDateFormatter } from '../src/utils/dates';
+import { placeInAlbum } from '../src/utils/gallery-actions';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -46,6 +47,22 @@ it('stops album paths at missing ancestors and cycles without returning private 
   expect(buildAlbumPath(albums, child.id)).toEqual(path);
   parent.parentId = child.id;
   expect(buildAlbumPath(albums, child.id)).toEqual(path);
+});
+
+it('skips existing placements and tracks failed photos separately from failed subalbums', async () => {
+  const error = new Error('offline');
+  const client = { addPhotos: vi.fn().mockRejectedValue(error), update: vi.fn().mockRejectedValueOnce(error) };
+  const created = await placeInAlbum(client, 'new', [{ id: 'same' }], ['same'], 'create');
+  expect(client.addPhotos).not.toHaveBeenCalled();
+  expect(created).toMatchObject({ completedPhotoIds: ['same'], completedAlbumIds: [], failedAlbums: 1 });
+
+  const albums = [{ id: 'placed', parentAlbumId: 'new' }, { id: 'same' }];
+  const added = await placeInAlbum(client, 'new', albums, ['other'], 'add');
+  expect(client.update.mock.calls).toEqual([
+    ['same', { parentId: 'new' }],
+    ['same', { parentId: 'new' }],
+  ]);
+  expect(added).toMatchObject({ completedPhotoIds: [], completedAlbumIds: ['placed', 'same'], failedPhotos: 1 });
 });
 
 describe('Gallery date corrections', () => {

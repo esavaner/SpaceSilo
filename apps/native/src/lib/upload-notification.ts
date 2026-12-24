@@ -3,7 +3,7 @@ import { recordToast, toast } from './toast';
 import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
-import { getUploadResult, isUploadFinished, type UploadSummaryItem } from '../utils/upload-summary';
+import { getUploadResult, isUploadFinished, uploadSourceLabel, type UploadSummaryItem } from '../utils/upload-summary';
 
 export function notifyUpload(
   t: TFunction,
@@ -15,8 +15,7 @@ export function notifyUpload(
   const { accountId, batchId } = batch[0];
   if (!server || server.client.account?.id !== accountId) return;
   const { message, tone, outcome } = getUploadResult(t, batch);
-  const label = t(source === 'phone' ? 'uploads.phone' : `nav.${source}`);
-  const description = `${server.label} · ${label}`;
+  const description = `${server.label} · ${uploadSourceLabel(t, source)}`;
   if (batch.some((item) => !isUploadFinished(item.status))) {
     toast[tone]('uploadPaused', message, { description });
     return;

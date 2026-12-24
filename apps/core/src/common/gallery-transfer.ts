@@ -1,5 +1,6 @@
 import {
   getMediaFileStem,
+  numberedFilename,
   storedComponentRole,
   type CommitGalleryTransferRequest,
   type Media,
@@ -12,6 +13,7 @@ import { asStoredMetadata } from './captured-at';
 import { fileVersion } from './file-manifest';
 import { childPath, moveExclusive } from './file-scope';
 import {
+  componentSuffixes,
   getStemKeyForStoredFile,
   getUploadDirectory,
   hashFile,
@@ -82,23 +84,6 @@ export async function verifyMedia(item: Item, dto: Manifest, signal: AbortSignal
   return revision;
 }
 
-function componentNames({ entries }: Manifest) {
-  const stem = getMediaFileStem(entries[0].name);
-  if (!stem || stem === '.' || stem === '..' || entries[0].role !== 'main') throw incomplete();
-  const suffixes = entries.map(({ name, role }, index) => {
-    if (isIgnoredFile(name) || /[\\/:\0]/.test(name) || (index && role === 'main')) throw incomplete();
-    const base = getMediaFileStem(name);
-    if (!base || base === '.' || base === '..') throw incomplete();
-    return name.slice(base.length);
-  });
-  if (
-    new Set(suffixes.map((suffix) => suffix.toLowerCase())).size !== entries.length ||
-    new Set(entries.map((entry) => entry.path)).size !== entries.length
-  )
-    throw incomplete();
-  return { stem, suffixes };
-}
-
 // Copy into ignored files on the destination volume. Only publish complete, verified
 // components and roll back just this item's exclusive creations if indexing fails.
 export async function publishMedia(
@@ -109,7 +94,14 @@ export async function publishMedia(
   occupied: (stemKey: string) => Promise<boolean>,
   rollback: AsyncDisposableStack
 ) {
-  const { stem, suffixes } = componentNames(dto);
+  const { entries } = dto;
+  if (new Set(entries.map((entry) => entry.path)).size !== entries.length) throw incomplete();
+  const originals = entries.map(({ name, role }, index) => {
+    if (isIgnoredFile(name) || /[\\/:\0]/.test(name) || (index === 0) !== (role === 'main')) throw incomplete();
+    return name;
+  });
+  const suffixes = componentSuffixes(originals, incomplete);
+  const stem = getMediaFileStem(originals[0]);
   const date = new Date(dto.capturedAt);
   const directory = getUploadDirectory(groupId, date);
   await fs.promises.mkdir(directory, { recursive: true });
@@ -132,7 +124,7 @@ export async function publishMedia(
   // An unindexed sidecar also reserves the entire stem, regardless of extension.
   const taken = new Set((await fs.promises.readdir(directory)).map((name) => getMediaFileStem(name).toLowerCase()));
   for (let number = 0; ; number++) {
-    const base = number ? stem + ' (' + number + ')' : stem;
+    const base = numberedFilename(stem, number, true);
     if (taken.has(base.toLowerCase())) continue;
     const names = suffixes.map((suffix) => base + suffix);
     const paths = names.map((name) => childPath(getUploadDirectory(groupId, date), name));

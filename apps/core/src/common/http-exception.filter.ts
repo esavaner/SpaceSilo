@@ -1,5 +1,5 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { readApiMessage, type ApiErrorResponse } from '@repo/shared/common';
+import { isRecord, readApiMessage, type ApiErrorResponse } from '@repo/shared/common';
 import { Request, Response } from 'express';
 import { defaultMessageByStatus } from './api-message';
 
@@ -13,7 +13,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
     const http = exception instanceof HttpException ? exception : undefined;
     const status = http?.getStatus() ?? HttpStatus.INTERNAL_SERVER_ERROR;
-    const descriptor = readApiMessage(http?.getResponse());
+    const body = http?.getResponse();
+    // Nest wraps DTO validation errors in an array. Only expose recognized API keys.
+    const descriptor = readApiMessage(isRecord(body) && Array.isArray(body.message) ? body.message[0] : body);
     if (!http) this.logger.error(exception);
     if (response.headersSent) return response.end();
 

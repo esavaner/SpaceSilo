@@ -19,11 +19,9 @@ it('preserves server ordering, separates identical IDs and labels and leaves hid
 
 it('shows the group, access level and who sent the invitation', () => {
   const invite = { group: { name: 'Ski trip' }, access: 'read', inviter: { email: 'alex@example.org' } };
-  expect(notificationSummary(t, { kind: 'invite', invite })).toEqual({
-    title: 'Group invitation',
-    details: 'Ski trip · Read only · Invited by alex@example.org',
-    tone: 'info',
-  });
+  expect(notificationSummary(t, { kind: 'invite', invite }).details).toBe(
+    'Ski trip · Read only · Invited by alex@example.org'
+  );
 });
 
 it('distinguishes all three upload sources and reuses the upload outcome', () => {

@@ -21,17 +21,9 @@ import {
   CreateEntryRequest,
   DownloadArchiveRequest,
   FileLookupRequest,
-  type FileActionResponse,
-  type FileTransferResponse,
-  type FileEntryResponse,
-  type FileInfoResponse,
-  type FileUploadCheckResponse,
-  type FileUploadResponse,
-  type FileResponse,
   FindAllFilesRequest,
   ReadGalleryChunkRequest,
   FilePathRequest,
-  type FileSearchResponse,
   SearchFilesRequest,
   type TokenPayload,
   UploadFileRequest,
@@ -53,22 +45,22 @@ export class FilesController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: UploadFileRequest,
     @User() user: TokenPayload
-  ): Promise<FileUploadResponse> {
+  ) {
     return this.filesService.createFile(dto, file, user);
   }
 
   @Post('/upload-check')
-  checkUpload(@Body() dto: CheckFileRequest, @User() user: TokenPayload): Promise<FileUploadCheckResponse> {
+  checkUpload(@Body() dto: CheckFileRequest, @User() user: TokenPayload) {
     return this.filesService.checkUpload(dto, user);
   }
 
   @Post('/folder')
-  createFolder(@Body() dto: CreateEntryRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  createFolder(@Body() dto: CreateEntryRequest, @User() user: TokenPayload) {
     return this.filesService.createFolder(dto, user);
   }
 
   @Post('/all')
-  findAll(@Body() dto: FindAllFilesRequest, @User() user: TokenPayload): Promise<FileEntryResponse[]> {
+  findAll(@Body() dto: FindAllFilesRequest, @User() user: TokenPayload) {
     return this.filesService.findAll(dto, user);
   }
 
@@ -83,17 +75,17 @@ export class FilesController {
   }
 
   @Get('/search')
-  search(@Query() dto: SearchFilesRequest, @User() user: TokenPayload): Promise<FileSearchResponse[]> {
+  search(@Query() dto: SearchFilesRequest, @User() user: TokenPayload) {
     return this.filesService.search(dto, user);
   }
 
   @Get()
-  find(@Query() dto: FileLookupRequest, @User() user: TokenPayload): Promise<FileResponse> {
+  find(@Query() dto: FileLookupRequest, @User() user: TokenPayload) {
     return this.filesService.findFile(dto, user);
   }
 
   @Get('/info')
-  findInfo(@Query() dto: FileLookupRequest, @User() user: TokenPayload): Promise<FileInfoResponse> {
+  findInfo(@Query() dto: FileLookupRequest, @User() user: TokenPayload) {
     return this.filesService.findInfo(dto, user);
   }
 
@@ -135,17 +127,17 @@ export class FilesController {
   }
 
   @Patch()
-  move(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
-    return this.filesService.move(dto, user);
+  move(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload) {
+    return this.filesService.transfer(dto, user, 'move');
   }
 
   @Post('/copy')
-  copy(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
-    return this.filesService.copy(dto, user);
+  copy(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload) {
+    return this.filesService.transfer(dto, user, 'copy');
   }
 
   @Delete()
-  remove(@Body() dto: FilePathRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  remove(@Body() dto: FilePathRequest, @User() user: TokenPayload) {
     return this.filesService.remove(dto, user);
   }
 }

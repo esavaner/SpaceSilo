@@ -20,7 +20,7 @@ vi.mock('react-native-svg', () => ({
   },
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => {
   const Text = ({ children }) => {
     view.text.push([children].flat().join(''));

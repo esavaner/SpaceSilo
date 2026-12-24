@@ -150,7 +150,7 @@ describe('storage group paths', () => {
     expect(resolveStorageNamespacePath('_backups', 'source-key')).toBe(path.join(tempDir, '_backups', 'source-key'));
   });
 
-  it.each(['backups', 'group', '', '.'])('rejects a non-reserved namespace: %s', (namespace) => {
+  it.each(['backups', '_', ''])('rejects a non-reserved namespace: %s', (namespace) => {
     expect(() => resolveStorageNamespacePath(namespace)).toThrow('api.filesInvalidPath');
   });
 

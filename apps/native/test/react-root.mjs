@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { onTestFinished, vi } from 'vitest';
 
+export const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
 // Mount providers and hooks without rendering host views.
 export function createTestRoot(afterUnmount) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

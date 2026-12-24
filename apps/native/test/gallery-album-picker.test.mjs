@@ -9,10 +9,11 @@ it('explains unavailable album destinations while keeping the root and valid cho
   const onValueChange = vi.fn();
   const container = ({ children }) => children;
   vi.doMock('react-native', () => ({ View: container, ScrollView: container }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('styled-components/native', () => ({
-    default: Object.assign((component) => () => component, { View: () => container, ScrollView: () => container }),
-  }));
+  vi.doMock('react-i18next', async () => {
+    const { t } = await import('./i18n');
+    return { useTranslation: () => ({ t }) };
+  });
+  vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     EmptyState: empty,
@@ -40,7 +41,7 @@ it('explains unavailable album destinations while keeping the root and valid cho
   await render({});
   expect(empty.mock.lastCall?.[0].description).toBe('No valid albums');
   const albums = [
-    { id: 'a', name: 'A' },
+    { id: 'a', name: 'A', photoCount: 1, subalbumCount: 2 },
     { id: 'b', name: 'B', parentId: 'a' },
   ];
   await render({ albums, disabledAlbumIds: ['a'] });
@@ -51,6 +52,7 @@ it('explains unavailable album destinations while keeping the root and valid cho
   expect(onValueChange).toHaveBeenLastCalledWith(null);
   await render({ albums, disabledAlbumIds: ['b'] });
   expect(empty).not.toHaveBeenCalled();
+  expect(button.mock.calls[0][0].accessibilityHint).toBe('2 albums / 1 photo');
   expect(button.mock.calls[1][0].disabled).toBe(true);
   button.mock.calls[0][0].onPress();
   expect(onValueChange).toHaveBeenLastCalledWith('a');

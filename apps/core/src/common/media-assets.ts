@@ -108,6 +108,17 @@ export const isIgnoredFile = (filePath: string) => {
   return name.startsWith('.') || IGNORED_FILE_NAMES.has(name);
 };
 
+// A bundle gets a single stem. Keep compound suffixes (e.g. .jpg.xmp) intact when numbering collisions.
+export function componentSuffixes(names: string[], invalid: () => Error) {
+  const suffixes = names.map((name) => {
+    const stem = getMediaFileStem(name);
+    if (!stem || stem === '.' || stem === '..' || path.win32.basename(name) !== name) throw invalid();
+    return name.slice(stem.length);
+  });
+  if (new Set(suffixes.map((suffix) => suffix.toLowerCase())).size !== names.length) throw invalid();
+  return suffixes;
+}
+
 // Files in the same directory with the same stem (any extension) belong to one media item.
 export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(toPortablePath(relativeDir), getMediaFileStem(fileName)).toLowerCase();

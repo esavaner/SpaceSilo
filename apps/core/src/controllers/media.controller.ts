@@ -12,6 +12,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { PHOTO_PATH } from '@repo/shared/common';
 import { GalleryUploadInterceptor } from '@/common/gallery-upload.interceptor';
 import { MediaService, type UploadedImageFile } from '@/services/media.service';
 import {
@@ -25,7 +26,7 @@ import { User } from '@/decorators/user.decorator';
 import type { Request, Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 
-@Controller('gallery/photo')
+@Controller(PHOTO_PATH)
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
@@ -47,27 +48,27 @@ export class MediaController {
 
   @Patch('trash')
   trashMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.trashMany(dto.photoIds, user);
+    return this.mediaService.bulkAction('trash', user, dto.photoIds);
   }
 
   @Patch('restore')
   restoreMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.restoreMany(dto.photoIds, user);
+    return this.mediaService.bulkAction('restore', user, dto.photoIds);
   }
 
   @Patch('restore-all')
   restoreAll(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
-    return this.mediaService.restoreAll(user, dto?.groupIds);
+    return this.mediaService.bulkAction('restore', user, 'all', dto?.groupIds);
   }
 
   @Delete('permanent')
   removeManyPermanently(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.removeManyPermanently(dto.photoIds, user);
+    return this.mediaService.bulkAction('delete-permanently', user, dto.photoIds);
   }
 
   @Delete('trash')
   removeAllTrashed(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
-    return this.mediaService.removeAllTrashed(user, dto?.groupIds);
+    return this.mediaService.bulkAction('delete-permanently', user, 'all', dto?.groupIds);
   }
 
   @Get(':id')

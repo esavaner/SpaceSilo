@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
-import type { Backup } from '@repo/shared/server';
+import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NOTE_SNAPSHOT_SELECT } from './notes.service';
@@ -12,7 +12,7 @@ import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot } from '@/common/backup-snapshots';
 import { environment } from '@/common/env.validation';
-import { ignoreMissing } from '@/common/utils';
+import { ignoreMissing, reserve } from '@/common/utils';
 
 const pollInterval = 30_000;
 const maxDuration = 24 * 60 * 60_000;
@@ -56,13 +56,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   async exclusive<T>(id: string, operation: () => Promise<T>) {
-    if (this.busy.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
-    this.busy.add(id);
-    try {
-      return await operation();
-    } finally {
-      this.busy.delete(id);
-    }
+    using _claim = reserve(this.busy, id, 'api.backupsAlreadyRunning');
+    return await operation();
   }
 
   async poll() {
@@ -75,7 +70,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       for (const backup of claimed) {
         const job = this.jobs.get(backup.id);
         const overdue = Date.now() - (backup.lastStartedAt?.getTime() ?? 0) >= maxDuration;
-        if (!job && !this.busy.has(backup.id)) await this.fail(backup, 'api.backup.interrupted');
+        if (!job && !this.busy.has(backup.id)) await this.finish(backup, 'api.backup.interrupted');
         else if (job && overdue) job.abort.abort();
       }
       const due = await this.prisma.backup.findMany({
@@ -126,23 +121,10 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     try {
       const stats = backupStats(await this.transfer(backup, signal));
       signal.throwIfAborted();
-      const finishedAt = new Date();
-      const saved = await this.prisma.backup.updateMany({
-        where: { id: backup.id, running: true, lastStartedAt: backup.lastStartedAt },
-        data: {
-          runCount: { increment: 1 },
-          running: false,
-          lastFinishedAt: finishedAt,
-          lastSuccessAt: finishedAt,
-          nextRunAt: backup.active ? nextRun(backup.schedule) : null,
-          lastError: null,
-          lastStats: stats,
-        },
-      });
-      if (saved.count) await this.notifyAdmins(backup, finishedAt, { count: stats.totalCount });
+      await this.finish(backup, stats);
     } catch (error) {
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
-      await this.fail(
+      await this.finish(
         backup,
         signal.aborted
           ? this.closing
@@ -185,21 +167,21 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     return await runSnapshot(backup, notes.path, call, signal);
   }
 
-  private async fail(backup: Backup, error: ApiMessageKey) {
+  private async finish(backup: Backup, result: BackupStatsResponse | ApiMessageKey) {
     const finishedAt = new Date();
     const saved = await this.prisma.backup.updateMany({
       where: { id: backup.id, running: true, lastStartedAt: backup.lastStartedAt },
       data: {
         running: false,
         lastFinishedAt: finishedAt,
-        lastError: error,
         nextRunAt: backup.active ? nextRun(backup.schedule) : null,
+        ...(typeof result === 'string'
+          ? { lastError: result }
+          : { runCount: { increment: 1 }, lastSuccessAt: finishedAt, lastError: null, lastStats: result }),
       },
     });
-    if (saved.count) await this.notifyAdmins(backup, finishedAt, { error });
-  }
+    if (!saved.count) return;
 
-  private async notifyAdmins(backup: Backup, finishedAt: Date, result: { count: number } | { error: ApiMessageKey }) {
     try {
       const admins = await this.prisma.user.findMany({
         where: { role: 'admin', disabledAt: null, deletedAt: null },
@@ -212,7 +194,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
             kind: 'backup',
             destination: backup.destinationServerLabel.slice(0, 100),
             durationMs: Math.max(0, finishedAt.getTime() - start),
-            ...result,
+            ...(typeof result === 'string' ? { error: result } : { count: result.totalCount }),
           })
         )
       );

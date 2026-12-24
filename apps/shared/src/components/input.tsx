@@ -74,8 +74,8 @@ const commonInputStyles = css<InputInfoProps>`
   ${theme.text.formPlaceholder}
   width: 100%;
   padding: 7px ${theme.spacing[300]};
-  padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
-  padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
+  padding-right: ${({ $hasIcon }) => ($hasIcon ? theme.spacing[1200] : theme.spacing[300])};
+  padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? theme.spacing[1200] : theme.spacing[300])};
   border-radius: ${theme.radius[200]};
   background-color: ${({ $disabled }) => ($disabled ? theme.colors.disabled : theme.colors.surface.medium)};
   border: 1px solid
@@ -166,7 +166,8 @@ export const InputInfo = ({
 
 export const getFieldA11y = (
   id: string,
-  { info, error, disabled }: { info?: string; error?: string; disabled?: boolean }
+  { info, error, disabled }: { info?: string; error?: string; disabled?: boolean },
+  style?: ViewProps['style']
 ) => {
   const hasInfo = !!info && !disabled;
   const hasError = !!error && !disabled;
@@ -178,6 +179,20 @@ export const getFieldA11y = (
     hasError,
     infoId,
     errorId,
+    messages: (hasInfo || hasError) && (
+      <>
+        {hasInfo && (
+          <InputInfo id={infoId} style={style}>
+            {info}
+          </InputInfo>
+        )}
+        {hasError && (
+          <InputInfo id={errorId} error style={style}>
+            {error}
+          </InputInfo>
+        )}
+      </>
+    ),
     describedBy: [hasInfo && infoId, hasError && errorId].filter(Boolean).join(' ') || undefined,
     accessibilityHint: [hasInfo && info, hasError && error].filter(Boolean).join(' ') || undefined,
   };
@@ -219,10 +234,6 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       disabled,
       editable,
       onPress,
-      onFocus,
-      onBlur,
-      onPressIn,
-      onPressOut,
       accessibilityState,
       ...props
     },
@@ -231,11 +242,11 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
     const generatedId = useId();
     const colors = useThemeColors();
     const inputRef = useRef<TextInputInstance>(null);
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
+    const { isActive, ...interactionHandlers } = useNativeInteraction(props);
     const inputId = id || nativeID || `input-${generatedId.replace(/:/g, '')}`;
     const labelId = `${inputId}-label`;
     const isDisabled = !!disabled || editable === false;
-    const { hasInfo, hasError, infoId, errorId, describedBy, accessibilityHint } = getFieldA11y(inputId, {
+    const { messages, describedBy, accessibilityHint } = getFieldA11y(inputId, {
       info,
       error,
       disabled: isDisabled,
@@ -268,7 +279,6 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       ...(Platform.OS === 'web' ? { disabled: isDisabled } : {}),
       accessibilityState: { ...accessibilityState, disabled: isDisabled },
       onPress,
-      ...interactionHandlers,
       placeholder: placeholder || label,
       placeholderTextColor: isDisabled ? colors.text.disabled : colors.text.secondary,
       accessibilityLabel: label,
@@ -283,6 +293,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       $disabled: isDisabled,
       $isActive: isActive,
       ...props,
+      ...interactionHandlers,
     };
 
     return (
@@ -317,12 +328,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
             )}
             {iconComponent ? iconComponent : icon && <IconSlot>{icon}</IconSlot>}
           </InputField>
-          {hasInfo && <InputInfo id={infoId}>{info}</InputInfo>}
-          {hasError && (
-            <InputInfo id={errorId} error>
-              {error}
-            </InputInfo>
-          )}
+          {messages}
         </InputContainer>
       </InputWrapper>
     );
@@ -369,8 +375,8 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
 `;
 
 export const InputIconButton = forwardRef<ViewInstance, PressableProps>(
-  ({ accessibilityRole, accessibilityState, disabled, onBlur, onFocus, onPressIn, onPressOut, role, ...rest }, ref) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+  ({ accessibilityRole, accessibilityState, disabled, role, ...rest }, ref) => {
+    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
 
     return (
       <InputIconButtonVisual

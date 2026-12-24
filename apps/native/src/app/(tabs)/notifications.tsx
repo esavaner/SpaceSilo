@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Icon, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, Icon, LoadingState, Text, theme, toastIcons, useThemeColors } from '@repo/shared/native';
 import { BaseLayout } from '@/components/base-layout';
 import { ItemDetails, Row, Section, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent } from '@/components/settings-layout';
@@ -26,13 +26,6 @@ const Entry = styled.View`
 `;
 
 const icons = { invite: Icon.Users, scan: Icon.Image, backup: Icon.DatabaseBackup, upload: Icon.CloudUpload };
-const toastIcons = {
-  info: Icon.Info,
-  success: Icon.CircleCheckBig,
-  warning: Icon.TriangleExclamationPoint,
-  error: Icon.OctagonExclamationPoint,
-  loading: Icon.RefreshCw,
-};
 
 type ServerGroup = ReturnType<typeof groupNotifications>[number];
 type DeviceGroup = { id: null; label: string; account?: string; entries: ToastEntry[] };

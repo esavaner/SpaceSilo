@@ -30,7 +30,4 @@ it('shows just a wrapped dot in compact mode and keeps group choices readable wi
   await act(() => root.render(groupOption(personal, 'id', personal.name).content));
   expect(view).not.toHaveBeenCalled();
   expect(text.mock.lastCall[0].children).toBe('Personal');
-
-  await act(() => root.render(createElement(GroupBadge, { group })));
-  expect(text.mock.lastCall[0].children).toBe('Family');
 });

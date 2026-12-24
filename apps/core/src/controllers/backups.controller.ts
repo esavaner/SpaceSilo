@@ -1,6 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import {
-  type BackupResponse,
   BrowseBackupRequest,
   CreateBackupRequest,
   RestoreBackupRequest,
@@ -17,31 +16,27 @@ export class BackupsController {
   constructor(private readonly backupsService: BackupsService) {}
 
   @Get()
-  findAll(@User() user: TokenPayload): Promise<BackupResponse[]> {
+  findAll(@User() user: TokenPayload) {
     return this.backupsService.findAll(user);
   }
 
   @Post('incoming')
-  createIncoming(@Body() dto: CreateBackupRequest, @User() user: TokenPayload): Promise<BackupResponse> {
+  createIncoming(@Body() dto: CreateBackupRequest, @User() user: TokenPayload) {
     return this.backupsService.create('incoming', dto, user);
   }
 
   @Post('outgoing')
-  createOutgoing(@Body() dto: CreateBackupRequest, @User() user: TokenPayload): Promise<BackupResponse> {
+  createOutgoing(@Body() dto: CreateBackupRequest, @User() user: TokenPayload) {
     return this.backupsService.create('outgoing', dto, user);
   }
 
   @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body() dto: UpdateBackupRequest,
-    @User() user: TokenPayload
-  ): Promise<BackupResponse> {
+  update(@Param('id') id: string, @Body() dto: UpdateBackupRequest, @User() user: TokenPayload) {
     return this.backupsService.update(id, dto, user);
   }
 
   @Post(':id/trigger')
-  trigger(@Param('id') id: string, @User() user: TokenPayload): Promise<BackupResponse> {
+  trigger(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.trigger(id, user);
   }
 

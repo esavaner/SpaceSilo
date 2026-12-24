@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { isRecord, readApiMessage } from '@repo/shared/common';
+import { isRecord, readApiMessage, totalFileSize } from '@repo/shared/common';
 import { toast } from '@/lib/toast';
 import { createContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { useRequiredContext } from '../hooks/useRequiredContext';
@@ -98,8 +98,6 @@ const syncResult = (entry: DeviceMediaUploadItem): DeviceMediaSyncUploadResult =
   mediaId: entry.mediaId,
   receiptId: entry.receiptId,
 });
-
-const itemSize = (item: DeviceMediaItem) => item.components.reduce((sum, component) => sum + (component.size ?? 0), 0);
 
 function belongsToRun(item: DeviceMediaUploadItem, run: SyncRun) {
   const { automatic } = item;
@@ -237,7 +235,8 @@ function useDeviceUploadQueue() {
           return 'continue';
         },
         onState: (state) => updateItem(id, { status: state, error: undefined }, false),
-        onHashed: ({ item: deviceItem }) => updateItem(id, { deviceItem, size: itemSize(deviceItem) }, false),
+        onHashed: ({ item: deviceItem }) =>
+          updateItem(id, { deviceItem, size: totalFileSize(deviceItem.components) }, false),
         onSession: async (sessionId) => {
           updateItem(id, {
             sessionId,
@@ -438,7 +437,7 @@ function useDeviceUploadQueue() {
           albumId: target.albumId,
           deviceItem,
           name: deviceItem.filename,
-          size: itemSize(deviceItem),
+          size: totalFileSize(deviceItem.components),
           progress: 0,
           status: 'queued',
           automatic: automatic

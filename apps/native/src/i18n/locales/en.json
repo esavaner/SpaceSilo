@@ -107,7 +107,6 @@
     "newSub": "New subalbum",
     "noDestinations": "No valid albums yet. Create one first, then organize the selected items.",
     "noGroups": "No writable group is available for this selection",
-    "none": "No albums in this group yet.",
     "noneSelected": "No album",
     "noParent": "No parent",
     "parent": "Parent album",
@@ -462,7 +461,6 @@
   "count": {
     "album_one": "{{count}} album",
     "album_other": "{{count}} albums",
-    "albums": "albums",
     "file": "file",
     "files": "files",
     "items_one": "item",
@@ -471,7 +469,6 @@
     "members": "members",
     "photo_one": "{{count}} photo",
     "photo_other": "{{count}} photos",
-    "photos": "photos",
     "server_one": "{{count}} server",
     "server_other": "{{count}} servers"
   },

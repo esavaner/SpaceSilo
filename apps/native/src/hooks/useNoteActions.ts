@@ -1,18 +1,13 @@
 import { toast } from '@/lib/toast';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type CreateNoteRequest, type NoteResponse, type UpdateNoteRequest } from '@repo/shared/common';
+import { type CreateNoteRequest, type UpdateNoteRequest } from '@repo/shared/common';
 import { useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 
-type NoteMutationBase = {
-  serverId: string;
-};
-
-type CreateNoteMutation = NoteMutationBase & CreateNoteRequest;
-type UpdateNoteMutation = NoteMutationBase & UpdateNoteRequest & { id: string; quiet?: boolean };
-type RemoveNoteMutation = NoteMutationBase & { id: string };
+type NoteTarget = { serverId: string; id: string };
+type UpdateNoteMutation = NoteTarget & UpdateNoteRequest & { quiet?: boolean };
 
 export const useNoteActions = () => {
   const { t } = useTranslation();
@@ -20,6 +15,7 @@ export const useNoteActions = () => {
   const { closeModal } = useModal();
   const getServerClient = useServerClient();
 
+  const failure = (key: string) => (error: Error) => toast.error('noteSaveFailed', tApiErr(t, error, key));
   const success = (message: string, quiet = false) => {
     if (!quiet) {
       closeModal();
@@ -28,31 +24,27 @@ export const useNoteActions = () => {
     queryClient.invalidateQueries({ queryKey: ['notes'] });
   };
 
-  const { mutate: createNote, isPending: isCreatingNote } = useMutation<NoteResponse, Error, CreateNoteMutation>({
-    mutationFn: async ({ serverId, ...dto }) => getServerClient(serverId).notes.create(dto),
+  const { mutate: createNote, isPending: isCreatingNote } = useMutation({
+    mutationFn: ({ serverId, ...dto }: CreateNoteRequest & { serverId: string }) =>
+      getServerClient(serverId).notes.create(dto),
     onSuccess: () => success(t('notes.created')),
-    onError: (error) => {
-      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.createFailed'));
-    },
+    onError: failure('notes.createFailed'),
   });
 
-  const { mutate: updateNote, isPending: isUpdatingNote } = useMutation<NoteResponse, Error, UpdateNoteMutation>({
-    mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
+  const { mutate: updateNote, isPending: isUpdatingNote } = useMutation({
+    mutationFn: ({ id, serverId, quiet: _quiet, ...dto }: UpdateNoteMutation) =>
+      getServerClient(serverId).notes.update(id, dto),
     onSuccess: (_note, variables) => success(t('notes.updated'), variables.quiet),
-    onError: (error) => {
-      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.updateFailed'));
-    },
+    onError: failure('notes.updateFailed'),
   });
 
-  const { mutate: removeNote, isPending: isRemovingNote } = useMutation<NoteResponse, Error, RemoveNoteMutation>({
-    mutationFn: async ({ id, serverId }) => getServerClient(serverId).notes.remove(id),
+  const { mutate: removeNote, isPending: isRemovingNote } = useMutation({
+    mutationFn: ({ id, serverId }: NoteTarget) => getServerClient(serverId).notes.remove(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['trash'] });
       success(t('notes.deleted'));
     },
-    onError: (error) => {
-      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.deleteFailed'));
-    },
+    onError: failure('notes.deleteFailed'),
   });
 
   return {

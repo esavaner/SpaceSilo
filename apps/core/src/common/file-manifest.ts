@@ -1,12 +1,16 @@
-import type { TransferEntry, TransferManifest } from '@repo/shared/common';
+import { compareText, type TransferEntry, type TransferManifest } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { Err } from './api-message';
 import { holdChild, type FileEntry } from './file-scope';
 import { hashFile } from './media-assets';
 
+export function fileIdentity(stats: fs.Stats) {
+  return [stats.dev, stats.ino, stats.birthtimeMs].join(':');
+}
+
 export function fileVersion(stats: fs.Stats) {
-  return [stats.dev, stats.ino, stats.birthtimeMs, stats.mtimeMs, stats.ctimeMs, stats.size].join(':');
+  return [fileIdentity(stats), stats.mtimeMs, stats.ctimeMs, stats.size].join(':');
 }
 
 export function listingVersion(stats: fs.Stats) {
@@ -39,7 +43,7 @@ export async function fileManifest(root: FileEntry, signal?: AbortSignal): Promi
   }
   await visit(root, '');
   // Directory iteration order and filesystem identities differ across hosts.
-  entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  entries.sort((a, b) => compareText(a.path, b.path));
   const content = createHash('sha256');
   const revision = createHash('sha256');
   for (const entry of entries) {

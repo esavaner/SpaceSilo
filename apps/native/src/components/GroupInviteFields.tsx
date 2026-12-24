@@ -19,7 +19,7 @@ type Props = {
 export function GroupInviteFields({ serverId, excluded, selected, onChange, disabled }: Props) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(serverId);
+  const { query, results, isLoading, errors, setQuery, clearSearch } = useUserSearch(serverId);
   const available = results.filter(
     (user) => !excluded.includes(user.id) && !selected.some((member) => member.id === user.id)
   );
@@ -31,7 +31,7 @@ export function GroupInviteFields({ serverId, excluded, selected, onChange, disa
         label={t('invites.search')}
         closeLabel={t('close')}
         matchTriggerWidth
-        onClose={() => searchUsers('')}
+        onClose={clearSearch}
         trigger={({ toggle, isOpen, menuId }) => (
           <Button
             variant="tertiary"
@@ -59,15 +59,15 @@ export function GroupInviteFields({ serverId, excluded, selected, onChange, disa
               label={t('invites.search')}
               placeholder={t('invites.nameOrEmail')}
               value={query}
-              onChangeText={searchUsers}
+              onChangeText={setQuery}
               disabled={disabled}
               autoCapitalize="none"
               autoCorrect={false}
               leftIcon={<Icon.Search size={16} color={colors.text.secondary} aria-hidden />}
             />
-            {query.trim() && (searchError || isSearchLoading || !available.length) ? (
+            {query.trim() && (errors.length || isLoading || !available.length) ? (
               <SecondaryText>
-                {t(searchError ? 'genericError' : isSearchLoading ? 'loading' : 'invites.empty')}
+                {t(errors.length ? 'genericError' : isLoading ? 'loading' : 'invites.empty')}
               </SecondaryText>
             ) : null}
             {available.map((user) => (

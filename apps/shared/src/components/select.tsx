@@ -1,7 +1,7 @@
 import { forwardRef, useId, useImperativeHandle, useRef, useState, type ReactElement } from 'react';
 import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { outlineOffset, theme, useThemeColors } from '../config/theme';
+import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { getFieldA11y, Input, type InputProps } from './input';
 import { Icon } from '../assets/icons';
@@ -26,10 +26,7 @@ const Trigger = styled.Pressable<{ $active: boolean }>`
     css`
       background-color: ${theme.colors.surface.medium};
     `}
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('1px')}
-  }
+  ${focusOutline('1px')}
 `;
 const SelectedValues = styled.View`
   flex-direction: row;
@@ -53,10 +50,7 @@ const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
   &:hover {
     background-color: ${theme.colors.surface.darker};
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('1px')}
-  }
+  ${focusOutline('1px')}
   &:active {
     opacity: 0.7;
   }
@@ -68,7 +62,7 @@ const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
 `;
 
 const ChipRemove = (props: PressableProps) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({});
+  const { isActive, ...interactionHandlers } = useNativeInteraction(props);
   return <ChipRemoveVisual {...props} $active={isActive} role="button" {...interactionHandlers} />;
 };
 
@@ -135,11 +129,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
     const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
     const [search, setSearch] = useState('');
     const [internalValues, setInternalValues] = useState(() => asValues(defaultValue));
-    const { isActive: isTriggerActive, ...triggerInteractionHandlers } = useNativeInteraction({
-      onFocus: rest.onFocus,
-      onPressIn: rest.onPressIn,
-      onPressOut: rest.onPressOut,
-    });
+    const { isActive: isTriggerActive, ...triggerInteractionHandlers } = useNativeInteraction(rest);
     const selectedValues = value === undefined ? internalValues : asValues(value);
     const selectedOptions = selectedValues
       .map((entry) => options.find((option) => option.value === entry))

@@ -1,5 +1,6 @@
 import { act, createContext, createElement, useContext, useEffect, useImperativeHandle, useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { advance } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 import { getFileKey } from '../src/utils/file-pages';
 
@@ -196,10 +197,14 @@ async function setup(os = 'android') {
     await act(async () => {
       action();
     });
-    await act(async () => vi.advanceTimersByTimeAsync(10));
-    await act(async () => vi.advanceTimersByTimeAsync(10));
+    await advance(10);
+    await advance(10);
   }
-  const render = () => change(() => mountView(createElement(Files)));
+  const render = async () => {
+    await mountView(createElement(Files));
+    await advance(10);
+    await advance(10);
+  };
   await render();
   return {
     screen,
@@ -275,7 +280,6 @@ const pointer = (clientY) => ({
 });
 const dispatch = (type, y, x = 20, buttons = type === 'pointermove' ? 1 : 0) =>
   window.dispatchEvent(Object.assign(new Event(type), pointer(y), { clientX: x, buttons }));
-const wait = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
 it('keeps destinations explicit while hiding redundant personal and single-server badges', async () => {
   const { panes, client, servers, connections, render, change } = await setup('web');
@@ -327,7 +331,7 @@ it('toggles with Ctrl or Cmd and sweeps only the starting pane, including skippe
   }
   await tap(1, { ctrlKey: true });
   target(0).onPointerDown({ nativeEvent: pointer(125) });
-  await wait(330);
+  await advance(330);
   expect(left.list.selectedItems).toHaveLength(2);
   await change(() => {
     dispatch('pointermove', 280, 900);
@@ -340,7 +344,7 @@ it('toggles with Ctrl or Cmd and sweeps only the starting pane, including skippe
   expect(viewport.scrollTop).toBe(0);
   await tap(3);
   target(1).onPointerDown({ nativeEvent: pointer(175) });
-  await wait(330);
+  await advance(330);
   await change(() => {
     dispatch('pointermove', 300);
     dispatch('pointerup', 300);
@@ -355,11 +359,11 @@ it('ignores hover after release, even if the browser misses pointerup', async ()
   const { target, viewport } = mountRows(pane);
   for (const release of [true, false]) {
     target(1).onPointerDown({ nativeEvent: pointer(175) });
-    await wait(340);
+    await advance(340);
     await change(() => dispatch('pointermove', 225));
     if (release) dispatch('pointerup', 225);
     await change(() => dispatch('pointermove', 299, 20, 0));
-    await wait(350);
+    await advance(350);
     expect(pane.list.selectedItems).toEqual(pane.list.items.slice(1, 3));
     expect(viewport.scrollTop).toBe(0);
     await change(pane.list.handleClearSelection);
@@ -374,7 +378,7 @@ it('never arms a long press during repeated Ctrl or Cmd clicks', async () => {
     const event = { ...pointer(125 + 50 * index), ctrlKey: index !== 1, metaKey: index === 1 };
     target(index).onPointerDown({ nativeEvent: event });
     expect(document.dispatchEvent(new Event('dragstart', { cancelable: true }))).toBe(false);
-    await wait(350);
+    await advance(350);
     await change(() => {
       dispatch('pointerup', event.clientY);
       target(index).onPress({ nativeEvent: { ...event, detail: 1 } });
@@ -391,16 +395,16 @@ it('abandons a quick swipe and stops dragging on cancellation or window blur', a
   const { target, viewport } = mountRows(pane);
   target(0).onPointerDown({ nativeEvent: { ...pointer(125), pointerType: 'touch' } });
   dispatch('pointermove', 250);
-  await wait(400);
+  await advance(400);
   expect(pane.list.selectedItems).toEqual([]);
   for (const end of ['pointercancel', 'blur']) {
     target(3).onPointerDown({ nativeEvent: pointer(290) });
-    await wait(380);
+    await advance(380);
     dispatch(end, 290);
     const stopped = viewport.scrollTop;
     expect(stopped).toBeGreaterThan(0);
     dispatch('pointermove', 100);
-    await wait(100);
+    await advance(100);
     expect(viewport.scrollTop).toBe(stopped);
     expect(pane.list.selectedItems).toEqual([pane.list.items[3]]);
     await change(pane.list.handleClearSelection);
@@ -414,12 +418,12 @@ it('keeps the press-time intent when selection changes or the header shifts rows
   const { target, viewport } = mountRows(pane);
   target(1).onPointerDown({ nativeEvent: pointer(175) });
   await change(() => pane.list.handleSelectItem(pane.list.items[1]));
-  await wait(300);
+  await advance(300);
   // The new header places the previous row under the pointer.
   pane.selection.register(0, getFileKey(pane.list.items[0]), {
     getBoundingClientRect: () => ({ top: 150, bottom: 195, height: 45 }),
   });
-  await wait(32);
+  await advance(32);
   expect(pane.list.selectedItems).toEqual([pane.list.items[1]]);
   await change(() => dispatch('pointermove', 250));
   const slow = viewport.scrollTop;
@@ -429,7 +433,7 @@ it('keeps the press-time intent when selection changes or the header shifts rows
   expect(pane.list.selectedItems).toEqual(pane.list.items.slice(1));
   await change(() => pane.list.openFolder(pane.list.items[0]));
   const stopped = viewport.scrollTop;
-  await wait(100);
+  await advance(100);
   expect(viewport.scrollTop).toBe(stopped);
   expect(pane.list.selectedKeys.size).toBe(0);
 });
@@ -456,15 +460,15 @@ it('continues a native hold across a page boundary after the original row unmoun
   expect(pane.list.items).toHaveLength(64);
   for (let index = 60; index < 64; index++) mount(index);
   viewport.scrollHeight = 400;
-  await wait(160);
+  await advance(160);
   expect(pane.list.selectedItems).toEqual(pane.list.items.slice(56, 63));
   act(() => pan.onUpdate({ absoluteY: 101 }));
   const offset = viewport.scrollTop;
-  await wait(32);
+  await advance(32);
   expect(viewport.scrollTop).toBeLessThan(offset);
   pan.onFinalize({}, false);
   const stopped = viewport.scrollTop;
-  await wait(100);
+  await advance(100);
   expect(viewport.scrollTop).toBe(stopped);
   await change(() => pane.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'other' }));
   expect(pane.list.selectedKeys.size).toBe(0);
@@ -613,10 +617,10 @@ it('moves a new native hold across the divider and scrolls only the list under t
   await change(() => pan.onStart(start));
   left.selection.register(0, '', null);
   pan.onUpdate({ absoluteX: 310, absoluteY: 295 });
-  await wait(50);
+  await advance(50);
   expect(viewport.scrollTop).toBe(0);
   pan.onUpdate(end);
-  await wait(100);
+  await advance(100);
   expect(destination.viewport.scrollTop).toBeGreaterThan(0);
   expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, bounds: { left: 320 } });
   await change(() => pan.onFinalize(end, true));
@@ -798,8 +802,8 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(left.list.items).toEqual(right.list.items);
   expect(left.list.selectedItems).toHaveLength(1);
   await change(() => right.input.onChangeText('hit'));
-  await act(async () => vi.advanceTimersByTimeAsync(1100));
-  await act(async () => vi.advanceTimersByTimeAsync(10));
+  await advance(1100);
+  await advance(10);
   expect(servers[0].client.files.search).toHaveBeenCalledExactlyOnceWith({ query: 'hit', groupIds: ['two'] });
   expect(servers[1].client.files.search).not.toHaveBeenCalled();
   await change(() => right.results.renderItem({ item: right.results.data[0] }).props.onPress());
@@ -813,8 +817,8 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(left.list.currentPath).toBe('same');
   // The same search on Home must use the restored filters, including on the same server.
   await change(() => right.input.onChangeText('hit'));
-  await act(async () => vi.advanceTimersByTimeAsync(1100));
-  await act(async () => vi.advanceTimersByTimeAsync(10));
+  await advance(1100);
+  await advance(10);
   expect(servers[0].client.files.search).toHaveBeenLastCalledWith({ query: 'hit', groupIds: ['one', 'two'] });
   expect(servers[1].client.files.search).toHaveBeenCalledExactlyOnceWith({ query: 'hit', groupIds: ['one'] });
   expect(right.results.data).toHaveLength(3);

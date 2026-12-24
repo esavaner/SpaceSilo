@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useGroupDestination } from '../src/hooks/useGroupDestination';
 import { useUploadDestination } from '../src/hooks/useUploadDestination';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { useTrashSection } from '../src/hooks/useTrashSection';
 import { useNoteList } from '../src/hooks/useNoteList';
 import { useFileList } from '../src/hooks/useFileList';
@@ -28,7 +28,11 @@ it('shows the first error per server with its original retry action', () => {
   expect(errors).toEqual([group, file]);
 });
 
-const cachedClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+function cachedClient(queries = { staleTime: Infinity }) {
+  const client = new QueryClient({ defaultOptions: { queries } });
+  onTestFinished(() => client.clear());
+  return client;
+}
 
 function capture(client, useHook) {
   let result;
@@ -41,7 +45,7 @@ function capture(client, useHook) {
 }
 
 it('retries only the failed page on the named server', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
+  const client = cachedClient({ retry: false, retryOnMount: false });
   const queryFn = vi.fn(async () => [{ name: 'recovered' }]);
   const failed = ['files', 'a', 'music', 1];
   client.setQueryData(['files', 'a', 'music', 0], [{ name: 'first', serverId: 'a' }]);
@@ -66,7 +70,6 @@ it('retries only the failed page on the named server', async () => {
   result.errors[0].refetch();
   await vi.waitFor(() => expect(client.getQueryData(failed)).toEqual([{ name: 'recovered', serverId: 'a' }]));
   expect(queryFn).toHaveBeenCalledExactlyOnceWith(servers[0], 1);
-  client.clear();
 });
 
 it('keeps files from a fast server visible while another server is still loading', () => {
@@ -86,7 +89,6 @@ it('keeps files from a fast server visible while another server is still loading
   expect(folder().listState).toBe('empty');
   void client.invalidateQueries({ queryKey: key });
   expect(folder().listState).toBe('loading');
-  client.clear();
 });
 
 it('queries only the writable source group when picking a destination', () => {
@@ -109,7 +111,6 @@ it('queries only the writable source group when picking a destination', () => {
   expect(folders('g').items).toEqual([file]);
   expect(folders('read').items).toEqual([]);
   expect(client.getQueriesData({ queryKey: ['files'] })).toEqual([[key, [file]]]);
-  client.clear();
 });
 
 it('merges Trash counts without requiring the same page count on each server', () => {
@@ -141,7 +142,6 @@ it('merges Trash counts without requiring the same page count on each server', (
   });
   const empty = capture(client, () => useTrashSection('files', [], true));
   expect(empty).toMatchObject({ total: 0, items: [], counts: [], pagination: { perPage: 10 } });
-  client.clear();
 });
 
 it('requests two rows of Trash photos and separates pages by grid width', async () => {
@@ -162,7 +162,6 @@ it('requests two rows of Trash photos and separates pages by grid width', async 
     expect(section().items).toHaveLength(columns * 2);
     expect(section().pagination).toMatchObject({ perPage: columns * 2, totalCount: 28 });
   }
-  client.clear();
 });
 
 it('keeps pinned notes first across servers and hides the extra row used to detect another page', () => {
@@ -183,7 +182,6 @@ it('keeps pinned notes first across servers and hides the extra row used to dete
   expect(result.notes[1]).toMatchObject({ serverId: 'a', id: '0' });
   expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '39' });
   expect(result.loadMore).toBeTypeOf('function');
-  client.clear();
 });
 
 it('distinguishes loading another page from refreshing cached pages', () => {
@@ -199,7 +197,6 @@ it('distinguishes loading another page from refreshing cached pages', () => {
   client.setQueryData(['files', 'a', 1], [{ name: 'next' }]);
   void client.invalidateQueries({ queryKey: ['files'] });
   expect(state()).toBe('refreshing');
-  client.clear();
 });
 
 it.each(['read', 'edit'])('offers empty folder actions according to %s access', (access) => {
@@ -213,11 +210,10 @@ it.each(['read', 'edit'])('offers empty folder actions according to %s access', 
   expect(result.items).toEqual([]);
   expect(result.isLoading).toBe(false);
   expect(result.canAdd).toBe(access === 'edit');
-  client.clear();
 });
 
 it('locks folder creation and uploads to the current source, even if its access changes', () => {
-  const client = new QueryClient();
+  const client = cachedClient({});
   const folder = { serverId: 'b', groupId: 'target', path: 'music' };
   const destination = () => capture(client, () => useUploadDestination({ folder, includeAlbums: false }));
   const target = { serverId: 'b', id: 'target', name: 'Target', access: 'edit' };
@@ -234,11 +230,10 @@ it('locks folder creation and uploads to the current source, even if its access 
     canAdd: false,
     items: [],
   });
-  client.clear();
 });
 
 it('prefers writable personal groups for new folders and preserves the server and group of an existing note', () => {
-  const client = new QueryClient();
+  const client = cachedClient({});
   const groups = [
     { serverId: 'a', id: 'public', name: 'A', access: 'edit' },
     { serverId: 'a', id: 'private', name: 'Z', personal: true, access: 'owner' },
@@ -251,7 +246,6 @@ it('prefers writable personal groups for new folders and preserves the server an
   const editor = capture(client, () => useGroupDestination({ current, groups }));
   expect(editor.targetGroup).toEqual(groups[3]);
   expect(editor.availableServers).toEqual([]);
-  client.clear();
 });
 
 it('reuses the album picker cache for uploads only in the same account and group', () => {
@@ -263,13 +257,12 @@ it('reuses the album picker cache for uploads only in the same account and group
   expect(destination().albums).toEqual([]);
   client.setQueryData(['albums', 'a', 'personal', 'user'], [album]);
   expect(destination().albums).toEqual([album]);
-  client.clear();
 });
 
 it('preselects a hidden default for new items and uploads and keeps overrides local', async () => {
-  const client = cachedClient();
-  const root = createTestRoot(() => {
-    client.clear();
+  const root = createQueryRoot();
+  const { client } = root;
+  onTestFinished(() => {
     delete connections.defaultDestination;
     connections.servers = servers;
     connections.filteredServers = servers;
@@ -291,8 +284,7 @@ it('preselects a hidden default for new items and uploads and keeps overrides lo
     albumUpload = useUploadDestination({ includeAlbums: false, initialServerId: first.id });
     return null;
   }
-  const render = (key) =>
-    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Probe, { key }))));
+  const render = (key) => root.render(createElement(Probe, { key }));
   await render(1);
   expect(group.targetGroup.serverId).toBe(second.id);
   expect(upload.targetGroup.serverId).toBe(second.id);

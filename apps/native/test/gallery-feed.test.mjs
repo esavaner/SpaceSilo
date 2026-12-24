@@ -1,4 +1,5 @@
 import { act, createElement } from 'react';
+import { advance } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 import { expect, it, vi } from 'vitest';
 import { mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
@@ -30,14 +31,14 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
     return null;
   }
   const render = async (id) => {
-    await act(async () => mountView(createElement(Read, { id })));
-    await act(async () => vi.advanceTimersByTimeAsync(20));
+    await mountView(createElement(Read, { id }));
+    await advance(20);
   };
   await render();
   expect(feed.items.map((row) => row.id)).toEqual(['head']);
   expect(timeline.mock.lastCall[0]).toEqual(getRequest());
   index.resolve([{ groupId: 'g', type: 'photo', ids: ['head', 'old', 'pause'], dates: [2, 1, 0] }]);
-  await act(async () => vi.advanceTimersByTimeAsync(20));
+  await advance(20);
   expect(feed.positions.map((row) => row.id)).toEqual(['head', 'old', 'pause']);
   await render('pause');
   const late = findAll.mock.lastCall[1];
@@ -76,16 +77,16 @@ it('polls only pending thumbnails in a deep window and stops after they are read
     });
     return null;
   }
-  await act(async () => render(createElement(Read)));
-  await act(async () => vi.advanceTimersByTimeAsync(20));
-  await act(async () => vi.advanceTimersByTimeAsync(20));
+  await render(createElement(Read));
+  await advance(20);
+  await advance(20);
   expect(feed.items).toHaveLength(61);
   expect(feed.items[1].thumbnailPending).toBe(true);
-  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  await advance(2100);
   expect(findAll.mock.lastCall[0]).toEqual({ parentAlbumId: 'album', itemIds: ['0'], take: 2 });
   expect(feed.items[1]).toMatchObject({ thumbnailPath: '/ready', thumbnailVersion: 'new', thumbnailPending: false });
   expect(feed.items.map((row) => row.id)).toEqual(['head', ...rows.map((row) => row.id)]);
-  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  await advance(6000);
   expect(findAll).toHaveBeenCalledTimes(3);
   expect(timeline).toHaveBeenCalledOnce();
 });
@@ -109,13 +110,13 @@ it('abandons pending-thumbnail reads after scrolling away from a window', async 
     });
     return null;
   }
-  await act(async () => render(createElement(Read, { show: true })));
-  await act(async () => vi.advanceTimersByTimeAsync(20));
-  await act(async () => vi.advanceTimersByTimeAsync(20));
-  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  await render(createElement(Read, { show: true }));
+  await advance(20);
+  await advance(20);
+  await advance(2100);
   expect(findAll).toHaveBeenCalledTimes(3);
   const signal = findAll.mock.lastCall[1];
-  await act(async () => render(createElement(Read, { show: false })));
+  await render(createElement(Read, { show: false }));
   expect(signal.aborted).toBe(true);
   await act(async () => late.resolve({ items: [], hasMore: false }));
   expect(client.getQueryData(['gallery', 's', 'a', {}, 'window', ['old']]).items).toEqual([pending]);
@@ -129,7 +130,7 @@ it('cancels the obsolete page request when the logged-in account changes', async
     useGalleryFeed({ servers: [server], getRequest: () => ({}) });
     return null;
   }
-  const render = (account) => act(async () => mountView(createElement(Read, { account })));
+  const render = (account) => mountView(createElement(Read, { account }));
   await render('before');
   const first = findAll.mock.lastCall[1];
   expect(first.aborted).toBe(false);
@@ -157,8 +158,8 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
     feed = useGalleryFeed({ servers, getRequest: () => ({}) });
     return null;
   }
-  const render = () => act(async () => mountView(createElement(Read)));
-  const flush = () => act(async () => vi.advanceTimersByTimeAsync(10));
+  const render = () => mountView(createElement(Read));
+  const flush = () => advance(10);
   await render();
   await flush();
   expect(feed.items).toHaveLength(60);
@@ -222,8 +223,8 @@ it('pages raw server boundaries independently of connection order, failures and 
     feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
     return null;
   }
-  const flush = () => act(async () => vi.advanceTimersByTimeAsync(20));
-  await act(async () => mountView(createElement(Read)));
+  const flush = () => advance(20);
+  await mountView(createElement(Read));
   await flush();
   expect(feed.items.map((row) => row.serverId)).toEqual(['a', 'b']);
   expect(feed.boundary.serverId).toBe('a');
@@ -261,7 +262,7 @@ it('rebuilds the whole loaded range from fresh cursors and publishes it together
     return null;
   }
   const ids = () => feed.items.map((row) => row.id);
-  await act(async () => mountView(createElement(Read)));
+  await mountView(createElement(Read));
   await act(async () => feed.loadMore());
   expect(ids()).toEqual(['a', 'b', 'c']);
   expect(+feed.boundary.createdAt).toBe(4);
@@ -306,7 +307,7 @@ it('advances past a page of confirmed pairs and leaves the other server on its o
     feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
     return null;
   }
-  await act(async () => mountView(createElement(Read)));
+  await mountView(createElement(Read));
   const visible = () => mergeGalleryPairs([...feed.items, ...local], 'a', matches, (_, device) => device);
   expect(visible().filter((row) => row.serverId === 'a')).toEqual([]);
   expect(feed.boundary.serverId).toBe('a');
@@ -339,9 +340,9 @@ it('keeps the original cursor when polling removes the last tile, and starts a f
     feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({ groupIds: [group] }) });
     return null;
   }
-  const render = (group) => act(async () => mountView(createElement(Read, { group })));
+  const render = (group) => mountView(createElement(Read, { group }));
   await render('a');
-  await act(async () => vi.advanceTimersByTimeAsync(1800));
+  await advance(1800);
   expect(findAll.mock.lastCall[0]).toMatchObject({ itemIds: ['pending'], groupIds: ['a'] });
   expect(feed.items).toEqual([]);
   expect(feed.boundary.id).toBe('pending');

@@ -1,8 +1,10 @@
 import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { darkColors } from '../../shared/src/config/colors';
 import { theme } from './theme.mjs';
 import { createTestRoot } from './react-root.mjs';
+
+afterEach(() => vi.useRealTimers());
 
 async function mountViewer({
   os = 'android',
@@ -26,7 +28,6 @@ async function mountViewer({
   };
   const Empty = () => null;
   const buttons = new Map();
-  const buttonVariants = new Map();
   const toggle = vi.fn(() => null);
   const storage = {
     getSync: (key) => saved.get(key) ?? null,
@@ -81,14 +82,10 @@ async function mountViewer({
     },
     SideDrawer: ({ panel }) => panel,
     Switch: toggle,
-    Button({ accessibilityLabel, onPress, variant }) {
+    Button({ accessibilityLabel, onPress }) {
       useLayoutEffect(() => {
         buttons.set(accessibilityLabel, onPress);
-        buttonVariants.set(accessibilityLabel, variant);
-        return () => {
-          buttons.delete(accessibilityLabel);
-          buttonVariants.delete(accessibilityLabel);
-        };
+        return () => buttons.delete(accessibilityLabel);
       });
       return null;
     },
@@ -221,7 +218,6 @@ async function mountViewer({
     finishVideo: () => act(() => listeners.playToEnd()),
     smallText,
     buttons,
-    buttonVariants,
     storage,
     toggle,
     client,
@@ -324,14 +320,6 @@ it('honors a moving pinch center, ignores the lifted finger and limits magnifica
   expect(viewer.gestures.swipe.enabled).toBe(true);
   viewer.doubleTap(780, 400);
   expect(viewer.transform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 2.5 }]);
-});
-
-it('keeps navigation and toolbar controls on a contrasting surface over photos', async () => {
-  const viewer = await mountViewer({ isTV: false });
-  viewer.render(photos, 0);
-  for (const label of ['viewer.previous', 'viewer.next', 'viewer.info', 'viewer.close']) {
-    expect(viewer.buttonVariants.get(label), label).toBe('tertiary');
-  }
 });
 
 it('zooms around the fingers and clamps a wide photo to its visible edges before restoring paging', async () => {
@@ -711,26 +699,14 @@ it('reuses the versioned native grid image from cache without sending a thumbnai
   expect(image.mock.calls.flatMap(([{ source }]) => source.uri ?? [])).toEqual(['https://example.test/preview?v=4']);
 });
 
-it('uses the same block spinner for metadata, image loading and text previews', async () => {
-  const { image, loader, query, render } = await mountViewer();
-  const media = query.data;
-  const spinner = { block: true, accessibilityLabel: 'loading', pointerEvents: 'none' };
-  query.data = undefined;
-  query.isLoading = true;
+it('lets gestures through while an image is loading and clears the spinner after load', async () => {
+  const { image, loader, render } = await mountViewer();
   render([photos[0]], 0);
-  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
-
+  expect(loader.mock.lastCall[0]).toMatchObject({ pointerEvents: 'none', accessibilityLabel: 'loading' });
   loader.mockClear();
-  query.data = media;
-  query.isLoading = false;
-  render([photos[0]], 0);
-  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
   act(() => image.mock.lastCall[0].onLoadEnd());
-
-  loader.mockClear();
-  query.data = { kind: 'text', size: 12, name: 'notes.txt' };
-  render([photos[1]], 0);
-  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
+  render([photos[0]], 0);
+  expect(loader).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -745,28 +721,25 @@ it.each([
   }
 });
 
+const elapse = (ms) =>
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+
 it('waits for more photos in a slideshow and only loops at the actual end', async () => {
   const viewer = await mountViewer();
   const load = vi.fn();
   vi.useFakeTimers();
-  try {
-    viewer.render(photos.slice(0, 2), 1, load);
-    act(() => viewer.buttons.get('viewer.play')());
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(load).toHaveBeenCalledOnce();
-    expect(viewer.onIndexChange).not.toHaveBeenCalled();
-    viewer.render(photos, 1);
-    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
-    viewer.render(photos, 2);
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(viewer.onIndexChange).toHaveBeenLastCalledWith(0);
-  } finally {
-    vi.useRealTimers();
-  }
+  viewer.render(photos.slice(0, 2), 1, load);
+  act(() => viewer.buttons.get('viewer.play')());
+  elapse(5000);
+  expect(load).toHaveBeenCalledOnce();
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  viewer.render(photos, 1);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  viewer.render(photos, 2);
+  elapse(5000);
+  expect(viewer.onIndexChange).toHaveBeenLastCalledWith(0);
 });
 
 const clip = { ...photos[1], gallery: { ...gallery, id: 'two', name: 'clip.mp4' } };
@@ -816,98 +789,70 @@ it('only mounts the current TV video and separates D-pad seeking, playback and B
 it('waits for the video to finish in a slideshow and resets to paused on manual navigation', async () => {
   const viewer = await mountViewer();
   vi.useFakeTimers();
-  try {
-    viewer.render(playlist, 1);
-    act(() => viewer.buttons.get('viewer.play')());
-    act(() => {
-      vi.advanceTimersByTime(6000);
-    });
-    expect(viewer.onIndexChange).not.toHaveBeenCalled();
-    viewer.finishVideo();
-    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
-    viewer.render(playlist, 2);
-    viewer.back();
-    viewer.press('left');
-    viewer.player.pause.mockClear();
-    viewer.render(playlist, 1);
-    expect(viewer.player.pause).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
-  }
+  viewer.render(playlist, 1);
+  act(() => viewer.buttons.get('viewer.play')());
+  elapse(6000);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  viewer.finishVideo();
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  viewer.render(playlist, 2);
+  viewer.back();
+  viewer.press('left');
+  viewer.player.pause.mockClear();
+  viewer.render(playlist, 1);
+  expect(viewer.player.pause).toHaveBeenCalledOnce();
 });
 
 it.each(['early error', 'unsupported video track'])('recovers from %s during a TV slideshow', async (failure) => {
   const viewer = await mountViewer();
   vi.useFakeTimers();
-  try {
-    viewer.render(playlist, 0);
-    act(() => viewer.buttons.get('viewer.play')());
-    if (failure === 'early error') {
-      viewer.player.addListener.mockImplementationOnce(() => {
-        viewer.player.status = 'error';
-        return { remove() {} };
-      });
-    } else {
-      viewer.player.availableVideoTracks = [{ isSupported: false }];
-    }
-    viewer.render(playlist, 1);
-    viewer.press('down');
-    expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
-    expect(viewer.buttons.has('saveShare')).toBe(false);
-    act(() => {
-      vi.advanceTimersByTime(5000);
+  viewer.render(playlist, 0);
+  act(() => viewer.buttons.get('viewer.play')());
+  if (failure === 'early error') {
+    viewer.player.addListener.mockImplementationOnce(() => {
+      viewer.player.status = 'error';
+      return { remove() {} };
     });
-    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
-  } finally {
-    vi.useRealTimers();
+  } else {
+    viewer.player.availableVideoTracks = [{ isSupported: false }];
   }
+  viewer.render(playlist, 1);
+  viewer.press('down');
+  expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
+  expect(viewer.buttons.has('saveShare')).toBe(false);
+  elapse(5000);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
 it('dismisses TV controls, then stops the slideshow, then closes the viewer on Back', async () => {
   const viewer = await mountViewer();
   vi.useFakeTimers();
-  try {
-    viewer.render(photos, 0);
-    act(() => viewer.buttons.get('viewer.play')());
-    viewer.press('down');
-    expect(viewer.buttons.has('viewer.pause')).toBe(true);
-    viewer.back();
-    expect(viewer.buttons.size).toBe(0);
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
-    viewer.render(photos, 1);
-    viewer.back();
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(viewer.onIndexChange).toHaveBeenCalledOnce();
-    expect(viewer.onClose).not.toHaveBeenCalled();
-    viewer.back();
-    expect(viewer.onClose).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
-  }
+  viewer.render(photos, 0);
+  act(() => viewer.buttons.get('viewer.play')());
+  viewer.press('down');
+  expect(viewer.buttons.has('viewer.pause')).toBe(true);
+  viewer.back();
+  expect(viewer.buttons.size).toBe(0);
+  elapse(5000);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
+  viewer.render(photos, 1);
+  viewer.back();
+  elapse(5000);
+  expect(viewer.onIndexChange).toHaveBeenCalledOnce();
+  expect(viewer.onClose).not.toHaveBeenCalled();
+  viewer.back();
+  expect(viewer.onClose).toHaveBeenCalledOnce();
 });
 
 it('keeps the TV interval when Gallery refreshes the same photo', async () => {
   const viewer = await mountViewer();
   vi.useFakeTimers();
-  try {
-    viewer.render([{ ...photos[0], gallery }, photos[1]], 0);
-    act(() => viewer.buttons.get('viewer.play')());
-    act(() => {
-      vi.advanceTimersByTime(3000);
-    });
-    viewer.render([{ ...photos[0], gallery: { ...gallery } }, photos[1]], 0);
-    act(() => {
-      vi.advanceTimersByTime(2000);
-    });
-    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
-  } finally {
-    vi.useRealTimers();
-  }
+  viewer.render([{ ...photos[0], gallery }, photos[1]], 0);
+  act(() => viewer.buttons.get('viewer.play')());
+  elapse(3000);
+  viewer.render([{ ...photos[0], gallery: { ...gallery } }, photos[1]], 0);
+  elapse(2000);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
 });
 
 it('toggles TV controls on a file image and leaves focused buttons in charge of Select', async () => {

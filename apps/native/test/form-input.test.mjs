@@ -16,7 +16,7 @@ const scrollView = vi.hoisted(() => vi.fn(() => null));
 vi.mock('react-native', () => ({ Platform: platform, KeyboardAvoidingView: keyboardView, ScrollView: scrollView }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
 vi.mock('react-i18next');
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => ({
   Input: input,
   PasswordInput: input,

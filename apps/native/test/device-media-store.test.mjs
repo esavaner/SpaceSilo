@@ -9,7 +9,7 @@ import { photo } from './device-media';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 import { act, createElement } from 'react';
-import { createTestRoot } from './react-root.mjs';
+import { advance, createTestRoot } from './react-root.mjs';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
@@ -580,7 +580,7 @@ it('drops the old Gallery match and digest when only the separately listed compa
   bytesByUri.set(raw.uri, edited);
   await act(async () => changed([raw.platformAssetId]));
   expect(state.mediaIds[item.id]).toBeUndefined();
-  await act(async () => vi.advanceTimersByTimeAsync(100));
+  await advance(100);
   expect(check.mock.lastCall[0].assets[0].components[1]).toEqual({
     role: 'sidecar:dng',
     sha256: createHash('sha256').update(edited).digest('hex'),
@@ -1263,7 +1263,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   await cacheVerifiedDeviceMediaItems([{ ...target, accountId: 'other', item: first, mediaId: 'media' }]);
   await render('other');
   expect(state.statuses[first.id]).toBe('on-server');
-  await act(async () => vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS));
+  await advance(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
   await render('other');
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[first.id]).toBeUndefined();
@@ -3753,7 +3753,7 @@ async function syncRoute(view) {
     if (text === 'sync.notificationsOff') view.notificationsOff = true;
     return null;
   };
-  vi.doMock('styled-components/native', () => import('./styled.mjs'));
+  vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
     Button: () => null,
     EmptyState: ({ description }) => Text({ children: description }),
@@ -3862,8 +3862,6 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
   };
   return { ...fixture, view, server, render, reopen };
 }
-
-const advance = async (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
 // Start both owners from the same interrupted profile and SQLite outcomes.
 async function restoredBackup(owner) {

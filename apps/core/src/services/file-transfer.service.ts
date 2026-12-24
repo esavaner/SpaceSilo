@@ -232,7 +232,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
       return this.files.transfer(
         { groupId, fileUri, name, newPath, destinationGroupId, conflict: dto.conflict },
         user,
-        action === 'copy',
+        action,
         (candidate, source) => {
           signal.throwIfAborted();
           return session.record(operation)(candidate, source);

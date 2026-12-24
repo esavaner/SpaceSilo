@@ -2,7 +2,7 @@ import { Children, useContext, type KeyboardEventHandler, type MouseEventHandler
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
-import { outlineOffset, theme, useThemeColors } from '../config/theme';
+import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { ModalRegion, pressableFocus, useNativeInteraction } from './component-utils';
 import { TextProvider } from './text';
 
@@ -187,10 +187,7 @@ const StyledButton = styled.Pressable<StyledProps>`
       }
     `}
 
- &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
+ ${focusOutline()}
 
   ${({ $disabled, $isActive, $variant }) => (!$disabled && $isActive ? styles[$variant].clicked : '')}
 `;
@@ -232,21 +229,15 @@ export const Button = ({
   style,
   href,
   disabled,
-  onFocus,
-  onBlur,
-  onPressIn,
-  onPressOut,
   onPress,
   onClick,
   onKeyDown,
   accessibilityState,
   accessibilityRole,
   accessible,
-  focusable,
-  tabIndex,
   ...props
 }: Props) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
+  const { isActive, ...interactionHandlers } = useNativeInteraction(props);
   const colors = useThemeColors();
   const region = useContext(ModalRegion);
   const textColor = disabled
@@ -255,14 +246,12 @@ export const Button = ({
       ? colors.primary.inverted
       : colors.text[styles[variant].textColor];
   const handlePress =
-    onPress || (Platform.OS === 'web' && onClick)
+    Platform.OS === 'web' && onClick
       ? (event: GestureResponderEvent) => {
           onPress?.(event);
-          if (Platform.OS === 'web') {
-            onClick?.(event as unknown as React.MouseEvent<HTMLElement>);
-          }
+          onClick(event as unknown as React.MouseEvent<HTMLElement>);
         }
-      : undefined;
+      : onPress;
   const unavailable = !!disabled || !!loading;
   const spinner = loading && <ActivityIndicator size={18} color={textColor} aria-hidden />;
 
@@ -291,7 +280,7 @@ export const Button = ({
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}
       accessibilityRole={accessibilityRole ?? (href ? 'link' : 'button')}
       accessible={accessible ?? true}
-      {...pressableFocus(!unavailable, { focusable, tabIndex })}
+      {...pressableFocus(!unavailable, props)}
       accessibilityState={accessibilityState}
       aria-checked={props['aria-checked'] ?? accessibilityState?.checked}
       aria-selected={props['aria-selected'] ?? accessibilityState?.selected}

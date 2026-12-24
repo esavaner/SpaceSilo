@@ -180,10 +180,6 @@ export class GroupsService {
     return group.ownerId;
   }
 
-  addMember(id: string, dto: GroupMemberRequest, user: TokenPayload) {
-    return this.addMembers(id, { members: [dto] }, user);
-  }
-
   async addMembers(id: string, dto: AddGroupMembersRequest, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.admin);
     const ownerId = await this.sharedGroupOwner(id, this.prisma);
@@ -259,15 +255,7 @@ export class GroupsService {
     });
   }
 
-  acceptInvite(id: string, user: TokenPayload): Promise<GroupInviteResponse> {
-    return this.respondToInvite(id, user, GroupInviteStatus.accepted);
-  }
-
-  declineInvite(id: string, user: TokenPayload): Promise<GroupInviteResponse> {
-    return this.respondToInvite(id, user, GroupInviteStatus.declined);
-  }
-
-  private respondToInvite(
+  respondToInvite(
     id: string,
     user: TokenPayload,
     status: typeof GroupInviteStatus.accepted | typeof GroupInviteStatus.declined

@@ -1,7 +1,7 @@
 import { router, usePathname } from 'expo-router';
 import { Platform, ScrollView, TVFocusGuideView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Badge, Button, Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Icon, Switch, Text, focusOutline, theme, useThemeColors } from '@repo/shared/native';
 import {
   activeRoute,
   managementRoutes,
@@ -58,10 +58,7 @@ const MenuItem = styled.Pressable<{ $active: boolean; $focused: boolean }>`
   &:hover {
     background-color: ${({ $active }) => ($active ? theme.colors.primary.hover : theme.colors.tertiary.hover)};
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
+  ${focusOutline()}
 `;
 
 const TvItem = styled(MenuItem)`
@@ -91,10 +88,7 @@ const BarItem = styled.Pressable<{ $landscape: boolean }>`
   &:active {
     background-color: ${theme.colors.tertiary.hover};
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
+  ${focusOutline()}
 `;
 
 const BarIcon = styled.View<{ $active: boolean }>`
@@ -136,10 +130,7 @@ const ServerTarget = styled.Pressable`
   &:hover {
     opacity: 0.8;
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
+  ${focusOutline()}
 `;
 
 function NavigationBadge({ active, children }: { active: boolean; children: string | number }) {

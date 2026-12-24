@@ -2,6 +2,9 @@ export const CORE_PORT = 3100;
 export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;
+export const PHOTO_PATH = '/gallery/photo';
+export const mediaPath = (id: string, fileId?: string) =>
+  `${PHOTO_PATH}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 
 // Stable wire identifiers and their locale keys. New messages use the same key for both.

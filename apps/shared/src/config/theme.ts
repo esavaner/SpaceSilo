@@ -102,6 +102,13 @@ export const theme = {
 // styled-components passes outline-offset to native views as a string, which crashes focused Android (TV) views.
 export const outlineOffset = (value: string) => (Platform.OS === 'web' ? `outline-offset: ${value};` : '');
 
+export const focusOutline = (offset = '2px') => css`
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset(offset)}
+  }
+`;
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 type ThemeModeContextType = {

@@ -7,9 +7,9 @@ Reuse [`@repo/shared/native` controls](../../apps/shared/src/components/index.ts
 - [Theme dimensions](../../apps/shared/src/config/theme.ts) include units. Use explicit rem line heights where needed. Styled templates and shared `Text` resolve theme colors. Use `useThemeColors()` for raw colors.
 - Group settings saved together in one `SettingsPanel`. Use headings, spacing and fills for grouping. Reserve outlines for focus, errors and selection.
 - Right-align `FormActions` or `ModalButtons`. Put the primary action last and let labels wrap.
-- Keep keyboard and D-pad focus visible. Use `${outlineOffset('2px')}` because raw `outline-offset` can crash Android TV.
+- Keep keyboard and D-pad focus visible. Use `${focusOutline()}` or `${outlineOffset('2px')}` because raw `outline-offset` can crash Android TV.
 - Set accessible roles, labels and state, including expanded state on triggers. Hide decorative web SVGs with `aria-hidden`.
-- Register Lucide icons by original name in [icons.ts](../../apps/shared/src/assets/icons.ts). Use `<Icon.Eye />`. Buttons supply colors through `TextProvider` and `IconProvider`.
+- Register Lucide icons by original name in [icon-set.ts](../../apps/shared/src/assets/icon-set.ts). Use `<Icon.Eye />`. Buttons supply colors through `TextProvider` and `IconProvider`.
 
 ## Dialogs and inputs
 

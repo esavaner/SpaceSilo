@@ -3,9 +3,7 @@ import { Button, ProgressBar, Text, theme, useModal } from '@repo/shared/native'
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useQueuedCollision } from '@/components/modals/UploadCollision.modal';
-import { useFileUpload } from '@/providers/FileUploadProvider';
-import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
-import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
+import { UploadDetailsModal, useManualUploads } from '@/components/modals/UploadDetails.modal';
 import { getUploadResult, getUploadSummary } from '@/utils/upload-summary';
 
 const Banner = styled.View`
@@ -26,10 +24,7 @@ const Banner = styled.View`
 export const UploadStatusBanner = ({ inset }: { inset: number }) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const files = useFileUpload();
-  const device = useDeviceMediaUpload();
-  const items = [...files.items, ...device.manualItems];
-  const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
+  const { items, hasActiveUploads } = useManualUploads();
   const hasFailures = items.some((item) => item.status === 'failed');
   if ((!hasActiveUploads && !hasFailures) || items.length === 0) return null;
   const summary = getUploadSummary(items);

@@ -61,7 +61,7 @@ vi.mock('../src/components/dropdowns/PageOptions.dropdown', () => ({
     return null;
   },
 }));
-vi.mock('styled-components/native', () => import('./styled.mjs'));
+vi.mock('styled-components/native');
 vi.mock('../src/components/modals/FileName.modal', () => ({}));
 vi.mock('../src/components/modals/FileRemove.modal', () => ({}));
 vi.mock('../src/components/modals/FileMoveCopy.modal', () => ({}));

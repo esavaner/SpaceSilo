@@ -3,7 +3,7 @@ import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
-import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
+import { hasServerWideAccess, type GalleryScanMode, type GalleryScanResponse } from '@repo/shared/common';
 import { Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
@@ -58,7 +58,7 @@ export default function ConnectionDetailsPage() {
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
-  const canManageUsers = !Platform.isTV && canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
+  const canManageUsers = !Platform.isTV && canQuery && hasServerWideAccess(server.client.account?.role);
   const canManageServerSettings = !Platform.isTV && canQuery && isOwner;
   const tabItems = [
     { label: t('connections.overview'), value: 'overview' },

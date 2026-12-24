@@ -1,6 +1,6 @@
-import { FormActions, ItemDetails, Row, WrappingGrid } from './layout';
+import { FormActions, ItemDetails, Row, SecondaryText, WrappingGrid } from './layout';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
-import { formInputActions, formSubmit } from './FormInput';
+import { formInputActions, formInputProps, formSubmit } from './FormInput';
 import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,7 +19,6 @@ import {
   PasswordInput,
   SetPasswordInput,
   Text,
-  theme,
   useThemeColors,
 } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
@@ -141,14 +140,10 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       {userId && !isPending && !isError && profile && (
         <SettingsPanel>
           <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
-          <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
+          <SecondaryText>{t('password.help')}</SecondaryText>
           <PasswordInput
             label={t('password.current')}
-            ref={currentPassword.field.ref}
-            value={currentPassword.field.value}
-            onChangeText={currentPassword.field.onChange}
-            onBlur={currentPassword.field.onBlur}
-            error={currentPassword.fieldState.error?.message}
+            {...formInputProps(currentPassword)}
             {...formInputActions(submitPassword, () => setFocus('newPassword'))}
             autoComplete="current-password"
             showPasswordLabel={t('password.show')}
@@ -156,12 +151,8 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
           />
           <SetPasswordInput
             label={t('password.new')}
-            ref={newPassword.field.ref}
-            value={newPassword.field.value}
-            onChangeText={newPassword.field.onChange}
-            onBlur={newPassword.field.onBlur}
+            {...formInputProps(newPassword)}
             {...passwordProps}
-            error={newPassword.fieldState.error?.message}
             {...formInputActions(submitPassword)}
           />
           <FormActions>

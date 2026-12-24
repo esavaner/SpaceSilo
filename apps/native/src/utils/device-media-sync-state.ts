@@ -90,7 +90,7 @@ const profile = z
   }));
 
 export type DeviceMediaSyncProfile = z.infer<typeof profile>;
-export type SyncMapping = DeviceMediaSyncProfile['mappings'][number];
+type SyncMapping = DeviceMediaSyncProfile['mappings'][number];
 export type DeviceMediaSyncMappingHealth = SyncMapping['status'];
 export type SyncMappingInput = Pick<
   SyncMapping,

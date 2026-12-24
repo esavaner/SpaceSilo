@@ -41,7 +41,6 @@ type UseGroupListOptions = {
   enabled?: boolean;
   serverId?: string;
   serverScope?: ServerConnectionWithClient[];
-  includeAllServers?: boolean;
   initialExcludedGroupKeys?: string[];
   pruneExcluded?: boolean;
 };
@@ -50,13 +49,12 @@ export const useGroupList = ({
   enabled = true,
   serverId,
   serverScope,
-  includeAllServers = false,
   initialExcludedGroupKeys = [],
   pruneExcluded = true,
 }: UseGroupListOptions = {}) => {
-  const { servers, filteredServers } = useServerContext();
+  const { filteredServers } = useServerContext();
   const [excludedGroupKeys, setExcludedGroupKeys] = useState(initialExcludedGroupKeys);
-  const availableServers = serverScope ?? (includeAllServers ? servers : filteredServers);
+  const availableServers = serverScope ?? filteredServers;
   const queryServers = serverId ? availableServers.filter((server) => server.id === serverId) : availableServers;
 
   const {

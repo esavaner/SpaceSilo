@@ -1,10 +1,11 @@
+import { SecondaryText } from '../layout';
 import { SyncSummary } from '../SyncSummary';
-import { Button, EmptyState, Modal, ModalButtons, Text, theme, useModal } from '@repo/shared/native';
+import { Button, EmptyState, Modal, ModalButtons, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
-import { isUploadFinished, prioritizeUploadQueue } from '@/utils/upload-summary';
+import { isUploadFinished } from '@/utils/upload-summary';
 import { formatSyncProgress } from '@/utils/device-media-sync-text';
 import { useServerContext } from '@/providers/ServerProvider';
 
@@ -18,16 +19,14 @@ export const DeviceMediaSyncQueueModal = () => {
   const bound = servers.some(
     (server) => server.id === profile.serverId && server.client.account?.id === profile.accountId
   );
-  const items = prioritizeUploadQueue(
-    uploads.items.filter(
-      (item) =>
-        bound &&
-        (item.status !== 'suspended' || profile.activeRunId === runtime.runId) &&
-        item.serverId === profile.serverId &&
-        item.accountId === profile.accountId &&
-        item.automatic &&
-        item.automatic.runId === runtime.runId
-    )
+  const items = uploads.items.filter(
+    (item) =>
+      bound &&
+      (item.status !== 'suspended' || profile.activeRunId === runtime.runId) &&
+      item.serverId === profile.serverId &&
+      item.accountId === profile.accountId &&
+      item.automatic &&
+      item.automatic.runId === runtime.runId
   );
   const active = items.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended');
 
@@ -36,13 +35,12 @@ export const DeviceMediaSyncQueueModal = () => {
       {['complete', 'failed', 'canceled'].includes(runtime.status) ? (
         <SyncSummary inModal />
       ) : runtime.runId || runtime.status === 'waiting' ? (
-        <Text.S color={theme.colors.text.secondary}>{formatSyncProgress(t, runtime)}</Text.S>
+        <SecondaryText>{formatSyncProgress(t, runtime)}</SecondaryText>
       ) : null}
       {items.length > 0 ? (
         <UploadQueue
           items={items}
           uploading={active || runtime.status === 'running'}
-          pageSize={20}
           onCancel={uploads.cancelItem}
           onRetry={sync.retryUpload}
         />

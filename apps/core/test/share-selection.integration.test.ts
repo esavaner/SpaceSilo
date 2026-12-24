@@ -48,7 +48,6 @@ beforeAll(async () => {
         ownerId: team.userId,
         path: group + '/' + name,
         stemKey: name,
-        url: '',
         hash,
         files: {
           create: { path: group + '/' + name, originalName: name, hash, size: name.length, displayable: true },

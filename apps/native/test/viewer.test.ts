@@ -32,39 +32,36 @@ describe('viewer slideshow', () => {
   it.each([
     ['android', 1, 0],
     ['ios', 0, 1],
-    ['android', '1', '0'],
-    ['ios', '0', '1'],
-  ] as const)('handles each remote press once on %s', (platform, acceptedPhase, ignoredPhase) => {
-    expect(getTvViewerAction({ eventType: 'left' }, false, platform, 'image')).toBe('previous');
-    expect(getTvViewerAction({ eventType: 'left' }, true, platform, 'image')).toBeNull();
-    expect(getTvViewerAction({ eventType: 'select' }, false, platform, 'video')).toBe('playPause');
-    expect(getTvViewerAction({ eventType: 'select' }, true, platform, 'video')).toBeNull();
-    for (const eventType of ['playPause', 'play', 'pause', 'stop', 'rewind', 'fastForward', 'previous', 'next']) {
-      expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, true, platform, 'video')).toBe(eventType);
-      expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, true, platform, 'video')).toBeNull();
+  ] as const)('handles each remote press once on %s', (platform, accepted, ignored) => {
+    const press = (eventKeyAction: number | string) =>
+      getTvViewerAction({ eventType: 'playPause', eventKeyAction }, true, platform, 'video');
+    expect(press(accepted)).toBe('playPause');
+    expect(press(String(accepted))).toBe('playPause');
+    expect(press(ignored)).toBeNull();
+    expect(press(String(ignored))).toBeNull();
+  });
+
+  it('keeps transport controls active and routes navigation according to focus', () => {
+    const press = (eventType: string, focused: boolean, content?: 'image' | 'video') =>
+      getTvViewerAction({ eventType }, focused, 'android', content);
+    for (const key of ['playPause', 'play', 'pause', 'stop', 'rewind', 'fastForward', 'previous', 'next']) {
+      expect(press(key, true, 'video')).toBe(key);
     }
-    for (const [eventType, action] of [
+    for (const [key, action] of [
       ['left', 'previous'],
       ['right', 'next'],
-      ['up', 'focus-controls'],
-      ['down', 'focus-controls'],
       ['select', 'toggle-controls'],
     ]) {
-      expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, false, platform, 'image')).toBe(action);
-      expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, false, platform, 'image')).toBeNull();
+      expect(press(key, false, 'image')).toBe(action);
+      expect(press(key, true, 'image')).toBeNull();
     }
-    expect(getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform, 'image')).toBe(
-      'focus-content'
-    );
-    expect(
-      getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform, 'image')
-    ).toBeNull();
-    expect(
-      getTvViewerAction({ eventType: 'select', eventKeyAction: acceptedPhase }, true, platform, 'image')
-    ).toBeNull();
-    expect(getTvViewerAction({ eventType: 'select', eventKeyAction: acceptedPhase }, false, platform, undefined)).toBe(
-      'focus-controls'
-    );
+    for (const key of ['up', 'down']) {
+      expect(press(key, false, 'image')).toBe('focus-controls');
+      expect(press(key, true, 'image')).toBe('focus-content');
+    }
+    expect(press('select', false, 'video')).toBe('playPause');
+    expect(press('select', true, 'video')).toBeNull();
+    expect(press('select', false)).toBe('focus-controls');
   });
 
   it('does not change focus mode for non-navigation notifications', () => {

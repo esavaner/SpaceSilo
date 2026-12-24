@@ -217,7 +217,6 @@ async function createMedia({
   const [primary] = files;
   return prisma.media.create({
     data: {
-      url: '',
       path: `${groupId}/${primary.name}`,
       hash: hash(primary.content),
       stemKey: stem,
@@ -256,7 +255,6 @@ function recreateIndex(media: Awaited<ReturnType<typeof createMedia>>, available
   const { path, hash, stemKey } = media;
   return prisma.media.create({
     data: {
-      url: '',
       path,
       hash,
       stemKey: stemKey + '-recreated',
@@ -470,9 +468,9 @@ describe('Gallery Trash expiry', () => {
     const next = await trashed('independent');
     const originals = await Promise.all(paths.map((path) => readFile(path)));
     const mark = deviceMedia.markPurged.bind(deviceMedia);
-    using change = vi.spyOn(deviceMedia, 'markPurged').mockImplementation(async (ids, tx) => {
-      await mark(ids, tx);
-      if (ids.includes(target.id)) await writeFile(paths[1], 'external edit');
+    using change = vi.spyOn(deviceMedia, 'markPurged').mockImplementation(async (item, tx) => {
+      await mark(item, tx);
+      if (item.id === target.id) await writeFile(paths[1], 'external edit');
     });
     await purges.run();
     change.mockRestore();
@@ -1059,7 +1057,7 @@ describe('device media backup checks', () => {
     });
   });
 
-  it('rehashes a recreated file before rebinding a trashed receipt after an index reset', async () => {
+  it('rebinds a trashed receipt after an index reset only to a unique, rehashed match', async () => {
     const main = 'strict original';
     const { media: original, receipt } = await backedUpPhoto(main, 'strict-reset', 'strict');
     await deviceMedia.markTrashed([original.id]);
@@ -1071,6 +1069,10 @@ describe('device media backup checks', () => {
     await deviceMedia.reconcileAfterIndexReset();
     expect(await binding()).toMatchObject({ state: 'trashed', mediaId: original.id });
     await writeFile(path, main);
+    const duplicate = await createMedia({ main });
+    await deviceMedia.reconcileAfterIndexReset();
+    expect(await binding()).toMatchObject({ state: 'trashed', mediaId: original.id });
+    await prisma.media.delete({ where: { id: duplicate.id } });
     await deviceMedia.reconcileAfterIndexReset();
     expect(await binding()).toMatchObject({ state: 'trashed', mediaId: recreated.id });
   });

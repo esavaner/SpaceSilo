@@ -1,4 +1,5 @@
 import type { UserSearchResponse } from './user.dto';
+import type { GroupAccessRequirement } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
@@ -180,7 +181,7 @@ export interface FileInfoGroupResponse {
   name: string;
   personal?: boolean | null;
   owner: UserSearchResponse;
-  access?: string;
+  access: GroupAccessRequirement;
 }
 
 export interface FileInfoResponse extends FileResponse {

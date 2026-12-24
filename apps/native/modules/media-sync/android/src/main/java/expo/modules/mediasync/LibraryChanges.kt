@@ -7,10 +7,15 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import androidx.annotation.RequiresApi
 
+// Match Expo's photo, video and unknown query on every MediaStore read.
+private const val MEDIA_FILTER = "media_type IN (1, 3, 0)"
+private const val ALBUM_FILTER = "$MEDIA_FILTER AND bucket_id = ?"
+private val assetColumns = arrayOf("_id", "_data", "_display_name", "bucket_id", "media_type", "datetaken", "date_modified", "_size")
+
 // The external collection can span several independent MediaStore databases.
 // Query each volume's version once per batch. Never round a generation through JS.
-private val versionColumns = if (Build.VERSION.SDK_INT >= 30)
-  arrayOf("volume_name", "generation_added", "generation_modified") else emptyArray()
+private val versionedColumns = if (Build.VERSION.SDK_INT >= 30)
+  assetColumns + arrayOf("volume_name", "generation_added", "generation_modified") else assetColumns
 
 internal fun mediaStoreRevision(
   volume: String, version: String?, added: Long, modified: Long, seconds: Long, nowSeconds: Long
@@ -35,18 +40,13 @@ private fun Cursor.changeVersion(context: Context, versions: MutableMap<String, 
 // MediaStore applies the current photo grant. No EXIF or original reads.
 internal fun cameraRollMembers(context: Context, ids: List<String>): List<Map<String, Any>> {
   require(ids.size in 1..100)
-  val columns = assetColumns + versionColumns
-  val selection = "media_type IN (1, 3, 0) AND _id IN (${ids.joinToString(",") { "?" }})"
+  val selection = "$MEDIA_FILTER AND _id IN (${ids.joinToString(",") { "?" }})"
   val assets = mutableListOf<Map<String, Any>>()
   val versions = mutableMapOf<String, String?>()
   context.contentResolver.query(
-    MediaStore.Files.getContentUri("external"), columns, selection, ids.toTypedArray(), null
+    MediaStore.Files.getContentUri("external"), versionedColumns, selection, ids.toTypedArray(), null
   )?.use {
-    while (it.moveToNext()) {
-      val asset = it.asset().toMutableMap()
-      it.changeVersion(context, versions)?.let { version -> asset["changeVersion"] = version }
-      assets.add(asset)
-    }
+    while (it.moveToNext()) assets.add(it.asset(it.changeVersion(context, versions)))
   }
   return assets
 }
@@ -56,7 +56,7 @@ internal fun cameraRollTimeline(context: Context, album: String): Map<String, An
   val paths = Regex("""^/(?:storage/(?:emulated/\d+|[^/]+)|sdcard)/DCIM/Camera/[^/]+$""", RegexOption.IGNORE_CASE)
   val cursor = context.contentResolver.query(
     MediaStore.Files.getContentUri("external"), arrayOf("_id", "datetaken", "date_modified", "_data", "_size"),
-    "media_type IN (1, 3, 0) AND bucket_id = ?", arrayOf(album), "datetaken DESC, date_modified DESC, _id DESC"
+    ALBUM_FILTER, arrayOf(album), "datetaken DESC, date_modified DESC, _id DESC"
   ) ?: error("Cannot enumerate Camera Roll")
   val ids = mutableListOf<String>()
   val dates = mutableListOf<Double>()
@@ -73,9 +73,7 @@ internal fun cameraRollTimeline(context: Context, album: String): Map<String, An
   return mapOf("ids" to ids, "dates" to dates, "sizes" to sizes)
 }
 
-private val assetColumns = arrayOf("_id", "_data", "_display_name", "bucket_id", "media_type", "datetaken", "date_modified", "_size")
-
-private fun Cursor.asset() = mapOf(
+private fun Cursor.asset(version: String? = null) = mutableMapOf<String, Any>(
   "id" to getString(0),
   "uri" to "file://${getString(1)}",
   "filename" to getString(2),
@@ -88,14 +86,13 @@ private fun Cursor.asset() = mapOf(
   "creationTime" to getLong(5).toDouble(),
   "modificationTime" to getLong(6) * 1000.0,
   "size" to getLong(7).toDouble()
-)
+).also { if (version != null) it["changeVersion"] = version }
 
 // One metadata scan per paged album. Only repeated prefixes can have siblings,
 // including compound names. JS makes the exact stem and role decisions.
 internal fun companionCandidates(context: Context, album: String): List<Map<String, Any>> {
   val cursor = context.contentResolver.query(
-    MediaStore.Files.getContentUri("external"), assetColumns,
-    "media_type IN (1, 3, 0) AND bucket_id = ?", arrayOf(album), null
+    MediaStore.Files.getContentUri("external"), assetColumns, ALBUM_FILTER, arrayOf(album), null
   ) ?: error("Cannot enumerate album")
   return cursor.use {
     val first = mutableMapOf<String, Int>()
@@ -128,10 +125,8 @@ internal fun libraryChanges(context: Context, previous: String?, album: String?)
   val since = previous?.substringAfterLast(':')?.toLongOrNull()
   val incremental = since != null && since in 0..generation && previous.substringBeforeLast(':') == version
   val uri = MediaStore.Files.getContentUri(volume)
-  // Match Expo's photo, video and unknown query. A count mismatch catches
-  // deletions and moves out, which have no row in the scoped delta.
-  val scope = if (album == null) "relative_path = ?" else "bucket_id = ?"
-  val selection = "media_type IN (1, 3, 0) AND $scope"
+  // A count mismatch catches deletions and moves out, which have no row in the scoped delta.
+  val selection = if (album == null) "$MEDIA_FILTER AND relative_path = ?" else ALBUM_FILTER
   val args = arrayOf(album ?: "DCIM/Camera/")
   val resolver = context.contentResolver
   result["count"] = resolver.query(uri, arrayOf("_id"), selection, args, null)?.use { it.count } ?: return null
@@ -139,13 +134,13 @@ internal fun libraryChanges(context: Context, previous: String?, album: String?)
   val assets = mutableListOf<Map<String, Any>>()
   if (since != generation) {
     val changed = "$selection AND (generation_added > ? OR generation_modified > ?)"
-    val changes = resolver.query(uri, assetColumns + versionColumns, changed, args + arrayOf("$since", "$since"), null) ?: return null
+    val changes = resolver.query(uri, versionedColumns, changed, args + arrayOf("$since", "$since"), null) ?: return null
     val versions = mutableMapOf<String, String?>(volume to version)
     changes.use {
       if (it.count > 100) return result
       while (it.moveToNext()) {
         val evidence = it.changeVersion(context, versions) ?: return result
-        assets.add(it.asset() + ("changeVersion" to evidence))
+        assets.add(it.asset(evidence))
       }
     }
   }

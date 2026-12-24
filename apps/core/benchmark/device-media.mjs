@@ -17,6 +17,7 @@ import { openSyncProgress } from '../../native/src/lib/device-media-sync-progres
 const startCore = coreFixture();
 const now = () => performance.now();
 const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringify(data) + '\n');
+const emptyCounts = { check: 0, start: 0, chunk: 0, finalize: 0 };
 
 async function createTarget(fixture) {
   const { userId, personalGroupId, token } = await setupDevice(fixture);
@@ -46,7 +47,7 @@ function measure(object, method, totals, key, include = () => true) {
 }
 
 async function replay({ target, post }, manifests, totals, runId) {
-  const counts = { check: 0, start: 0, chunk: 0, finalize: 0 };
+  const counts = { ...emptyCounts };
   const started = now();
   const baseline = startDeviceMediaBaseline();
   let firstCheckMs = null;
@@ -84,19 +85,18 @@ async function replay({ target, post }, manifests, totals, runId) {
     },
     startDeviceMediaUpload: (dto) => request('start', '/upload', dto),
     async uploadDeviceMediaChunk(session, component, offset, file, { direct }) {
-      if (direct) {
-        const body = await openAsBlob(file.path, { type: 'application/octet-stream' });
-        firstChunkMs ??= Math.round(now() - started);
-        sentBytes += body.size;
-        return request('chunk', '/upload/' + session + '/components/' + component, body);
+      const blob = direct
+        ? await openAsBlob(file.path, { type: 'application/octet-stream' })
+        : new Blob([readFileSync(file.path)]);
+      let body = blob;
+      if (!direct) {
+        body = new FormData();
+        body.append('offset', String(offset));
+        body.append('chunk', blob, 'chunk.bin');
       }
-      const bytes = readFileSync(file.path);
-      const form = new FormData();
-      form.append('offset', String(offset));
-      form.append('chunk', new Blob([bytes]), 'chunk.bin');
       firstChunkMs ??= Math.round(now() - started);
-      sentBytes += bytes.length;
-      return request('chunk', '/upload/' + session + '/chunks/' + component, form);
+      sentBytes += blob.size;
+      return request('chunk', '/upload/' + session + (direct ? '/components/' : '/chunks/') + component, body);
     },
     finalizeDeviceMediaUpload: (session, dto) => request('finalize', '/upload/' + session + '/finalize', dto),
   };
@@ -193,7 +193,6 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
   const byId = new Map(media.map((row) => [row.id, row]));
   const byAsset = new Map(receipts.map((row) => [row.assetId, row]));
   expect(new Set(receipts.map((row) => row.mediaId)).size).toBe(files.length);
-  let thumbnails = 0;
   let previews = 0;
   for (const { asset, size } of files) {
     const row = byId.get(byAsset.get(asset.id)?.mediaId);
@@ -206,7 +205,6 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
     const storedHash = await hashFile(join(tempDir, 'storage', original.path));
     expect(sourceHash === storedHash && row.hash === sourceHash && original.hash === sourceHash).toBe(true);
     expect(row.thumbnailPath && existsSync(resolveStoredThumbnailPath(row.thumbnailPath))).toBe(true);
-    thumbnails++;
     if (existsSync(resolveStoredDerivativePath(previewForThumbnail(row.thumbnailPath), 'previews'))) previews++;
   }
   const start = now();
@@ -229,7 +227,7 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
     }
   }
   expect(matches.size).toBe(files.length);
-  return { verified: matches.size, thumbnails, previews, serverRecheckMs: Math.round(now() - start) };
+  return { verified: matches.size, thumbnails: media.length, previews, serverRecheckMs: Math.round(now() - start) };
 }
 
 it('backs up local originals and repeats unchanged', async () => {
@@ -247,10 +245,7 @@ it('backs up local originals and repeats unchanged', async () => {
   const { MediaService } = await importBuilt('services/media.service');
   const totals = {
     hash: 0,
-    check: 0,
-    start: 0,
-    chunk: 0,
-    finalize: 0,
+    ...emptyCounts,
     serverFinalize: 0,
     prepareManifest: 0,
     conflicts: 0,
@@ -327,7 +322,8 @@ it('backs up local originals and repeats unchanged', async () => {
     await prisma.media.count({ where: { OR: [{ thumbnailPath: null }, { derivativeDueAt: { not: null } }] } })
   ).toBe(0);
   const readyMs = sessions.map(({ mediaId, completedAt }) => readyAt.get(mediaId) - completedAt.getTime());
-  const percentile = (values, p) => Math.round(values.sort((a, b) => a - b)[Math.ceil(values.length * p) - 1]);
+  for (const timings of [finalizeMs, readyMs]) timings.sort((a, b) => a - b);
+  const percentile = (values, p) => Math.round(values[Math.ceil(values.length * p) - 1]);
   report('Processing', {
     finalizeP50: percentile(finalizeMs, 0.5),
     finalizeP95: percentile(finalizeMs, 0.95),
@@ -345,7 +341,7 @@ it('backs up local originals and repeats unchanged', async () => {
     deduplicated: files.length,
     bytesHashed: 0,
     sentBytes: 0,
-    counts: { check: 0, start: 0, chunk: 0, finalize: 0 },
+    counts: emptyCounts,
   });
   const integrity = await verify(client, prisma, tempDir, files, manifests);
   report('Complete', {

@@ -2,6 +2,9 @@ import { compareText } from './common';
 
 export const transferChunkSize = 2 * 1024 * 1024;
 
+export const totalFileSize = (files: readonly { size: number | null }[]) =>
+  files.reduce((total, file) => total + (file.size ?? 0), 0);
+
 // The input is a single filename. Keep the final extension, including its original case.
 export function numberedFilename(filename: string, index: number, directory = false) {
   if (!index) return filename;

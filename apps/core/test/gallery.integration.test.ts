@@ -39,14 +39,13 @@ async function createMedia({
   return prisma.media.create({
     data: {
       id,
-      url: `/api/gallery/photo/${name}`,
       path: `${name}.jpg`,
       thumbnailPath: thumbnail ? `thumbnails/${name}.jpg` : null,
       hash: `hash-${name}`,
       stemKey: name,
-      capturedAt: new Date(capturedAt),
-      ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
-      ...(deletedAt ? { deletedAt: new Date(deletedAt) } : {}),
+      capturedAt,
+      createdAt,
+      deletedAt,
       ownerId: user.sub,
       groupId,
       albums: { connect: { id: albumId } },
@@ -55,17 +54,19 @@ async function createMedia({
   });
 }
 
-async function createAlbum({ name, parentId, deletedAt }: { name: string; parentId?: string; deletedAt?: string }) {
+function createAlbum(album: { name: string; parentId?: string; deletedAt?: string }) {
   return prisma.album.create({
-    data: {
-      name,
-      ownerId: user.sub,
-      groupId,
-      parentId,
-      ...(deletedAt ? { deletedAt: new Date(deletedAt) } : {}),
-    },
+    data: { ...album, ownerId: user.sub, groupId },
     select: { id: true },
   });
+}
+
+async function createReader(email: string) {
+  const { id, role } = await prisma.user.create({
+    data: { email, name: 'Reader', password: 'unused', role: 'user' },
+  });
+  await prisma.groupMember.create({ data: { groupId, userId: id, access: 'read' } });
+  return { ...user, email, sub: id, role };
 }
 
 async function findCovers(parentId: string | null) {
@@ -202,13 +203,9 @@ it('retains a manual date across incremental EXIF reads and checks component acc
   expect((await mediaService.findInfo(media.id, user)).capturedAt).toEqual(new Date(capturedAt));
   expect(await readFile(filePath)).toEqual(bytes);
 
-  const member = await prisma.user.create({
-    data: { email: 'component-reader@example.test', name: 'Member', password: 'unused', role: 'user' },
-  });
-  const reader = { ...user, sub: member.id, role: member.role };
-  await prisma.groupMember.create({ data: { groupId, userId: member.id, access: 'read' } });
+  const reader = await createReader('component-reader@example.test');
   await expect(mediaService.createViewerToken(media.id, reader, file.id)).resolves.toHaveProperty('token');
-  await prisma.groupMember.deleteMany({ where: { groupId, userId: member.id } });
+  await prisma.groupMember.deleteMany({ where: { groupId, userId: reader.sub } });
   await expect(mediaService.createViewerToken(media.id, reader, file.id)).rejects.toMatchObject({ status: 401 });
 });
 
@@ -223,14 +220,10 @@ describe('automatic album covers', () => {
       capturedAt: '2023-01-01T00:00:00Z',
       deletedAt: '2024-01-01T00:00:00Z',
     });
-    const member = await prisma.user.create({
-      data: { email: 'date-reader@example.test', name: 'Reader', password: 'unused', role: 'user' },
-    });
-    const reader = { ...user, sub: member.id, role: member.role };
-    const membership = await prisma.groupMember.create({ data: { groupId, userId: member.id, access: 'read' } });
+    const reader = await createReader('date-reader@example.test');
     const change = { photoIds: [a.id], capturedAt: '2023-01-01T00:00:00.123Z' };
     await expect(mediaService.changeCaptureDate(change, reader)).rejects.toMatchObject({ status: 403 });
-    await prisma.groupMember.updateMany({ where: { userId: membership.userId, groupId }, data: { access: 'edit' } });
+    await prisma.groupMember.updateMany({ where: { userId: reader.sub, groupId }, data: { access: 'edit' } });
     expect((await findCovers(null)).get(parent.id)).toBe(coverThumbnailPath(b.id));
     await mediaService.changeCaptureDate(change, reader);
     expect((await findCovers(parent.id)).get(child.id)).toBe(coverThumbnailPath(a.id));
@@ -274,23 +267,16 @@ describe('automatic album covers', () => {
       deletedAt: '2025-01-01T00:00:00Z',
     });
 
-    await createMedia({
-      albumId: grandchild.id,
-      capturedAt: '2024-03-01T00:00:00Z',
-    });
-    const newestGrandchildPhoto = await createMedia({
-      albumId: grandchild.id,
-      capturedAt: '2024-05-01T00:00:00Z',
-    });
-    // Newer photos that are ineligible or live in a trashed descendant must not win.
     await createMedia({ albumId: grandchild.id, capturedAt: '2024-09-01T00:00:00Z', thumbnail: false });
     await createMedia({ albumId: trashedChild.id, capturedAt: '2025-06-01T00:00:00Z' });
+    const empty = await findCovers(null);
+    expect(empty.has(parent.id)).toBe(true);
+    expect(empty.get(parent.id)).toBeUndefined();
 
-    const rootCovers = await findCovers(null);
-    expect(rootCovers.get(parent.id)).toBe(coverThumbnailPath(newestGrandchildPhoto.id));
-
-    const childCovers = await findCovers(parent.id);
-    expect(childCovers.get(child.id)).toBe(coverThumbnailPath(newestGrandchildPhoto.id));
+    await createMedia({ albumId: grandchild.id, capturedAt: '2024-03-01T00:00:00Z' });
+    const newest = await createMedia({ albumId: grandchild.id, capturedAt: '2024-05-01T00:00:00Z' });
+    expect((await findCovers(null)).get(parent.id)).toBe(coverThumbnailPath(newest.id));
+    expect((await findCovers(parent.id)).get(child.id)).toBe(coverThumbnailPath(newest.id));
   });
 
   it('breaks capture-date ties deterministically across requests', async () => {
@@ -304,16 +290,6 @@ describe('automatic album covers', () => {
     // capturedAt and createdAt are equal, so the highest ID wins, stable across requests.
     expect(first.get(album.id)).toBe(coverThumbnailPath('tie-b'));
     expect(second.get(album.id)).toBe(coverThumbnailPath('tie-b'));
-  });
-
-  it('leaves albums without any eligible photo uncovered', async () => {
-    const album = await createAlbum({ name: 'empty' });
-    const child = await createAlbum({ name: 'empty-child', parentId: album.id });
-    await createMedia({ albumId: child.id, capturedAt: '2024-07-01T00:00:00Z', thumbnail: false });
-
-    const covers = await findCovers(null);
-    expect(covers.has(album.id)).toBe(true);
-    expect(covers.get(album.id)).toBeUndefined();
   });
 });
 

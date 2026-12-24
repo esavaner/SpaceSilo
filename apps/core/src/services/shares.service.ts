@@ -33,7 +33,7 @@ import { streamArchive } from '@/common/archive';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { listChildren } from '@/common/file-operations';
-import { listingVersion } from '@/common/file-manifest';
+import { fileIdentity, listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/group-path';
 import {
@@ -92,7 +92,7 @@ const linkUrl = (id: string): ShareUrlResponse => ({ path: '/share#' + id + '.' 
 
 // Folders include future children. Individual selections grant only the version chosen.
 function sharedIdentity({ stats }: FileEntry, expected?: string | null) {
-  const identity = stats.isDirectory() ? [stats.dev, stats.ino, stats.birthtimeMs].join(':') : listingVersion(stats);
+  const identity = stats.isDirectory() ? fileIdentity(stats) : listingVersion(stats);
   if (expected !== undefined && expected !== identity) throw unavailable();
   return identity;
 }

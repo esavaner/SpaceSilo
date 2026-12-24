@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { GroupOptionsDropdown } from '../src/components/dropdowns/GroupOptions.dropdown';
-import { createTestRoot } from './react-root.mjs';
+import { advance } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 
 const { menu, open, invite, transfer, findOne } = vi.hoisted(() => ({
   menu: vi.fn(() => null),
@@ -14,7 +14,7 @@ const { menu, open, invite, transfer, findOne } = vi.hoisted(() => ({
 vi.mock('@/providers/ServerProvider', () => ({
   useServerContext: () => ({ allServers: [{ id: 'home', client: { groups: { findOne } } }] }),
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@repo/shared/native', () => ({
   Icon: { PenLine: () => null, Plus: () => null, Users: () => null, Trash: () => null },
   useModal: () => ({ openModal: open }),
@@ -29,12 +29,10 @@ vi.mock('@/components/modals/GroupForm.modal', () => ({ GroupFormModal: () => nu
 vi.mock('@/components/modals/GroupExit.modal', () => ({ GroupExitModal: () => null }));
 
 it('loads group members only for membership actions and shares the cached detail across actions', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
-  const root = createTestRoot(() => client.clear());
+  const { render } = createQueryRoot({ fakeTimers: true, staleTime: 30_000 });
   const group = { id: 'g', name: 'Group', serverId: 'home', memberCount: 1 };
   const members = [{ userId: 'friend' }];
   findOne.mockResolvedValue({ id: group.id, members });
-  const render = (node) => act(async () => root.render(createElement(QueryClientProvider, { client }, node)));
   await render(createElement(GroupOptionsDropdown, { group }));
   const press = (label) => {
     menu.mock.lastCall[0].items.find((item) => item.label === label).onPress();
@@ -43,9 +41,7 @@ it('loads group members only for membership actions and shares the cached detail
   await press('groups.edit');
   expect(findOne).not.toHaveBeenCalled();
   await press('invites.add');
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await advance(1);
   expect(invite.mock.lastCall[0].group).toMatchObject({ serverId: 'home', members });
   await press('groups.transfer');
   expect(transfer.mock.lastCall[0].group).toMatchObject({ serverId: 'home', members });

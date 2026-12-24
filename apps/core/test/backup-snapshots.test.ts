@@ -5,15 +5,15 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, expect, it } from 'vitest';
 import type { BackupCall } from '../src/common/backup-peer';
+import { receiveSnapshot } from '../src/common/backup-snapshot-receiver';
+import { runSnapshot } from '../src/common/backup-snapshots';
 import {
+  expiredSnapshots,
   listSnapshots,
-  receiveSnapshot,
-  runSnapshot,
   snapshotDirectory,
   snapshotEntries,
   snapshotPath,
-} from '../src/common/backup-snapshots';
-import { expiredSnapshots } from '../src/common/backup-snapshot-store';
+} from '../src/common/backup-snapshot-store';
 import { storageFixture } from './storage-fixture';
 
 let root: string;

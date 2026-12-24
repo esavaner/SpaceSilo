@@ -4,6 +4,7 @@ import {
   type FieldValues,
   type Path,
   type UseControllerProps,
+  type UseControllerReturn,
   type UseFormHandleSubmit,
 } from 'react-hook-form';
 import { Platform } from 'react-native';
@@ -30,27 +31,30 @@ export function formInputActions(
   return { onSubmitEditing: submit, returnKeyType: 'done' };
 }
 
-type Props<T extends FieldValues, Name extends Path<T>> = Pick<
+type Field<T extends FieldValues, Name extends Path<T>> = Pick<
   UseControllerProps<T, Name>,
   'control' | 'name' | 'rules'
-> &
-  Omit<InputProps, 'value' | 'onBlur' | 'onChangeText' | 'error'>;
+>;
+
+export function formInputProps<T extends FieldValues, Name extends Path<T>>({
+  field,
+  fieldState,
+}: UseControllerReturn<T, Name>) {
+  return {
+    ref: field.ref,
+    value: field.value,
+    onBlur: field.onBlur,
+    onChangeText: field.onChange,
+    error: fieldState.error?.message,
+  };
+}
 
 export function FormInput<T extends FieldValues, Name extends Path<T>>({
   control,
   name,
   rules,
   ...props
-}: Props<T, Name>) {
-  const { field, fieldState } = useController({ control, name, rules });
-  return (
-    <Input
-      {...props}
-      ref={field.ref}
-      value={field.value}
-      onBlur={field.onBlur}
-      onChangeText={field.onChange}
-      error={fieldState.error?.message}
-    />
-  );
+}: Field<T, Name> & Omit<InputProps, 'value' | 'onBlur' | 'onChangeText' | 'error'>) {
+  const input = useController({ control, name, rules });
+  return <Input {...props} {...formInputProps(input)} />;
 }

@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { CoreApiClient } from '../src/api/core.client';
 import { ApiError } from '../src/api/_client';
 import { toast } from '@repo/shared/native/toast';
@@ -229,19 +228,15 @@ async function setupQueue() {
   }));
   vi.doMock('../src/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, allServers: servers }) }));
   const { TransferProvider, useTransfers } = await import('../src/providers/TransferProvider');
-  const cache = new QueryClient();
+  const { client: cache, render: mount } = createQueryRoot();
   const invalidate = vi.spyOn(cache, 'invalidateQueries');
-  const root = createTestRoot(() => cache.clear());
   let queue;
   function Probe() {
     queue = useTransfers();
     return null;
   }
-  const render = () =>
-    root.render(
-      createElement(QueryClientProvider, { client: cache }, createElement(TransferProvider, null, createElement(Probe)))
-    );
-  await act(render);
+  const render = () => mount(createElement(TransferProvider, null, createElement(Probe)));
+  await render();
   return {
     source,
     destination,
@@ -360,7 +355,7 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
     for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
       expect(invalidate).toHaveBeenCalledWith({ queryKey: [resource, id] });
   servers[0].client.account = { id: 'different' };
-  await act(render);
+  await render();
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['moved', 'skipped']);
 });
 
@@ -416,11 +411,11 @@ it('releases a pending choice on disconnect and retries source cleanup without a
   const { id } = state.queue.jobs[0];
   const account = servers[0].client.account;
   servers[0].client.account = null;
-  await act(render);
+  await render();
   expect(state.queue.collision).toBeNull();
   expect(destination.start).not.toHaveBeenCalled();
   servers[0].client.account = account;
-  await act(render);
+  await render();
   expect(state.queue.jobs[0].status).toBe('failed');
   source.complete.mockRejectedValueOnce(new Error('offline'));
   await act(async () => state.queue.retry(id));

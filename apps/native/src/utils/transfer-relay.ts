@@ -1,4 +1,4 @@
-import type { TransferEntry, TransferReceipt } from '@repo/shared/common';
+import { totalFileSize, type TransferEntry, type TransferReceipt } from '@repo/shared/common';
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError } from '../i18n/translate';
 
@@ -41,7 +41,7 @@ type Relay = {
 // Only one chunk lives on the client at a time.
 export async function relayEntries(entries: TransferEntry[], { id, destination, read, signal, update }: Relay) {
   update({ status: 'relaying' });
-  const total = entries.reduce((sum, entry) => sum + entry.size, 0);
+  const total = totalFileSize(entries);
   let done = 0;
   let previous = -1;
   const report = (completed: number) => {

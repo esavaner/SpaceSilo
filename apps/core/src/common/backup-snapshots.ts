@@ -9,15 +9,6 @@ import { FileScope, holdChild, type FileEntry } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
 import { snapshotPath, type SnapshotEntry } from './backup-snapshot-store';
 
-export {
-  listSnapshots,
-  snapshotDirectory,
-  snapshotEntries,
-  snapshotPath,
-  type SnapshotEntry,
-} from './backup-snapshot-store';
-export { receiveSnapshot } from './backup-snapshot-receiver';
-
 type SourceEntry = Omit<SnapshotEntry, 'sha256' | 'stored'> & { directory: boolean };
 const conflict = () => Err.Conflict('api.file.sourceChanged');
 const invalid = () => Err.Conflict('api.file.verificationFailed');

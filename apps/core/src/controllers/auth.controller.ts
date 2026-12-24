@@ -17,7 +17,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() loginDto: LoginRequest, @Headers('user-agent') deviceLabel?: string) {
+  login(@Body() loginDto: LoginRequest, @Headers('user-agent') deviceLabel?: string) {
     this.setupService.assertAuthenticationAllowed();
     return this.authService.login(loginDto, deviceLabel);
   }
@@ -31,8 +31,8 @@ export class AuthController {
   @Auth(AuthType.Bearer)
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async logout(@User() user: TokenPayload) {
-    await this.authService.logout(user);
+  logout(@User() user: TokenPayload) {
+    return this.authService.logout(user);
   }
 
   @Auth(AuthType.Bearer)
@@ -44,7 +44,7 @@ export class AuthController {
   @Auth(AuthType.Bearer)
   @Delete('sessions/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async revokeSession(@Param('id') id: string, @User() user: TokenPayload) {
-    await this.authService.revokeSession(id, user);
+  revokeSession(@Param('id') id: string, @User() user: TokenPayload) {
+    return this.authService.revokeSession(id, user);
   }
 }

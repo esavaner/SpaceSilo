@@ -47,11 +47,7 @@ export class SetupService {
       const result = await this.prisma.$transaction(async (tx) => {
         const claim = await tx.instanceSettings.updateMany({
           where: { id: 1, state: 'unconfigured' },
-          data: {
-            state: 'configured',
-            serverName,
-            setupCompletedAt: new Date(),
-          },
+          data: { state: 'configured', serverName },
         });
         if (claim.count !== 1) {
           throw Err.Conflict('setup.alreadyConfigured');

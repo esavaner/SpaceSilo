@@ -1,5 +1,9 @@
 import { WrappingRow, CompactStack, SecondaryText, TitleDetails } from '../layout';
-import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
+import {
+  formatSelectionCount,
+  invalidateGalleryQueries,
+  type GallerySelectionActionResult,
+} from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
 import { GalleryScrubber, type GalleryScrubberHandle } from './GalleryScrubber';
@@ -40,7 +44,6 @@ import {
   GalleryDeleteAlbumModal,
   GalleryManageAlbumModal,
   GalleryTrashSelectionModal,
-  type GallerySelectionActionResult,
 } from '@/components/modals/GalleryAlbum.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
@@ -65,7 +68,12 @@ import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import { getDeviceMediaGalleryBadgeStatus, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { tApiErr } from '@/i18n/translate';
-import { GALLERY_PAGE_SIZE, getFileMimeType, type GalleryViewMode } from '@repo/shared/common';
+import {
+  GALLERY_PAGE_SIZE,
+  getFileMimeType,
+  type AlbumSearchPathItem,
+  type GalleryViewMode,
+} from '@repo/shared/common';
 import {
   Button,
   EmptyState,
@@ -73,7 +81,7 @@ import {
   LoadingState,
   Select,
   Text,
-  outlineOffset,
+  focusOutline,
   theme,
   useModal,
   useThemeColors,
@@ -120,10 +128,7 @@ const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   &:active {
     background-color: ${theme.colors.surface.stronger};
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('-2px')}
-  }
+  ${focusOutline('-2px')}
 `;
 
 const DeviceMediaMessage = styled(Text.S)`
@@ -131,13 +136,7 @@ const DeviceMediaMessage = styled(Text.S)`
   color: ${theme.colors.text.secondary};
 `;
 
-type AlbumPathEntry = {
-  id: string;
-  name: string;
-  serverId: string;
-  label: string;
-  groupId: string;
-};
+type AlbumPathEntry = AlbumSearchPathItem & Pick<AlbumSearchItem, 'serverId' | 'label' | 'groupId'>;
 
 type PhotoAction =
   | { type: 'trash' }
@@ -206,10 +205,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     results: albumSearchResults,
     errors: albumSearchErrors,
     setQuery: searchAlbums,
-  } = useAlbumSearch({
-    enabled: isFocused,
-    serverScope: galleryServers,
-  });
+  } = useAlbumSearch(galleryServers, isFocused);
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const galleryScrollViewRef = useRef<ScrollViewInstance>(null);
@@ -254,7 +250,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       serverScope: galleryServers,
     });
 
-  const currentAlbum = albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
+  const currentAlbum = albumPath.at(-1) ?? null;
   const deviceTargets = [
     ...galleryServers,
     ...allServers.filter(
@@ -275,6 +271,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const visibleServerIds = JSON.stringify(galleryServers.map((server) => [server.id, server.client.account?.id]));
   const columnCount = galleryColumnCount(width);
   const serversById = new Map(servers.map((server) => [server.id, server]));
+  const albumServer = currentAlbum && serversById.get(currentAlbum.serverId);
   const excludedGroupIdsByServer = idsByServer(groups.filter((group) => !isGroupIncluded(group)));
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
   const showCameraRoll =
@@ -343,10 +340,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }),
   });
 
-  const accessibleGroups = new Set(groups.map(getGroupKey));
+  const groupsByKey = new Map(groups.map((group) => [getGroupKey(group), group]));
   const hasAccess = (item: { serverId: string; groupId: string }) =>
     !excludedGroupIdsByServer.get(item.serverId)?.includes(item.groupId) &&
-    (!loadedGroupServers.has(item.serverId) || accessibleGroups.has(getGroupKey(item)));
+    (!loadedGroupServers.has(item.serverId) || groupsByKey.has(getGroupKey(item)));
   // Auth headers are attached at render time so thumbnails keep working after a token rotation.
   const serverGalleryItems = feedItems.flatMap((item) => {
     if (!hasAccess(item)) return [];
@@ -423,7 +420,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     !deviceMedia.items.length &&
     (!deviceMedia.permission || deviceMedia.permission.granted);
   const localIndex = showDeviceItems ? deviceMedia.timeline : undefined;
-  const accessKey = JSON.stringify([[...accessibleGroups], [...loadedGroupServers], excludedGroupFilterKey]);
+  const accessKey = JSON.stringify([[...groupsByKey.keys()], [...loadedGroupServers], excludedGroupFilterKey]);
   const usePositions = indexed || !!localIndex || (showDeviceItems && !hasMorePhotos && !deviceMedia.hasMore);
   const remoteIndex = useMemo(
     () => (usePositions ? positions?.filter(hasAccess) : undefined),
@@ -674,19 +671,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const selectedItems = Object.values(selectedItemMap).filter(
     (item) => item.type === 'device-photo' || hasAccess(item)
   );
-  const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
-  const selectedDevicePhotos = selectedItems.filter(
-    (item): item is GalleryDevicePhotoItem => item.type === 'device-photo'
-  );
-  const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
+  const selectedPhotos = selectedItems.filter((item) => item.type === 'photo');
+  const selectedDevicePhotos = selectedItems.filter((item) => item.type === 'device-photo');
+  const selectedAlbums = selectedItems.filter((item) => item.type === 'album');
   const selectedItemKeys = new Set(selectedItems.map(galleryTileKey));
   const { sources, visible } = gallerySources(galleryServers, groups, galleryItems);
   const showSources = visible.length > 0 && (sources.size > 1 || galleryServers.length > 1);
   const selection = gallerySelection(selectedItems, sources);
   const { group: selectedGroup, editable: canEditSelection, canTrash: canTrashSelection } = selection;
-  const selectedServer = selectedGroup
-    ? (servers.find((server) => server.id === selectedGroup.serverId) ?? null)
-    : null;
+  const selectedServer = selectedGroup && serversById.get(selectedGroup.serverId);
   const selectionCount =
     width < 360 || (width < theme.breakpointNumbers.sm && selectedAlbums.length && selectedPhotos.length)
       ? String(selectedItems.length)
@@ -696,14 +689,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const selectedCurrentAlbumPhotos = currentAlbum
     ? selectedPhotos.filter((photo) => photo.parentAlbumId === currentAlbum.id)
     : [];
-  const canCreateAlbum = currentAlbum
-    ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
-    : groups.some(canEditGroup) || servers.some((server) => server.hidden);
   const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
+  const canCreateAlbum = currentAlbum
+    ? canEditAlbum
+    : groups.some(canEditGroup) || servers.some((server) => server.hidden);
   const canRemoveFromAlbum = Boolean(
     currentAlbum &&
-    currentAlbumGroup &&
-    canEditGroup(currentAlbumGroup) &&
+    canEditAlbum &&
     selectedCurrentAlbumPhotos.length > 0 &&
     selectedCurrentAlbumPhotos.every(
       (photo) => photo.serverId === currentAlbum.serverId && photo.groupId === currentAlbum.groupId
@@ -884,7 +876,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     );
   };
 
-  const handleSelectionActionCompleted = (serverId: string, result: GallerySelectionActionResult) => {
+  const handleSelectionActionCompleted = (result: GallerySelectionActionResult) => {
+    if (!selectedServer) return;
+    const serverId = selectedServer.id;
     deselect([
       ...result.completedPhotoIds.map((id) => galleryItemKey({ serverId, id, type: 'photo' })),
       ...result.completedAlbumIds.map((id) => galleryItemKey({ serverId, id, type: 'album' })),
@@ -894,18 +888,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleOpenAlbum = useCallback(
-    (item: GalleryAlbumItem) => {
+    ({ id, name, serverId, label, groupId }: GalleryAlbumItem) => {
       setPreferredItemKey(null);
-      setAlbumPath((current) => [
-        ...current,
-        {
-          id: item.id,
-          name: item.name,
-          serverId: item.serverId,
-          label: item.label,
-          groupId: item.groupId,
-        },
-      ]);
+      setAlbumPath((current) => [...current, { id, name, serverId, label, groupId }]);
       setSelectedPhotoIndex(null);
     },
     [setSelectedPhotoIndex]
@@ -918,30 +903,23 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     setSelectedPhotoIndex(null);
   };
 
+  const openAlbumPath = ({ serverId, label, groupId }: AlbumPathEntry, path: AlbumSearchPathItem[]) => {
+    setAlbumPath(path.map(({ id, name }) => ({ id, name, serverId, label, groupId })));
+    setSelectedPhotoIndex(null);
+  };
+
   const handleSearchAlbumSelect = (album: AlbumSearchItem) => {
     setPreferredItemKey(null);
-    setAlbumPath(
-      album.path.map((pathItem) => ({
-        ...pathItem,
-        serverId: album.serverId,
-        label: album.label,
-        groupId: album.groupId,
-      }))
-    );
-    setSelectedPhotoIndex(null);
+    openAlbumPath(album, album.path);
     clearSearch();
   };
 
   const handleOpenDeleteAlbumModal = () => {
-    const server = currentAlbum ? serversById.get(currentAlbum.serverId) : undefined;
-    if (!currentAlbum || !server) {
-      return;
-    }
-
+    if (!currentAlbum || !albumServer) return;
     openModal(
       <GalleryDeleteAlbumModal
-        server={server}
-        album={{ id: currentAlbum.id, name: currentAlbum.name }}
+        server={albumServer}
+        album={currentAlbum}
         onDeleted={() => {
           setAlbumPath((current) => current.slice(0, -1));
           setSelectedPhotoIndex(null);
@@ -951,56 +929,27 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleOpenManageAlbumModal = (mode: 'rename' | 'move') => {
-    const server = currentAlbum ? serversById.get(currentAlbum.serverId) : undefined;
-    if (!currentAlbum || !currentAlbumGroup || !server) {
-      return;
-    }
-
+    if (!currentAlbum || !currentAlbumGroup || !albumServer) return;
     openModal(
       <GalleryManageAlbumModal
         mode={mode}
-        server={server}
-        album={{
-          id: currentAlbum.id,
-          name: currentAlbum.name,
-          groupId: currentAlbum.groupId,
-          groupName: currentAlbumGroup.name,
-          parentId: albumPath.length > 1 ? albumPath[albumPath.length - 2].id : null,
-        }}
+        server={albumServer}
+        album={{ ...currentAlbum, groupName: currentAlbumGroup.name, parentId: albumPath.at(-2)?.id }}
         onRenamed={(updatedAlbum) => {
           setAlbumPath((current) =>
             current.map((entry, index) =>
               index === current.length - 1 ? { ...entry, name: updatedAlbum.name } : entry
             )
           );
-          invalidateGalleryQueries(queryClient);
         }}
-        onMoved={(updatedAlbum, parentPath) => {
-          setAlbumPath([
-            ...parentPath.map((pathItem) => ({
-              ...pathItem,
-              serverId: currentAlbum.serverId,
-              label: currentAlbum.label,
-              groupId: currentAlbum.groupId,
-            })),
-            {
-              id: updatedAlbum.id,
-              name: updatedAlbum.name,
-              serverId: currentAlbum.serverId,
-              label: currentAlbum.label,
-              groupId: currentAlbum.groupId,
-            },
-          ]);
-          setSelectedPhotoIndex(null);
-          invalidateGalleryQueries(queryClient);
-        }}
+        onMoved={(updatedAlbum, parentPath) => openAlbumPath(currentAlbum, [...parentPath, updatedAlbum])}
       />
     );
   };
 
   const albumSearchOptions = albumSearchResults
     .filter((album) => {
-      const group = groups.find((candidate) => candidate.serverId === album.serverId && candidate.id === album.groupId);
+      const group = groupsByKey.get(getGroupKey(album));
       return !group || isGroupIncluded(group);
     })
     .map((album) => {
@@ -1164,25 +1113,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       openModal(
         <GalleryCreateAlbumModal
           groups={groups}
-          parentAlbum={
-            currentAlbum
-              ? {
-                  id: currentAlbum.id,
-                  name: currentAlbum.name,
-                  serverId: currentAlbum.serverId,
-                  groupId: currentAlbum.groupId,
-                }
-              : null
-          }
+          parentAlbum={currentAlbum}
           selectedPhotos={selectedPhotos}
           selectedAlbums={selectedAlbums}
-          onCreated={(result) => {
-            if (selectedServer) {
-              handleSelectionActionCompleted(selectedServer.id, result);
-            } else {
-              invalidateGalleryQueries(queryClient);
-            }
-          }}
+          onCompleted={handleSelectionActionCompleted}
         />
       );
   };
@@ -1204,7 +1138,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         groupName={selectedGroup.name}
         selectedPhotos={selectedPhotos}
         selectedAlbums={selectedAlbums}
-        onAdded={(result) => handleSelectionActionCompleted(selectedServer.id, result)}
+        onCompleted={handleSelectionActionCompleted}
       />
     );
   };
@@ -1265,7 +1199,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         selectedAlbums={selectedAlbums}
         onCompleted={(result) => {
           invalidateMatches(selectedServer.id, result.completedPhotoIds);
-          handleSelectionActionCompleted(selectedServer.id, result);
+          handleSelectionActionCompleted(result);
         }}
       />
     );

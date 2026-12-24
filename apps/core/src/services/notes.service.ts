@@ -38,17 +38,12 @@ export class NotesService {
     access: GroupAccessRequirement = GroupAccess.read,
     source: 'active' | 'trash' = 'active'
   ): Promise<NoteResponse> {
-    const note = await this.getNoteOrThrow(id, source);
-    await this.groupAccess.assert(user, note.groupId, access);
-    return note;
-  }
-
-  private async getNoteOrThrow(id: string, source: 'active' | 'trash' = 'active') {
     const note = await this.prisma.note.findUnique({
       where: { id, deletedAt: source === 'trash' ? { not: null } : null },
       select: NOTE_RESPONSE_SELECT,
     });
     if (!note) throw Err.NotFound('api.notesErrorNotFound');
+    await this.groupAccess.assert(user, note.groupId, access);
     return note;
   }
 
@@ -69,13 +64,13 @@ export class NotesService {
   }
 
   async findAll(user: TokenPayload, dto: FindNotesRequest): Promise<NoteResponse[]> {
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, GroupAccess.read, dto.groupIds);
     const search = dto.query?.trim().replace(/[\\%_]/g, '\\$&');
     const filter = { contains: search, mode: 'insensitive' as const };
     return this.prisma.note.findMany({
       where: {
         deletedAt: null,
-        groupId: { in: groupIds },
+        group: this.groupAccess.accessibleGroupFilter(user),
+        groupId: dto.groupIds ? { in: dto.groupIds } : undefined,
         ...(search && { OR: [{ title: filter }, { content: filter }, { group: { name: filter } }] }),
       },
       skip: dto.skip,
@@ -99,7 +94,7 @@ export class NotesService {
       await this.groupAccess.assert(user, groupId, GroupAccess.edit);
     }
 
-    const result = await this.prisma.note.updateMany({
+    const [updated] = await this.prisma.note.updateManyAndReturn({
       where: { id, updatedAt, deletedAt: null },
       data: {
         groupId: groupId || undefined,
@@ -108,13 +103,10 @@ export class NotesService {
         color,
         pinned,
       },
+      select: NOTE_RESPONSE_SELECT,
     });
-
-    if (result.count !== 1) {
-      throw Err.Conflict('api.notesStaleUpdate');
-    }
-
-    return this.getNoteOrThrow(id);
+    if (!updated) throw Err.Conflict('api.notesStaleUpdate');
+    return updated;
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {

@@ -8,6 +8,7 @@ import {
   type ApiClientOptions,
   type UploadRequestOptions,
 } from './_client';
+import { DEFAULT_MIME_TYPE, mediaPath, PHOTO_PATH } from '@repo/shared/common';
 import type * as Api from '@repo/shared/common';
 import { File as ExpoFile, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -26,7 +27,7 @@ const endpoints = {
   files: '/files',
   gallery: '/gallery',
   album: '/gallery/album',
-  photo: '/gallery/photo',
+  deviceUpload: '/gallery/device-media/upload',
   settings: '/settings',
   serverState: '/server/state',
 };
@@ -47,9 +48,6 @@ export function withSessionLock<T>(key: string | undefined, action: () => Promis
   }
   return action();
 }
-
-const mediaPath = (id: string, fileId?: string) =>
-  `${endpoints.photo}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
 
 function getDownloadFetch() {
   if (Platform.OS === 'web') return fetch;
@@ -242,13 +240,13 @@ export class CoreApiClient extends ApiClient {
         ...(fieldName === 'component'
           ? {
               uploadType: UploadType.BINARY_CONTENT,
-              headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/octet-stream' },
+              headers: { ...this.getAuthHeaders(), 'Content-Type': DEFAULT_MIME_TYPE },
             }
           : {
               uploadType: UploadType.MULTIPART,
               fieldName,
               headers: this.getAuthHeaders(),
-              mimeType: (fieldName === 'file' && file.type) || 'application/octet-stream',
+              mimeType: (fieldName === 'file' && file.type) || DEFAULT_MIME_TYPE,
               parameters,
             }),
         onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
@@ -312,6 +310,10 @@ export class CoreApiClient extends ApiClient {
     });
   }
 
+  private transferPost<Request, Result>(path: string) {
+    return (dto: Request, signal: AbortSignal) => this.send<Result>('POST', path, dto, signal);
+  }
+
   private readTransferChunk(
     endpoint: string,
     dto: Api.ReadTransferChunkRequest | Api.ReadGalleryChunkRequest,
@@ -328,59 +330,48 @@ export class CoreApiClient extends ApiClient {
   }
 
   public readonly fileTransfer = {
-    start: (dto: Api.StartFileTransferRequest, signal: AbortSignal) =>
-      this.send<Api.TransferSession>('POST', '/files/transfer/start', dto, signal),
-    local: (dto: Api.LocalTransferRequest, signal: AbortSignal) =>
-      this.send<{ filePath: string }>('POST', '/files/transfer/local', dto, signal),
-    snapshot: (dto: Api.TransferManifestRequest, signal: AbortSignal) =>
-      this.send<Api.TransferSnapshot>('POST', '/files/transfer/snapshot', dto, signal),
-    prepare: (dto: Api.PrepareTransferEntryRequest, signal: AbortSignal) =>
-      this.send<{ offset: number }>('POST', '/files/transfer/prepare', dto, signal),
+    start: this.transferPost<Api.StartFileTransferRequest, Api.TransferSession>('/files/transfer/start'),
+    local: this.transferPost<Api.LocalTransferRequest, { filePath: string }>('/files/transfer/local'),
+    snapshot: this.transferPost<Api.TransferManifestRequest, Api.TransferSnapshot>('/files/transfer/snapshot'),
+    prepare: this.transferPost<Api.PrepareTransferEntryRequest, { offset: number }>('/files/transfer/prepare'),
     read: (dto: Api.ReadTransferChunkRequest, signal: AbortSignal) =>
       this.readTransferChunk('/files/transfer/read', dto, signal),
     write: (dto: Api.WriteTransferChunkRequest, body: Blob, signal: AbortSignal) =>
       this.authenticatedRequest(async () => {
-        const response = await fetch(this.buildApiUrl(buildQuery('/files/transfer/write', { ...dto })), {
+        const response = await fetch(this.buildApiUrl(buildQuery('/files/transfer/write', dto)), {
           method: 'POST',
           body,
           signal,
-          headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/octet-stream' },
+          headers: { ...this.getAuthHeaders(), 'Content-Type': DEFAULT_MIME_TYPE },
         });
         if (!response.ok) throw await createApiError(response);
         return (await response.json()) as { offset: number };
       }),
-    commit: (dto: Api.CommitTransferRequest, signal: AbortSignal) =>
-      this.send<Api.TransferReceipt>('POST', '/files/transfer/commit', dto, signal),
-    complete: (dto: Api.CompleteTransferRequest, signal: AbortSignal) =>
-      this.send<{ moved: boolean }>('POST', '/files/transfer/complete', dto, signal),
+    commit: this.transferPost<Api.CommitTransferRequest, Api.TransferReceipt>('/files/transfer/commit'),
+    complete: this.transferPost<Api.CompleteTransferRequest, { moved: boolean }>('/files/transfer/complete'),
   };
 
   public readonly galleryTransfer = {
-    start: (dto: Api.StartGalleryTransferRequest, signal: AbortSignal) =>
-      this.send<Api.TransferSession>('POST', '/gallery/transfer/start', dto, signal),
-    snapshot: (dto: Api.GallerySnapshotRequest, signal: AbortSignal) =>
-      this.send<Api.GalleryTransferSnapshot>('POST', '/gallery/transfer/snapshot', dto, signal),
+    start: this.transferPost<Api.StartGalleryTransferRequest, Api.TransferSession>('/gallery/transfer/start'),
+    snapshot: this.transferPost<Api.GallerySnapshotRequest, Api.GalleryTransferSnapshot>('/gallery/transfer/snapshot'),
     read: (dto: Api.ReadGalleryChunkRequest, signal: AbortSignal) =>
       this.readTransferChunk('/gallery/transfer/read', dto, signal),
     prepare: this.fileTransfer.prepare,
     write: this.fileTransfer.write,
-    commit: (dto: Api.CommitGalleryTransferRequest, signal: AbortSignal) =>
-      this.send<Api.GalleryTransferReceipt>('POST', '/gallery/transfer/commit', dto, signal),
-    complete: (dto: Api.CompleteTransferRequest, signal: AbortSignal) =>
-      this.send<{ moved: boolean }>('POST', '/gallery/transfer/complete', dto, signal),
+    commit: this.transferPost<Api.CommitGalleryTransferRequest, Api.GalleryTransferReceipt>('/gallery/transfer/commit'),
+    complete: this.transferPost<Api.CompleteTransferRequest, { moved: boolean }>('/gallery/transfer/complete'),
   };
 
   public readonly files = {
     storage: () => this.get<Api.FileStorageResponse>(`${endpoints.files}/storage`),
     refreshStorage: () => this.send<Api.FileStorageResponse>('POST', `${endpoints.files}/storage`),
-    info: (dto: Api.FileLookupRequest) =>
-      this.get<Api.FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
+    info: (dto: Api.FileLookupRequest) => this.get<Api.FileInfoResponse>(buildQuery(`${endpoints.files}/info`, dto)),
     findAll: (dto: Api.FindAllFilesRequest) =>
       this.send<Api.FileEntryResponse[]>('POST', `${endpoints.files}/all`, dto),
     checkUpload: (dto: Api.CheckFileRequest, signal?: AbortSignal) =>
       this.send<Api.FileUploadCheckResponse>('POST', `${endpoints.files}/upload-check`, dto, signal),
     search: (dto: Api.SearchFilesRequest) =>
-      this.get<Api.FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, { ...dto })),
+      this.get<Api.FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, dto)),
     createFile: (
       dto: Api.UploadFileRequest,
       file: FileUploadSource,
@@ -415,9 +406,8 @@ export class CoreApiClient extends ApiClient {
       this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
     viewerToken: (dto: Api.FileLookupRequest) =>
       this.send<Api.ViewerTokenResponse>('POST', `${endpoints.files}/viewer-token`, dto),
-    download: (dto: Api.FileLookupRequest) =>
-      this.downloadResponse(buildQuery(`${endpoints.files}/download`, { ...dto })),
-    downloadText: (dto: Api.FileLookupRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
+    download: (dto: Api.FileLookupRequest) => this.downloadResponse(buildQuery(`${endpoints.files}/download`, dto)),
+    downloadText: (dto: Api.FileLookupRequest) => this.getText(buildQuery(`${endpoints.files}/download`, dto)),
   };
 
   public readonly notifications = {
@@ -468,7 +458,7 @@ export class CoreApiClient extends ApiClient {
   public readonly notes = {
     create: (dto: Api.CreateNoteRequest) => this.send<Api.NoteResponse>('POST', endpoints.notes, dto),
     findTrashed: (id: string) => this.get<Api.NoteResponse>(`${endpoints.notes}/${id}/trash`),
-    findAll: (dto: Api.FindNotesRequest) => this.get<Api.NoteResponse[]>(buildQuery(endpoints.notes, { ...dto })),
+    findAll: (dto: Api.FindNotesRequest) => this.get<Api.NoteResponse[]>(buildQuery(endpoints.notes, dto)),
     update: (id: string, dto: Api.UpdateNoteRequest) =>
       this.send<Api.NoteResponse>('PATCH', `${endpoints.notes}/${id}`, dto),
     remove: (id: string) => this.send<Api.NoteResponse>('DELETE', `${endpoints.notes}/${id}`),
@@ -508,9 +498,9 @@ export class CoreApiClient extends ApiClient {
 
   public readonly gallery = {
     timeline: (dto: Api.FindGalleryImagesRequest, signal?: AbortSignal) =>
-      this.get<Api.GalleryTimelineGroup[]>(buildQuery(`${endpoints.gallery}/timeline`, { ...dto }), signal),
+      this.get<Api.GalleryTimelineGroup[]>(buildQuery(`${endpoints.gallery}/timeline`, dto), signal),
     findAll: (dto?: Api.FindGalleryImagesRequest, signal?: AbortSignal) =>
-      this.get<Api.GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...dto }), signal),
+      this.get<Api.GalleryImagePageResponse>(buildQuery(endpoints.gallery, dto), signal),
     getStats: () => this.get<Api.GalleryStatsResponse>(`${endpoints.gallery}/stats`),
     scan: (dto?: Api.GalleryScanRequest) =>
       this.send<Api.GalleryScanResponse>('POST', `${endpoints.gallery}/scan`, dto),
@@ -518,7 +508,7 @@ export class CoreApiClient extends ApiClient {
     checkDeviceMedia: (dto: Api.DeviceMediaHashCheckRequest, signal?: AbortSignal) =>
       this.send<Api.DeviceMediaHashCheckResponse>('POST', `${endpoints.gallery}/device-media/check`, dto, signal),
     startDeviceMediaUpload: (dto: Api.DeviceMediaUploadStartRequest, signal?: AbortSignal) =>
-      this.send<Api.DeviceMediaUploadStartResponse>('POST', `${endpoints.gallery}/device-media/upload`, dto, signal),
+      this.send<Api.DeviceMediaUploadStartResponse>('POST', endpoints.deviceUpload, dto, signal),
     uploadDeviceMediaChunk: (
       sessionId: string,
       componentId: string,
@@ -527,7 +517,7 @@ export class CoreApiClient extends ApiClient {
       options: UploadRequestOptions & { automatic?: boolean; direct?: boolean } = {}
     ) =>
       this.uploadNative<Api.DeviceMediaUploadChunkResponse>(
-        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/${options.direct ? 'components' : 'chunks'}/${encodeURIComponent(componentId)}`,
+        `${endpoints.deviceUpload}/${encodeURIComponent(sessionId)}/${options.direct ? 'components' : 'chunks'}/${encodeURIComponent(componentId)}`,
         file,
         { offset: String(offset) },
         options,
@@ -536,22 +526,17 @@ export class CoreApiClient extends ApiClient {
     finalizeDeviceMediaUpload: (sessionId: string, dto: Api.DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
       this.send<Api.DeviceMediaUploadFinalizeResponse>(
         'POST',
-        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/finalize`,
+        `${endpoints.deviceUpload}/${encodeURIComponent(sessionId)}/finalize`,
         dto,
         signal
       ),
     cancelDeviceMediaUpload: (sessionId: string, signal?: AbortSignal) =>
-      this.send<void>(
-        'DELETE',
-        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}`,
-        undefined,
-        signal
-      ),
+      this.send<void>('DELETE', `${endpoints.deviceUpload}/${encodeURIComponent(sessionId)}`, undefined, signal),
   };
 
   public readonly album = {
     create: (dto: Api.CreateAlbumRequest) => this.send<Api.AlbumResponse>('POST', endpoints.album, dto),
-    findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumSummary[]>(buildQuery(endpoints.album, { ...dto })),
+    findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumSummary[]>(buildQuery(endpoints.album, dto)),
     syncMembership: (id: string, dto: Api.SyncAlbumMembershipRequest, signal?: AbortSignal) =>
       this.send<Api.SyncAlbumMembershipResponse>(
         'POST',
@@ -559,8 +544,7 @@ export class CoreApiClient extends ApiClient {
         dto,
         signal
       ),
-    search: (query: string, groupId?: string) =>
-      this.get<Api.AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
+    search: (query: string) => this.get<Api.AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query })),
     addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
       this.send<Api.AlbumPlacementResponse>('POST', `${endpoints.album}/${id}/photos`, dto, signal),
     removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>
@@ -573,16 +557,13 @@ export class CoreApiClient extends ApiClient {
 
   public readonly photo = {
     thumbnailUrl: (id: string) => this.buildApiUrl(`${mediaPath(id)}/thumbnail`),
-    info: (id: string, signal?: AbortSignal) =>
-      this.get<Api.MediaInfoResponse>(`${endpoints.photo}/${id}/info`, signal),
+    info: (id: string, signal?: AbortSignal) => this.get<Api.MediaInfoResponse>(`${mediaPath(id)}/info`, signal),
     changeCaptureDate: (dto: Api.ChangeCaptureDateRequest) =>
-      this.send<{ count: number }>('PATCH', `${endpoints.photo}/capture-date`, dto),
+      this.send<{ count: number }>('PATCH', `${PHOTO_PATH}/capture-date`, dto),
     fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
       this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
     previewUrl: (id: string, revision?: number, viewerToken?: string) =>
-      this.buildApiUrl(
-        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { v: revision, viewerToken })
-      ),
+      this.buildApiUrl(buildQuery(`${mediaPath(id)}/preview`, { v: revision, viewerToken })),
     viewerToken: (id: string, fileId?: string) =>
       this.send<Api.ViewerTokenResponse>('POST', `${mediaPath(id, fileId)}/viewer-token`),
     download: (id: string, fileId?: string) => this.downloadResponse(`${mediaPath(id, fileId)}/file`),
@@ -595,13 +576,13 @@ export class CoreApiClient extends ApiClient {
       conflict?: Api.UploadConflict
     ) =>
       this.uploadFile<Api.GalleryImageResponse>(
-        endpoints.photo,
+        PHOTO_PATH,
         { groupId, ...(conflict ? { conflict } : {}) },
         file,
         fileName,
         options
       ),
     trashMany: (dto: Api.PhotoSelectionRequest) =>
-      this.send<Api.MediaBulkActionResponse>('PATCH', `${endpoints.photo}/trash`, dto),
+      this.send<Api.MediaBulkActionResponse>('PATCH', `${PHOTO_PATH}/trash`, dto),
   };
 }

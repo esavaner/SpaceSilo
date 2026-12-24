@@ -51,21 +51,15 @@ describe('device media sync state', () => {
       })
     ).toBeNull();
 
-    const parsed = parsePersistedSyncProfile({
-      version: 1,
-      ...profileBindings,
-      enabled: false,
-      mappings: [
-        {
-          id: 'mapping-a',
-          ...albumBindings,
-          revision: 3,
-          status: 'attention',
-          lastError: 'target unavailable',
-          lastVerifiedAt: 123,
-        },
-      ],
-    });
+    const mapping = {
+      id: 'mapping-a',
+      ...albumBindings,
+      revision: 3,
+      status: 'attention',
+      lastError: 'target unavailable',
+      lastVerifiedAt: 123,
+    };
+    const parsed = parsePersistedSyncProfile({ version: 1, ...profileBindings, enabled: false, mappings: [mapping] });
 
     expect(parsed).toMatchObject({
       version: 1,
@@ -78,15 +72,7 @@ describe('device media sync state', () => {
       pendingRequested: false,
       activeRunId: null,
       lastResult: null,
-    });
-
-    expect(parsed?.mappings[0]).toMatchObject({
-      id: 'mapping-a',
-      ...albumBindings,
-      revision: 3,
-      status: 'attention',
-      lastError: 'target unavailable',
-      lastVerifiedAt: 123,
+      mappings: [mapping],
     });
   });
 

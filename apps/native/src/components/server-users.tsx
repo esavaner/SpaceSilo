@@ -2,7 +2,7 @@ import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { CompactStack, InsetPanel, SecondaryText, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -47,12 +47,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
     role: z.enum(['admin', 'user']),
   });
   type CreateUserForm = z.infer<typeof schema>;
-  const {
-    control,
-    handleSubmit,
-    setFocus,
-    formState: { errors },
-  } = useForm<CreateUserForm>({
+  const { control, handleSubmit, setFocus } = useForm<CreateUserForm>({
     resolver: zodResolver(schema),
     defaultValues: { email: '', name: '', password: '', role: 'user' },
   });
@@ -85,7 +80,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       disableClickOutside={isPending}
       onConfirm={submit}
     >
-      <Text.S color={theme.colors.text.secondary}>{t('users.createHelp')}</Text.S>
+      <SecondaryText>{t('users.createHelp')}</SecondaryText>
       <FormInput
         control={control}
         name="email"
@@ -104,14 +99,10 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       <Controller
         control={control}
         name="password"
-        render={({ field }) => (
+        render={(password) => (
           <SetPasswordInput
-            ref={field.ref}
             label={t('users.password')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-            error={errors.password?.message}
+            {...formInputProps(password)}
             {...formInputActions(submit)}
             {...passwordProps}
           />
@@ -180,9 +171,9 @@ const DeleteUserModal = ({
           onValueChange={(value) => setPersonalGroupAction(value as PersonalGroupDeleteAction)}
           closeLabel={t('close')}
         />
-        <Text.S color={theme.colors.text.secondary}>
+        <SecondaryText>
           {t(personalGroupAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
-        </Text.S>
+        </SecondaryText>
       </CompactStack>
     </FormModal>
   );
@@ -219,7 +210,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   const refreshUsers = () => void queryClient.invalidateQueries({ queryKey: usersQueryKey });
 
   if (!canManage) {
-    return <Text.S color={theme.colors.text.secondary}>{t('users.denied')}</Text.S>;
+    return <SecondaryText>{t('users.denied')}</SecondaryText>;
   }
 
   const isOwner = account.role === 'owner';

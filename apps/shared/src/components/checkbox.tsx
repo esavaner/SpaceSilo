@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import { type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
-import { outlineOffset, theme, useThemeColors } from '../config/theme';
+import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { type ToggleProps, useToggleField } from './use-toggle-field';
 
 type CheckboxVisualProps = {
@@ -50,10 +50,7 @@ const Label = styled.Pressable<{ $disabled?: boolean }>`
       box-shadow: ${$disabled ? 'none' : `0 0 0 4px ${theme.colors.shadow.hover}`};
     }
 
-    &:focus-visible {
-      outline: 2px solid ${theme.colors.neutral.active};
-      ${outlineOffset('2px')}
-    }
+    ${focusOutline()}
   `}
 `;
 

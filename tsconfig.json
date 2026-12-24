@@ -1,4 +1,14 @@
 {
+  "compilerOptions": {
+    "target": "ES2024",
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
   "files": [],
   "references": [{ "path": "apps/core" }, { "path": "apps/native" }, { "path": "apps/shared" }]
 }

@@ -1,0 +1,76 @@
+import { Cloud as CloudOutline, Star as StarOutline, useLucideContext, type LucideIcon } from 'lucide-react-native';
+import { createElement, forwardRef, type ComponentProps } from 'react';
+import type Svg from 'react-native-svg';
+
+export {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Bell,
+  CalendarDays,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  CircleCheck,
+  CircleCheckBig,
+  CloudAlert,
+  CloudOff,
+  CloudUpload,
+  Code,
+  Columns2,
+  Copy,
+  DatabaseBackup,
+  Dot,
+  Download,
+  Ellipsis,
+  EllipsisVertical,
+  Eye,
+  EyeOff,
+  FileText,
+  Filter,
+  Fingerprint,
+  Folder,
+  FolderInput,
+  Image,
+  Info,
+  LogIn,
+  Music,
+  OctagonExclamationPoint,
+  Orbit,
+  Paperclip,
+  PanelLeft,
+  Pause,
+  PenLine,
+  Pencil,
+  PencilLine,
+  Play,
+  Plus,
+  RefreshCw,
+  Rows2,
+  Search,
+  Settings,
+  Share,
+  Smartphone,
+  Trash,
+  Undo2,
+  TriangleExclamationPoint,
+  Unplug,
+  User,
+  Users,
+  X,
+} from 'lucide-react-native';
+
+function filledIcon(Icon: LucideIcon): LucideIcon {
+  return forwardRef<Svg, ComponentProps<LucideIcon>>(function FilledIcon(props, ref) {
+    const context = useLucideContext();
+    const color = props.color ?? context.color;
+    const iconProps = { ...props, ref, color, fill: props.fill ?? color };
+    return createElement(Icon, iconProps);
+  });
+}
+
+export const Cloud = filledIcon(CloudOutline);
+export const Star = filledIcon(StarOutline);

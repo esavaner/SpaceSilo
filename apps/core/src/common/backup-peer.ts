@@ -15,7 +15,7 @@ import {
 } from 'node:crypto';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, DEFAULT_MIME_TYPE } from '@repo/shared/common';
 import type { Backup } from '@repo/shared/server';
 import { Err } from './api-message';
 import { environment } from './env.validation';
@@ -136,7 +136,7 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
             rejectUnauthorized: true,
             signal: abort,
             headers: {
-              'Content-Type': 'application/octet-stream',
+              'Content-Type': DEFAULT_MIME_TYPE,
               'Content-Length': body.length,
               'X-Backup-Pair': backup.pairId,
               'X-Backup-Time': time,
@@ -180,7 +180,7 @@ export async function receivePeer(
     backup.direction !== 'incoming' ||
     backup.unlinked ||
     (backup.pending && op !== 'confirm') ||
-    !req.is('application/octet-stream') ||
+    !req.is(DEFAULT_MIME_TYPE) ||
     !/^\d{13}$/.test(time) ||
     Math.abs(Date.now() - Number(time)) > clockSkew ||
     !/^[a-f0-9-]{36}$/.test(nonce) ||

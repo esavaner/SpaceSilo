@@ -1,34 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { mergePages } from '../utils/merge-pages';
 import type { GroupListItem } from './useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type NoteResponse } from '@repo/shared/common';
+import { compareNewest, type NoteResponse } from '@repo/shared/common';
 import { sortedGroupIds } from '../utils/list-state';
-import { useServerQueries } from './useServerQueries';
+import { useDebouncedQuery, useServerQueries } from './useServerQueries';
 
 export type NoteListItem = NoteResponse & {
   serverId: string;
 };
 
-const compareNotes = (left: NoteListItem, right: NoteListItem) => {
-  const pinned = Number(right.pinned) - Number(left.pinned);
-  if (pinned !== 0) return pinned;
-  const updated = +new Date(right.updatedAt) - +new Date(left.updatedAt);
-  if (updated !== 0) return updated;
-  const created = +new Date(right.createdAt) - +new Date(left.createdAt);
-  return created === 0 ? right.id.localeCompare(left.id) : created;
-};
+const compareNotes = (left: NoteListItem, right: NoteListItem) =>
+  Number(right.pinned) - Number(left.pinned) ||
+  +new Date(right.updatedAt) - +new Date(left.updatedAt) ||
+  compareNewest(left, right);
 
 const pageSize = 40;
 
 export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: string) => {
   const { filteredServers } = useServerContext();
-  const [query, setQuery] = useState('');
-  const search = input.trim();
-  useEffect(() => {
-    const timeout = setTimeout(() => setQuery(search), search ? 300 : 0);
-    return () => clearTimeout(timeout);
-  }, [search]);
+  const { query, pending } = useDebouncedQuery(input, 300);
 
   const groupIds = sortedGroupIds(groups);
   const servers = filteredServers.filter((server) => groupIds.has(server.id));
@@ -55,7 +46,7 @@ export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: st
   const { items, next } = mergePages(sources, pageSize, compareNotes, (note) => note.serverId + ':' + note.id);
   return {
     notes: items,
-    isNotesFetching: isFetching || search !== query,
+    isNotesFetching: isFetching || pending,
     noteErrors: errors,
     loadMore: next ? () => setPaging({ scope, counts: { ...counts, [next.serverId]: next.page + 1 } }) : undefined,
   };

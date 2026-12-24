@@ -1,6 +1,7 @@
 import { ArrayNotEmpty, IsDateString, IsInt, IsOptional, Matches } from 'class-validator';
 import { IfProvided, OptionalConflict, OptionalNonEmptyString, OptionalStrings, StringArray } from './validation';
 import type { UploadConflict } from './files.dto';
+import type { GroupAccessRequirement } from '../constants/common';
 
 export class UploadMediaRequest {
   @OptionalNonEmptyString()
@@ -80,7 +81,7 @@ export interface MediaInfoResponse {
   id: string;
   groupId: string;
   groupName: string;
-  access: string;
+  access: GroupAccessRequirement;
   capturedAt?: Date | null;
   createdAt: Date;
   deletedAt?: Date | null;

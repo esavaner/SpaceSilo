@@ -84,10 +84,6 @@ export class GroupAccessService {
     return personalGroup.id;
   }
 
-  async scope(user: TokenPayload, required: GroupAccessRequirement) {
-    return hasServerWideAccess(user.role) ? {} : { groupId: { in: await this.findAccessibleGroupIds(user, required) } };
-  }
-
   accessibleGroupFilter(user: Pick<TokenPayload, 'role' | 'sub'>, required: GroupAccessRequirement = GroupAccess.read) {
     const memberAccess = Object.values(GroupAccessLevel).filter((access) => hasGroupAccess(access, required));
     return {

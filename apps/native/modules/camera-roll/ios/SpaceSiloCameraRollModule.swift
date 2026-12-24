@@ -13,33 +13,21 @@ public class SpaceSiloCameraRollModule: Module {
     }
 
     AsyncFunction("cameraRollMembers") { (ids: [String]) -> [[String: Any]] in
-      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-      guard access == .authorized || access == .limited, ids.count <= 100,
-            let collection = sourceCollection(nil) else { return [] }
+      guard ids.count <= 100, let collection = try? sourceCollection(nil) else { return [] }
       return libraryEntries(ids, in: collection, albumId: nil)
     }
 
     AsyncFunction("cameraRollTimeline") { (_: String?) -> [String: Any] in
-      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-      guard access == .authorized || access == .limited,
-            let collection = sourceCollection(nil) else {
-        throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
-      }
-      let options = PHFetchOptions()
-      options.includeAssetSourceTypes = .typeUserLibrary
-      options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-      let assets = PHAsset.fetchAssets(in: collection, options: options)
+      let assets = try sourceAssets(in: sourceCollection(nil), newestFirst: true)
       var ids = [String]()
       var dates = [Double]()
       var sizes = [Double]()
       var live = [String]()
       assets.enumerateObjects { asset, _, _ in
-        guard !asset.mediaSubtypes.contains(.photoScreenshot),
-              [.image, .video, .unknown].contains(asset.mediaType) else { return }
+        guard libraryMediaType(asset, albumId: nil) != nil else { return }
         ids.append(asset.localIdentifier)
         sizes.append(autoreleasepool {
-          let resource = PHAssetResource.assetResources(for: asset).first
-          return (resource?.value(forKey: "fileSize") as? NSNumber)?.doubleValue ?? 0
+          PHAssetResource.assetResources(for: asset).first?.sizeInBytes ?? 0
         })
         dates.append(((asset.creationDate ?? asset.modificationDate)?.timeIntervalSince1970 ?? 0) * 1000)
         if asset.mediaSubtypes.contains(.photoLive) { live.append(asset.localIdentifier) }
@@ -50,15 +38,9 @@ public class SpaceSiloCameraRollModule: Module {
     // PhotoKit cannot predicate on resource names. Inspect only metadata once
     // per collection and pass potential siblings to the shared grouping code.
     AsyncFunction("companionCandidates") { (albumId: String?) -> [[String: Any]] in
-      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-      guard access == .authorized || access == .limited,
-            let collection = sourceCollection(albumId) else {
-        throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
-      }
-      let options = PHFetchOptions()
-      options.includeAssetSourceTypes = .typeUserLibrary
+      let collection = try sourceCollection(albumId)
       let versions = PhotoVersions.snapshot()
-      let assets = PHAsset.fetchAssets(in: collection, options: options)
+      let assets = sourceAssets(in: collection)
       var first: [String: Int] = [:]
       var matches = IndexSet()
       assets.enumerateObjects { asset, index, _ in
@@ -77,8 +59,7 @@ public class SpaceSiloCameraRollModule: Module {
     }
 
     AsyncFunction("libraryChanges") { (previous: String?, albumId: String?) -> [String: Any]? in
-      guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
-            let collection = sourceCollection(albumId) else { return nil }
+      guard let collection = try? sourceCollection(albumId, allowLimited: false) else { return nil }
       // Membership of a date-based smart album can change without any edit.
       if albumId != nil && collection.assetCollectionType == .smartAlbum { return nil }
       let library = PHPhotoLibrary.shared()
@@ -117,18 +98,9 @@ public class SpaceSiloCameraRollModule: Module {
 
     // The legacy Expo album API rejects limited access and only exposes localized album titles.
     AsyncFunction("getAssets") { (limit: Int, cursor: String?, albumId: String?) -> [String: Any] in
-      let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-      let collection = sourceCollection(albumId)
-      guard authorization == .authorized || authorization == .limited,
-            let collection else {
-        throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
-      }
-
-      let options = PHFetchOptions()
-      options.includeAssetSourceTypes = .typeUserLibrary
-      options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+      let collection = try sourceCollection(albumId)
       let versions = PhotoVersions.snapshot()
-      let assets = PHAsset.fetchAssets(in: collection, options: options)
+      let assets = sourceAssets(in: collection, newestFirst: true)
       var index = 0
       if let cursor {
         guard let previous = PHAsset.fetchAssets(withLocalIdentifiers: [cursor], options: nil).firstObject else {
@@ -205,7 +177,11 @@ private struct PhotoVersions: Codable {
   }
 }
 
-private func sourceCollection(_ albumId: String?) -> PHAssetCollection? {
+private func sourceCollection(_ albumId: String?, allowLimited: Bool = true) throws -> PHAssetCollection {
+  let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+  guard access == .authorized || (allowLimited && access == .limited) else {
+    throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
+  }
   let collection: PHAssetCollection?
   if let albumId {
     collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumId], options: nil).firstObject
@@ -214,16 +190,24 @@ private func sourceCollection(_ albumId: String?) -> PHAssetCollection? {
       with: .smartAlbum, subtype: .smartAlbumUserLibrary, options: nil
     ).firstObject
   }
+  guard let collection else { throw NSError(domain: "SpaceSiloCameraRoll", code: 1) }
   return collection
+}
+
+private func sourceAssets(
+  in collection: PHAssetCollection, newestFirst: Bool = false, ids: [String]? = nil
+) -> PHFetchResult<PHAsset> {
+  let options = PHFetchOptions()
+  options.includeAssetSourceTypes = .typeUserLibrary
+  if newestFirst { options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)] }
+  if let ids { options.predicate = NSPredicate(format: "localIdentifier IN %@", ids) }
+  return PHAsset.fetchAssets(in: collection, options: options)
 }
 
 private func libraryEntries(_ ids: [String], in collection: PHAssetCollection, albumId: String?) -> [[String: Any]] {
   guard !ids.isEmpty else { return [] }
-  let options = PHFetchOptions()
-  options.includeAssetSourceTypes = .typeUserLibrary
-  options.predicate = NSPredicate(format: "localIdentifier IN %@", ids)
   let versions = PhotoVersions.snapshot()
-  let assets = PHAsset.fetchAssets(in: collection, options: options)
+  let assets = sourceAssets(in: collection, ids: ids)
   var entries: [[String: Any]] = []
   assets.enumerateObjects { asset, _, _ in
     if let entry = libraryEntry(asset, albumId, versions) { entries.append(entry) }
@@ -231,15 +215,22 @@ private func libraryEntries(_ ids: [String], in collection: PHAssetCollection, a
   return entries
 }
 
-private func libraryEntry(_ asset: PHAsset, _ albumId: String?, _ versions: PhotoVersions?) -> [String: Any]? {
+private extension PHAssetResource {
+  var sizeInBytes: Double? { (value(forKey: "fileSize") as? NSNumber)?.doubleValue }
+}
+
+private func libraryMediaType(_ asset: PHAsset, albumId: String?) -> String? {
   if albumId == nil && asset.mediaSubtypes.contains(.photoScreenshot) { return nil }
-  let mediaType: String
   switch asset.mediaType {
-  case .image: mediaType = "photo"
-  case .video: mediaType = "video"
-  case .unknown: mediaType = "unknown"
+  case .image: return "photo"
+  case .video: return "video"
+  case .unknown: return "unknown"
   default: return nil
   }
+}
+
+private func libraryEntry(_ asset: PHAsset, _ albumId: String?, _ versions: PhotoVersions?) -> [String: Any]? {
+  guard let mediaType = libraryMediaType(asset, albumId: albumId) else { return nil }
   let resources = PHAssetResource.assetResources(for: asset)
   var entry: [String: Any] = [
     "id": asset.localIdentifier,
@@ -251,14 +242,9 @@ private func libraryEntry(_ asset: PHAsset, _ albumId: String?, _ versions: Phot
     "height": asset.pixelHeight,
     "duration": asset.duration
   ]
-  if let size = resources.first?.value(forKey: "fileSize") as? NSNumber {
-    entry["size"] = size.doubleValue
-  }
+  entry["size"] = resources.first?.sizeInBytes
+  entry["pairedSize"] = resources.first(where: { $0.type == .pairedVideo })?.sizeInBytes
   entry["changeVersion"] = versions?.version(asset.localIdentifier)
-  if let video = resources.first(where: { $0.type == .pairedVideo }),
-     let size = video.value(forKey: "fileSize") as? NSNumber {
-    entry["pairedSize"] = size.doubleValue
-  }
   entry["creationTime"] = asset.creationDate.map { $0.timeIntervalSince1970 * 1000 }
   entry["modificationTime"] = asset.modificationDate.map { $0.timeIntervalSince1970 * 1000 }
   return entry

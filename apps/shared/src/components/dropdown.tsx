@@ -19,7 +19,7 @@ import {
   type ViewProps,
 } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { outlineOffset, theme } from '../config/theme';
+import { focusOutline, theme } from '../config/theme';
 import { Modal } from './modal';
 import {
   menuOptionSelector,
@@ -58,10 +58,7 @@ const DropdownOptionVisual = styled.Pressable<{
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('-2px')}
-  }
+  ${focusOutline('-2px')}
   &:hover:not([aria-disabled='true']),
   &:active:not([aria-disabled='true']) {
     background-color: ${theme.colors.surface.medium};
@@ -79,8 +76,8 @@ type DropdownOptionProps = PressableProps & {
 };
 
 export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
-  ({ disabled, selected, role = 'menuitem', onBlur, onFocus, onPressIn, onPressOut, ...rest }, ref) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+  ({ disabled, selected, role = 'menuitem', ...rest }, ref) => {
+    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
 
     const choice = role === 'menuitem' && selected !== undefined;
     return (

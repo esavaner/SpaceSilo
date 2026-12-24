@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
-import { deviceMediaObservationKey, isRecord, type DeviceMediaResolvedStatus } from '@repo/shared/common';
+import {
+  appendToGroup,
+  deviceMediaObservationKey,
+  isRecord,
+  type DeviceMediaResolvedStatus,
+} from '@repo/shared/common';
 import {
   Prisma,
   type DeviceMediaAssetCheckRequest,
+  type DeviceMediaDeletionMarker,
   type DeviceMediaHashCheckRequest,
   type DeviceMediaHashCheckResponse,
   type DeviceMediaHashCheckResult,
@@ -84,6 +90,14 @@ export const manifestKey = (manifest: Manifest) =>
     .update(manifest.map((component) => `${component.role}\0${component.sha256}`).join('\n'))
     .digest('hex');
 
+type StoredComponent = { role: string; hash: string };
+
+export function deletionMarker(userId: string, files: StoredComponent[]): DeviceMediaDeletionMarker | undefined {
+  if (!files.length) return;
+  const manifest = normalizeManifest(files.map(({ role, hash }) => ({ role, sha256: hash })));
+  return { userId, manifestKey: manifestKey(manifest) };
+}
+
 const asManifest = (value: unknown): Manifest | null => {
   if (!Array.isArray(value)) {
     return null;
@@ -95,6 +109,29 @@ const asManifest = (value: unknown): Manifest | null => {
   }
   return manifest;
 };
+
+// Each candidate goes into every matching manifest's set once, in query order.
+// A single matching component is enough to require verification, even if unavailable.
+function indexManifests(entries: { key: string; manifest: Manifest }[]) {
+  const matches = new Map<string, Set<CandidateMedia>>();
+  const byHash = new Map<string, Set<CandidateMedia>[]>();
+  for (const { key, manifest } of entries) {
+    if (matches.has(key)) continue;
+    const candidates = new Set<CandidateMedia>();
+    matches.set(key, candidates);
+    for (const { sha256 } of manifest) appendToGroup(byHash, sha256, candidates);
+  }
+  return {
+    keys: [...matches.keys()],
+    hashes: [...byHash.keys()],
+    add(media: CandidateMedia) {
+      for (const file of media.files) {
+        for (const candidates of byHash.get(file.hash) ?? []) candidates.add(media);
+      }
+    },
+    get: (key: string) => [...matches.get(key)!],
+  };
+}
 
 const resultFor = (
   asset: Pick<DeviceMediaAssetCheckRequest, 'sourceId' | 'assetId'>,
@@ -268,15 +305,8 @@ export class DeviceMediaService {
       const manifest = normalizeManifest(asset.components);
       return { asset, manifest, key: manifestKey(manifest) };
     });
-    const keys = [...new Set(assets.map((entry) => entry.key))];
-    const keysByHash = new Map<string, Set<string>>();
-    for (const { key, manifest } of assets) {
-      for (const { sha256 } of manifest) {
-        const matchingKeys = keysByHash.get(sha256) ?? new Set<string>();
-        matchingKeys.add(key);
-        keysByHash.set(sha256, matchingKeys);
-      }
-    }
+    const index = indexManifests(assets);
+    const { keys } = index;
     const [markers, receipts, candidates] = await this.prisma.$transaction([
       this.prisma.deviceMediaDeletionMarker.findMany({
         where: { userId: user.sub, manifestKey: { in: keys } },
@@ -289,7 +319,7 @@ export class DeviceMediaService {
       this.prisma.media.findMany({
         where: {
           group: this.groupAccess.accessibleGroupFilter(user),
-          files: { some: { hash: { in: [...keysByHash.keys()] } } },
+          files: { some: { hash: { in: index.hashes } } },
         },
         include: { files: true },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -297,17 +327,11 @@ export class DeviceMediaService {
     ]);
     const markerKeys = new Set(markers.map((marker) => marker.manifestKey));
     const receiptsByKey = Map.groupBy(receipts, (receipt) => receipt.manifestKey);
-    // Reproduce each single check's ordered candidates, including unavailable files.
-    const candidatesByKey = new Map(keys.map((key) => [key, new Set<CandidateMedia>()]));
     const destinations = new Map<string, CandidateMedia>();
     const movedIds = new Set(receipts.map((row) => row.movedToId));
     for (const candidate of candidates) {
       if (movedIds.has(candidate.id)) destinations.set(candidate.id, candidate);
-      for (const file of candidate.files) {
-        for (const key of keysByHash.get(file.hash) ?? []) {
-          candidatesByKey.get(key)!.add(candidate);
-        }
-      }
+      index.add(candidate);
     }
 
     const verificationCache = new Map<string, CandidateVerification[]>();
@@ -331,9 +355,9 @@ export class DeviceMediaService {
       let verifications = verificationCache.get(key);
       if (!verifications) {
         const bound = new Set(matchingReceipts.map((row) => row.mediaId));
-        const relevant = [...candidatesByKey.get(key)!].filter(
-          (candidate) => candidate.groupId === personalGroupId || bound.has(candidate.id)
-        );
+        const relevant = index
+          .get(key)
+          .filter((candidate) => candidate.groupId === personalGroupId || bound.has(candidate.id));
         verifications = await Promise.all(
           relevant.map((candidate) => {
             const rehash = strict || (!!receipt && !bound.has(candidate.id));
@@ -507,59 +531,43 @@ export class DeviceMediaService {
     });
   }
 
+  recordDeletions(tx: Prisma.TransactionClient, data: DeviceMediaDeletionMarker[]) {
+    return tx.deviceMediaDeletionMarker.createMany({ data, skipDuplicates: true });
+  }
+
   // The caller holds the receipt owner and media locks through the permanent deletion.
-  async markPurged(mediaIds: string[], tx: Prisma.TransactionClient) {
-    if (!mediaIds.length) return;
-    const [receipts, media] = await Promise.all([
-      tx.deviceMediaReceipt.findMany({
-        where: { mediaId: { in: mediaIds } },
-        select: { userId: true, manifestKey: true, manifest: true },
-      }),
-      tx.media.findMany({
-        where: { id: { in: mediaIds }, group: { personal: true } },
-        select: { ownerId: true, files: { select: { role: true, hash: true } } },
-      }),
-    ]);
-    const markers = new Map<string, { userId: string; manifestKey: string; manifest: Prisma.InputJsonValue }>();
-    for (const receipt of receipts) {
-      const manifest = asManifest(receipt.manifest);
-      if (manifest) {
-        const key = `${receipt.userId}\0${receipt.manifestKey}`;
-        markers.set(key, { userId: receipt.userId, manifestKey: receipt.manifestKey, manifest });
-      }
-    }
-    for (const item of media) {
-      const manifest = normalizeManifest(item.files.map((file) => ({ role: file.role, sha256: file.hash })));
-      if (!manifest.length) continue;
-      const key = manifestKey(manifest);
-      markers.set(`${item.ownerId}\0${key}`, { userId: item.ownerId, manifestKey: key, manifest });
-    }
+  async markPurged(
+    item: { id: string; ownerId: string; group: { personal: boolean | null }; files: StoredComponent[] },
+    tx: Prisma.TransactionClient
+  ) {
+    const mediaId = item.id;
+    const select = { userId: true, manifestKey: true };
+    const markers = await tx.deviceMediaReceipt.findMany({
+      where: { mediaId },
+      select,
+      distinct: ['userId', 'manifestKey'],
+    });
+    const personal = item.group.personal && deletionMarker(item.ownerId, item.files);
+    if (personal) markers.push(personal);
 
     // Emptying Trash later must not suppress a new Personal backup of the same bytes.
-    if (markers.size) {
+    if (markers.length) {
       const active = await tx.deviceMediaReceipt.findMany({
-        where: {
-          state: 'active',
-          mediaId: { notIn: mediaIds },
-          userId: { in: [...new Set(Array.from(markers.values(), (marker) => marker.userId))] },
-          manifestKey: { in: Array.from(markers.values(), (marker) => marker.manifestKey) },
-        },
-        select: { userId: true, manifestKey: true },
+        where: { state: 'active', mediaId: { not: mediaId }, OR: markers },
+        select,
       });
-      for (const row of active) markers.delete(`${row.userId}\0${row.manifestKey}`);
-    }
-    for (const marker of markers.values()) {
-      await tx.deviceMediaDeletionMarker.upsert({
-        where: { userId_manifestKey: { userId: marker.userId, manifestKey: marker.manifestKey } },
-        create: { ...marker, purgedAt: new Date() },
-        update: { manifest: marker.manifest, purgedAt: new Date() },
-      });
+      const key = (row: DeviceMediaDeletionMarker) => row.userId + '\0' + row.manifestKey;
+      const keep = new Set(active.map(key));
+      await this.recordDeletions(
+        tx,
+        markers.filter((marker) => !keep.has(key(marker)))
+      );
     }
     await tx.deviceMediaReceipt.updateMany({
-      where: { mediaId: { in: mediaIds } },
+      where: { mediaId },
       data: { state: 'purged', lifecycleAt: new Date() },
     });
-    await tx.deviceMediaReceipt.updateMany({ where: { movedToId: { in: mediaIds } }, data: clearMove });
+    await tx.deviceMediaReceipt.updateMany({ where: { movedToId: mediaId }, data: clearMove });
   }
 
   async reconcileAfterIndexReset() {
@@ -567,34 +575,28 @@ export class DeviceMediaService {
       where: { state: 'trashed' },
       select: { id: true, userId: true, manifest: true, mediaId: true, state: true },
     });
-    if (!receipts.length) return;
+    const pending = receipts.flatMap((receipt) => {
+      const manifest = asManifest(receipt.manifest);
+      return manifest?.length ? [{ key: receipt.id, receipt, manifest }] : [];
+    });
+    if (!pending.length) return;
 
-    const hashes = [
-      ...new Set(
-        receipts.flatMap((receipt) => asManifest(receipt.manifest)?.map((component) => component.sha256) ?? [])
-      ),
-    ];
+    const index = indexManifests(pending);
     const media = await this.prisma.media.findMany({
       where: {
         group: { personal: true, deletedAt: null },
-        files: { some: { hash: { in: hashes } } },
+        files: { some: { hash: { in: index.hashes } } },
       },
       include: { files: true, group: { select: { ownerId: true } } },
     });
-
-    for (const receipt of receipts) {
-      const manifest = asManifest(receipt.manifest);
-      if (!manifest) continue;
-      const verifications = await Promise.all(
-        media
-          .filter((candidate) => candidate.ownerId === receipt.userId && candidate.group.ownerId === receipt.userId)
-          .map((candidate) => this.verifyCandidate(candidate, manifest, true))
-      );
-      const matches = verifications.filter((verification) => verification.complete);
-      if (matches.length !== 1) {
-        continue;
-      }
-      await this.updateReceiptBinding(receipt, matches[0].media);
+    for (const item of media) {
+      if (item.group.ownerId === item.ownerId) index.add(item);
+    }
+    for (const { key, receipt, manifest } of pending) {
+      const candidates = index.get(key).filter((candidate) => candidate.ownerId === receipt.userId);
+      const verified = await Promise.all(candidates.map((item) => this.verifyCandidate(item, manifest, true)));
+      const matches = verified.filter((candidate) => candidate.complete);
+      if (matches.length === 1) await this.updateReceiptBinding(receipt, matches[0].media);
     }
   }
 }

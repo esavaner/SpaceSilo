@@ -23,7 +23,7 @@ import {
   EmptyState,
   Icon,
   LoadingState,
-  outlineOffset,
+  focusOutline,
   Text,
   theme,
   useModal,
@@ -46,10 +46,7 @@ const NoteContent = styled.Pressable`
   &:active {
     background-color: ${theme.colors.surface.default};
   }
-  &:focus-visible {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
+  ${focusOutline()}
 `;
 
 const NoteColor = styled.View`

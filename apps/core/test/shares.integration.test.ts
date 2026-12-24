@@ -172,7 +172,6 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
       ownerId,
       groupId,
       path,
-      url: '',
       stemKey: 'test',
       hash,
       files: {

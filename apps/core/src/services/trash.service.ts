@@ -129,9 +129,7 @@ export class TrashService {
       const photos = await this.prisma.media.findMany({ where, select: { id: true }, take: 200 });
       if (!photos.length) return { count };
       const photoIds = photos.map(({ id }) => id);
-      const result = restore
-        ? await this.media.restoreMany(photoIds, user)
-        : await this.media.removeManyPermanently(photoIds, user);
+      const result = await this.media.bulkAction(restore ? 'restore' : 'delete-permanently', user, photoIds);
       count += result.count;
     }
   }

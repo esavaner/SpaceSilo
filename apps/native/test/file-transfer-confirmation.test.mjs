@@ -1,6 +1,7 @@
 import { en, t } from './i18n';
 import { act, Children, createElement, createRef, Fragment, isValidElement, useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { advance } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 
 const items = ['one', 'two'].map((groupId) => ({ serverId: 's', groupId, uri: 'a', name: 'a' }));
@@ -54,9 +55,7 @@ async function setup() {
     StyleSheet: {},
     View: container,
   }));
-  vi.doMock('styled-components/native', () => ({
-    default: Object.assign(() => () => container, { View: () => container, ScrollView: () => container }),
-  }));
+  vi.doMock('styled-components/native');
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
@@ -108,9 +107,10 @@ async function setup() {
     await act(async () => {
       action();
     });
-    await act(async () => vi.advanceTimersByTimeAsync(10));
+    await advance(10);
   }
-  await change(() => mountView(createElement(Probe)));
+  await mountView(createElement(Probe));
+  await advance(10);
   const press = (label) => {
     const button = buttons.get(label);
     expect(button.disabled).toBeFalsy();

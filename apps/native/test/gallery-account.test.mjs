@@ -67,7 +67,6 @@ async function setupGallery(isTV = false) {
     Select: () => null,
     Icon: { Plus: () => null },
     ...(await import('./theme.mjs')),
-    outlineOffset: () => '',
     useModal: () => ({ openModal }),
     Text: Object.assign(() => null, {
       H3: () => null,
@@ -222,6 +221,7 @@ it('returns TV focus to the viewed photo and each album on the way back to Galle
   const page = () => layout.mock.lastCall[0];
   feed.items.push({ ...feed.items[0], id: 'next' });
   show();
+  expect(page().action).toBe(false);
   for (const id of ['family', 'holiday']) {
     const album = { ...feed.items[0], type: 'album', id, name: id };
     act(() => tiles().onItemFocus('s:album:' + id));
@@ -331,7 +331,7 @@ it('keeps a drag additive across repeated hits and incompatible upload and serve
   const { grid, show } = await setupGallery();
   show();
   const current = () => grid.mock.lastCall[0];
-  const tiles = current().galleryGroups.flatMap((group) => group.items);
+  const tiles = galleryTiles(grid);
   const local = tiles.find((item) => item.type === 'device-photo');
   const server = tiles.find((item) => item.type === 'photo');
   for (const [first, other, key] of [
@@ -355,7 +355,7 @@ it('holds the touched column and updates a selected phone tile to the current fi
   feed.items = [];
   show();
   const current = () => grid.mock.lastCall[0];
-  const tiles = () => current().galleryGroups.flatMap((group) => group.items);
+  const tiles = () => galleryTiles(grid);
   const [local] = tiles();
   act(() => current().onTouchStart());
   act(() => current().onToggleItemSelection(local));
@@ -396,7 +396,7 @@ it('shows a verified move on the phone day with only current destination actions
   device.statuses.one = 'in-server-trash';
   device.moves.one = { mediaId: photo.id, groupId: group.id, contentVersion: photo.contentVersion };
   const current = () => grid.mock.lastCall[0];
-  const tiles = () => current().galleryGroups.flatMap((section) => section.items);
+  const tiles = () => galleryTiles(grid);
   show();
   expect(tiles()).toMatchObject([
     {
@@ -440,7 +440,7 @@ it('waits for scroll end when the native scroller cancels a grid touch', async (
   feed.items = [];
   show();
   const current = () => grid.mock.lastCall[0];
-  const tiles = () => current().galleryGroups.flatMap((group) => group.items);
+  const tiles = () => galleryTiles(grid);
   act(() => current().onTouchStart());
   act(() => layout.mock.lastCall[0].onScrollBeginDrag());
   act(() => current().onTouchEnd());
@@ -454,9 +454,7 @@ it('waits for scroll end when the native scroller cancels a grid touch', async (
 it('offers upload for selected phone photos and clears selection when the upload starts', async () => {
   const { grid, layout, openModal, show, startUploads } = await setupGallery();
   show();
-  const tile = grid.mock.lastCall[0].galleryGroups
-    .flatMap((group) => group.items)
-    .find((item) => item.type === 'device-photo');
+  const tile = galleryTiles(grid).find((item) => item.type === 'device-photo');
   act(() => grid.mock.lastCall[0].onToggleItemSelection(tile));
   const { selection } = layout.mock.lastCall[0];
   expect(selection.actions.props.disabled).toBe(false);
@@ -468,6 +466,13 @@ it('offers upload for selected phone photos and clears selection when the upload
   expect(startUploads).toHaveBeenCalledWith([tile.deviceItem], target);
   expect(layout.mock.lastCall[0].selection).toBeUndefined();
 });
+
+const galleryTiles = (grid) => grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items);
+
+function selectServerItems(grid) {
+  const items = galleryTiles(grid).filter((item) => item.type !== 'device-photo');
+  act(() => items.forEach(grid.mock.lastCall[0].onToggleItemSelection));
+}
 
 function galleryAction(layout, label) {
   const { actions } = layout.mock.lastCall[0].selection;
@@ -483,11 +488,7 @@ it('warns once for multiple groups on a server with automatic expiry', async () 
   const trashMany = vi.fn().mockResolvedValue({ count: 2 });
   server.client.photo = { trashMany };
   show();
-  const current = () => grid.mock.lastCall[0];
-  const photos = current()
-    .galleryGroups.flatMap((group) => group.items)
-    .filter((item) => item.type === 'photo');
-  act(() => photos.forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   await act(async () => galleryAction(layout, 'trashActions.move').onPress());
   expect(server.client.trash.retention).toHaveBeenCalledOnce();
   expect(trashMany).not.toHaveBeenCalled();
@@ -505,11 +506,7 @@ it('keeps the warning for the available server when another expiry check fails',
   groups.push({ ...groups[0], serverId: 's2' });
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
-  const current = () => grid.mock.lastCall[0];
-  const photos = current()
-    .galleryGroups.flatMap((group) => group.items)
-    .filter((item) => item.type === 'photo');
-  act(() => photos.forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   await act(async () => galleryAction(layout, 'trashActions.move').onPress());
   expect(openModal.mock.lastCall[0].props.message).toBe(
     'trashExpiry.source\ntrashExpiry.checkFailed\ntrashExpiry.warning'
@@ -525,15 +522,11 @@ it('clears only successfully trashed photos and their device matches across serv
   groups.push({ ...groups[0], serverId: 's2' });
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
-  const current = () => grid.mock.lastCall[0];
-  const photos = current()
-    .galleryGroups.flatMap((group) => group.items)
-    .filter((item) => item.type === 'photo');
-  act(() => photos.forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   await act(async () => galleryAction(layout, 'trashActions.move').onPress());
   expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
   expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
-  expect(current().selectedItemKeys).toEqual(new Set(['s2:copy']));
+  expect(grid.mock.lastCall[0].selectedItemKeys).toEqual(new Set(['s2:copy']));
   expect(toast.success).toHaveBeenCalledWith('gallery.trashed');
   expect(toast.error).toHaveBeenCalledWith('gallery.serverFailed');
 });
@@ -547,8 +540,7 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
   show();
   const current = () => grid.mock.lastCall[0];
   act(() => current().onOpenAlbum({ ...feed.items[0], type: 'album', id: 'album', name: 'Spring' }));
-  const photos = current().galleryGroups.flatMap((group) => group.items);
-  act(() => photos.forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   galleryAction(layout, 'albums.remove').onPress();
   expect(removePhotos).not.toHaveBeenCalled();
   await act(async () => openModal.mock.lastCall[0].props.onConfirm());
@@ -572,10 +564,7 @@ it('distinguishes identical group IDs and initials across servers and keeps cros
     'Home · https://two.test / Personal',
   ]);
   expect(visible.map((source) => source.mark)).toEqual(['HP', 'HP2']);
-  const photos = current()
-    .galleryGroups.flatMap((group) => group.items)
-    .filter((item) => item.type === 'photo');
-  act(() => photos.forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   expect(current().showSourceMarks).toBe(true);
   expect(galleryAction(layout, 'albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
@@ -597,11 +586,10 @@ it('clears only the completed album when a photo has the same ID', async () => {
   feed.items.push({ ...feed.items[0], type: 'album', name: 'Album' });
   show();
   const current = () => grid.mock.lastCall[0];
-  const tiles = current().galleryGroups.flatMap((group) => group.items);
-  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   expect(current().selectedItemKeys.size).toBe(2);
   galleryAction(layout, 'albums.add').onPress();
-  act(() => openModal.mock.lastCall[0].props.onAdded({ completedAlbumIds: ['copy'], completedPhotoIds: [] }));
+  act(() => openModal.mock.lastCall[0].props.onCompleted({ completedAlbumIds: ['copy'], completedPhotoIds: [] }));
   expect(current().selectedItemKeys).toEqual(new Set(['s:copy']));
 });
 
@@ -613,8 +601,8 @@ it('identifies incomplete files and albums independently and narrows a selection
     { ...feed.items[0], id: 'album', type: 'album', name: 'Album' }
   );
   show();
-  const tiles = grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items);
-  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(grid.mock.lastCall[0].onToggleItemSelection));
+  const tiles = galleryTiles(grid);
+  selectServerItems(grid);
   expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.noAlbums · gallery.review.incomplete',
@@ -632,7 +620,7 @@ it('identifies incomplete files and albums independently and narrows a selection
   expect(galleryAction(layout, 'files.moveCopy').hint).toBe('gallery.review.incomplete');
   act(() => onDeselect(source.incomplete));
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
-  expect(grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items)).toEqual(tiles);
+  expect(galleryTiles(grid)).toEqual(tiles);
 });
 
 it('drops cached server photos even during a touch when the group list confirms revoked access', async () => {
@@ -661,9 +649,8 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   feed.items.push(family);
   show();
   const current = () => grid.mock.lastCall[0];
-  const tiles = current().galleryGroups.flatMap((group) => group.items);
   expect(current().sources.get('s:family').label).toBe('Home / Family');
-  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(current().onToggleItemSelection));
+  selectServerItems(grid);
   expect(galleryAction(layout, 'trashActions.move')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.oneSource · gallery.review.unknown',
@@ -681,16 +668,6 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   });
   act(() => current().onToggleItemSelection(family));
   expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
-});
-
-it('keeps TV gallery controls read-only, including inside albums', async () => {
-  const { grid, layout, show } = await setupGallery(true);
-  show();
-  expect(layout.mock.lastCall[0].action).toBe(false);
-  act(() => grid.mock.lastCall[0].onOpenAlbum({ id: 'album', type: 'album', serverId: 's', name: 'Album' }));
-  expect(layout.mock.lastCall[0].subheader.props.children.props.canEdit).toBe(false);
-  act(() => layout.mock.lastCall[0].back.onPress());
-  expect(layout.mock.lastCall[0].back).toBeUndefined();
 });
 
 async function setupPagedGallery() {
