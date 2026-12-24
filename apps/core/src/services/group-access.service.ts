@@ -20,12 +20,21 @@ export class GroupAccessService {
   }
 
   async assert(user: TokenPayload, groupId: string, required: GroupAccessRequirement = 'read') {
-    const group = await this.prisma.group.findFirst({
-      where: { id: groupId, deletedAt: null },
-      select: { ownerId: true, members: this.membership(user) },
+    const [access] = await this.assertMany(user, [groupId], required);
+    return access;
+  }
+
+  async assertMany(user: TokenPayload, groupIds: string[], required: GroupAccessRequirement = 'read') {
+    const groups = await this.prisma.group.findMany({
+      where: { id: { in: groupIds }, deletedAt: null },
+      select: { id: true, ownerId: true, members: this.membership(user) },
     });
-    if (!group) throw Err.NotFound('api.groupsErrorNotFound');
-    return this.requireAccess(user, group.ownerId, group.members[0]?.access, required);
+    const byId = new Map(groups.map((group) => [group.id, group]));
+    return groupIds.map((id) => {
+      const group = byId.get(id);
+      if (!group) throw Err.NotFound('api.groupsErrorNotFound');
+      return this.requireAccess(user, group.ownerId, group.members[0]?.access, required);
+    });
   }
 
   requireAccess(

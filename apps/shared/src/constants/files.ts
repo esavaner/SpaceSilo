@@ -32,8 +32,8 @@ export type FileSort = { sort: (typeof fileSortFields)[number]; order: 1 | -1 };
 
 type SortableFile = {
   name: string;
-  uri: string;
-  groupId: string;
+  uri?: string;
+  groupId?: string;
   serverId?: string;
   isDirectory: boolean;
   size?: number;
@@ -41,19 +41,23 @@ type SortableFile = {
   type?: string;
 };
 
+const compareFileNames = (a: string, b: string) => compareText(a.toLowerCase(), b.toLowerCase()) || compareText(a, b);
+
+const modifiedTime = (time: SortableFile['modificationTime']) =>
+  typeof time === 'string' ? Date.parse(time) : (time?.getTime() ?? 0);
+
 export const fileComparator =
   ({ sort, order }: FileSort) =>
   (a: SortableFile, b: SortableFile) => {
     if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
     let difference = 0;
     if (sort === 'size') difference = (a.size ?? 0) - (b.size ?? 0);
-    if (sort === 'date') difference = +new Date(a.modificationTime ?? 0) - +new Date(b.modificationTime ?? 0);
+    if (sort === 'date') difference = modifiedTime(a.modificationTime) - modifiedTime(b.modificationTime);
     if (sort === 'type' && !a.isDirectory) difference = compareText(a.type ?? '', b.type ?? '');
-    const name = compareText(a.name.toLowerCase(), b.name.toLowerCase()) || compareText(a.name, b.name);
     return (
-      (difference || name) * order ||
-      compareText(a.groupId, b.groupId) ||
-      compareText(a.uri, b.uri) ||
+      (difference || compareFileNames(a.name, b.name)) * order ||
+      compareText(a.groupId ?? '', b.groupId ?? '') ||
+      compareText(a.uri ?? '', b.uri ?? '') ||
       compareText(a.serverId ?? '', b.serverId ?? '')
     );
   };

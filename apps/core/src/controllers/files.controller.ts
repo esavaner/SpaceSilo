@@ -123,7 +123,7 @@ export class FilesController {
 
   @Post('/viewer-token')
   createViewerToken(@Body() dto: FileLookupRequest, @User() user: TokenPayload) {
-    return this.filesService.createViewerToken(dto, user);
+    return this.filesService.findFile(dto, user, true);
   }
 
   @Patch()

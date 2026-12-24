@@ -1,3 +1,6 @@
+import { galleryItemKey, galleryTileKey } from './gallery-feed-merge';
+import type { GalleryTimeline } from './gallery-timeline';
+
 // Extra rows mounted above and below the viewport so fast flings don't reveal empty rows.
 const OVERSCAN_ROWS = 4;
 
@@ -27,26 +30,32 @@ type GalleryGroupLayout = { y?: number; gridY: number; width: number };
 
 type AnchorTile = { id: string; serverId: string; type: string; deviceId?: string };
 export type GalleryLayout = {
+  timeline?: GalleryTimeline;
   groups: { key: string; items: AnchorTile[] }[];
   layouts: Record<string, GalleryGroupLayout>;
   origin: number | null;
   columns: number;
 };
 
+// Find the first row after a sorted prefix without visiting every earlier date or photo.
+export function partitionPoint<T>(rows: T[], before: (row: T) => boolean) {
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (before(rows[mid])) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 // Find the date that owns this pixel, including its heading and following gap.
-// A sparse library may have thousands of dates before the viewport.
 export function galleryGroupAt(
   { groups, layouts, origin }: Pick<GalleryLayout, 'groups' | 'layouts' | 'origin'>,
   offset: number
 ) {
-  let low = 0;
-  let high = groups.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if ((layouts[groups[mid].key]?.y ?? 0) + (origin ?? 0) <= offset) low = mid + 1;
-    else high = mid;
-  }
-  return Math.max(0, low - 1);
+  const end = partitionPoint(groups, ({ key }) => (layouts[key]?.y ?? 0) + (origin ?? 0) <= offset);
+  return Math.max(0, end - 1);
 }
 
 export function galleryPositionAt(layout: GalleryLayout, offset: number) {
@@ -116,7 +125,22 @@ export function getGalleryAnchor(before: GalleryLayout, offset: number) {
 }
 
 export function getGalleryTilePosition(layout: GalleryLayout, tile: AnchorTile) {
-  if (layout.origin === null) return;
+  const { origin, timeline, columns } = layout;
+  if (origin === null) return;
+  const position = (key: string, index: number) => {
+    const measured = layout.layouts[key];
+    if (measured?.y === undefined || !measured.width) return;
+    const height = measured.width / columns;
+    const top = origin + measured.y + measured.gridY + Math.floor(index / columns) * height;
+    return { top, height };
+  };
+  if (timeline) {
+    const index = timeline.index.get(galleryTileKey(tile)) ?? timeline.index.get(galleryItemKey(tile));
+    if (index === undefined) return;
+    const end = partitionPoint(timeline.groups, (group) => group.start <= index);
+    const group = timeline.groups[end - 1];
+    return position(group.key, index - group.start);
+  }
   const local = deviceId(tile);
   for (const next of layout.groups) {
     const index = next.items.findIndex(
@@ -124,12 +148,7 @@ export function getGalleryTilePosition(layout: GalleryLayout, tile: AnchorTile) 
         (tile.type === item.type && tile.serverId === item.serverId && tile.id === item.id) ||
         (local !== undefined && local === deviceId(item))
     );
-    if (index < 0) continue;
-    const measured = layout.layouts[next.key];
-    if (measured?.y === undefined || !measured.width) return;
-    const height = measured.width / layout.columns;
-    const top = layout.origin + measured.y + measured.gridY + Math.floor(index / layout.columns) * height;
-    return { top, height };
+    if (index >= 0) return position(next.key, index);
   }
 }
 

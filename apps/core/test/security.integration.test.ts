@@ -425,6 +425,8 @@ describe('backend permissions', () => {
     await writeFile(join(tempDir, 'files', groupId, sourceUri), 'readable data');
 
     await expectRequest(201, '/files/all', reader, 'POST', { items: [{ groupId, path: '' }] });
+    await expectRequest(401, '/files/all', reader, 'POST', { items: [{ groupId }, { groupId: 'personal-owner' }] });
+    await expectRequest(404, '/files/all', reader, 'POST', { items: [{ groupId }, { groupId: 'missing-group' }] });
     expect(await requestJson(200, '/files/search?query=permission-source.txt', reader)).toContainEqual(
       expect.objectContaining({ groupId, uri: sourceUri })
     );
@@ -713,7 +715,12 @@ describe('backend permissions', () => {
     expect(await download.text()).toBe('original');
     expect(download.headers.get('content-disposition')).toContain(fileUri);
     expect(download.headers.get('content-type')).toContain('text/plain');
-    const { token } = await requestJson(201, '/files/viewer-token', reader, 'POST', target);
+    const metadata = await requestJson(200, '/files?' + query, reader);
+    expect(metadata).toMatchObject({ name: fileUri, size: 8, mimeType: 'text/plain' });
+    expect(metadata).not.toHaveProperty('md5');
+    expect(metadata).not.toHaveProperty('token');
+    const { token, ...webMetadata } = await requestJson(201, '/files/viewer-token', reader, 'POST', target);
+    expect(webMetadata).toEqual(metadata);
     query.set('viewerToken', token);
     const partial = await expectRequest(206, '/files/download?' + query, undefined, 'GET', undefined, {
       Range: 'bytes=1-3',
@@ -1334,6 +1341,8 @@ describe('backend permissions', () => {
     ]);
     await Promise.all([
       writeFile(join(groupRoot, 'scan-photo.bin'), 'scanned group data'),
+      writeFile(join(groupRoot, 'first-copy.bin'), 'new duplicate in one scan'),
+      writeFile(join(groupRoot, 'second-copy.bin'), 'new duplicate in one scan'),
       writeFile(join(groupRoot, 'sidecar-photo.jpg'), 'image data'),
       writeFile(join(groupRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
       writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
@@ -1351,6 +1360,11 @@ describe('backend permissions', () => {
     expect(report.sidecarFiles).toBeGreaterThan(0);
     expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.totalFiles);
     expect(await prisma.mediaFile.findFirst({ where: { originalName: 'linked-backup.bin' } })).toBeNull();
+    expect(
+      await prisma.mediaFile.count({
+        where: { originalName: { in: ['first-copy.bin', 'second-copy.bin'] }, available: true },
+      })
+    ).toBe(1);
 
     const indexed = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/nested/scan-photo.bin' },
@@ -1532,12 +1546,17 @@ describe('backend permissions', () => {
     expect(organizedReport.failures.length).toBeGreaterThan(0);
 
     const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
+    const { mediaFileVersion } = await importBuilt('common/media-assets');
     const expectPair = async (id: string, fileIds: string[], path: string) => {
       const media = await prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
       expect(media.path).toBe(path);
       expect(media.files.map((file) => file.id).sort()).toEqual(fileIds);
       expect(media.files.map((file) => file.path).sort()).toEqual([path, path + '.xmp']);
-      for (const file of media.files) expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
+      for (const file of media.files) {
+        const stats = await lstat(storedAbsolute(file.path), { bigint: true });
+        expect(stats.isFile()).toBe(true);
+        expect(file.fileVersion).toBe(mediaFileVersion(stats));
+      }
     };
     await expectPair(sidecarMediaId, sidecarFileIds, 'shared-group/_media/2023/04/spa84-sidecar.jpg');
 
@@ -1906,8 +1925,9 @@ describe('backend permissions', () => {
     expect(firstBody).toMatchObject({
       filePath: 'safe-uploads/report.txt',
       skipped: false,
-      file: { uri: 'safe-uploads/report.txt', groupId },
+      file: { uri: 'safe-uploads/report.txt', groupId, name: 'report.txt', size: 5 },
     });
+    expect(firstBody.file).not.toHaveProperty('md5');
     expect(JSON.stringify(firstBody)).not.toContain(tempDir.replace(/\\/g, '\\\\'));
 
     expect(await checkUpload('available.txt')).toMatchObject({
@@ -1944,11 +1964,14 @@ describe('backend permissions', () => {
     });
     expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
 
-    expect(await expectJson(201, uploadReport('ignored', 'skip'))).toMatchObject({
+    const skipped = await expectJson(201, uploadReport('ignored', 'skip'));
+    expect(skipped).toMatchObject({
       message: 'api.filesUploadSkipped',
       filePath: 'safe-uploads/report.txt',
+      file: { name: 'report.txt', size: 11 },
       skipped: true,
     });
+    expect(skipped.file).not.toHaveProperty('md5');
     expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
 
     const missing = new FormData();
@@ -2063,6 +2086,8 @@ describe('backend permissions', () => {
     expect(pages[0][1]).toMatchObject({ uri: 'paged/first.zip', size: 7 });
     expect(pages[0][1]).not.toHaveProperty('md5');
     expect(pages[0][1]).not.toHaveProperty('filePath');
+    expect(pages[0][1]).not.toHaveProperty('stats');
+    expect(pages[0][1].version).toMatch(/^[a-f0-9]{64}$/);
     const info = await request('/files/info?groupId=shared-group&fileUri=paged/same.txt', owner);
     expect(await info.json()).toMatchObject({ md5: createHash('md5').update('abc').digest('hex') });
     expect(await list({ directoriesOnly: true })).toEqual([pages[0][0]]);
@@ -2070,6 +2095,19 @@ describe('backend permissions', () => {
       expect((await list({ sort, skip: 1, take: 1 }))[0].name).toBe('last.csv');
     }
     expect((await list({ order: -1, take: 2 })).map((entry) => entry.name)).toEqual(['z-folder', 'same.txt']);
+    for (const sort of ['name', 'type']) {
+      for (const order of [1, -1]) {
+        const all = await list({ sort, order });
+        const limited = await list({
+          items: items.map((item) => ({ ...item, take: 3 })),
+          sort,
+          order,
+          skip: 1,
+          take: 2,
+        });
+        expect(limited).toEqual(all.slice(1, 3));
+      }
+    }
     expect(await list({ items: [{ ...items[0], skip: 1, take: 1 }] })).toEqual([pages[0][1]]);
     for (const options of [{ skip: -1 }, { take: 1.5 }, { take: 201 }, { sort: 'unknown' }, { order: 0 }]) {
       await expectRequest(400, '/files/all', owner, 'POST', { items, ...options });

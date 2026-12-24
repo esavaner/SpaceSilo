@@ -173,8 +173,8 @@ export interface FileEntryResponse extends FileSearchResponse {
   mimeType?: string;
 }
 
-export interface FileResponse extends FileEntryResponse {
-  md5: string;
+export interface FileViewerResponse extends FileEntryResponse {
+  token?: string;
 }
 
 interface FileInfoGroupResponse {
@@ -185,7 +185,8 @@ interface FileInfoGroupResponse {
   access: GroupAccessRequirement;
 }
 
-export interface FileInfoResponse extends FileResponse {
+export interface FileInfoResponse extends FileEntryResponse {
+  md5: string;
   createdAt: Date;
   group: FileInfoGroupResponse;
 }
@@ -207,7 +208,7 @@ export type FileTransferResponse = {
 export interface FileUploadResponse {
   message: ApiMessageKey;
   filePath: string;
-  file: FileResponse;
+  file: FileEntryResponse;
   skipped: boolean;
 }
 

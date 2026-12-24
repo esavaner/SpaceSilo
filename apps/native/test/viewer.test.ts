@@ -2,9 +2,20 @@ import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
 import { formatMediaLocation } from '../src/utils/common';
 import { getTvViewerAction, resolveSlideshowDurationSeconds } from '../src/utils/viewer-slideshow';
-import { mediaViewerSourceKey } from '../src/components/media/MediaViewer.types';
+import { mediaViewerSourceKey, viewerPage } from '../src/components/media/MediaViewer.types';
 
 describe('media info', () => {
+  it('reuses the sorted folder and inserts newer direct links without mutating the cache', () => {
+    const file = (fileUri: string) => ({ kind: 'file' as const, serverId: 'home', groupId: 'photos', fileUri });
+    const files = [file('folder/a.jpg'), file('folder/c.jpg')];
+    const page = viewerPage(file('folder/c.jpg'), files);
+    expect(page.items).toBe(files);
+    expect(page.activeIndex).toBe(1);
+    const linked = file('folder/b.jpg');
+    expect(viewerPage(linked, files)).toEqual({ items: [files[0], linked, files[1]], activeIndex: 1 });
+    expect(files).toHaveLength(2);
+  });
+
   it('keeps main file and sidecar viewer state separate', () => {
     const item = { kind: 'media', serverId: 'home', mediaId: 'photo' } as const;
     const keys = [item, { ...item, fileId: 'xmp' }, { ...item, fileId: 'video' }].map(mediaViewerSourceKey);

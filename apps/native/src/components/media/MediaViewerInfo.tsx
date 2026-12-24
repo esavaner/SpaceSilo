@@ -228,7 +228,7 @@ export function MediaViewerInfo({
     source.kind === 'file' ? { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId } : undefined;
   const serverId = local ? '' : source.serverId;
   const fileQuery = useQuery({
-    queryKey: ['file-info', serverId, lookup?.groupId, lookup?.fileUri, lookup?.trashId],
+    queryKey: ['file-info', serverId, server?.client.account?.id, lookup?.groupId, lookup?.fileUri, lookup?.trashId],
     queryFn: () => server!.client.files.info(lookup!),
     enabled: Boolean(server && lookup),
   });

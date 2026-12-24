@@ -13,7 +13,7 @@ import {
   type FileInfoResponse,
   type FileUploadCheckResponse,
   type FileUploadResponse,
-  type FileResponse,
+  type FileViewerResponse,
   FindAllFilesRequest,
   type GalleryArchiveEntry,
   type ReadGalleryChunkRequest,
@@ -23,19 +23,11 @@ import {
   type TokenPayload,
   type TransferAction,
   UploadFileRequest,
-  type ViewerTokenResponse,
 } from '@repo/shared/server';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
-import {
-  assertSameEntry,
-  childPath,
-  FileScope,
-  moveExclusive,
-  reserveDirectoryForMove,
-  type FileEntry,
-} from '@/common/file-scope';
+import { assertSameEntry, childPath, FileScope, moveExclusive, reserveDirectoryForMove } from '@/common/file-scope';
 import { fileManifest, fileVersion, listingVersion } from '@/common/file-manifest';
 import {
   inspect,
@@ -64,7 +56,12 @@ import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => getFileExtension(name).slice(1);
 
-function fileEntry(groupId: string, name: string, uri: string, stats: fs.Stats): FileEntryResponse {
+function fileEntry(
+  groupId: string,
+  uri: string,
+  stats: fs.Stats,
+  name = path.posix.basename(uri) || groupId
+): FileEntryResponse {
   return {
     name,
     uri,
@@ -179,18 +176,6 @@ export class FilesService {
     }
   }
 
-  private async toFileResponse(
-    { path: filePath, stats }: FileEntry,
-    groupId: string,
-    uri: string
-  ): Promise<FileResponse> {
-    const name = path.posix.basename(uri) || groupId;
-    return {
-      ...fileEntry(groupId, name, uri, stats),
-      md5: stats.isFile() ? await hashFile(filePath, 'md5') : '',
-    };
-  }
-
   async createFile(
     dto: UploadFileRequest,
     file: Express.Multer.File | undefined,
@@ -231,7 +216,7 @@ export class FilesService {
     return {
       message: skipped ? 'api.filesUploadSkipped' : 'api.filesCreateFileSuccess',
       filePath: uri,
-      file: await this.toFileResponse(scope.child(parent, savedName), dto.groupId, uri),
+      file: fileEntry(dto.groupId, uri, scope.child(parent, savedName).stats),
       skipped,
     };
   }
@@ -268,20 +253,29 @@ export class FilesService {
   async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileEntryResponse[]> {
     const { sort = 'name', order = 1, skip = 0, take } = dto;
     const compare = fileComparator({ sort, order });
+    const groupIds = [...new Set(dto.items.map(({ groupId }) => groupId))];
+    groupIds.forEach(assertValidGroupId);
+    await this.groupAccess.assertMany(user, groupIds);
     const files: FileEntryResponse[] = [];
     for (const item of dto.items) {
       const { groupId } = item;
-      await this.assertGroupAccess(groupId, user);
       const folder: FileEntryResponse[] = [];
       const directory = fileUri(groupId, item.path ?? '');
       // A focused folder can disappear while open in the other pane.
       const required = dto.items.length === 1 && Boolean(directory);
-      for await (const { name, uri, stats } of listEntries(groupId, directory, { required })) {
-        if (dto.directoriesOnly && !stats.isDirectory()) continue;
-        folder.push({ ...fileEntry(groupId, name, uri, stats), version: listingVersion(stats) });
-      }
       const start = item.skip ?? 0;
-      if (start || item.take != null) folder.sort(compare);
+      // No one folder can contribute more than skip + take rows to the merged page.
+      const limit = start + Math.min(item.take ?? Infinity, take == null ? Infinity : skip + take);
+      const entrySort = (sort === 'name' || sort === 'type') && Number.isFinite(limit) ? { sort, order } : undefined;
+      const options = { required, entrySort, directoriesOnly: dto.directoriesOnly };
+      for await (const { name, uri, stats } of listEntries(groupId, directory, options)) {
+        if (dto.directoriesOnly && !stats.isDirectory()) continue;
+        const file = fileEntry(groupId, uri, stats, name);
+        file.version = listingVersion(stats);
+        folder.push(file);
+        if (entrySort && folder.length >= limit) break;
+      }
+      if (!entrySort && (start || item.take != null)) folder.sort(compare);
       const end = item.take == null ? folder.length : Math.min(start + item.take, folder.length);
       for (let i = start; i < end; i++) files.push(folder[i]);
     }
@@ -327,11 +321,15 @@ export class FilesService {
     return results;
   }
 
-  async findFile(dto: FileLookupRequest, user: TokenPayload): Promise<FileResponse> {
+  async findFile(dto: FileLookupRequest, user: TokenPayload, withToken = false): Promise<FileViewerResponse> {
     await this.assertGroupAccess(dto.groupId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
-    return await this.toFileResponse(entry, dto.groupId, uri);
+    const file = fileEntry(dto.groupId, uri, entry.stats);
+    if (!withToken) return file;
+    if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
+    const token = signViewerToken(this.jwtService, user, entry.stats, { ...dto, kind: 'file' });
+    return { ...file, token };
   }
 
   async findInfo(dto: FileLookupRequest, user: TokenPayload): Promise<FileInfoResponse> {
@@ -340,7 +338,8 @@ export class FilesService {
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     return {
-      ...(await this.toFileResponse(entry, dto.groupId, uri)),
+      ...fileEntry(dto.groupId, uri, entry.stats),
+      md5: entry.stats.isFile() ? await hashFile(entry.path, 'md5') : '',
       createdAt: entry.stats.birthtime,
       group,
     };
@@ -353,21 +352,6 @@ export class FilesService {
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     assertViewerVersion(user, entry.stats);
     return await createStreamableFile(entry.path, response, range, path.posix.basename(uri));
-  }
-
-  async createViewerToken(dto: FileLookupRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
-    using scope = new FileScope();
-    const { entry } = await this.readTarget(scope, dto);
-    if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
-    return {
-      token: signViewerToken(this.jwtService, user, entry.stats, {
-        kind: 'file',
-        groupId: dto.groupId,
-        fileUri: dto.fileUri,
-        trashId: dto.trashId,
-      }),
-    };
   }
 
   async transfer(

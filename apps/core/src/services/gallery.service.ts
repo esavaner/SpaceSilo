@@ -6,7 +6,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { locks } from 'node:worker_threads';
 import {
-  appendToGroup,
   compareGalleryItems,
   getMediaFileStem,
   numberedFilename,
@@ -294,6 +293,7 @@ export class GalleryService {
     const mediaByHash = new Map(existingMedia.map((media) => [media.hash, media.id]));
     const mediaById = new Map(existingMedia.map((media) => [media.id, media]));
     const activeFileIds = new Set<string>();
+    const indexedHashes = new Set<string>();
     const affectedMediaIds = new Set<string>();
 
     for (const file of files) {
@@ -339,13 +339,14 @@ export class GalleryService {
         }
 
         const consumedFile = movedFile ?? existingAtPath;
-        if (!consumedFile && hashMatches.some((candidate) => discoveredPaths.has(candidate.path))) {
+        // Each discovered path is visited once. Only the hash is needed to spot later copies.
+        if (!consumedFile && (hashMatches.length || indexedHashes.has(hash))) {
           scan.skippedFiles++;
           continue;
         }
 
         const matchingMediaId = consumedFile ? undefined : mediaByHash.get(hash);
-        const { duplicate, fileId, mediaId } = await this.mediaService.indexScannedFile({
+        const { duplicate, mediaId, finalized } = await this.mediaService.indexScannedFile({
           ...file,
           hash,
           existingFileId: consumedFile?.id,
@@ -358,25 +359,16 @@ export class GalleryService {
         if (!movedFile) scan.indexedFiles++;
         if (movedFile || matchingMediaId) scan.movedFiles++;
 
-        activeFileIds.add(fileId);
-        affectedMediaIds.add(mediaId);
+        indexedHashes.add(hash);
+        // A new single-file item already has its main file. A later companion will enqueue it.
+        if (!finalized) affectedMediaIds.add(mediaId);
         if (consumedFile) {
+          activeFileIds.add(consumedFile.id);
           filesByHash.set(
             consumedFile.hash,
             (filesByHash.get(consumedFile.hash) ?? []).filter((candidate) => candidate.id !== consumedFile.id)
           );
         }
-        const indexedFile = {
-          id: fileId,
-          path: file.storedPath,
-          hash,
-          fileVersion: file.fileVersion,
-          available: true,
-          displayable: file.image,
-          mediaId,
-        };
-        filesByPath.set(file.storedPath, indexedFile);
-        appendToGroup(filesByHash, hash, indexedFile);
       } catch (error) {
         failedPaths.add(file.storedPath);
         this.addFailure(file.storedPath);
@@ -463,23 +455,28 @@ export class GalleryService {
   }
 
   private async verifyOrganizedFile(file: OrganizationFile, filePath: string) {
-    const stats = await fs.promises.lstat(filePath);
-    if (!stats.isFile() || stats.nlink !== 1) {
+    const stats = await fs.promises.lstat(filePath, { bigint: true });
+    if (!stats.isFile() || stats.nlink !== 1n) {
       throw new Error('Organization path is not a regular file.');
     }
-    if (BigInt(stats.size) !== file.size || (await hashFile(filePath)) !== file.hash) {
+    const fileVersion = mediaFileVersion(stats);
+    if (
+      stats.size !== file.size ||
+      (await hashFile(filePath)) !== file.hash ||
+      mediaFileVersion(await fs.promises.lstat(filePath, { bigint: true })) !== fileVersion
+    ) {
       throw new Error('Organization file changed or contains different content.');
     }
-    return stats;
+    return { modifiedAt: stats.mtime, fileVersion };
   }
 
   private async moveOrganizationFile(move: OrganizationMove) {
     const { file, sourcePath, targetPath } = move;
     const verifyTarget = () => this.verifyOrganizedFile(file, targetPath);
-    if (!path.relative(sourcePath, targetPath)) return (await verifyTarget()).mtime;
+    if (!path.relative(sourcePath, targetPath)) return verifyTarget();
 
     const sourceStats = await this.verifyOrganizedFile(file, sourcePath).catch(ignoreMissing);
-    if (!sourceStats) return (await verifyTarget()).mtime;
+    if (!sourceStats) return verifyTarget();
     const existing = await verifyTarget().catch(ignoreMissing);
 
     const rollback = async (error: unknown): Promise<never> => {
@@ -494,19 +491,25 @@ export class GalleryService {
     const target = await verifyTarget().catch(rollback);
     try {
       await fs.promises.unlink(sourcePath);
-      return target.mtime;
+      return target;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return (await verifyTarget()).mtime;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return verifyTarget();
       return rollback(error);
     }
   }
 
-  private async persistOrganizedMedia(
-    groupId: string,
-    media: OrganizationMedia,
-    plan: OrganizationPlan,
-    modifiedAtByFileId: Map<string, Date>
-  ) {
+  private async organizeMedia(groupId: string, media: OrganizationMedia, plan: OrganizationPlan) {
+    const updates = [];
+    for (const move of plan.moves) {
+      const verified = await this.moveOrganizationFile(move);
+      updates.push(
+        this.prisma.mediaFile.update({
+          where: { id: move.file.id },
+          data: { originalName: move.targetName, path: move.targetStoredPath, ...verified, available: true },
+        })
+      );
+    }
+
     const { mainMove } = plan;
     // Moving the same main file leaves its hash-based derivatives in place.
     let thumbnailPath: string | undefined;
@@ -531,17 +534,7 @@ export class GalleryService {
     }
 
     await this.prisma.$transaction([
-      ...plan.moves.map((move) =>
-        this.prisma.mediaFile.update({
-          where: { id: move.file.id },
-          data: {
-            originalName: move.targetName,
-            path: move.targetStoredPath,
-            modifiedAt: modifiedAtByFileId.get(move.file.id),
-            available: true,
-          },
-        })
-      ),
+      ...updates,
       this.prisma.media.update({
         where: { id: media.id },
         data: {
@@ -576,11 +569,7 @@ export class GalleryService {
           continue;
         }
 
-        const modifiedAtByFileId = new Map<string, Date>();
-        for (const move of plan.moves) {
-          modifiedAtByFileId.set(move.file.id, await this.moveOrganizationFile(move));
-        }
-        await this.persistOrganizedMedia(groupId, media, plan, modifiedAtByFileId);
+        await this.organizeMedia(groupId, media, plan);
         scan.movedItems++;
         if (plan.collisionRenamed) scan.collisionRenamedItems++;
       } catch (error) {

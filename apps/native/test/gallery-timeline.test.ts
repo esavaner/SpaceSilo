@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { galleryDateFormatter } from '../src/utils/dates';
-import { galleryDemand, galleryTimeline, viewerWindow, type ServerPosition } from '../src/utils/gallery-timeline';
+import {
+  galleryChecks,
+  galleryDemand,
+  galleryTimeline,
+  viewerWindow,
+  type ServerPosition,
+} from '../src/utils/gallery-timeline';
 import {
   galleryDatePosition,
   galleryDragOffset,
   galleryPositionAt,
   getAnchoredGalleryOffset,
+  getGalleryTilePosition,
   layoutGalleryGroups,
 } from '../src/utils/gallery-window';
 
@@ -84,5 +91,36 @@ describe('full Gallery timeline', () => {
     const after = layout([server('copy', newer), server('new', newer)]);
     expect(getAnchoredGalleryOffset(before, after, 10043.25)).toBe(10183.25);
     expect(before.height + 140).toBe(after.height);
+  });
+
+  it('keeps a server anchor when its photo moves to the phone position', () => {
+    const photo = server('copy', newer);
+    const roll = [device('one', older)];
+    const timeline = galleryTimeline([photo, server('other', newer)], roll, 'home', new Map([['one', 'copy']]), day);
+    const { groups } = timeline;
+    const layout = {
+      timeline,
+      groups,
+      origin: 0,
+      columns: 3,
+      ...layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16),
+    };
+    expect(getGalleryTilePosition(layout, photo)).toEqual({ top: 164, height: 100 });
+    expect(getGalleryTilePosition(layout, server('missing', newer))).toBeUndefined();
+  });
+
+  it('seeks to a deep viewport and checks every hidden candidate at its first position', () => {
+    const timeline = galleryTimeline([], [], 'home', new Map());
+    let reads = 0;
+    timeline.pending = Array.from({ length: 20000 }, (_, i) => ({
+      id: String(i),
+      get position() {
+        reads++;
+        return Math.floor(i / 2);
+      },
+    }));
+    const candidates = new Map(['17999', '18000', '18001', '18002'].map((id) => [id, [device(id, older)]]));
+    expect([...galleryChecks(candidates, timeline, 9000).keys()]).toEqual(['18000', '18001']);
+    expect(reads).toBeLessThan(40);
   });
 });

@@ -18,7 +18,9 @@ import {
   type ChangeCaptureDateRequest,
   type UploadMediaRequest,
   type GalleryImageResponse,
+  type GroupAccessLevel,
   type Media,
+  type MediaFile,
   type MediaBulkActionResponse,
   type MediaFileInfoResponse,
   type MediaInfoResponse,
@@ -92,8 +94,6 @@ type AttachFileInput = {
   fileVersion?: string;
   capturedAt?: Date | null;
 };
-
-type AttachFileResult = { media: MediaSummary; promoted: boolean };
 
 type ManifestFileInput = Pick<AttachFileInput, 'filePath' | 'originalName' | 'hash' | 'size'> & {
   role: string;
@@ -247,8 +247,7 @@ export class MediaService {
       throw Err.BadRequest('api.photosPhotosMissing');
     }
 
-    const groupIds = new Set(photos.map((photo) => photo.groupId));
-    await Promise.all(Array.from(groupIds, (groupId) => this.groupAccess.assert(user, groupId, required)));
+    await this.groupAccess.assertMany(user, [...new Set(photos.map((photo) => photo.groupId))], required);
 
     return photos;
   }
@@ -416,14 +415,14 @@ export class MediaService {
         }
       }
     }
-    const duplicate = await this.findDuplicate(groupId, hash);
+    const duplicate = await this.findDuplicate(groupId, hash, MEDIA_SUMMARY_SELECT);
     if (duplicate) return this.toGalleryImageResponse(duplicate.media);
 
     signal.throwIfAborted();
     await fs.promises.mkdir(target.directory, { recursive: true });
     const filePath = await this.writeUniqueFile(target.directory, originalName, input.filePath);
 
-    let result: AttachFileResult;
+    let result;
     try {
       signal.throwIfAborted();
       const fileStats = await fs.promises.stat(filePath, { bigint: true });
@@ -437,6 +436,7 @@ export class MediaService {
           modifiedAt: fileStats.mtime,
           fileVersion: mediaFileVersion(fileStats),
         },
+        MEDIA_SUMMARY_SELECT,
         signal
       );
     } catch (error) {
@@ -525,15 +525,15 @@ export class MediaService {
     return { assets, fileData };
   }
 
-  private findDuplicate(groupId: string, hash: string) {
+  private findDuplicate<T extends Prisma.MediaSelect>(groupId: string, hash: string, select: T) {
     return this.prisma.mediaFile.findFirst({
       where: { hash, media: { groupId } },
-      select: { id: true, media: { select: MEDIA_SUMMARY_SELECT } },
+      select: { media: { select } },
     });
   }
 
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
-  private async attachFile(input: AttachFileInput, signal?: AbortSignal): Promise<AttachFileResult> {
+  private async attachFile<T extends Prisma.MediaSelect>(input: AttachFileInput, select: T, signal?: AbortSignal) {
     const { ownerId, groupId, hash, originalName, stemKey, capturedAt } = input;
 
     for (let attempt = 0; ; attempt += 1) {
@@ -554,13 +554,14 @@ export class MediaService {
       signal?.throwIfAborted();
       const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
       const role = storedComponentRole(originalName, !existing || promote);
+      const file = { ...fileData, role };
 
       if (existing) {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
         const media = await this.prisma.media.update({
           where: { id: existing.id },
           data: {
-            files: { create: { ...fileData, role } },
+            files: { create: file },
             ...(promote
               ? {
                   path: fileData.path,
@@ -573,10 +574,10 @@ export class MediaService {
                 }
               : {}),
           },
-          select: MEDIA_SUMMARY_SELECT,
+          select,
         });
 
-        return { media, promoted: promote };
+        return { media, finalized: false, promoted: promote };
       }
 
       try {
@@ -591,12 +592,13 @@ export class MediaService {
             metadata: withAssetMetadata(null, assets?.metadata),
             ownerId,
             groupId,
-            files: { create: { ...fileData, role } },
+            files: { create: file },
           },
-          select: MEDIA_SUMMARY_SELECT,
+          select,
         });
 
-        return { media, promoted: false };
+        // After a failed video thumbnail attempt, finalization can still recover an existing thumbnail.
+        return { media, finalized: assets?.thumbnailPath !== null, promoted: false };
       } catch (error) {
         // A concurrent upload with the same stem created the media first; retry as an attach.
         if (attempt === 0 && (error as { code?: string }).code === 'P2002') {
@@ -649,16 +651,13 @@ export class MediaService {
 
   async indexScannedFile(input: IndexScannedFileInput) {
     if (!input.existingFileId && !input.mediaId) {
-      const duplicate = await this.findDuplicate(input.groupId, input.hash);
-      if (duplicate) return { duplicate: true, fileId: duplicate.id, mediaId: duplicate.media.id };
-      const { media, promoted } = await this.attachFile(input);
+      // Scans need only the ID. Loading the whole summary reads the group and all companions per file.
+      const idOnly = { id: true } as const;
+      const duplicate = await this.findDuplicate(input.groupId, input.hash, idOnly);
+      if (duplicate) return { duplicate: true, mediaId: duplicate.media.id };
+      const { media, finalized, promoted } = await this.attachFile(input, idOnly);
       if (promoted) await this.albumService.refreshCapturedAtForMedia([media.id]);
-      const file = await this.prisma.mediaFile.findFirstOrThrow({
-        where: { mediaId: media.id, path: getStoredMediaPath(input.filePath) },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true },
-      });
-      return { duplicate: false, fileId: file.id, mediaId: media.id };
+      return { duplicate: false, mediaId: media.id, finalized };
     }
 
     const select = {
@@ -696,7 +695,7 @@ export class MediaService {
           metadata: withAssetMetadata(media.metadata, assets?.metadata),
         }
       : {};
-    const [file] = await this.prisma.$transaction([
+    await this.prisma.$transaction([
       input.existingFileId
         ? this.prisma.mediaFile.update({ where: { id: input.existingFileId }, data: { ...fileData, role } })
         : this.prisma.mediaFile.create({ data: { ...fileData, role, mediaId: media.id } }),
@@ -706,7 +705,7 @@ export class MediaService {
     if (isMain && assets?.capturedAt) {
       await this.albumService.refreshCapturedAtForMedia([media.id]);
     }
-    return { duplicate: false, fileId: file.id, mediaId: media.id };
+    return { duplicate: false, mediaId: media.id };
   }
 
   async finalizeScannedMedia(groupId: string, mediaIds: ReadonlySet<string>, unavailableIds: ReadonlySet<string>) {
@@ -905,30 +904,31 @@ export class MediaService {
   }
 
   private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {
-    const photo = await this.requirePhoto(
-      await this.prisma.media.findUnique({
-        where: { id },
-        select: {
-          groupId: true,
-          path: true,
-          hash: true,
-          thumbnailPath: true,
-          files: {
-            where: { id: fileId, available: true },
-            select: { path: true, hash: true, originalName: true, fileVersion: true, size: true },
-          },
-        },
-      }),
-      user
-    );
-    const file = fileId ? photo.files[0] : photo.files.find((f) => f.path === photo.path && f.hash === photo.hash);
+    // Read the requested component and current membership together on every thumbnail, preview and range request.
+    type Component = Pick<MediaFile, 'path' | 'hash' | 'originalName' | 'fileVersion' | 'size'>;
+    type Row = Pick<Media, 'groupId' | 'thumbnailPath'> & {
+      ownerId: string | null;
+      access: GroupAccessLevel | null;
+      mainHash: string;
+    } & (Component | { path: null });
+    const component = fileId ? Prisma.sql`f.id = ${fileId}` : Prisma.sql`f.path = m.path AND f.hash = m.hash`;
+    const [file] = await this.prisma.$queryRaw<Row[]>`
+      SELECT m."groupId", m."thumbnailPath", m.hash AS "mainHash", g."ownerId", gm.access,
+             f.path, f.hash, f."originalName", f."fileVersion", f.size
+      FROM "Media" m
+      LEFT JOIN "Group" g ON g.id = m."groupId" AND g."deletedAt" IS NULL
+      LEFT JOIN "GroupMember" gm ON gm."groupId" = g.id AND gm."userId" = ${user.sub}
+      LEFT JOIN "MediaFile" f ON f."mediaId" = m.id AND f.available AND ${component}
+      WHERE m.id = ${id} LIMIT 1`;
     if (!file) throw Err.NotFound('api.photosErrorNotFound');
-    const { groupId, hash, thumbnailPath } = photo;
+    if (file.ownerId === null) throw Err.NotFound('api.groupsErrorNotFound');
+    this.groupAccess.requireAccess(user, file.ownerId, file.access ?? undefined);
+    if (file.path === null) throw Err.NotFound('api.photosErrorNotFound');
+    const { groupId, mainHash, thumbnailPath } = file;
     return {
-      groupId,
       ...file,
       name: fileId ? file.originalName : path.posix.basename(file.path),
-      thumbnailPath: thumbnailPath && matchesThumbnail(groupId, hash, thumbnailPath) ? thumbnailPath : null,
+      thumbnailPath: thumbnailPath && matchesThumbnail(groupId, mainHash, thumbnailPath) ? thumbnailPath : null,
     };
   }
 

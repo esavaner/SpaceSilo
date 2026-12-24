@@ -1,6 +1,7 @@
 import { appendToGroup, compareGalleryTie, GALLERY_PAGE_SIZE, type DeviceMediaStatus } from '@repo/shared/common';
 import type { CameraRollPosition, DeviceMediaItem } from '@/lib/device-media-library';
 import { galleryItemKey, galleryTileKey } from './gallery-feed-merge';
+import { partitionPoint } from './gallery-window';
 
 export type ServerPosition = {
   id: string;
@@ -71,8 +72,9 @@ export function galleryChecks(
 ) {
   const checks = new Map<string, string>();
   const pending = timeline?.pending ?? Array.from(candidates.keys(), (id) => ({ id, position: 0 }));
-  for (const row of pending) {
-    if (row.position < first) continue;
+  const start = first > 0 ? partitionPoint(pending, (row) => row.position < first) : 0;
+  for (let i = start; i < pending.length; i++) {
+    const row = pending[i];
     if (row.position > last) break;
     for (const { id, assetId } of candidates.get(row.id) ?? []) {
       checks.set(id, assetId);

@@ -791,8 +791,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   } | null>(null);
   const before = virtualize ? previousLayout.current : null;
   const after = useMemo(
-    () => ({ groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY }),
-    [galleryGroups, groupLayouts, columnCount, originY]
+    () => ({ groups: galleryGroups, timeline, layouts: groupLayouts, columns: columnCount, origin: originY }),
+    [galleryGroups, timeline, groupLayouts, columnCount, originY]
   );
   const dragLayout = useRef({ ...after, resolveTile });
   const offset = scrollMetricsRef.current.offsetY;

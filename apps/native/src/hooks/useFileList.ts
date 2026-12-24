@@ -119,7 +119,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     if (!enabled || !next) return;
     loadPage(next);
   };
-  const selectedItems = items.filter((item) => selectedKeys.has(getFileKey(item)));
+  const selectedItems = selectedKeys.size ? items.filter((item) => selectedKeys.has(getFileKey(item))) : [];
 
   const hasSelectedItems = selectedItems.length > 0;
   const hasSelectedAll = items.length > 0 && selectedItems.length === items.length;

@@ -372,7 +372,11 @@ export class CoreApiClient extends ApiClient {
       this.downloadResponse('/files/archive/read', dto, signal),
     downloadUrl: (dto: Api.FileLookupRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(FILE_DOWNLOAD_PATH, { ...dto, viewerToken })),
-    viewerToken: this.mutation<Api.FileLookupRequest, Api.ViewerTokenResponse>('POST', '/files/viewer-token'),
+    // Web media elements need a scoped token. Native sends the session header.
+    viewer: (dto: Api.FileLookupRequest, signal: AbortSignal) =>
+      Platform.OS === 'web'
+        ? this.send<Api.FileViewerResponse>('POST', '/files/viewer-token', dto, signal)
+        : this.get<Api.FileViewerResponse>(buildQuery('/files', dto), signal),
     download: (dto: Api.FileLookupRequest) => this.downloadResponse(buildQuery(FILE_DOWNLOAD_PATH, dto)),
     downloadText: (dto: Api.FileLookupRequest) => this.getText(buildQuery(FILE_DOWNLOAD_PATH, dto)),
   };

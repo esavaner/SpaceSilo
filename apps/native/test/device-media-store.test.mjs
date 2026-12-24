@@ -584,6 +584,31 @@ it('drops the old Gallery match and digest when only the separately listed compa
   expect(readBytes).toHaveBeenCalledTimes(3);
 });
 
+it('looks up Gallery matches and updates affected assets without scanning every status', async () => {
+  const { serverId, accountId } = target;
+  const plan = () => {
+    const [sql, ...args] = getAllAsync.mock.lastCall;
+    return db
+      .prepare('EXPLAIN QUERY PLAN ' + sql)
+      .all(...args)
+      .map(({ detail }) => detail);
+  };
+  await findGalleryReservations(target, ['copy'], new Set());
+  expect(plan()).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/SEARCH statuses USING .*statuses_matches .*mediaId=\?/),
+      expect.stringMatching(/SEARCH statuses USING .*statuses_moves .*<expr>=\?/),
+    ])
+  );
+  const byAsset = expect.stringContaining(
+    'SEARCH statuses USING PRIMARY KEY (serverId=? AND accountId=? AND assetId=?)'
+  );
+  await reconcileServerMedia(serverId, accountId, Date.now(), { items: [{ type: 'photo', id: 'copy' }] });
+  expect(plan()).toContainEqual(byAsset);
+  await invalidateDeviceMediaMatches(serverId, accountId, ['copy']);
+  expect(plan()).toContainEqual(byAsset);
+});
+
 it('leaves deleted, inaccessible, changed and out-of-scope originals visible on the server', async () => {
   const items = galleryFixture(8);
   const ids = items.map((item, index) => 'm' + index);

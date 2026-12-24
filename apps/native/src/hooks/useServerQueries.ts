@@ -74,10 +74,14 @@ export const useServerQueries = <T extends object>({
     };
   });
 
+  // Paged lists merge their sources directly. Only flatten pages for consumers that read data.
+  let combined: (T & { serverId: string })[] | undefined;
   return {
     sources,
     refetch: () => Promise.all(results.map((result) => result.refetch())),
-    data: results.flatMap((result) => result.data ?? []),
+    get data() {
+      return (combined ??= results.flatMap((result) => result.data ?? []));
+    },
     isLoading: results.some((result) => result.isLoading),
     isFetching: results.some((result) => result.isFetching),
     errors,

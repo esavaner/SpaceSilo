@@ -261,9 +261,11 @@ export const useGalleryFeed = ({
     };
   }, [pendingKey]);
 
-  const windowItems = windows
-    .flatMap(({ data }, i) => data?.items.map((item) => ({ ...item, serverId: slices[i].server.id })) ?? [])
-    .filter(uniqueGalleryItems(new Set(items.map(galleryItemKey))));
+  const windowItems = windows.length
+    ? windows
+        .flatMap(({ data }, i) => data?.items.map((item) => ({ ...item, serverId: slices[i].server.id })) ?? [])
+        .filter(uniqueGalleryItems(new Set(items.map(galleryItemKey))))
+    : [];
   const hasMore = !!next;
   const isFetching = feeds.some((feed) => feed.isFetching);
   const needsMore =

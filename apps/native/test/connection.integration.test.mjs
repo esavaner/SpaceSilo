@@ -936,6 +936,35 @@ it('ties automatic native chunks to the current process and preserves manual bac
   expect(release).toHaveBeenCalledTimes(4);
 });
 
+it.each(['android', 'web'])('opens a trashed file with a single metadata request on %s', async (os) => {
+  const { Platform } = await import('react-native');
+  const previous = Platform.OS;
+  Platform.OS = os;
+  onTestFinished(() => {
+    Platform.OS = previous;
+  });
+  const file = { name: 'clip 1.mp4', size: 300 };
+  const fetch = stubServer({
+    '/api/files': () => Response.json(file),
+    '/api/files/viewer-token': () => Response.json({ ...file, token: 'viewer' }),
+  });
+  const client = loginClient();
+  await client.waitForLogin();
+  fetch.mockClear();
+  const dto = { groupId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
+  const result = await client.files.viewer(dto, new AbortController().signal);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, options] = fetch.mock.calls[0];
+  if (os === 'web') {
+    expect(result).toEqual({ ...file, token: 'viewer' });
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body)).toEqual(dto);
+  } else {
+    expect(result).toEqual(file);
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual(dto);
+  }
+});
+
 it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {
   stubServer();
   const client = loginClient();

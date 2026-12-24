@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { storageFixture } from './storage-fixture';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
-import { prepareTransfer, publish, purge } from '../src/common/file-operations';
+import { listEntries, prepareTransfer, publish, purge } from '../src/common/file-operations';
 import { fileManifest } from '../src/common/file-manifest';
 import { createStreamableFile } from '../src/common/stream-file';
 
@@ -74,6 +74,20 @@ it.each(['folder', 'group'])('keeps reads and mutations on the held %s during re
   await purge(parent, 'renamed');
   expect(fs.readdirSync(other)).toEqual(['data']);
   expect(fs.readFileSync(join(other, 'data'), 'utf8')).toBe('private');
+});
+
+it('orders names before inspecting a page and counts only safe entries', async () => {
+  for (let i = 0; i < 50; i++) fs.writeFileSync(join(folder, 'z' + i), '');
+  fs.mkdirSync(join(folder, 'z-folder'));
+  fs.linkSync(join(other, 'data'), join(folder, 'a-private'));
+  using lookups = vi.spyOn(fs.promises, process.platform === 'win32' ? 'lstat' : 'open');
+  const first: string[] = [];
+  for await (const { name } of listEntries('one', 'folder', { entrySort: { sort: 'name', order: 1 } })) {
+    first.push(name);
+    if (first.length === 2) break;
+  }
+  expect(first).toEqual(['z-folder', 'data']);
+  expect(lookups.mock.calls.length).toBeLessThan(50);
 });
 
 it('treats a move onto the same name as a collision', () => {

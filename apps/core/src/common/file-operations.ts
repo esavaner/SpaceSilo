@@ -1,5 +1,11 @@
 import { NotFoundException } from '@nestjs/common';
-import { numberedFilename, type StorageUsage } from '@repo/shared/common';
+import {
+  fileComparator,
+  getFileExtension,
+  numberedFilename,
+  type FileSort,
+  type StorageUsage,
+} from '@repo/shared/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Err } from './api-message';
@@ -82,8 +88,14 @@ export async function prepareTransfer(
   }
 }
 
+type ListOptions = { entrySort?: FileSort; directoriesOnly?: boolean };
+
 // Keep the directory open until its iterator closes, including on early return.
-export async function* listEntries(groupId: string, uri: string, { trash = false, required = false } = {}) {
+export async function* listEntries(
+  groupId: string,
+  uri: string,
+  { trash = false, required = false, ...options }: ListOptions & { trash?: boolean; required?: boolean } = {}
+) {
   using scope = new FileScope();
   let directory: FileEntry;
   try {
@@ -92,10 +104,14 @@ export async function* listEntries(groupId: string, uri: string, { trash = false
     if (!required && error instanceof NotFoundException) return;
     throw error;
   }
-  yield* listChildren(directory, uri);
+  yield* listChildren(directory, uri, options);
 }
 
-export async function* listChildren(directory: FileEntry, uri: string) {
+export async function* listChildren(
+  directory: FileEntry,
+  uri: string,
+  { entrySort, directoriesOnly }: ListOptions = {}
+) {
   const batch: string[] = [];
   async function* flush() {
     const names = batch.splice(0);
@@ -107,7 +123,23 @@ export async function* listChildren(directory: FileEntry, uri: string) {
       if (result.value) yield { name, stats: result.value, uri: path.posix.join(uri, name) };
     }
   }
-  for await (const { name } of await fs.promises.opendir(directory.path)) {
+  // Name and type are known before opening files. Only verified entries count toward the page.
+  let entries;
+  if (entrySort || directoriesOnly) {
+    const children = [];
+    for (const entry of await fs.promises.readdir(directory.path, { withFileTypes: true })) {
+      if (directoriesOnly && !entry.isDirectory()) continue;
+      children.push({
+        name: entry.name,
+        isDirectory: entry.isDirectory(),
+        type: entrySort?.sort === 'type' ? getFileExtension(entry.name).slice(1) : undefined,
+      });
+    }
+    entries = entrySort ? children.sort(fileComparator(entrySort)) : children;
+  } else {
+    entries = await fs.promises.opendir(directory.path);
+  }
+  for await (const { name } of entries) {
     batch.push(name);
     if (batch.length === 16) yield* flush();
   }

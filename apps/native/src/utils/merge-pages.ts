@@ -18,7 +18,7 @@ export function mergePages<T extends { serverId: string }>(
   for (const source of sources) {
     for (const [index, page] of source.pages.entries()) {
       if (!page) break;
-      for (const item of page.slice(0, pageSize)) loaded.set(key(item), item);
+      for (let i = 0; i < page.length && i < pageSize; i++) loaded.set(key(page[i]), page[i]);
       if (page.length <= pageSize) break;
       if (source.isError || source.pages[index + 1]) continue;
 
@@ -32,8 +32,9 @@ export function mergePages<T extends { serverId: string }>(
     }
   }
 
+  const items = [...loaded.values()];
   return {
-    items: [...loaded.values()].filter((item) => !boundary || compare(item, boundary) <= 0).sort(compare),
+    items: (boundary ? items.filter((item) => compare(item, boundary) <= 0) : items).sort(compare),
     next: boundary && nextPage ? { serverId: boundary.serverId, page: nextPage } : undefined,
   };
 }

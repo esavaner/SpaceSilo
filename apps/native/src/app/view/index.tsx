@@ -1,6 +1,7 @@
 import { MediaViewer } from '@/components/media/MediaViewer';
-import { mediaViewerSourceKey, type MediaViewerSource } from '@/components/media/MediaViewer.types';
+import { viewerPage, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useServerContext } from '@/providers/ServerProvider';
+import { fileParentPath } from '@/utils/file-pages';
 import { Button, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -23,13 +24,6 @@ const InvalidRoute = styled.View`
 `;
 
 const first = (value?: string | string[]) => (Array.isArray(value) ? value[0] : value);
-
-const parentPath = (fileUri: string) => {
-  const separator = fileUri.lastIndexOf('/');
-  return separator < 0 ? '' : fileUri.slice(0, separator);
-};
-
-const nameFromPath = (fileUri: string) => fileUri.split('/').pop() || fileUri;
 
 export default function ViewPage() {
   const { t } = useTranslation();
@@ -54,38 +48,26 @@ export default function ViewPage() {
 
   const fileSource = source?.kind === 'file' ? source : undefined;
   const server = serverId ? servers.find((item) => item.id === serverId) : undefined;
-  const directory = fileSource ? parentPath(fileSource.fileUri) : '';
+  const directory = fileSource ? fileParentPath(fileSource.fileUri) : '';
   const siblings = useQuery({
-    queryKey: ['viewer-file-siblings', fileSource?.serverId, fileSource?.groupId, directory],
-    queryFn: () =>
-      server!.client.files.findAll({
-        items: [{ groupId: fileSource!.groupId, path: directory }],
-      }),
+    queryKey: [
+      'viewer-file-siblings',
+      fileSource?.serverId,
+      server?.client.account?.id,
+      fileSource?.groupId,
+      directory,
+    ],
+    queryFn: async () => {
+      const { groupId, serverId } = fileSource!;
+      const entries = await server!.client.files.findAll({ items: [{ groupId, path: directory }] });
+      return entries
+        .filter((item) => !item.isDirectory)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(({ uri }) => ({ kind: 'file' as const, serverId, groupId, fileUri: uri }));
+    },
     enabled: Boolean(server) && Boolean(fileSource),
   });
-  const sourceKey = source ? mediaViewerSourceKey(source) : '';
-
-  const siblingItems =
-    fileSource && siblings.data
-      ? siblings.data
-          .filter((item) => !item.isDirectory)
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map<MediaViewerSource>((item) => ({
-            kind: 'file',
-            serverId: fileSource.serverId,
-            groupId: fileSource.groupId,
-            fileUri: item.uri,
-          }))
-      : [];
-  const items = source ? [...siblingItems] : [];
-  if (source && !items.some((item) => mediaViewerSourceKey(item) === sourceKey)) {
-    items.push(source);
-    items.sort((a, b) => {
-      if (a.kind !== 'file' || b.kind !== 'file') return 0;
-      return nameFromPath(a.fileUri).localeCompare(nameFromPath(b.fileUri));
-    });
-  }
-  const activeIndex = items.findIndex((item) => mediaViewerSourceKey(item) === sourceKey);
+  const { items, activeIndex } = viewerPage(source, siblings.data);
   const handleBack = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace(Platform.isTV || !fileUri ? '/gallery' : '/files');
@@ -107,7 +89,7 @@ export default function ViewPage() {
           navigationBarHidden: true,
         }}
       />
-      {source && activeIndex >= 0 ? (
+      {source ? (
         <MediaViewer items={items} index={activeIndex} onIndexChange={handleIndexChange} onClose={handleBack} />
       ) : (
         <InvalidRoute>

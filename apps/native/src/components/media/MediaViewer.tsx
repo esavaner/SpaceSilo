@@ -286,7 +286,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
       source.kind === 'device-media'
         ? ['viewer-device', source.id, source.uri]
         : source.kind === 'file'
-          ? ['viewer-file', source.serverId, source.groupId, source.fileUri, source.trashId]
+          ? ['viewer-file', source.serverId, server?.client.account?.id, source.groupId, source.fileUri, source.trashId]
           : [
               'viewer-media',
               source.serverId,
@@ -320,16 +320,15 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
 
       if (source.kind === 'file') {
         const file = { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId };
-        const metadata = await server.client.files.info(file);
+        const metadata = await server.client.files.viewer(file, signal);
         const download = fileDownload(server.client, file, metadata);
-        const viewerToken = Platform.OS === 'web' ? (await server.client.files.viewerToken(file)).token : undefined;
         return {
           key,
           kind: getViewerFileKind(download.name, download.mimeType),
           ...download,
           serverId: source.serverId,
           size: metadata.size ?? 0,
-          uri: server.client.files.downloadUrl(file, viewerToken),
+          uri: server.client.files.downloadUrl(file, metadata.token),
           getHeaders: () => server.client.getAuthHeaders(),
           readText: () => server.client.files.downloadText(file),
         };

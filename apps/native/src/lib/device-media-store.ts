@@ -207,16 +207,18 @@ export async function readGalleryCandidates(
     movedVersion: string | null;
   };
   const scope = `serverId = ? AND accountId = ? AND observation ->> 0 = ? AND observation ->> 2 = assetId`;
-  const args = [serverId, accountId, installationId, JSON.stringify(mediaIds)];
+  const args = [JSON.stringify(mediaIds), serverId, accountId, installationId];
   return (
     (await db?.getAllAsync<Candidate>(
       `SELECT assetId, mediaId, observation ->> 1 AS sourceId, status, lastVerifiedAt, version,
-        NULL AS movedGroupId, NULL AS movedVersion FROM statuses
-       WHERE ${scope} AND status = 'on-server' AND mediaId IN (SELECT value FROM json_each(?))
+        NULL AS movedGroupId, NULL AS movedVersion
+       FROM json_each(?) AS photo CROSS JOIN statuses INDEXED BY statuses_matches
+       WHERE ${scope} AND status = 'on-server' AND mediaId = photo.value
        UNION ALL
        SELECT assetId, movedTo->>'mediaId', observation ->> 1, status, lastVerifiedAt, version,
-        movedTo->>'groupId', movedTo->>'contentVersion' FROM statuses
-       WHERE ${scope} AND movedTo IS NOT NULL AND movedTo->>'mediaId' IN (SELECT value FROM json_each(?))`,
+        movedTo->>'groupId', movedTo->>'contentVersion'
+       FROM json_each(?) AS photo CROSS JOIN statuses INDEXED BY statuses_moves
+       WHERE ${scope} AND movedTo IS NOT NULL AND movedTo->>'mediaId' = photo.value`,
       ...args,
       ...args
     )) ?? []
@@ -270,6 +272,7 @@ export async function reconcileServerMedia(
   observedAt: number,
   evidence: { groups: string[] } | { items: GalleryImageResponse[]; trash?: boolean }
 ) {
+  if (!supportsDeviceMediaStore()) return [];
   const matches = `serverId = ? AND accountId = ? AND lastVerifiedAt <= ? AND observation IS NOT NULL`;
   const args = [serverId, accountId, observedAt];
   if ('groups' in evidence) {
@@ -286,37 +289,49 @@ export async function reconcileServerMedia(
   if (!photos.length) return [];
   const page = JSON.stringify(photos.map(({ id, contentVersion, groupId }) => [id, contentVersion, groupId]));
   const params = [page, ...args, evidence.trash ? 1 : 0];
-  // Start from this page and look up its media IDs. UPDATE FROM would
-  // scan every status in the account against every photo on each page.
+  // Keep the account outside IN too. SQLite scans statuses when all three key columns are in the subquery.
   return invalidateObservations(
-    `(serverId, accountId, assetId) IN (
-      SELECT serverId, accountId, assetId FROM json_each(?) AS photo
+    `serverId = ? AND accountId = ? AND assetId IN (
+      SELECT assetId FROM json_each(?) AS photo
       CROSS JOIN statuses INDEXED BY statuses_matches
       WHERE ${matches} AND mediaId = (photo.value->>0)
         AND (contentVersion IS NOT (photo.value->>1) OR groupId IS NOT (photo.value->>2)
           OR (status = 'in-server-trash') <> ?)
       UNION ALL
-      SELECT serverId, accountId, assetId FROM json_each(?) AS photo
+      SELECT assetId FROM json_each(?) AS photo
       CROSS JOIN statuses INDEXED BY statuses_moves
       WHERE ${matches} AND movedTo IS NOT NULL AND movedTo->>'mediaId' = (photo.value->>0)
         AND (movedTo->>'contentVersion' IS NOT (photo.value->>1) OR movedTo->>'groupId' IS NOT (photo.value->>2) OR ?)
     )`,
+    serverId,
+    accountId,
     ...params,
     ...params
   );
 }
 
 export async function invalidateDeviceMediaMatches(serverId: string, accountId: string, mediaIds: string[] | 'trash') {
-  const ids = JSON.stringify(mediaIds === 'trash' ? [] : mediaIds);
+  const scope = 'serverId = ? AND accountId = ?';
+  if (mediaIds === 'trash')
+    return invalidateObservations(
+      `${scope} AND (status = 'in-server-trash' OR movedTo IS NOT NULL)`,
+      serverId,
+      accountId
+    );
+  if (!mediaIds.length) return [];
+  const params = [JSON.stringify(mediaIds), serverId, accountId];
   return invalidateObservations(
-    `serverId = ? AND accountId = ? AND
-       (mediaId IN (SELECT value FROM json_each(?)) OR movedTo->>'mediaId' IN (SELECT value FROM json_each(?))
-         OR (? AND (status = 'in-server-trash' OR movedTo IS NOT NULL)))`,
+    `${scope} AND assetId IN (
+       SELECT assetId FROM json_each(?) AS photo CROSS JOIN statuses INDEXED BY statuses_matches
+       WHERE ${scope} AND mediaId = photo.value
+       UNION ALL
+       SELECT assetId FROM json_each(?) AS photo CROSS JOIN statuses INDEXED BY statuses_moves
+       WHERE ${scope} AND movedTo IS NOT NULL AND movedTo->>'mediaId' = photo.value
+     )`,
     serverId,
     accountId,
-    ids,
-    ids,
-    mediaIds === 'trash' ? 1 : 0
+    ...params,
+    ...params
   );
 }
 
