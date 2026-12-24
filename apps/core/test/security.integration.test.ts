@@ -486,7 +486,7 @@ describe('backend permissions', () => {
 
   it('keeps uploaded documents inert on both authenticated and viewer URLs', async () => {
     const groupId = 'shared-group';
-    for (const extension of ['html', 'svg', 'js', 'xml']) {
+    for (const extension of ['html', 'svg', 'js', 'xml', 'jpg#1.html']) {
       const fileUri = 'viewer-document.' + extension;
       await writeFile(join(tempDir, 'files', groupId, fileUri), 'document');
       const query = new URLSearchParams({ groupId, fileUri });
@@ -1391,6 +1391,7 @@ describe('backend permissions', () => {
       writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
       writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
     ]);
+    await link(join(backupRoot, 'private-backup.bin'), join(groupRoot, 'linked-backup.bin'));
 
     await expectRequest(403, '/gallery/scan', editor, 'POST');
     await expectRequest(403, '/gallery/scan/status', editor);
@@ -1402,6 +1403,7 @@ describe('backend permissions', () => {
     expect(report.filesSeen).toBeGreaterThan(0);
     expect(report.sidecarFiles).toBeGreaterThan(0);
     expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.filesSeen);
+    expect(await prisma.mediaFile.findFirst({ where: { originalName: 'linked-backup.bin' } })).toBeNull();
 
     const indexed = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/nested/scan-photo.bin' },

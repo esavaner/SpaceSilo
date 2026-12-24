@@ -111,6 +111,7 @@ export const apiMessageKeys = {
   'api.settingsPreviewMode': 'api.server.previewMode',
   'api.settingsServerNameRequired': 'api.server.name',
   'api.setupServerNameRequired': 'api.server.name',
+  'api.share.changed': 'api.share.changed',
   'api.share.expiry': 'api.share.expiry',
   'api.share.password': 'api.share.password',
   'api.share.unavailable': 'api.share.unavailable',

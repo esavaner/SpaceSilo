@@ -80,6 +80,20 @@ export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = '
   return hash.digest('hex');
 }
 
+// Never share or cache a replacement under the old original's identity. Removing a temporary
+// hard link can change ctime, so check the bytes when the indexed version no longer matches.
+export async function verifiedMediaVersion(
+  pinnedPath: string,
+  file: { size: bigint; hash: string; fileVersion: string | null }
+) {
+  const stats = await fs.promises.stat(pinnedPath, { bigint: true });
+  if (!stats.isFile() || stats.nlink !== 1n || stats.size !== file.size) return;
+  const version = mediaFileVersion(stats);
+  if (version === file.fileVersion) return version;
+  if ((await hashFile(pinnedPath)) !== file.hash) return;
+  if (mediaFileVersion(await fs.promises.stat(pinnedPath, { bigint: true })) === version) return version;
+}
+
 export const isSupportedImage = (filePath: string) =>
   SUPPORTED_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
@@ -202,6 +216,9 @@ function getNormalizedDimensions(metadata: Metadata) {
 
 type ExifrOptions = { pick: Array<string | number> };
 
+// In a child process /proc/self would refer to the child's own descriptors.
+const childProcessPath = (filePath: string) => filePath.replace(/^\/proc\/self\/fd\//, `/proc/${process.pid}/fd/`);
+
 async function parseExifWithExifTool(filePath: string, { pick }: ExifrOptions) {
   const picked = pick.filter((tag) => typeof tag === 'string');
   const includesGps = pick.some((tag) => typeof tag === 'number' && tag >= 0x0001 && tag <= 0x0004);
@@ -209,7 +226,7 @@ async function parseExifWithExifTool(filePath: string, { pick }: ExifrOptions) {
   const uniqueTags = [...new Set(tags)];
   const { stdout } = await execFileAsync(
     'exiftool',
-    ['-j', '-n', '-q', '-q', ...uniqueTags.map((tag) => `-${tag}`), '--', filePath],
+    ['-j', '-n', '-q', '-q', ...uniqueTags.map((tag) => `-${tag}`), '--', childProcessPath(filePath)],
     { encoding: 'utf8', timeout: MEDIA_TIMEOUT_MS }
   );
   const parsed: unknown = JSON.parse(stdout);
@@ -226,14 +243,14 @@ async function parseExifWithExifTool(filePath: string, { pick }: ExifrOptions) {
   return result;
 }
 
-export async function parseExif(source: string, options: ExifrOptions) {
+export async function parseExif(source: string, options: ExifrOptions, mediaName = source) {
   let input: Buffer;
   try {
     const { exif } = await sharp(source).metadata();
-    if (!exif) return requiresImageDerivative(source) ? await parseExifWithExifTool(source, options) : undefined;
+    if (!exif) return requiresImageDerivative(mediaName) ? await parseExifWithExifTool(source, options) : undefined;
     input = exif.subarray(0, EXIF_PREFIX.length).equals(EXIF_PREFIX) ? exif.subarray(EXIF_PREFIX.length) : exif;
   } catch (error) {
-    if (!requiresImageDerivative(source)) throw error;
+    if (!requiresImageDerivative(mediaName)) throw error;
     return parseExifWithExifTool(source, options);
   }
 
@@ -324,10 +341,7 @@ async function withStillImageSource<T>(
   const extension = path.extname(mediaName).toLowerCase();
 
   if (RAW_IMAGE_EXTENSIONS.has(extension)) {
-    // ExifTool runs in a child process, where /proc/self would refer to its own descriptors.
-    return await operation(
-      await extractRawPreview(mediaPath.replace(/^\/proc\/self\/fd\//, `/proc/${process.pid}/fd/`))
-    );
+    return await operation(await extractRawPreview(childProcessPath(mediaPath)));
   }
 
   if (!HEIF_IMAGE_EXTENSIONS.has(extension)) {
@@ -361,7 +375,7 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
       '-nostdin',
       ...videoInputOptions,
       '-i',
-      sourcePath,
+      childProcessPath(sourcePath),
       '-map',
       '0:v:0',
       '-frames:v',
@@ -439,13 +453,13 @@ export async function prepareMediaDerivatives(input: {
   });
 }
 
-export async function readImageDimensions(filePath: string) {
+export async function readImageDimensions(filePath: string, mediaName = filePath) {
   // Embedded RAW preview dimensions do not describe the original image.
-  if (RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+  if (RAW_IMAGE_EXTENSIONS.has(path.extname(mediaName).toLowerCase())) {
     return { width: 0, height: 0 };
   }
 
-  return await withStillImageSource(filePath, filePath, async (source) =>
+  return await withStillImageSource(filePath, mediaName, async (source) =>
     getNormalizedDimensions(await sharp(source).metadata())
   );
 }

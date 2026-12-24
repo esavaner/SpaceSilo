@@ -99,16 +99,13 @@ type ViewerFileKindOptions = {
   previewAvailable?: boolean;
 };
 
-// Camera Roll filenames can contain literal '?' and '#'. Only strip them from URLs.
+// Storage paths and Camera Roll names are literal. A '#' or '?' does not end a filename.
 export function filenameExtension(basename: string) {
   const dot = basename.lastIndexOf('.');
   return dot > 0 ? basename.slice(dot).toLowerCase() : '';
 }
 
-export const getFileExtension = (name: string) => {
-  const path = name.split(/[?#]/, 1)[0] ?? name;
-  return filenameExtension(path.split(/[\\/]/).pop() ?? '');
-};
+export const getFileExtension = (name: string) => filenameExtension(name.split(/[\\/]/).pop() ?? '');
 
 export const getFileMimeType = (name: string) => {
   const extension = getFileExtension(name);

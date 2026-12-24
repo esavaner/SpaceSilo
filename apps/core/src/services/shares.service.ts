@@ -6,6 +6,8 @@ import {
   getGuestPreview,
   createArchiveNamer,
   PREVIEW_TRUNCATED_HEADER,
+  SUPPORTED_IMAGE_EXTENSIONS,
+  SUPPORTED_VIDEO_EXTENSIONS,
 } from '@repo/shared/common';
 import type {
   CreateShareRequest,
@@ -24,7 +26,7 @@ import type {
 import { compare, hash } from 'bcrypt';
 import type { Response } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { open, stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import sharp from 'sharp';
 import { streamArchive } from '@/common/archive';
@@ -34,7 +36,12 @@ import { listChildren } from '@/common/file-operations';
 import { listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/group-path';
-import { hashFile, matchesThumbnail, mediaFileVersion, requiresImageDerivative } from '@/common/media-assets';
+import {
+  isSupportedMedia,
+  matchesThumbnail,
+  requiresImageDerivative,
+  verifiedMediaVersion,
+} from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccessService } from './group-access.service';
@@ -47,6 +54,10 @@ const live = () => ({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { 
 export const grantSeconds = 600;
 
 const orderedItems = { orderBy: { position: 'asc' } } as const;
+// Gallery can promote a remaining sidecar to main. Filter before pagination as well as on reads.
+const guestMediaPaths = [...SUPPORTED_IMAGE_EXTENSIONS, ...SUPPORTED_VIDEO_EXTENSIONS].map((endsWith) => ({
+  path: { endsWith, mode: 'insensitive' as const },
+}));
 const sampleSize = 4;
 // Streaming one image must not fetch the entire selection. The first two
 // positions distinguish a single shared folder from an indexed selection.
@@ -104,6 +115,8 @@ function fileEntry(scope: FileScope, link: Target, item: string) {
   }
   let entry = scope.entry(groupId, target);
   if (entry.stats.isDirectory() !== (kind === 'folder')) throw unavailable();
+  if (link.version !== undefined && link.version !== listingVersion(entry.stats))
+    throw Err.Conflict('api.share.changed');
   const fileIdentity = sharedIdentity(entry, link.fileIdentity);
   if (item) {
     for (const name of item.split('/')) {
@@ -173,10 +186,10 @@ export class SharesService {
     const settings = await linkSettings(dto);
     const selected: Omit<ShareLinkItem, 'linkId'>[] = [];
     const seen = new Set<string>();
-    for (const { kind, target } of dto.items) {
+    for (const { kind, target, version } of dto.items) {
       if (target.startsWith('/') || seen.has(kind + ':' + target)) throw Err.BadRequest('api.commonErrorBadRequest');
       seen.add(kind + ':' + target);
-      const source = await this.describe({ groupId, kind, target });
+      const source = await this.describe({ groupId, kind, target, version });
       selected.push({
         position: selected.length,
         kind,
@@ -289,7 +302,11 @@ export class SharesService {
     return album;
   }
 
-  private async mediaEntry(scope: FileScope, { target, groupId, kind, fileIdentity }: Target, item: string) {
+  private async mediaEntry(
+    scope: FileScope,
+    { target, groupId, kind, fileIdentity, version: selectedVersion }: Target,
+    item: string
+  ) {
     if ((kind === 'album') !== !!item) throw unavailable();
     const media = await this.prisma.media.findFirst({
       where: {
@@ -301,6 +318,7 @@ export class SharesService {
       select: {
         path: true,
         hash: true,
+        updatedAt: true,
         thumbnailPath: true,
         files: {
           where: { available: true, role: 'main' },
@@ -308,22 +326,15 @@ export class SharesService {
         },
       },
     });
-    if (!media) throw unavailable();
+    if (!media || !isSupportedMedia(media.path)) throw unavailable();
+    if (selectedVersion !== undefined && selectedVersion !== media.updatedAt.toISOString()) {
+      throw Err.Conflict('api.share.changed');
+    }
     const main = media.files.find((file) => file.path === media.path && file.hash === media.hash);
     if (!main) throw unavailable();
     const entry = scope.storedFile(groupId, media.path);
-    if (BigInt(entry.stats.size) !== main.size) throw unavailable();
     const identity = kind === 'media' ? sharedIdentity(entry, fileIdentity) : null;
-    // Albums are live, but a replacement on disk isn't a member until Gallery indexes it.
-    // Removing a temporary hard link can also change ctime without changing the content.
-    const version = mediaFileVersion(await stat(entry.path, { bigint: true }));
-    if (
-      main.fileVersion !== version &&
-      ((await hashFile(entry.path)) !== main.hash ||
-        mediaFileVersion(await stat(entry.path, { bigint: true })) !== version)
-    ) {
-      throw unavailable();
-    }
+    if (!(await verifiedMediaVersion(entry.path, main))) throw unavailable();
     if (media.thumbnailPath && !matchesThumbnail(groupId, media.hash, media.thumbnailPath)) throw unavailable();
     return {
       entry,
@@ -384,6 +395,7 @@ export class SharesService {
           groupId,
           deletedAt: null,
           albums: { some: { id: target, groupId, deletedAt: null } },
+          OR: guestMediaPaths,
           files: { some: { available: true, role: 'main' } },
         },
         select: { id: true, path: true },

@@ -22,7 +22,9 @@ Only the server owner or an admin can create a group using an existing Files or 
 
 ## Public links
 
-Anyone with the link and its optional password can download originals, including embedded metadata. A shared folder or album includes future additions. Share individual files or photos to limit access to the selected versions.
+Anyone with the link and its optional password can download originals, including embedded metadata. Gallery links share only supported main photos and videos. XMP metadata files stay private even if the original disappears. A shared Files folder includes regular files of any type in its subtree.
+
+Shared folders and albums include future additions. To share only the selected versions, select individual files or photos. If an item changes while the share dialog is open, refresh the list and select it again. The app sends the listed version to Core for this check. API callers that omit the version select the current item at link creation.
 
 Revoke the link to stop new requests. Removing the creator's edit access suspends sharing, and restoring access can reactivate an unexpired link. Revocation cannot recall files already downloaded or stop a stream already in progress.
 

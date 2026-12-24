@@ -79,6 +79,8 @@ describe('viewer MIME handling', () => {
   it('recognizes supported file types and falls back for unsupported formats', () => {
     for (const [name, mimeType, kind] of [
       ['photo.JPG', 'image/jpeg', 'image'],
+      ['trip.html#1.png', 'image/png', 'image'],
+      ['clip.mp4?notes.txt', 'text/plain', 'text'],
       ['clip.mp4', 'video/mp4', 'video'],
       ['song.flac', 'audio/flac', 'audio'],
       ['manual.pdf', 'application/pdf', 'pdf'],

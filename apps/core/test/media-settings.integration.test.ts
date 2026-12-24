@@ -193,8 +193,10 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   const ticket = await expectStatus(201, httpRequest(base + '/viewer-token', { token, method: 'POST' }));
   const viewer = base + '/preview?viewerToken=' + (await ticket.json()).token;
   expect(Buffer.from(await (await expectStatus(200, httpRequest(viewer, {}))).arrayBuffer())).toEqual(original);
-  await writeFile(join(tempDir, 'storage', photo.path), 'broken image');
+  // A different, decodable image at the same path must not be cached under the original's hash.
+  await writeFile(join(tempDir, 'storage', photo.path), await sharp(original).negate().png().toBuffer());
   await expectStatus(404, httpRequest(viewer, {}));
+  await expectStatus(404, httpRequest(base + '/preview', { token }));
   await expectStatus(201, start('thumbnails'));
   await finish('thumbnails', 2, 1);
   expect(await read(photo.id, 'thumbnail')).toEqual(next);

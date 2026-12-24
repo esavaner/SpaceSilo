@@ -271,7 +271,8 @@ export class GalleryService {
 
         try {
           const stats = await fs.promises.lstat(filePath, { bigint: true });
-          if (!stats.isFile()) {
+          if (!stats.isFile() || stats.nlink !== 1n) {
+            scan.skippedFiles++;
             continue;
           }
 
@@ -364,7 +365,7 @@ export class GalleryService {
 
         const hash = await hashFile(file.filePath);
         const currentStat = await fs.promises.lstat(file.filePath, { bigint: true });
-        if (!currentStat.isFile() || mediaFileVersion(currentStat) !== file.fileVersion) {
+        if (!currentStat.isFile() || currentStat.nlink !== 1n || mediaFileVersion(currentStat) !== file.fileVersion) {
           throw new Error('File changed while it was being scanned.');
         }
 
@@ -459,7 +460,7 @@ export class GalleryService {
     if (!path.relative(sourcePath, targetPath)) return false;
     const stats = await fs.promises.lstat(targetPath).catch(ignoreMissing);
     if (!stats) return false;
-    if (!stats.isFile() || stats.isSymbolicLink()) return true;
+    if (!stats.isFile() || stats.nlink !== 1) return true;
 
     const indexedTarget = await this.prisma.mediaFile.findFirst({
       where: { path: targetStoredPath },
@@ -550,7 +551,7 @@ export class GalleryService {
 
   private async verifyOrganizedFile(file: OrganizationFile, filePath: string) {
     const stats = await fs.promises.lstat(filePath);
-    if (!stats.isFile() || stats.isSymbolicLink()) {
+    if (!stats.isFile() || stats.nlink !== 1) {
       throw new Error('Organization target is not a regular file.');
     }
     if (BigInt(stats.size) !== file.size || (await hashFile(filePath)) !== file.hash) {
@@ -566,7 +567,7 @@ export class GalleryService {
 
     const sourceStats = await fs.promises.lstat(sourcePath).catch(ignoreMissing);
     if (sourceStats) {
-      if (!sourceStats.isFile() || sourceStats.isSymbolicLink()) {
+      if (!sourceStats.isFile() || sourceStats.nlink !== 1) {
         throw new Error('Organization source is not a regular file.');
       }
       if (BigInt(sourceStats.size) !== file.size || (await hashFile(sourcePath)) !== file.hash) {

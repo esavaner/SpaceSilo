@@ -244,6 +244,7 @@
       "required": "Set up the server first"
     },
     "share": {
+      "changed": "A selected item changed. Refresh the list and select it again before sharing.",
       "expiry": "Choose an expiry in the future.",
       "password": "Use a nonblank password of up to 72 bytes.",
       "unavailable": "This link or item is no longer available."

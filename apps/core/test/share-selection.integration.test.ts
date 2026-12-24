@@ -3,7 +3,14 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectStatus,
+  httpRequest,
+  setupTransferGroups,
+  uploadForm,
+} from './core-fixture';
 
 const startCore = coreFixture();
 const groupId = 'trips';
@@ -105,6 +112,29 @@ it('allows credentialed guest requests only from configured Expo origins', async
   ).toBe(false);
 });
 
+it('rejects the entire selection if an entry changed while the share dialog was open', async () => {
+  const target = 'pending.txt';
+  writeFileSync(join(root, target), 'selected');
+  const listing = await expectStatus(
+    201,
+    httpRequest(team.url + '/files/all', { method: 'POST', token: team.token, body: { items: [{ groupId }] } })
+  );
+  const entries = await listing.json();
+  const version = (path: string) => entries.find(({ uri }: { uri: string }) => uri === path).version;
+  const file = { kind: 'file', target, version: version(target) };
+  const folder = { kind: 'folder', target: 'folder', version: version('folder') };
+  const photo = await expectStatus(200, httpRequest(team.url + '/gallery/photo/' + mediaIds[0], { token: team.token }));
+  const media = { kind: 'media', target: mediaIds[0], version: (await photo.json()).version };
+  await create([file, folder, media]);
+  const count = await db.shareLink.count();
+  writeFileSync(join(root, target), 'replacement');
+  const stale = await create([folder, file], 409);
+  expect(await stale.json()).toMatchObject({ message: 'api.share.changed' });
+  await create([{ ...folder, version: file.version }], 409);
+  await create([{ ...media, version: new Date(0).toISOString() }], 409);
+  expect(await db.shareLink.count()).toBe(count);
+});
+
 it('lists a bounded sample of names with the total and all item kinds while guests see the full selection', async () => {
   const items = [...files, { kind: 'folder', target: 'folder' }];
   const { id, page } = await open(items);
@@ -166,7 +196,7 @@ it('checks all five media against the same group, then skips trashed items witho
   expect(await (await get('/download?item=4')).text()).toBe('photo4.jpg');
 });
 
-it('keeps children inside the chosen folder or album even with a valid grant', async () => {
+it('keeps children inside the chosen folder even with a valid grant', async () => {
   const folder = await open([{ kind: 'folder', target: 'folder' }, files[1]]);
   expect((await (await folder.get('?item=0')).json()).items[0].item).toBe('0/note.txt');
   expect(await (await folder.get('/preview?item=0/note.txt')).text()).toBe('folder note');
@@ -176,11 +206,26 @@ it('keeps children inside the chosen folder or album even with a valid grant', a
   const nested = await zip(await folder.get('/archive'));
   expect(Object.keys(nested)).toEqual(['folder/', 'folder/note.txt', 'draft1.txt']);
   expect(strFromU8(nested['folder/note.txt'])).toBe('folder note');
+});
+
+it('limits public albums to member photos and videos even when a standalone sidecar is indexed as main', async () => {
+  const body = uploadForm('unpaired.jpg.xmp', 'private metadata', { groupId });
+  const response = await expectStatus(
+    201,
+    httpRequest(team.url + '/gallery/photo', { method: 'POST', token: team.token, body })
+  );
+  const { id } = await response.json();
+  await db.album.update({ where: { id: albumId }, data: { media: { connect: { id } } } });
   const album = await open([
     { kind: 'album', target: albumId },
     { kind: 'media', target: mediaIds[1] },
   ]);
-  expect((await (await album.get('?item=0')).json()).items[0].item).toBe('0/' + mediaIds[0]);
+  expect((await (await album.get('?item=0')).json()).items).toEqual([
+    expect.objectContaining({ item: '0/' + mediaIds[0] }),
+  ]);
+  await album.get('/download?item=0/' + id, 404);
+  await album.get('/preview?item=0/' + id, 404);
+  await create([{ kind: 'media', target: id }], 404);
   await album.get('/download?item=0/' + mediaIds[1], 404);
   await album.get('/download?item=1/' + mediaIds[0], 404);
   await album.get('/download?item=0/' + mediaIds[0]);
@@ -231,11 +276,7 @@ it('pages a large selection and stops copying when the last shared file disappea
 it('drops changed originals from a selection without changing the other item keys', async () => {
   const name = 'selected.txt';
   writeFileSync(join(root, name), 'selected');
-  const { get } = await open([
-    { kind: 'file', target: name },
-    { kind: 'media', target: mediaIds[2] },
-    files[1],
-  ]);
+  const { get } = await open([{ kind: 'file', target: name }, { kind: 'media', target: mediaIds[2] }, files[1]]);
   writeFileSync(join(root, name), 'new private content');
   const photo = join(root, '..', '..', 'storage', groupId, 'photo2.jpg');
   renameSync(photo, photo + '.old');

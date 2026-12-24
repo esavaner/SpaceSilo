@@ -238,6 +238,14 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
   await post('snapshot', { ...job.request, action: 'copy' }, 403);
   await post('commit', job.local, 403);
   await access(groupId, 'edit');
+  const alias = join(storage, 'linked-source.jpg');
+  fs.linkSync(join(storage, source.path), alias);
+  try {
+    await post('snapshot', job.request, 409);
+    await post('commit', job.local, 409);
+  } finally {
+    fs.unlinkSync(alias);
+  }
   const result = await (await post('commit', job.local)).json();
   fs.writeFileSync(join(storage, groupId, 'sky.jpg.xmp'), 'new.jpg.xmp');
   await post('complete', { ticket: job.ticket, signature: result.signature }, 409);

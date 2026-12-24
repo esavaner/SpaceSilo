@@ -46,7 +46,8 @@ export function describeMedia(item: Item) {
   const entries = files.map((file) => {
     const location = resolveStoredMediaPath(item.groupId, file.path);
     const stats = fs.lstatSync(location, { throwIfNoEntry: false });
-    if (!file.available || !stats?.isFile() || BigInt(stats.size) !== file.size) throw incomplete();
+    if (!file.available || !stats?.isFile() || stats.nlink !== 1 || BigInt(stats.size) !== file.size)
+      throw incomplete();
     locations.push(location);
     versions.push(fileVersion(stats));
     return {

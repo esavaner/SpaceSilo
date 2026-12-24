@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, getFileMimeType } from '@repo/shared/common';
 import type { MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { open, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -152,7 +152,9 @@ export class MediaDerivativesService {
       locks.request(path, { mode: 'shared' }, async () => {
         if (!this.settings.previewsEnabled) return null;
         const record = await this.prisma.mediaDerivative.findUnique({ where: { path } });
-        if (!record) return null;
+        // A preview is either the unchanged image or a resized JPEG. Regenerate stale MIME records.
+        if (!record || (record.mimeType !== 'image/jpeg' && record.mimeType !== getFileMimeType(mediaName)))
+          return null;
         try {
           using scope = new FileScope(environment.appDataPath);
           const file = await open(scope.storedFile('previews', path).path);

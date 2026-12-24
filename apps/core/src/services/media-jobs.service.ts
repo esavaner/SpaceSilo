@@ -12,7 +12,15 @@ import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
-import { getStoredThumbnailPathForMedia, resolveStoredMediaPath } from '@/common/media-assets';
+import { environment } from '@/common/env.validation';
+import { FileScope } from '@/common/file-scope';
+import {
+  getStoredThumbnailPathForMedia,
+  matchesThumbnail,
+  mediaFileVersion,
+  resolveStoredMediaPath,
+  verifiedMediaVersion,
+} from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { MEDIA_SETTINGS_LOCK, MediaDerivativesService } from './media-derivatives.service';
 
@@ -149,22 +157,29 @@ export class MediaJobsService implements OnModuleDestroy {
           groupId: true,
           thumbnailPath: true,
           updatedAt: true,
+          files: {
+            where: { available: true, role: 'main' },
+            select: { path: true, hash: true, fileVersion: true, size: true },
+          },
         },
       });
-      for (const item of page) {
+      for (const { files, ...item } of page) {
         yield async () => {
-          const mediaPath = resolveStoredMediaPath(item.groupId, item.path);
+          const main = files.find((file) => file.path === item.path && file.hash === item.hash);
+          using scope = new FileScope(environment.storagePath);
+          const entry = scope.storedFile(item.groupId, item.path);
+          const version = main && (await verifiedMediaVersion(entry.path, main));
+          if (!version) throw new Error('Unavailable or changed original');
           const thumbnailPath = item.thumbnailPath ?? getStoredThumbnailPathForMedia(item);
-          const before = await lstat(mediaPath);
-          if (!before.isFile()) throw new Error('Unavailable original');
+          if (!matchesThumbnail(item.groupId, item.hash, thumbnailPath)) throw new Error('Invalid thumbnail path');
           const published = await this.assets.generate({
-            mediaPath,
+            mediaPath: entry.path,
+            mediaName: item.path,
             thumbnailPath,
             only,
             claim: async (tx) => {
-              const after = await lstat(mediaPath);
-              if (before.ino !== after.ino || before.ctimeMs !== after.ctimeMs || before.size !== after.size)
-                return false;
+              const after = await lstat(resolveStoredMediaPath(item.groupId, item.path), { bigint: true });
+              if (mediaFileVersion(after) !== version) return false;
               if (item.thumbnailPath || only === 'previews') {
                 return !!(await tx.media.findUnique({ where: item, select: { id: true } }));
               }

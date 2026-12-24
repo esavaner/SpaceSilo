@@ -2,6 +2,7 @@ import { ArrayNotEmpty, IsEnum, IsISO8601, IsObject, IsOptional, MaxLength, Matc
 import { ShareKind } from '../prisma/generated/enums';
 import type { getGuestPreview } from '../constants/mime';
 import {
+  IfProvided,
   NestedArray,
   NonEmptyString,
   NonNegativeInt,
@@ -29,6 +30,12 @@ export class ShareTargetRequest {
   @NonEmptyString()
   @MaxLength(4096)
   target!: string;
+
+  // The listing version seen when the editor chose this file, folder or photo.
+  @IfProvided()
+  @NonEmptyString()
+  @MaxLength(64)
+  version?: string;
 }
 
 export class CreateShareRequest extends ShareSettingsRequest {

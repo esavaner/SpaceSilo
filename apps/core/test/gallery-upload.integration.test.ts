@@ -117,13 +117,49 @@ it('archives only the selected Gallery originals and rejects missing or deleted 
   await expectStatus(400, archive([first.id]));
 });
 
-it('rejects hard-linked Gallery originals for viewing, viewer tickets and ZIPs', async () => {
-  const photo = await (await expectStatus(201, upload('alias.jpg', 'alias test'))).json();
+it('uses the literal filename for Gallery previews and refuses stale document types in the preview cache', async () => {
+  const png = await sharp({ create: { width: 30, height: 15, channels: 3, background: 'green' } })
+    .png()
+    .toBuffer();
+  const photo = await (await expectStatus(201, upload('trip.html#1.png', png))).json();
+  const base = baseUrl + '/gallery/photo/' + photo.id;
+  const preview = async () => {
+    const response = await expectStatus(200, httpRequest(base + '/preview', { token }));
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(png);
+  };
+  await preview();
+  const { thumbnailPath } = await prisma.media.findUniqueOrThrow({ where: { id: photo.id } });
+  const path = thumbnailPath!.replace('thumbnails/', 'previews/').replace('.jpg', '.preview');
+  await prisma.mediaDerivative.update({ where: { path }, data: { mimeType: 'text/html' } });
+  await preview();
+  const settings = await (await expectStatus(200, httpRequest(baseUrl + '/settings', { token }))).json();
+  const save = (previewsEnabled: boolean) =>
+    expectStatus(
+      200,
+      httpRequest(baseUrl + '/settings', { token, method: 'PATCH', body: { ...settings, previewsEnabled } })
+    );
+  await save(false);
+  try {
+    await preview();
+  } finally {
+    await save(settings.previewsEnabled);
+  }
+});
+
+it('rejects hard-linked Gallery originals for metadata, viewing, viewer tickets and ZIPs', async () => {
+  const jpeg = await sharp({ create: { width: 8, height: 6, channels: 3, background: 'coral' } })
+    .jpeg()
+    .toBuffer();
+  const photo = await (await expectStatus(201, upload('alias.jpg', jpeg))).json();
   const { path, id: fileId } = await prisma.mediaFile.findFirstOrThrow({ where: { mediaId: photo.id } });
   const alias = join(storage, 'private.jpg');
+  const base = baseUrl + '/gallery/photo/' + photo.id;
+  const info = () => httpRequest(base + '/info', { token });
+  expect((await (await expectStatus(200, info())).json()).files[0]).toMatchObject({ width: 8, height: 6 });
   fs.linkSync(join(storage, path), alias);
   try {
-    const base = baseUrl + '/gallery/photo/' + photo.id;
+    await expectStatus(400, info());
     await expectStatus(400, httpRequest(base + '/file', { token }));
     await expectStatus(400, httpRequest(base + '/viewer-token', { token, method: 'POST' }));
     await expectStatus(

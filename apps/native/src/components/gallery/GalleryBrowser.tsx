@@ -1461,6 +1461,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
                           kind: item.type === 'album' ? 'album' : 'media',
                           name: item.name ?? t('sharing.galleryItem'),
                           target: item.id,
+                          version: item.type === 'photo' ? item.version : undefined,
                         })),
                       }}
                     />

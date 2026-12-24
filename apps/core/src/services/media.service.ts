@@ -1,4 +1,4 @@
-import { Injectable, Logger, StreamableFile } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
 import {
@@ -44,6 +44,7 @@ import {
   requiresImageDerivative,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
+  verifiedMediaVersion,
 } from '@/common/media-assets';
 import type { Response } from 'express';
 import { formatErrorCode } from '@/common/utils';
@@ -768,15 +769,20 @@ export class MediaService {
     return this.toGalleryImageResponse(photo);
   }
 
-  private async readImageDetails(filePath: string): Promise<Partial<MediaFileInfoResponse>> {
-    if (!fs.existsSync(filePath)) {
+  private async readImageDetails(groupId: string, storedPath: string): Promise<Partial<MediaFileInfoResponse>> {
+    using scope = new FileScope(environment.storagePath);
+    let filePath: string;
+    try {
+      filePath = scope.storedFile(groupId, storedPath).path;
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
       return {};
     }
 
     const details: Partial<MediaFileInfoResponse> = {};
 
     try {
-      const { width, height } = await readImageDimensions(filePath);
+      const { width, height } = await readImageDimensions(filePath, storedPath);
       if (width && height) {
         details.width = width;
         details.height = height;
@@ -786,21 +792,25 @@ export class MediaService {
     }
 
     try {
-      const exif = await parseExif(filePath, {
-        pick: [
-          'Make',
-          'Model',
-          'LensModel',
-          'ISO',
-          'FNumber',
-          'ExposureTime',
-          'FocalLength',
-          0x0001,
-          0x0002,
-          0x0003,
-          0x0004,
-        ],
-      });
+      const exif = await parseExif(
+        filePath,
+        {
+          pick: [
+            'Make',
+            'Model',
+            'LensModel',
+            'ISO',
+            'FNumber',
+            'ExposureTime',
+            'FocalLength',
+            0x0001,
+            0x0002,
+            0x0003,
+            0x0004,
+          ],
+        },
+        storedPath
+      );
       const camera = [exif?.Make, exif?.Model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
       const numberOrUndefined = (value: unknown) =>
         typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -830,8 +840,6 @@ export class MediaService {
 
     const fileInfos = await Promise.all(
       files.map(async (file): Promise<MediaFileInfoResponse> => {
-        const filePath = resolveStoredMediaPath(media.groupId, file.path);
-
         return {
           id: file.id,
           originalName: file.originalName,
@@ -847,8 +855,8 @@ export class MediaService {
           createdAt: file.createdAt,
           ...(isSupportedVideo(file.originalName)
             ? getStoredVideoDetails(media.metadata)
-            : file.displayable
-              ? await this.readImageDetails(filePath)
+            : file.available && file.displayable
+              ? await this.readImageDetails(media.groupId, file.path)
               : {}),
         };
       })
@@ -908,7 +916,7 @@ export class MediaService {
         thumbnailPath: true,
         files: {
           where: { id: fileId, available: true },
-          select: { path: true, hash: true, originalName: true },
+          select: { path: true, hash: true, originalName: true, fileVersion: true, size: true },
         },
       },
     });
@@ -919,7 +927,7 @@ export class MediaService {
     const { groupId, hash, thumbnailPath } = photo;
     return {
       groupId,
-      path: file.path,
+      ...file,
       name: fileId ? file.originalName : path.posix.basename(file.path),
       thumbnailPath: thumbnailPath && matchesThumbnail(groupId, hash, thumbnailPath) ? thumbnailPath : null,
     };
@@ -946,6 +954,7 @@ export class MediaService {
     using scope = new FileScope(environment.storagePath);
     const entry = scope.storedFile(file.groupId, file.path);
     assertViewerVersion(user, entry.stats);
+    if (!(await verifiedMediaVersion(entry.path, file))) throw Err.NotFound('api.photosErrorNotFound');
     if (this.assets.settings.previewsEnabled) {
       if (!file.thumbnailPath) throw Err.NotFound('api.photosErrorNotFound');
       const preview = await this.assets.preview(entry.path, file.name, file.thumbnailPath);

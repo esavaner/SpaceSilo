@@ -115,6 +115,8 @@ it('contains folder paths and separates safe inline previews from original downl
   expect((await text.text()).length).toBe(65_536);
   fs.writeFileSync(join(files, 'public', 'new.zip'), 'unrenderable');
   await expectStatus(404, link.get(cookie, '/preview?item=new.zip'));
+  fs.writeFileSync(join(files, 'public', 'clip.mp4#1.svg'), 'document');
+  await expectStatus(404, link.get(cookie, '/preview?item=clip.mp4%231.svg'));
   await expectStatus(200, link.get(cookie, '/download?item=child/demo.html'));
   await expectStatus(200, link.get(cookie, '/download/?item=child/demo.html'));
   for (const uri of ['../private.txt', '/private.txt', '..\\private.txt', '%2e%2e/private.txt']) {

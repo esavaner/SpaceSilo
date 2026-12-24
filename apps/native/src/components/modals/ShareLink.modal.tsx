@@ -45,6 +45,7 @@ export const FileShareModal = ({ files }: { files: FileListItem[] }) => (
         kind: file.isDirectory ? 'folder' : 'file',
         name: file.name,
         target: file.uri,
+        version: file.version,
       })),
     }}
   />
@@ -124,7 +125,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
       } else {
         const result = await server.client.shares.create({
           groupId,
-          items: source.items.map(({ kind, target }) => ({ kind, target })),
+          items: source.items.map(({ kind, target, version }) => ({ kind, target, version })),
           ...settings,
         });
         setUrl(shareUrl(server.client.baseUrl, result.path));
