@@ -275,8 +275,8 @@ export default function ComponentsPage() {
           </Row>
           <Badge backgroundColor="#ef8354">Custom color</Badge>
           <Row style={{ alignItems: 'center' }}>
-            <GroupBadge group={{ name: 'Group', color: baseColors.teal[500] }} />
-            <GroupBadge group={{ name: 'Compact group', color: baseColors.teal[500] }} compact />
+            <GroupBadge group={{ name: 'Group', personal: false, color: baseColors.teal[500] }} />
+            <GroupBadge group={{ name: 'Compact group', personal: false, color: baseColors.teal[500] }} compact />
             <GroupBadge group={{ name: 'Personal', personal: true }} />
           </Row>
         </Section>

@@ -29,8 +29,6 @@ CREATE TABLE "InstanceSettings" (
     "previewMaxSize" INTEGER NOT NULL DEFAULT 1920,
     "thumbnailRevision" INTEGER NOT NULL DEFAULT 0,
     "previewRevision" INTEGER NOT NULL DEFAULT 0,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "InstanceSettings_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "InstanceSettings_singleton" CHECK ("id" = 1)
@@ -155,15 +153,12 @@ CREATE TABLE "DeviceMediaReceipt" (
     "assetId" TEXT NOT NULL,
     "manifestKey" TEXT NOT NULL,
     "manifest" JSONB NOT NULL,
-    "mediaId" TEXT,
+    "mediaId" TEXT NOT NULL,
     "movedToId" TEXT,
     "movedToGroupId" TEXT,
     "movedToVersion" TEXT,
     "creationKey" TEXT,
     "state" "DeviceMediaReceiptState" NOT NULL DEFAULT 'active',
-    "lifecycleAt" TIMESTAMP(3),
-    "lastVerifiedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "userId" TEXT NOT NULL,
 
@@ -199,10 +194,12 @@ CREATE TABLE "DeviceMediaUploadSession" (
     "placement" TEXT,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "completedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
     "userId" TEXT NOT NULL,
 
+    CONSTRAINT "DeviceMediaUploadSession_completion" CHECK (
+        ("completedAt" IS NULL AND "status" IN ('open', 'collision')) OR
+        ("completedAt" IS NOT NULL AND "status" IN ('committed', 'skipped', 'canceled'))
+    ),
     CONSTRAINT "DeviceMediaUploadSession_pkey" PRIMARY KEY ("id")
 );
 
@@ -216,9 +213,6 @@ CREATE TABLE "DeviceMediaUploadComponent" (
     "size" BIGINT NOT NULL,
     "modifiedAt" TIMESTAMP(3),
     "bytesReceived" BIGINT NOT NULL DEFAULT 0,
-    "stagingPath" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
     "sessionId" TEXT NOT NULL,
 
     CONSTRAINT "DeviceMediaUploadComponent_pkey" PRIMARY KEY ("id")
@@ -247,7 +241,7 @@ CREATE TABLE "Group" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
-    "personal" BOOLEAN DEFAULT false,
+    "personal" BOOLEAN NOT NULL DEFAULT false,
     "color" TEXT,
 
     CONSTRAINT "Group_pkey" PRIMARY KEY ("id")
@@ -375,13 +369,15 @@ CREATE INDEX "Session_userId_idx" ON "Session"("userId");
 CREATE UNIQUE INDEX "Media_groupId_stemKey_key" ON "Media"("groupId", "stemKey");
 
 -- CreateIndex
-CREATE INDEX "Media_derivativeDueAt_idx" ON "Media"("derivativeDueAt");
+CREATE INDEX "Media_derivativeDueAt_idx" ON "Media"("derivativeDueAt")
+    WHERE "derivativeDueAt" IS NOT NULL AND "deletedAt" IS NULL;
 
 -- CreateIndex
 CREATE INDEX "Media_groupId_capturedAt_createdAt_idx" ON "Media"("groupId", "capturedAt", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Media_ownerId_createdAt_idx" ON "Media"("ownerId", "createdAt");
+CREATE INDEX "Media_upload_stem_idx" ON "Media"("groupId", split_part("stemKey", '/', -1))
+    WHERE "deletedAt" IS NULL;
 
 -- CreateIndex
 CREATE INDEX "MediaFile_mediaId_idx" ON "MediaFile"("mediaId");
@@ -393,34 +389,27 @@ CREATE INDEX "MediaFile_hash_idx" ON "MediaFile"("hash");
 CREATE UNIQUE INDEX "GalleryPurge_mediaId_key" ON "GalleryPurge"("mediaId");
 
 -- CreateIndex
-CREATE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_idx" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId");
-
--- CreateIndex
-CREATE INDEX "DeviceMediaReceipt_userId_manifestKey_idx" ON "DeviceMediaReceipt"("userId", "manifestKey");
+CREATE UNIQUE INDEX "DeviceMediaReceipt_identity_key" ON "DeviceMediaReceipt"("userId", "manifestKey", "installationId", "sourceId", "assetId");
 
 -- CreateIndex
 CREATE INDEX "DeviceMediaReceipt_mediaId_idx" ON "DeviceMediaReceipt"("mediaId");
 
 -- CreateIndex
-CREATE INDEX "DeviceMediaReceipt_movedToId_idx" ON "DeviceMediaReceipt"("movedToId");
-
--- CreateIndex
-CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_m_key" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId", "manifestKey");
+CREATE INDEX "DeviceMediaReceipt_movedToId_idx" ON "DeviceMediaReceipt"("movedToId") WHERE "movedToId" IS NOT NULL;
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "DeviceMediaUploadSession"("userId", "clientUploadId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "DeviceMediaUploadSession_replacement_key" ON "DeviceMediaUploadSession"("personalGroupId", "replacementStemKey");
+CREATE UNIQUE INDEX "DeviceMediaUploadSession_replacement_key" ON "DeviceMediaUploadSession"("personalGroupId", "replacementStemKey")
+    WHERE "replacementStemKey" IS NOT NULL;
 
 -- CreateIndex
-CREATE INDEX "DeviceMediaUploadSession_userId_status_updatedAt_idx" ON "DeviceMediaUploadSession"("userId", "status", "updatedAt");
+CREATE INDEX "DeviceMediaUploadSession_userId_manifestKey_idx" ON "DeviceMediaUploadSession"("userId", "manifestKey")
+    WHERE "completedAt" IS NULL;
 
 -- CreateIndex
-CREATE INDEX "DeviceMediaUploadSession_resume_idx" ON "DeviceMediaUploadSession"("userId", "installationId", "sourceId", "assetId", "manifestKey", "status");
-
--- CreateIndex
-CREATE INDEX "DeviceMediaUploadSession_status_expiresAt_idx" ON "DeviceMediaUploadSession"("status", "expiresAt");
+CREATE INDEX "DeviceMediaUploadSession_expiresAt_idx" ON "DeviceMediaUploadSession"("expiresAt") WHERE "completedAt" IS NULL;
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_position_key" ON "DeviceMediaUploadComponent"("sessionId", "position");
@@ -430,9 +419,6 @@ CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_role_sha256_key" ON "D
 
 -- CreateIndex
 CREATE INDEX "Album_groupId_capturedAt_createdAt_idx" ON "Album"("groupId", "capturedAt", "createdAt");
-
--- CreateIndex
-CREATE INDEX "Album_ownerId_createdAt_idx" ON "Album"("ownerId", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "Album_parentId_capturedAt_createdAt_idx" ON "Album"("parentId", "capturedAt", "createdAt");
@@ -446,14 +432,11 @@ CREATE UNIQUE INDEX "Backup_outgoing_key" ON "Backup"("sourceServerKey", "destin
 CREATE INDEX "Backup_direction_active_nextRunAt_idx" ON "Backup"("direction", "active", "nextRunAt");
 
 -- CreateIndex
-CREATE INDEX "Backup_createdById_direction_idx" ON "Backup"("createdById", "direction");
-
--- CreateIndex
-CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id");
+CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
 
 -- CreateIndex
 CREATE INDEX "Media_deletedAt_id_idx" ON "Media"("deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
-CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id");
+CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
 
 -- Gallery seeks within each permitted group. Empty albums fall back to their creation date.
 CREATE INDEX "Media_gallery_idx" ON "Media" ("groupId", "capturedAt", "id" COLLATE "C")
@@ -466,16 +449,14 @@ CREATE INDEX "Note_groupId_deletedAt_id_idx" ON "Note"("groupId", "deletedAt", "
 CREATE INDEX "TrashedFile_groupId_deletedAt_id_idx" ON "TrashedFile"("groupId", "deletedAt", "id");
 
 -- CreateIndex
-CREATE INDEX "Note_groupId_updatedAt_createdAt_idx" ON "Note"("groupId", "updatedAt", "createdAt");
+CREATE INDEX "Note_pinned_updatedAt_createdAt_id_idx" ON "Note"("pinned", "updatedAt", "createdAt", "id")
+    WHERE "deletedAt" IS NULL;
 
 -- CreateIndex
 CREATE UNIQUE INDEX "GroupInvite_groupId_inviteeId_key" ON "GroupInvite"("groupId", "inviteeId");
 
 -- CreateIndex
 CREATE INDEX "GroupInvite_inviteeId_status_idx" ON "GroupInvite"("inviteeId", "status");
-
--- CreateIndex
-CREATE INDEX "Note_ownerId_updatedAt_createdAt_idx" ON "Note"("ownerId", "updatedAt", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "_AlbumToMedia_B_index" ON "_AlbumToMedia"("B");
@@ -581,5 +562,4 @@ CREATE TABLE "ShareLinkItem" (
     PRIMARY KEY ("linkId", "position")
 );
 
-INSERT INTO "InstanceSettings" ("id", "state", "updatedAt")
-VALUES (1, 'unconfigured', CURRENT_TIMESTAMP);
+INSERT INTO "InstanceSettings" DEFAULT VALUES;

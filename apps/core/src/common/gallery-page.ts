@@ -32,6 +32,8 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
   const cursor = parseCursor(query.cursor);
   const mode = query.trash ? 'photos-only' : (query.viewMode ?? 'photos-only');
   const parent = query.trash ? null : query.parentAlbumId;
+  const withSizes = !limit && query.includeMainSizes;
+  const group = limit ? Prisma.sql`"groupId" = g.gid` : Prisma.sql`"groupId" IN (${Prisma.join(groups)})`;
   const ids = query.itemIds ? Prisma.sql`AND id IN (${Prisma.join(query.itemIds)})` : Prisma.empty;
   const seek = (date: Prisma.Sql, type: GalleryItemType) => {
     if (!cursor) return Prisma.empty;
@@ -54,15 +56,23 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
       'photos-and-albums': parent ? Prisma.sql`AND ${direct} AND NOT ${descendant}` : unassigned,
       'photos-not-in-albums-only': parent ? Prisma.sql`AND false` : unassigned,
     }[mode];
-    const visible = query.trash
-      ? Prisma.sql`"deletedAt" IS NOT NULL`
-      : Prisma.sql`"deletedAt" IS NULL AND EXISTS (
-          SELECT 1 FROM "MediaFile" f WHERE f."mediaId" = m.id AND f.available
-        )`;
+    // Read visibility and main size together. Trash also shows bundles with no available files.
+    const files = withSizes
+      ? Prisma.sql`${query.trash ? Prisma.sql`LEFT` : Prisma.empty} JOIN (
+          SELECT "mediaId", path, size, role FROM "MediaFile" WHERE available
+        ) f ON f."mediaId" = m.id`
+      : Prisma.empty;
+    const visible = query.trash ? Prisma.sql`"deletedAt" IS NOT NULL` : Prisma.sql`"deletedAt" IS NULL`;
+    const available =
+      query.trash || withSizes
+        ? Prisma.empty
+        : Prisma.sql`AND EXISTS (SELECT 1 FROM "MediaFile" f WHERE f."mediaId" = m.id AND f.available)`;
     sources.push(Prisma.sql`(
-      SELECT id COLLATE "C", 'photo' AS type, "capturedAt" AS date, ${direct} AS direct
-      FROM "Media" m WHERE "groupId" = g.gid AND ${visible} ${scope} ${ids}
+      SELECT "groupId", id COLLATE "C", 'photo' AS type, "capturedAt" AS date, ${direct} AS direct
+        ${withSizes ? Prisma.sql`, max(f.size) FILTER (WHERE f.role = 'main' AND f.path = m.path)::float8 AS "mainSize"` : Prisma.empty}
+      FROM "Media" m ${files} WHERE ${group} AND ${visible} ${available} ${scope} ${ids}
         ${seek(Prisma.sql`"capturedAt"`, 'photo')}
+      ${withSizes ? Prisma.sql`GROUP BY m.id` : Prisma.empty}
       ${limit ? Prisma.sql`ORDER BY date DESC, id COLLATE "C" DESC ${pageLimit}` : Prisma.empty}
     )`);
   }
@@ -72,34 +82,27 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
     // ordered index scan for root albums (IS NULL) and specific parents.
     const level = parent ? Prisma.sql`"parentId" = ${parent}` : Prisma.sql`"parentId" IS NULL`;
     sources.push(Prisma.sql`(
-      SELECT id COLLATE "C", 'album' AS type, ${date} AS date, false AS direct
-      FROM "Album" WHERE "groupId" = g.gid AND "deletedAt" IS NULL AND ${level} ${ids}
+      SELECT "groupId", id COLLATE "C", 'album' AS type, ${date} AS date, false AS direct
+        ${withSizes ? Prisma.sql`, NULL::float8 AS "mainSize"` : Prisma.empty}
+      FROM "Album" WHERE ${group} AND "deletedAt" IS NULL AND ${level} ${ids}
         ${seek(date, 'album')}
       ${limit ? Prisma.sql`ORDER BY "parentId" DESC, date DESC, id COLLATE "C" DESC ${pageLimit}` : Prisma.empty}
     )`);
   }
 
   const tree = parent && mode !== 'albums-only' ? albumDescendants(parent, groups[0]) : Prisma.empty;
-  const from = Prisma.sql`FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
-    CROSS JOIN LATERAL (${Prisma.join(sources, ' UNION ALL ')}) page`;
-  // The exact same membership predicates apply to the index and direct ID reads.
-  // Only a mixed phone feed needs original byte counts. Keep them aligned
-  // with IDs even for albums and incomplete bundles without a main file.
+  const rows = Prisma.join(sources, ' UNION ALL ');
+  // Aggregate all permitted groups in one pass. Keep arrays aligned even when a main file is missing.
   if (!limit) {
-    // The cursor uses C ordering, but MediaFile.mediaId is indexed with the database default.
-    const sizes = query.includeMainSizes
-      ? Prisma.sql`, array_agg(CASE WHEN type = 'photo' THEN (
-          SELECT f.size::float8 FROM "MediaFile" f
-          WHERE f."mediaId" = page.id COLLATE "default" AND f.role = 'main' AND f.available LIMIT 1
-        ) END) AS "mainSizes"`
-      : Prisma.empty;
     return Prisma.sql`${tree}
-    SELECT gid AS "groupId", type, array_agg(id) AS ids,
-      array_agg((extract(epoch from date) * 1000)::float8) AS dates ${sizes}
-    ${from} GROUP BY gid, type`;
+    SELECT "groupId", type, array_agg(id) AS ids,
+      array_agg((extract(epoch from date) * 1000)::float8) AS dates
+      ${withSizes ? Prisma.sql`, array_agg("mainSize") AS "mainSizes"` : Prisma.empty}
+    FROM (${rows}) page GROUP BY "groupId", type`;
   }
   return Prisma.sql`${tree}
-    SELECT page.* ${from}
+    SELECT page.id, type, date, direct FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
+    CROSS JOIN LATERAL (${rows}) page
     ORDER BY date DESC, id COLLATE "C" DESC, type COLLATE "C" DESC
     ${pageLimit}`;
 }

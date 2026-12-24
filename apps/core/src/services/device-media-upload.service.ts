@@ -50,7 +50,6 @@ import { DeviceMediaDerivativesService } from './device-media-derivatives.servic
 import { planReplacement, publishReplacement, recoverReplacementFiles } from './device-media-replacement';
 
 const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
-const RESUMABLE_STATUSES = ['open', 'collision', 'expired'];
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_COMMIT_ATTEMPTS = 5;
 
@@ -61,17 +60,13 @@ type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
 const orderedComponents = (session: SessionWithComponents) =>
   session.components.toSorted((left, right) => left.position - right.position);
 
-const stagingKey = (component: SessionWithComponents['components'][number]) =>
-  path.posix.join(UPLOAD_STAGING_DIRECTORY, component.sessionId, `${component.position}-${component.id}`);
-
 type UploadAsset = DeviceMediaAssetCheckRequest & {
   installationId: string;
   albumId?: string | null;
   allowDeletionOverride?: boolean;
 };
 
-const isExpired = (session: DeviceMediaUploadSession) =>
-  RESUMABLE_STATUSES.includes(session.status) && session.expiresAt <= new Date();
+const isExpired = (session: DeviceMediaUploadSession) => !session.completedAt && session.expiresAt <= new Date();
 
 const targetAlbum = (db: Prisma.TransactionClient, id: string, groupId: string) =>
   db.album.findFirst({ where: { id, groupId, deletedAt: null }, select: { id: true } });
@@ -150,7 +145,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       await this.withSession(id, () => this.recoverReplacement(id));
     }
     const expired = await this.prisma.deviceMediaUploadSession.findMany({
-      where: { status: { in: RESUMABLE_STATUSES }, expiresAt: { lte: now } },
+      where: { completedAt: null, expiresAt: { lte: now } },
       select: { id: true },
     });
     const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
@@ -163,10 +158,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       await this.withSession(id, async () => {
         const session = await this.prisma.deviceMediaUploadSession.findUnique({
           where: { id },
-          select: { status: true, expiresAt: true, replacementStemKey: true },
+          select: { completedAt: true, expiresAt: true, replacementStemKey: true },
         });
         if (session?.replacementStemKey) return;
-        if (session && RESUMABLE_STATUSES.includes(session.status)) {
+        if (session && !session.completedAt) {
           if (session.expiresAt > now) return;
           await this.prisma.deviceMediaUploadSession.deleteMany({ where: { id } });
         }
@@ -193,6 +188,13 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
   private removeStaging(sessionId: string) {
     return fs.promises.rm(this.sessionRoot(sessionId), { recursive: true, force: true });
+  }
+
+  private stagingPath(component: SessionWithComponents['components'][number]) {
+    const root = this.sessionRoot(component.sessionId);
+    const file = path.resolve(root, `${component.position}-${component.id}`);
+    if (path.dirname(file) !== root) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+    return file;
   }
 
   private sessionResponse(session: SessionWithComponents): DeviceMediaUploadSessionResponse {
@@ -376,7 +378,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const session = await this.prisma.deviceMediaUploadSession.findFirst({
       where: {
         userId: user.sub,
-        OR: [{ clientUploadId: dto.clientUploadId }, { ...identity, status: { in: RESUMABLE_STATUSES } }],
+        OR: [{ clientUploadId: dto.clientUploadId }, { ...identity, completedAt: null }],
       },
       include: { components: true },
     });
@@ -405,7 +407,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             components: {
               updateMany: {
                 where: {},
-                data: { bytesReceived: 0n, stagingPath: null },
+                data: { bytesReceived: 0n },
               },
             },
           },
@@ -462,13 +464,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
     }
     if (session.status === 'canceled') throw Err.Conflict('api.deviceMediaUploadCanceled');
-    if (isExpired(session)) {
-      await this.prisma.deviceMediaUploadSession.update({
-        where: { id: session.id },
-        data: { status: 'expired' },
-      });
-      throw Err.Conflict('api.deviceMediaUploadExpired');
-    }
+    if (isExpired(session)) throw Err.Conflict('api.deviceMediaUploadExpired');
     return session;
   }
 
@@ -510,12 +506,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       }
       if (offset > received) throw Err.Conflict('api.deviceMediaUploadChunkRange');
 
-      const relativePath = stagingKey(component);
-      const stagingPath = path.resolve(environment.appDataPath, ...relativePath.split('/'));
-      const stagingRoot = this.sessionRoot(session.id);
-      if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
-        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
-      }
+      const stagingPath = this.stagingPath(component);
+      const stagingRoot = path.dirname(stagingPath);
       await fs.promises.mkdir(stagingRoot, { recursive: true });
       if (!(await fs.promises.lstat(stagingRoot)).isDirectory())
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
@@ -530,7 +522,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       const checkpoint = (bytesReceived: number) =>
         this.prisma.deviceMediaUploadComponent.update({
           where: { id: component.id },
-          data: { bytesReceived: BigInt(bytesReceived), stagingPath: relativePath },
+          data: { bytesReceived: BigInt(bytesReceived) },
         });
       let position = offset;
       try {
@@ -564,7 +556,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       where: { id: component.sessionId },
       data: {
         status: 'open',
-        components: { update: { where: { id: component.id }, data: { bytesReceived: 0n, stagingPath: null } } },
+        components: { update: { where: { id: component.id }, data: { bytesReceived: 0n } } },
       },
     });
   }
@@ -574,13 +566,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (root && !root.isDirectory()) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     for (const component of session.components) {
       const expectedSize = Number(component.size);
-      if (Number(component.bytesReceived) !== expectedSize || !component.stagingPath) {
+      if (Number(component.bytesReceived) !== expectedSize) {
         throw Err.Conflict('api.deviceMediaUploadIncomplete');
       }
-      if (component.stagingPath !== stagingKey(component)) {
-        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
-      }
-      const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
+      const filePath = this.stagingPath(component);
       const stat = await fs.promises.lstat(filePath).catch(ignoreMissing);
       if (!stat?.isFile() || stat.size !== expectedSize || (await hashFile(filePath)) !== component.sha256) {
         // A full offset with bad bytes would make every retry fail until expiry.
@@ -604,10 +593,12 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const relativeDirectory = path.relative(resolveStorageGroupPath(session.personalGroupId), directory);
     const originalStem = path.parse(main.filename).name;
     const originalStemKey = getStemKey(relativeDirectory, main.filename);
-    const existing = await this.prisma.media.findFirst({
-      where: { groupId: session.personalGroupId, stemKey: originalStemKey, deletedAt: null },
+    const groupId = session.personalGroupId;
+    const occupied = await this.prisma.media.findUnique({
+      where: { groupId_stemKey: { groupId, stemKey: originalStemKey } },
       select: {
         id: true,
+        deletedAt: true,
         stemKey: true,
         groupId: true,
         hash: true,
@@ -617,36 +608,26 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       },
     });
 
-    const blockedStemKeys = await this.prisma.media.findMany({
-      where: {
-        groupId: session.personalGroupId,
-        stemKey: { startsWith: getStemKey(relativeDirectory, `${originalStem}.`) },
-      },
-      select: { stemKey: true },
-    });
-    const unavailable = new Set(blockedStemKeys.map((item) => item.stemKey.toLowerCase()));
-    const renamedStem = (start: number) => {
-      for (let index = start; ; index += 1) {
+    // Trash reserves its stem but cannot be replaced. Probe numbered names only on collisions.
+    const existing = occupied?.deletedAt ? null : occupied;
+    const onDisk = (stem: string) =>
+      session.components.some((component) =>
+        fs.existsSync(path.join(directory, this.renamedFilename(component.filename, stem)))
+      );
+    const renamedStem = async () => {
+      for (let index = 1; ; index += 1) {
         const name = `${originalStem} (${index})`;
-        const stemKey = getStemKey(relativeDirectory, `${name}${path.extname(main.filename)}`);
-        if (
-          !unavailable.has(stemKey.toLowerCase()) &&
-          session.components.every(
-            (component) => !fs.existsSync(path.join(directory, this.renamedFilename(component.filename, name)))
-          )
-        ) {
-          return name;
-        }
+        if (onDisk(name)) continue;
+        const stemKey = getStemKey(relativeDirectory, this.renamedFilename(main.filename, name));
+        const taken = await this.prisma.media.findUnique({
+          where: { groupId_stemKey: { groupId, stemKey } },
+          select: { id: true },
+        });
+        if (!taken) return name;
       }
     };
 
-    const needsRenamedBase =
-      !existing &&
-      (unavailable.has(originalStemKey.toLowerCase()) ||
-        session.components.some((component) =>
-          fs.existsSync(path.join(directory, this.renamedFilename(component.filename, originalStem)))
-        ));
-    return { directory, originalStem, existing, needsRenamedBase, renamedStem };
+    return { directory, originalStem, existing, needsRename: !!occupied || onDisk(originalStem), renamedStem };
   }
 
   private async collision(
@@ -742,8 +723,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     }
 
     const main = session.components.find((component) => component.role === 'main') ?? session.components[0];
-    if (!main?.stagingPath) throw Err.Conflict('api.deviceMediaUploadIncomplete');
-    const mainPath = path.resolve(environment.appDataPath, ...main.stagingPath.split('/'));
+    if (!main) throw Err.Conflict('api.deviceMediaUploadIncomplete');
+    const mainPath = this.stagingPath(main);
     const capturedAt =
       session.capturedAt ?? (isSupportedVideo(main.filename) ? null : await extractCapturedAt(mainPath)) ?? new Date();
     const target = await this.resolveTarget(session, capturedAt, main);
@@ -758,23 +739,19 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         session,
         target.existing.id,
         main.filename,
-        this.renamedFilename(main.filename, target.renamedStem(1)),
+        this.renamedFilename(main.filename, await target.renamedStem()),
         target.existing.updatedAt
       );
     }
 
     const replacing = dto.conflict === 'replace' ? target.existing : null;
-    const stem = replacing
-      ? target.originalStem
-      : target.existing || target.needsRenamedBase
-        ? target.renamedStem(1)
-        : target.originalStem;
+    const stem = !replacing && target.needsRename ? await target.renamedStem() : target.originalStem;
     const finalFiles = orderedComponents(session).map((component) => {
       const filename = this.renamedFilename(component.filename, stem);
       return {
         component,
         filename,
-        source: path.resolve(environment.appDataPath, ...component.stagingPath!.split('/')),
+        source: this.stagingPath(component),
         filePath: path.join(target.directory, filename),
       };
     });
@@ -871,7 +848,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             await this.deviceMedia.recordDeletions(tx, [marker]);
             await tx.deviceMediaReceipt.updateMany({
               where: marker,
-              data: { state: 'purged', lifecycleAt: new Date() },
+              data: { state: 'purged' },
             });
           }
           await tx.media.delete({ where: { id: replacement.id } });

@@ -21,7 +21,7 @@ export const DEVICE_MEDIA_UPLOAD_CHUNK_MAX = 4 * 1024 * 1024;
 export const DEVICE_MEDIA_DIRECT_UPLOAD_MAX = 20 * 1024 * 1024;
 export const DEVICE_MEDIA_UPLOAD_SESSION_HOURS = 24;
 
-export type DeviceMediaUploadSessionStatus = 'open' | 'collision' | 'committed' | 'skipped' | 'canceled' | 'expired';
+export type DeviceMediaUploadSessionStatus = 'open' | 'collision' | 'committed' | 'skipped' | 'canceled';
 
 export type DeviceMediaPlacementStatus = 'not-requested' | 'placed' | 'not-in-target-album';
 

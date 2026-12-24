@@ -693,7 +693,7 @@ describe('device media backup checks', () => {
     expect(await (await finalizeUpload(id)).json()).toMatchObject({ outcome: 'committed' });
   });
 
-  it('refreshes only complete active bindings across repeated batch checks', async () => {
+  it('verifies repeated batches without rewriting unchanged receipts', async () => {
     const prepare = (main: string) => backedUpPhoto(main, 'repeat');
     const ready = [await prepare('ready one'), await prepare('ready two')];
     const missing = await prepare('unavailable binding');
@@ -702,21 +702,21 @@ describe('device media backup checks', () => {
     await deviceMedia.markTrashed([trashed.media.id]);
     const items = [...ready, missing, trashed];
     const assets = items.map(({ asset }) => asset);
-    const where = { id: { in: items.map(({ receipt }) => receipt.id) } };
+    const receipts = () =>
+      prisma.deviceMediaReceipt.findMany({
+        where: { id: { in: items.map(({ receipt }) => receipt.id) } },
+        orderBy: { id: 'asc' },
+      });
+    const before = await receipts();
     for (const batch of [assets, [...assets].reverse()]) {
-      const before = await prisma.deviceMediaReceipt.findMany({ where });
-      const response = await requestCheck(batch);
-      expect(response.status).toBe(201);
-      const current = await prisma.deviceMediaReceipt.findMany({ where });
-      for (const receipt of before) {
-        const row = current.find(({ id }) => id === receipt.id)!;
-        if (ready.some((item) => item.receipt.id === receipt.id)) {
-          expect(row).toMatchObject({ state: 'active', mediaId: receipt.mediaId, lifecycleAt: null });
-          expect(row.lastVerifiedAt!.getTime()).toBeGreaterThan(receipt.lastVerifiedAt!.getTime());
-        } else {
-          expect(row).toEqual(receipt);
-        }
-      }
+      const { results } = await expectJson(201, requestCheck(batch));
+      expect(results).toMatchObject(
+        batch.map((asset) => ({
+          assetId: asset.assetId,
+          status: asset === missing.asset ? 'unknown' : asset === trashed.asset ? 'in-server-trash' : 'on-server',
+        }))
+      );
+      expect(await receipts()).toEqual(before);
     }
   });
 
@@ -1567,6 +1567,45 @@ describe('device media backup checks', () => {
     await writeFile(join(root, (await readdir(root))[0]), 'modified');
     await expectStatus(409, finalizeUpload(sessionId, { conflict: 'rename' }));
     expect(await prisma.deviceMediaReceipt.count({ where: { assetId: 'rename-second' } })).toBe(0);
+  });
+
+  it('restarts expired partial uploads and preserves completed replies past the staging deadline', async () => {
+    const input = { id: 'expired-resume', filename: 'expired-resume.jpg', content: 'expired resume bytes' };
+    const session = await openUpload(input);
+    await expectStatus(201, sendUploadChunk(session.id, session.components[0].id, 0, 'expired'));
+    const expire = () =>
+      prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: { expiresAt: new Date(0) },
+      });
+    await expire();
+    await expectStatus(409, finalizeUpload(session.id));
+    expect(await openUpload(input)).toMatchObject({
+      id: session.id,
+      status: 'open',
+      components: [{ bytesReceived: 0 }],
+    });
+    const { result } = await commitUpload(input);
+    await expire();
+    await deviceMediaUpload.cleanupExpiredUploads();
+    expect(await expectJson(201, startUpload(input))).toEqual(result);
+  });
+
+  it('reserves trashed and numbered stems even when their files are missing on disk', async () => {
+    const capturedAt = '2024-06-07T12:00:00.000Z';
+    for (const stem of ['reserved', 'reserved (1)']) {
+      const { mediaId } = await commitUpload({ id: stem, filename: stem + '.jpg', content: stem, capturedAt });
+      await changePhoto(mediaId, 'trash');
+      const row = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+      await rm(join(tempDir, 'storage', row.path));
+    }
+    const { mediaId } = await commitUpload({
+      id: 'next-reserved',
+      filename: 'reserved.jpg',
+      content: 'new reserved',
+      capturedAt,
+    });
+    expect((await prisma.media.findUniqueOrThrow({ where: { id: mediaId } })).path).toMatch(/reserved \(2\)\.jpg$/);
   });
 
   it('cleans up expired sessions and orphaned staging while preserving active uploads', async () => {

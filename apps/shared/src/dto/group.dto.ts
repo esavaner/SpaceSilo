@@ -1,12 +1,21 @@
-import { IsEnum, IsOptional } from 'class-validator';
-import { NestedArray, NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
+import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
+import {
+  IfProvided,
+  NestedArray,
+  NonEmptyString,
+  OptionalNonEmptyString,
+  OptionalString,
+  OriginalValue,
+} from './validation';
 
 import { GroupAccessLevel, type GroupInviteStatus } from '../prisma/generated/enums';
 import type { GroupAccessRequirement } from '../constants/common';
 import type { UserResponse } from './user.dto';
 
 class GroupOptions {
-  @OptionalBoolean()
+  @IfProvided()
+  @OriginalValue()
+  @IsBoolean()
   personal?: boolean;
 
   @OptionalString()
@@ -64,7 +73,7 @@ export interface GroupResponse {
   updatedAt: Date;
   deletedAt?: Date | null;
   ownerId: string;
-  personal?: boolean | null;
+  personal: boolean;
   color?: string | null;
   members: GroupMemberResponse[];
 }

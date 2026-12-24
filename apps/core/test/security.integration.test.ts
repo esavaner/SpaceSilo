@@ -326,6 +326,11 @@ describe('backend permissions', () => {
     expect(await requestJson(200, '/groups/invites', decliningInvitee)).toEqual([]);
   });
 
+  it('rejects ambiguous personal group flags instead of hiding invitations', async () => {
+    await expectRequest(400, '/groups', owner, 'POST', { name: 'Invalid', personal: null });
+    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { personal: 'false' });
+  });
+
   it('does not allow other members or pending invites in personal groups', async () => {
     const personal = await findPersonalGroup(owner);
 

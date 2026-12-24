@@ -14,13 +14,12 @@ async function openStore() {
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS hashes (
-        key TEXT PRIMARY KEY NOT NULL, assetId TEXT NOT NULL, sha256 TEXT NOT NULL, writtenAt INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS hashes_asset ON hashes (assetId);
+        assetId TEXT NOT NULL, key TEXT NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (assetId, key)
+      ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS statuses (
         serverId TEXT NOT NULL, accountId TEXT NOT NULL, assetId TEXT NOT NULL,
         version TEXT NOT NULL, observation TEXT, modificationTime REAL, status TEXT NOT NULL, mediaId TEXT, receiptId TEXT,
-        groupId TEXT, contentVersion TEXT, movedTo TEXT, creationKey TEXT, placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
+        groupId TEXT, contentVersion TEXT, movedTo TEXT, creationKey TEXT, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
         PRIMARY KEY (serverId, accountId, assetId)
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS statuses_matches ON statuses (serverId, accountId, mediaId)
@@ -169,10 +168,9 @@ export async function writeDeviceMediaHashes(rows: HashRow[]) {
   const db = rows.length ? await getStore() : null;
   await db?.runAsync(
     `
-    INSERT OR IGNORE INTO hashes (key, assetId, sha256, writtenAt)
-    SELECT value->>'key', value->>'assetId', value->>'sha256', ? FROM json_each(?)
+    INSERT OR IGNORE INTO hashes (assetId, key, sha256)
+    SELECT value->>'assetId', value->>'key', value->>'sha256' FROM json_each(?)
   `,
-    Date.now(),
     JSON.stringify(rows)
   );
 }
@@ -347,13 +345,12 @@ export async function writeDeviceMediaStatuses(
   fromCheck = false
 ) {
   const db = rows.length ? await getStore() : null;
-  // The installed schema requires placedAlbumIds. Mapping keys already include the album.
   await db?.runAsync(
     `
     INSERT INTO statuses (serverId, accountId, assetId, version, observation, modificationTime, status, mediaId, groupId, contentVersion, movedTo, receiptId, creationKey,
-                          placedAlbumIds, placementMappingIds, lastVerifiedAt)
+                          placementMappingIds, lastVerifiedAt)
     SELECT ?, ?, value->>'assetId', value->>'version', value->>'observation', value->>'modificationTime', value->>'status',
-           value->>'mediaId', value->>'groupId', value->>'contentVersion', value->>'movedTo', value->>'receiptId', value->>'creationKey', '[]', value->'placementMappingIds',
+           value->>'mediaId', value->>'groupId', value->>'contentVersion', value->>'movedTo', value->>'receiptId', value->>'creationKey', value->'placementMappingIds',
            value->>'lastVerifiedAt'
     FROM json_each(?) WHERE true
     ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET

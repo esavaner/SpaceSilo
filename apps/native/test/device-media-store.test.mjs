@@ -3095,7 +3095,6 @@ it('retains older Live Photo hashes, unrelated rows and queue checkpoints across
   const queued = { id: 'active', status: 'uploading', sessionId: 'session', checkpoint: { bytesReceived: 2 } };
   await writeDeviceMediaUploadQueue([queued], []);
   const older = Date.now() - 60000;
-  db.prepare('UPDATE hashes SET writtenAt = ?').run(older);
   db.prepare('UPDATE statuses SET lastVerifiedAt = ?').run(older);
   const ids = ['one', 'one:live-photo-video', 'outside'];
   const hashes = await readDeviceMediaHashes(ids);

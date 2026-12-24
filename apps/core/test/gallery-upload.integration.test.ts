@@ -117,6 +117,14 @@ it('archives only the selected Gallery originals and rejects missing or deleted 
   await expectStatus(400, archive([first.id]));
 });
 
+it('matches undated companions by literal stem even across upload months', async () => {
+  const date = { capturedAt: '2021-06-07T00:00:00.000Z' };
+  await expectStatus(201, upload('IMGX123.jpg', 'other photo', date));
+  const photo = await expectJson(201, upload('IMG_123.jpg', 'target photo', date));
+  const sidecar = await expectJson(201, upload('img_123.jpg.xmp', 'target sidecar'));
+  expect(sidecar).toMatchObject({ id: photo.id, sidecarCount: 1 });
+});
+
 it('uses the literal filename for Gallery previews and refuses stale document types in the preview cache', async () => {
   const png = await sharp({ create: { width: 30, height: 15, channels: 3, background: 'green' } })
     .png()

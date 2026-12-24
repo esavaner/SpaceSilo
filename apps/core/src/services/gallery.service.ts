@@ -296,12 +296,6 @@ export class GalleryService {
     const activeFileIds = new Set<string>();
     const affectedMediaIds = new Set<string>();
 
-    const keepExisting = (file: (typeof existingFiles)[number]) => {
-      activeFileIds.add(file.id);
-      affectedMediaIds.add(file.mediaId);
-      scan.skippedFiles++;
-    };
-
     for (const file of files) {
       const existingAtPath = filesByPath.get(file.storedPath);
       const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
@@ -313,7 +307,8 @@ export class GalleryService {
       );
       try {
         if (existingAtPath?.available && existingAtPath.fileVersion === file.fileVersion && !needsDerivativeIndexing) {
-          keepExisting(existingAtPath);
+          activeFileIds.add(existingAtPath.id);
+          scan.skippedFiles++;
           continue;
         }
 
@@ -337,7 +332,9 @@ export class GalleryService {
               available: true,
             },
           });
-          keepExisting(existingAtPath);
+          activeFileIds.add(existingAtPath.id);
+          affectedMediaIds.add(existingAtPath.mediaId);
+          scan.skippedFiles++;
           continue;
         }
 
@@ -390,20 +387,14 @@ export class GalleryService {
       }
     }
 
-    const unavailableIds: string[] = [];
+    const unavailableIds = new Set<string>();
     for (const file of existingFiles) {
-      if (activeFileIds.has(file.id) || failedPaths.has(file.path)) continue;
+      if (!file.available || activeFileIds.has(file.id) || failedPaths.has(file.path)) continue;
       affectedMediaIds.add(file.mediaId);
-      unavailableIds.push(file.id);
-    }
-    if (unavailableIds.length) {
-      await this.prisma.mediaFile.updateMany({
-        where: { id: { in: unavailableIds } },
-        data: { available: false },
-      });
+      unavailableIds.add(file.id);
     }
 
-    await this.mediaService.finalizeScannedMedia(groupId, affectedMediaIds);
+    await this.mediaService.finalizeScannedMedia(groupId, affectedMediaIds, unavailableIds);
   }
 
   private async organizationCollision(mediaId: string, move: OrganizationMove) {

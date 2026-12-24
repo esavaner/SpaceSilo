@@ -1,6 +1,6 @@
 import type { TokenPayload } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
-import { access, mkdir, readFile, rename, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -167,6 +167,7 @@ it('keeps content versions through metadata edits and refreshes the right deriva
   expect(moved.thumbnailVersion).toBe(initial.thumbnailVersion);
   await write('version.xmp', 'other');
   const companion = await scan();
+  expect(companion.version).not.toBe(moved.version);
   expect(companion.contentVersion).not.toBe(initial.contentVersion);
   expect(companion.thumbnailVersion).toBe(initial.thumbnailVersion);
   await original('blue');
@@ -175,7 +176,13 @@ it('keeps content versions through metadata edits and refreshes the right deriva
   expect(changed.contentVersion).not.toBe(companion.contentVersion);
   expect(changed.thumbnailVersion).not.toBe(initial.thumbnailVersion);
   expect(changed.thumbHash).not.toBe(initial.thumbHash);
-  expect((await scan()).contentVersion).toBe(changed.contentVersion);
+  expect(await scan()).toMatchObject({ version: changed.version, contentVersion: changed.contentVersion });
+  await rm(join(directory, 'version.jpg'));
+  await scan();
+  const promoted = await mediaService.findOne(initial.id, user);
+  expect(promoted).toMatchObject({ name: 'version.xmp', incomplete: true, displayable: false });
+  await scan();
+  expect((await mediaService.findOne(initial.id, user)).version).toBe(promoted.version);
 }, 30000);
 
 it('retains a manual date across incremental EXIF reads and checks component access on each request', async () => {

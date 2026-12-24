@@ -180,7 +180,7 @@ export interface FileResponse extends FileEntryResponse {
 interface FileInfoGroupResponse {
   id: string;
   name: string;
-  personal?: boolean | null;
+  personal: boolean;
   owner: UserSearchResponse;
   access: GroupAccessRequirement;
 }

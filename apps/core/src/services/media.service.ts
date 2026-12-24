@@ -18,6 +18,7 @@ import {
   type ChangeCaptureDateRequest,
   type UploadMediaRequest,
   type GalleryImageResponse,
+  type Media,
   type MediaBulkActionResponse,
   type MediaFileInfoResponse,
   type MediaInfoResponse,
@@ -66,7 +67,7 @@ const MEDIA_SUMMARY_SELECT = {
   id: true,
   path: true,
   updatedAt: true,
-  files: { select: { role: true, hash: true, available: true, size: true } },
+  files: { select: { role: true, hash: true, available: true } },
   createdAt: true,
   capturedAt: true,
   metadata: true,
@@ -176,15 +177,21 @@ export class MediaService {
     const photos = photoIds.length
       ? await db.media.findMany({
           where: { id: { in: photoIds } },
-          select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
+          select: {
+            ...MEDIA_SUMMARY_SELECT,
+            deletedAt: true,
+            files: { select: { ...MEDIA_SUMMARY_SELECT.files.select, path: includeMainSizes, size: includeMainSizes } },
+          },
         })
       : [];
     const albums = await this.albumService.findGalleryAlbums(db, albumIds);
     return [
       ...photos.map((photo) => {
         const item = this.toGalleryImageResponse(photo);
-        if (includeMainSizes)
-          item.mainSize = Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
+        if (includeMainSizes) {
+          const main = photo.files.find((file) => file.path === photo.path && file.role === 'main' && file.available);
+          if (main) item.mainSize = Number(main.size);
+        }
         return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
       }),
       ...albums.map((album) => ({
@@ -304,17 +311,13 @@ export class MediaService {
     const stem = getStemKey('', originalName);
 
     if (!capturedAt) {
-      const matchingMedia = await this.prisma.media.findMany({
-        where: {
-          groupId,
-          deletedAt: null,
-          path: { startsWith: `${groupId}/_media/` },
-          OR: [{ stemKey: stem }, { stemKey: { endsWith: `/${stem}` } }],
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 2,
-        select: { path: true, stemKey: true, capturedAt: true },
-      });
+      // Only a unique filename stem can resolve an undated companion across months.
+      const matchingMedia = await this.prisma.$queryRaw<Pick<Media, 'path' | 'stemKey' | 'capturedAt'>[]>`
+        SELECT path, "stemKey", "capturedAt" FROM "Media"
+        WHERE "groupId" = ${groupId} AND "deletedAt" IS NULL
+          AND split_part("stemKey", '/', -1) = ${stem}
+          AND starts_with(path, ${groupId + '/_media/'})
+        LIMIT 2`;
 
       if (matchingMedia.length === 1) {
         const match = matchingMedia[0];
@@ -706,7 +709,7 @@ export class MediaService {
     return { duplicate: false, fileId: file.id, mediaId: media.id };
   }
 
-  async finalizeScannedMedia(groupId: string, mediaIds: ReadonlySet<string>) {
+  async finalizeScannedMedia(groupId: string, mediaIds: ReadonlySet<string>, unavailableIds: ReadonlySet<string>) {
     if (!mediaIds.size) {
       return;
     }
@@ -723,14 +726,19 @@ export class MediaService {
         files: {
           where: { available: true },
           orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, path: true, hash: true, originalName: true, displayable: true },
+          select: { id: true, path: true, hash: true, originalName: true, displayable: true, role: true },
         },
       },
     });
 
-    await this.prisma.$transaction(
-      media.flatMap((item) => {
-        const main = item.files.find((file) => file.path === item.path) ?? item.files[0];
+    // A retry must still see the missing files as changes if promoting their replacements fails.
+    await this.prisma.$transaction([
+      ...(unavailableIds.size
+        ? [this.prisma.mediaFile.updateMany({ where: { id: { in: [...unavailableIds] } }, data: { available: false } })]
+        : []),
+      ...media.flatMap((item) => {
+        const files = item.files.filter((file) => !unavailableIds.has(file.id));
+        const main = files.find((file) => file.path === item.path) ?? files[0];
         if (!main) {
           return [
             this.prisma.media.update({
@@ -750,12 +758,10 @@ export class MediaService {
               ? item.thumbnailPath
               : null;
         return [
-          ...item.files.map((file) =>
-            this.prisma.mediaFile.update({
-              where: { id: file.id },
-              data: { role: storedComponentRole(file.originalName, file.path === main.path) },
-            })
-          ),
+          ...files.flatMap((file) => {
+            const role = storedComponentRole(file.originalName, file.path === main.path);
+            return role === file.role ? [] : [this.prisma.mediaFile.update({ where: { id: file.id }, data: { role } })];
+          }),
           this.prisma.media.update({
             where: { id: item.id },
             data: {
@@ -768,8 +774,8 @@ export class MediaService {
             },
           }),
         ];
-      })
-    );
+      }),
+    ]);
   }
 
   async findOne(id: string, user: TokenPayload): Promise<GalleryImageResponse> {

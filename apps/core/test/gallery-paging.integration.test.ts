@@ -157,6 +157,12 @@ it('distinguishes direct and descendant membership and respects nested album fil
       { groupId, type: 'photo', ids: ['direct'], dates: [+date] },
     ])
   );
+  expect(await gallery.timeline({ ...request, includeMainSizes: true }, owner)).toEqual(
+    expect.arrayContaining([
+      { groupId, type: 'album', ids: ['child'], dates: [+date], mainSizes: [null] },
+      { groupId, type: 'photo', ids: ['direct'], dates: [+date], mainSizes: [1] },
+    ])
+  );
   const page = await gallery.findAll(request, owner);
   expect(page.items).toMatchObject([{ id: 'direct', parentAlbumId: 'parent' }]);
   const next = await gallery.findAll({ ...request, cursor: page.nextCursor }, owner);
@@ -205,9 +211,29 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   expect(mixed.mainSizes?.[mixed.ids.indexOf('deep')]).toBe(5_000_000_000);
   const mixedPage = await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' });
   expect(mixedPage.items[0].mainSize).toBe(5_000_000_000);
+  // An image promoted over a sidecar can leave the old main role until the next scan.
+  await prisma.mediaFile.updateMany({
+    where: { mediaId: 'deep', path: 'side.xmp' },
+    data: { role: 'main', size: 6_000_000_000n },
+  });
+  const [promoted] = await gallery.timeline({ groupIds: [id], includeMainSizes: true, itemIds: ['deep'] }, owner);
+  expect(promoted.mainSizes).toEqual([5_000_000_000]);
+  expect((await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' })).items[0].mainSize).toBe(
+    5_000_000_000
+  );
   const result = await page({ groupIds: id, itemIds: 'deep', trash: 'false', includeMainSizes: 'false' });
   expect(result.items[0].mainSize).toBeUndefined();
   expect(result.items.map((row) => row.id)).toEqual(['deep']);
+  await prisma.mediaFile.updateMany({ where: { path: { in: ['first', 'deep'] } }, data: { available: false } });
+  const query = { groupIds: [id], includeMainSizes: true };
+  expect(await gallery.timeline(query, owner)).toEqual([
+    { groupId: id, type: 'photo', ids: ['deep'], dates: [+old], mainSizes: [null] },
+  ]);
+  expect((await page({ groupIds: id, includeMainSizes: 'true' })).items[0].mainSize).toBeUndefined();
+  await prisma.media.update({ where: { id: 'first' }, data: { deletedAt: date } });
+  expect(await gallery.timeline({ ...query, trash: true }, owner)).toEqual([
+    { groupId: id, type: 'photo', ids: ['first'], dates: [+date], mainSizes: [null] },
+  ]);
 });
 
 it('seeks to deep mixed pages without walking the earlier rows in a crowded date tie', async () => {
@@ -264,8 +290,7 @@ it('seeks to deep mixed pages without walking the earlier rows in a crowded date
     expect(rows).toBeLessThan(1500);
   }
 
-  // Reading sizes may touch each file once for visibility and once for its
-  // size. A mismatched ID collation forces a table scan for every photo.
+  // Catch a full file scan per photo when matching timeline IDs to their files.
   const before = await reads();
   const timeline = await gallery.timeline({ ...query, includeMainSizes: true }, owner);
   const photos = timeline.find((row) => row.type === 'photo')!;

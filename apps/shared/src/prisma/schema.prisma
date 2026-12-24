@@ -49,8 +49,6 @@ model InstanceSettings {
   previewMaxSize    Int                @default(1920)
   thumbnailRevision Int                @default(0)
   previewRevision   Int                @default(0)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
 }
 
 model User {
@@ -150,7 +148,6 @@ model Backup {
   @@unique([sourceServerKey], map: "Backup_incoming_key", where: { direction: "incoming", unlinked: false })
   @@unique([sourceServerKey, destinationServerKey], map: "Backup_outgoing_key", where: { direction: "outgoing" })
   @@index([direction, active, nextRunAt])
-  @@index([createdById, direction])
 }
 
 model BackupNonce {
@@ -197,14 +194,14 @@ model Media {
   cleanupProtections DeviceMediaCleanupProtection[]
 
   @@unique([groupId, stemKey])
-  @@index([groupId, deletedAt, id])
+  // The initial migration also indexes the last segment of stemKey for undated uploads.
+  @@index([groupId, deletedAt, id], where: { deletedAt: { not: null } })
   @@index([deletedAt, id], where: { deletedAt: { not: null } })
-  @@index([derivativeDueAt])
+  @@index([derivativeDueAt], where: { derivativeDueAt: { not: null }, deletedAt: null })
   // The initial migration applies C collation to id in both Gallery cursor indexes.
   @@index([groupId, capturedAt, id], map: "Media_gallery_idx", where: { deletedAt: null })
   @@index([groupId, capturedAt, id], map: "Media_gallery_trash_idx", where: { deletedAt: { not: null } })
   @@index([groupId, capturedAt, createdAt])
-  @@index([ownerId, createdAt])
 }
 
 model MediaFile {
@@ -255,26 +252,22 @@ model DeviceMediaReceipt {
   assetId        String
   manifestKey    String
   manifest       Json
-  mediaId        String?
+  // Receipts survive index resets and permanent deletion of the original Media row.
+  mediaId        String
   // Only a verified move can bind a separate Gallery destination.
   movedToId      String?
   movedToGroupId String?
   movedToVersion String?
   creationKey    String?
   state          DeviceMediaReceiptState @default(active)
-  lifecycleAt    DateTime?
-  lastVerifiedAt DateTime?
-  createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
 
   userId String
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, installationId, sourceId, assetId])
-  @@index([userId, manifestKey])
+  @@unique([userId, manifestKey, installationId, sourceId, assetId], map: "DeviceMediaReceipt_identity_key")
   @@index([mediaId])
-  @@index([movedToId])
-  @@unique([userId, installationId, sourceId, assetId, manifestKey])
+  @@index([movedToId], where: { movedToId: { not: null } })
 }
 
 model DeviceMediaDeletionMarker {
@@ -306,19 +299,17 @@ model DeviceMediaUploadSession {
   receiptId        String?
   placement        String?
   expiresAt        DateTime
+  // Keep completed sessions for replay by clientUploadId. Only unfinished sessions can resume or expire.
   completedAt      DateTime?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
 
   userId String
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
   components DeviceMediaUploadComponent[]
 
   @@unique([userId, clientUploadId])
-  @@unique([personalGroupId, replacementStemKey], map: "DeviceMediaUploadSession_replacement_key")
-  @@index([userId, status, updatedAt])
-  @@index([userId, installationId, sourceId, assetId, manifestKey, status], map: "DeviceMediaUploadSession_resume_idx")
-  @@index([status, expiresAt])
+  @@unique([personalGroupId, replacementStemKey], map: "DeviceMediaUploadSession_replacement_key", where: { replacementStemKey: { not: null } })
+  @@index([userId, manifestKey], where: { completedAt: null })
+  @@index([expiresAt], where: { completedAt: null })
 }
 
 model DeviceMediaUploadComponent {
@@ -330,9 +321,6 @@ model DeviceMediaUploadComponent {
   size          BigInt
   modifiedAt    DateTime?
   bytesReceived BigInt   @default(0)
-  stagingPath   String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
 
   sessionId String
   session   DeviceMediaUploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -359,9 +347,8 @@ model Album {
   media     Media[]
 
   // The Gallery cursor index on COALESCE(capturedAt, createdAt) lives in the initial migration.
-  @@index([groupId, deletedAt, id])
+  @@index([groupId, deletedAt, id], where: { deletedAt: { not: null } })
   @@index([groupId, capturedAt, createdAt])
-  @@index([ownerId, createdAt])
   @@index([parentId, capturedAt, createdAt])
 }
 
@@ -375,7 +362,7 @@ model Group {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
-  personal  Boolean?  @default(false)
+  personal  Boolean   @default(false)
   color     String?
   members   GroupMember[]
   invites   GroupInvite[]
@@ -451,8 +438,7 @@ model Note {
   group     Group    @relation(fields: [groupId], references: [id])
 
   @@index([groupId, deletedAt, id])
-  @@index([groupId, updatedAt, createdAt])
-  @@index([ownerId, updatedAt, createdAt])
+  @@index([pinned, updatedAt, createdAt, id], where: { deletedAt: null })
 }
 
 enum GroupAccessLevel {

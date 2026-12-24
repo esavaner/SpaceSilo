@@ -26,11 +26,15 @@ type Manifest = { role: string; sha256: string }[];
 
 const componentKey = ({ role, sha256 }: DeviceMediaManifestComponent) => `${role}\0${sha256}`;
 
-type CandidateMedia = Prisma.MediaGetPayload<{
-  include: {
-    files: true;
-  };
-}>;
+const candidateSelect = {
+  id: true,
+  groupId: true,
+  ownerId: true,
+  deletedAt: true,
+  files: { select: { id: true, role: true, hash: true, available: true, path: true, size: true, fileVersion: true } },
+} satisfies Prisma.MediaSelect;
+
+type CandidateMedia = Prisma.MediaGetPayload<{ select: typeof candidateSelect }>;
 
 type CandidateVerification = {
   media: CandidateMedia;
@@ -195,9 +199,7 @@ export class DeviceMediaService {
         data: {
           mediaId: media.id,
           creationKey: null,
-          lastVerifiedAt: new Date(),
           state: trashed ? 'trashed' : 'active',
-          lifecycleAt: trashed ? (media.deletedAt ?? new Date()) : null,
         },
       });
       if (count && receipt.state === 'trashed' && !media.deletedAt) {
@@ -250,7 +252,7 @@ export class DeviceMediaService {
   }
 
   private async verifyMove(
-    receipt: DeviceMediaReceipt,
+    receipt: Pick<DeviceMediaReceipt, 'movedToGroupId' | 'movedToVersion'>,
     destination: CandidateMedia | undefined,
     manifest: Manifest,
     checks: Map<string, Promise<boolean>>
@@ -294,6 +296,7 @@ export class DeviceMediaService {
       }),
       this.prisma.deviceMediaReceipt.findMany({
         where: { userId: user.sub, manifestKey: { in: keys } },
+        omit: { manifest: true },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.media.findMany({
@@ -301,7 +304,7 @@ export class DeviceMediaService {
           group: this.groupAccess.accessibleGroupFilter(user),
           files: { some: { hash: { in: index.hashes } } },
         },
-        include: { files: true },
+        select: candidateSelect,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
@@ -317,7 +320,6 @@ export class DeviceMediaService {
     const verificationCache = new Map<string, CandidateVerification[]>();
     const fileChecks = new Map<string, Promise<boolean>>();
     const hashChecks = new Map<string, Promise<boolean>>();
-    const verifiedBindings = new Map<string, string>();
     const results: DeviceMediaHashCheckResult[] = [];
     for (const { asset, manifest, key } of assets) {
       const matchingReceipts = receiptsByKey.get(key) ?? [];
@@ -383,8 +385,6 @@ export class DeviceMediaService {
             results.push(resultFor(asset, 'unknown', manifest.length));
             continue;
           }
-        } else if (receipt) {
-          verifiedBindings.set(receipt.id, selected.media.id);
         }
         results.push(
           resultFor(asset, status, manifest.length, selected.verifiedComponents, {
@@ -415,17 +415,6 @@ export class DeviceMediaService {
       results.push(resultFor(asset, receipt || uncertain ? 'unknown' : 'local-only', manifest.length));
     }
 
-    // A concurrent rebind, Trash or purge must win over a timestamp refresh.
-    if (verifiedBindings.size) {
-      await this.prisma.deviceMediaReceipt.updateMany({
-        where: {
-          userId: user.sub,
-          state: 'active',
-          OR: Array.from(verifiedBindings, ([id, mediaId]) => ({ id, mediaId })),
-        },
-        data: { lastVerifiedAt: new Date() },
-      });
-    }
     return { personalGroupId, results };
   }
 
@@ -435,17 +424,13 @@ export class DeviceMediaService {
     key: string,
     allowDeletionOverride?: boolean
   ) {
-    const where = { userId, manifestKey: key };
-    const [marker, suppressed] = await Promise.all([
-      tx.deviceMediaDeletionMarker.findUnique({ where: { userId_manifestKey: where }, select: { userId: true } }),
-      tx.deviceMediaReceipt.findFirst({
-        where: { ...where, state: { in: ['trashed', 'purged'] } },
-        select: { id: true },
-      }),
-    ]);
-    if ((marker || suppressed) && !allowDeletionOverride) {
-      throw Err.Conflict('api.deviceMediaBackupAgainRequired');
-    }
+    if (allowDeletionOverride) return;
+    const identity = Prisma.sql`"userId" = ${userId} AND "manifestKey" = ${key}`;
+    const [{ blocked }] = await tx.$queryRaw<{ blocked: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM "DeviceMediaDeletionMarker" WHERE ${identity})
+          OR EXISTS (SELECT 1 FROM "DeviceMediaReceipt" WHERE ${identity} AND state IN ('trashed', 'purged'))
+        AS blocked`;
+    if (blocked) throw Err.Conflict('api.deviceMediaBackupAgainRequired');
   }
 
   async saveReceipt(
@@ -461,16 +446,16 @@ export class DeviceMediaService {
       await tx.deviceMediaDeletionMarker.deleteMany({ where });
       await tx.deviceMediaReceipt.updateMany({
         where: { ...where, state: { in: ['trashed', 'purged'] } },
-        data: { mediaId, state: 'active', lifecycleAt: null, creationKey: null, ...clearMove },
+        data: { mediaId, state: 'active', creationKey: null, ...clearMove },
       });
     }
     const identity = { ...where, installationId, sourceId, assetId };
-    const data = { manifest, mediaId, state: 'active' as const, lastVerifiedAt: new Date() };
+    const data = { manifest, mediaId, state: 'active' as const };
     const creationKey = creation.creationKey ?? null;
     return tx.deviceMediaReceipt.upsert({
-      where: { userId_installationId_sourceId_assetId_manifestKey: identity },
+      where: { userId_manifestKey_installationId_sourceId_assetId: identity },
       create: { ...identity, ...data, creationKey: creation.newCopy ? creationKey : null },
-      update: { ...data, creationKey, lifecycleAt: null },
+      update: { ...data, creationKey },
     });
   }
 
@@ -492,7 +477,7 @@ export class DeviceMediaService {
     await this.lockReceiptOwners(mediaIds, tx);
     await tx.deviceMediaReceipt.updateMany({
       where: { mediaId: { in: mediaIds }, state: { not: 'purged' } },
-      data: { state: 'trashed', lifecycleAt: new Date() },
+      data: { state: 'trashed' },
     });
   }
 
@@ -507,7 +492,7 @@ export class DeviceMediaService {
     }
     await tx.deviceMediaReceipt.updateMany({
       where: { mediaId: { in: mediaIds }, state: 'trashed' },
-      data: { state: 'active', lifecycleAt: null, ...clearMove },
+      data: { state: 'active', ...clearMove },
     });
   }
 
@@ -517,7 +502,7 @@ export class DeviceMediaService {
 
   // The caller holds the receipt owner and media locks through the permanent deletion.
   async markPurged(
-    item: { id: string; ownerId: string; group: { personal: boolean | null }; files: StoredComponent[] },
+    item: { id: string; ownerId: string; group: { personal: boolean }; files: StoredComponent[] },
     tx: Prisma.TransactionClient
   ) {
     const mediaId = item.id;
@@ -545,7 +530,7 @@ export class DeviceMediaService {
     }
     await tx.deviceMediaReceipt.updateMany({
       where: { mediaId },
-      data: { state: 'purged', lifecycleAt: new Date() },
+      data: { state: 'purged' },
     });
     await tx.deviceMediaReceipt.updateMany({ where: { movedToId: mediaId }, data: clearMove });
   }
@@ -567,7 +552,7 @@ export class DeviceMediaService {
         group: { personal: true, deletedAt: null },
         files: { some: { hash: { in: index.hashes } } },
       },
-      include: { files: true, group: { select: { ownerId: true } } },
+      select: { ...candidateSelect, group: { select: { ownerId: true } } },
     });
     for (const item of media) {
       if (item.group.ownerId === item.ownerId) index.add(item);
