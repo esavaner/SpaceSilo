@@ -267,7 +267,7 @@ it('does not request the next page when a second finger cancels a photo swipe', 
 it.each(['android', 'ios'])('keeps zoom local to the same phone photo on %s', async (os) => {
   const viewer = await mountViewer({ os, version: 35, isTV: false });
   const deviceItem = { id: 'local', platformAssetId: '23', uri: 'content://one', type: 'photo', filename: 'one.jpg' };
-  const local = { kind: 'device-media', id: 'local', uri: deviceItem.uri, deviceItem, name: deviceItem.filename };
+  const local = { kind: 'device-media', deviceItem };
   viewer.render([local], 0);
   const preview = viewer.phoneImage.mock.lastCall[0];
   expect(preview.asset).toMatchObject({ preview: true, detail: false });
@@ -609,9 +609,9 @@ it.each(['web', 'android', 'ios'])(
 
 it('renders a verified phone photo without querying the server, including when a remote neighbor exists', async () => {
   const { render, image, enabledQueries, client } = await mountViewer({ isTV: false });
-  const deviceItem = { id: 'local', uri: 'content://one', type: 'photo', modificationTime: 1 };
+  const deviceItem = { id: 'local', uri: 'content://one', type: 'photo', filename: 'one.jpg', modificationTime: 1 };
   const pair = { ...photos[0], gallery: { ...gallery, deviceId: 'local', deviceItem } };
-  render([{ kind: 'device-media', id: 'local', name: 'one.jpg', uri: deviceItem.uri, deviceItem }, photos[1]], 0);
+  render([{ kind: 'device-media', deviceItem }, photos[1]], 0);
   const first = image.mock.lastCall[0];
   render([pair, photos[1]], 0);
   expect(image.mock.lastCall[0].source).toBe(first.source);

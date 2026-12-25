@@ -48,6 +48,8 @@ export function buildAlbumPath(
   return path.reverse();
 }
 
+export const isGalleryDate = (date: Date) => date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999;
+
 // The per-photo check in Core also verifies the resulting date is within years 1–9999.
 export const isCaptureOffset = (minutes: number) =>
   Number.isInteger(minutes) && minutes !== 0 && Math.abs(minutes) <= 10_000 * 366 * 24 * 60;
@@ -60,14 +62,24 @@ export type MediaJobAction = (typeof mediaJobActions)[number];
 
 export type GalleryItemType = 'photo' | 'album';
 
+// Photo and album IDs are unique only within their own table.
+export const galleryRowKey = (type: string, id: string) => type + ':' + id;
+
 type GalleryIdentity = { id: string; type?: string; serverId?: string };
 type GalleryPosition = DatedItem & GalleryIdentity;
 
-// The server cursor ends at the item type. Only the client needs the source tie-breaker.
-export const compareGalleryTie = (a: GalleryIdentity, b: GalleryIdentity) =>
-  compareText(b.id, a.id) ||
-  Number(a.type === 'album') - Number(b.type === 'album') ||
-  compareText(a.serverId ?? '', b.serverId ?? '');
+// Keep Camera Roll provider order for ties. Server rows follow the SQL cursor,
+// with the connection as a final tie-breaker across servers.
+export function compareGalleryTie(a: GalleryIdentity, b: GalleryIdentity) {
+  const localA = a.serverId === 'device';
+  const localB = b.serverId === 'device';
+  if (localA || localB) return Number(localA) - Number(localB);
+  return (
+    compareText(b.id, a.id) ||
+    Number(a.type === 'album') - Number(b.type === 'album') ||
+    compareText(a.serverId ?? '', b.serverId ?? '')
+  );
+}
 
 export const compareGalleryItems = (a: GalleryPosition, b: GalleryPosition) =>
   compareDates(a, b) || compareGalleryTie(a, b);

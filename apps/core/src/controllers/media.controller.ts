@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
   Headers,
   Param,
@@ -18,7 +17,6 @@ import { MediaService, type UploadedImageFile } from '@/services/media.service';
 import {
   ChangeCaptureDateRequest,
   PhotoSelectionRequest,
-  MediaBulkScopeRequest,
   UploadMediaRequest,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -48,27 +46,7 @@ export class MediaController {
 
   @Patch('trash')
   trashMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.bulkAction('trash', user, dto.photoIds);
-  }
-
-  @Patch('restore')
-  restoreMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.bulkAction('restore', user, dto.photoIds);
-  }
-
-  @Patch('restore-all')
-  restoreAll(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
-    return this.mediaService.bulkAction('restore', user, 'all', dto?.groupIds);
-  }
-
-  @Delete('permanent')
-  removeManyPermanently(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
-    return this.mediaService.bulkAction('delete-permanently', user, dto.photoIds);
-  }
-
-  @Delete('trash')
-  removeAllTrashed(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
-    return this.mediaService.bulkAction('delete-permanently', user, 'all', dto?.groupIds);
+    return this.mediaService.trash(dto.photoIds, user);
   }
 
   @Get(':id')
@@ -121,10 +99,5 @@ export class MediaController {
     const thumbnail = await this.mediaService.findThumbnail(id, user);
     response.setHeader('Cache-Control', 'private, no-cache');
     return thumbnail;
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string, @User() user: TokenPayload) {
-    return this.mediaService.remove(id, user);
   }
 }

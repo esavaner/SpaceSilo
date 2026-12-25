@@ -107,13 +107,7 @@ export function galleryTimeline(
   for (const row of remote) {
     if (row.type !== 'photo' || row.serverId !== target || !paired.has(row.id)) sorted.push(row);
   }
-  sorted.sort(
-    (a, b) =>
-      b.time - a.time ||
-      (a.type === 'device-photo' || b.type === 'device-photo'
-        ? Number(a.type === 'device-photo') - Number(b.type === 'device-photo')
-        : compareGalleryTie(a, b))
-  );
+  sorted.sort((a, b) => b.time - a.time || compareGalleryTie(a, b));
 
   const groups: { key: string; label: string; items: TimelinePosition[]; start: number }[] = [];
   const index = new Map<string, number>();

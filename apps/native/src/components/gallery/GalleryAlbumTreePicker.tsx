@@ -1,7 +1,7 @@
 import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
 import { SecondaryText } from '../layout';
-import { appendToGroup, type AlbumSummary } from '@repo/shared/common';
+import { appendToGroup, compareDates, type AlbumSummary } from '@repo/shared/common';
 import { Button, EmptyState, Icon, InputInfo, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
@@ -28,25 +28,13 @@ type GalleryAlbumTreePickerProps = {
   accessibilityContext?: string;
 };
 
-type AlbumTreeRowBase = {
+type AlbumTreeRow = {
+  album?: AlbumSummary;
+  path: string;
   depth: number;
-  ancestors: AlbumSummary[];
-  branchContinues: readonly boolean[];
+  branchContinues: boolean[];
   hasNextSibling: boolean;
 };
-
-type AlbumTreeRow = AlbumTreeRowBase &
-  (
-    | {
-        kind: 'album';
-        album: AlbumSummary;
-      }
-    | {
-        kind: 'root';
-        label: string;
-        description: string;
-      }
-  );
 
 const MAX_VISIBLE_DEPTH = 4;
 
@@ -67,80 +55,36 @@ export const getAlbumAndDescendantIds = (children: Map<string, AlbumSummary[]>, 
   return expanded;
 };
 
-const compareAlbums = (left: AlbumSummary, right: AlbumSummary) => {
-  const leftDate = new Date(left.capturedAt ?? left.createdAt).getTime();
-  const rightDate = new Date(right.capturedAt ?? right.createdAt).getTime();
-  const dateDifference = rightDate - leftDate;
-
-  if (Number.isFinite(dateDifference) && dateDifference !== 0) {
-    return dateDifference;
-  }
-
-  return left.name.localeCompare(right.name);
-};
-
-const buildAlbumRows = (
+function buildAlbumRows(
   albums: AlbumSummary[],
-  albumsByParent: Map<string, AlbumSummary[]>,
+  children: Map<string, AlbumSummary[]>,
   excluded: Set<string>,
-  rootDepth: number
-) => {
+  root?: GalleryAlbumTreePickerProps['rootOption']
+) {
   const rows: AlbumTreeRow[] = [];
-  const visited = new Set<string>();
+  if (root) rows.push({ path: root.label, depth: 0, branchContinues: [], hasNextSibling: false });
   const albumIds = new Set(albums.map((album) => album.id));
-  for (const siblings of albumsByParent.values()) {
-    siblings.sort(compareAlbums);
-  }
-
-  const appendAlbum = (
-    album: AlbumSummary,
-    depth: number,
-    ancestors: AlbumSummary[],
-    branchContinues: readonly boolean[],
-    siblingIndex: number,
-    siblingCount: number
-  ) => {
-    if (visited.has(album.id) || excluded.has(album.id)) {
-      return;
+  const visited = new Set(excluded);
+  const append = (siblings: AlbumSummary[], parent?: AlbumTreeRow) => {
+    const visible = siblings.filter((album) => !visited.has(album.id));
+    visible.sort((a, b) => compareDates(a, b) || a.name.localeCompare(b.name));
+    const depth = parent ? parent.depth + 1 : Number(!!root);
+    const branchContinues = parent?.depth ? [...parent.branchContinues, parent.hasNextSibling] : [];
+    for (const [index, album] of visible.entries()) {
+      if (visited.has(album.id)) continue;
+      visited.add(album.id);
+      const path = parent ? parent.path + ' / ' + album.name : album.name;
+      const row = { album, path, depth, branchContinues, hasNextSibling: index < visible.length - 1 };
+      rows.push(row);
+      const nested = children.get(album.id);
+      if (nested) append(nested, row);
     }
-
-    visited.add(album.id);
-    rows.push({
-      kind: 'album',
-      album,
-      depth,
-      ancestors,
-      branchContinues,
-      hasNextSibling: siblingIndex < siblingCount - 1,
-    });
-
-    const children = (albumsByParent.get(album.id) ?? []).filter(
-      (child) => !visited.has(child.id) && !excluded.has(child.id)
-    );
-    const childBranchContinues = depth === 0 ? branchContinues : [...branchContinues, siblingIndex < siblingCount - 1];
-
-    children.forEach((child, index) => {
-      appendAlbum(child, depth + 1, [...ancestors, album], childBranchContinues, index, children.length);
-    });
   };
-
-  const roots = albums
-    .filter((album) => !excluded.has(album.id) && (album.parentId == null || !albumIds.has(album.parentId)))
-    .sort(compareAlbums);
-
-  roots.forEach((album, index) => {
-    appendAlbum(album, rootDepth, [], [], index, roots.length);
-  });
-
-  albums
-    .filter((album) => !excluded.has(album.id) && !visited.has(album.id))
-    .sort(compareAlbums)
-    .forEach((album, index, leftovers) => {
-      appendAlbum(album, rootDepth, [], [], index, leftovers.length);
-    });
-
+  append(albums.filter((album) => !album.parentId || !albumIds.has(album.parentId)));
+  // A cycle has no root. Show its members once.
+  if (rows.length - Number(!!root) < albums.length) append(albums);
   return rows;
-};
+}
 
 const Container = styled.View`
   width: 100%;
@@ -244,46 +188,27 @@ export const GalleryAlbumTreePicker = ({
   const children = groupAlbumsByParent(albums);
   const disabledIds = getAlbumAndDescendantIds(children, disabledAlbumIds);
   const excludedIds = getAlbumAndDescendantIds(children, excludedAlbumIds);
-  const albumRows = buildAlbumRows(albums, children, excludedIds, rootOption ? 1 : 0);
-  const treeRows: AlbumTreeRow[] = rootOption
-    ? [
-        {
-          kind: 'root',
-          label: rootOption.label,
-          description: rootOption.description,
-          depth: 0,
-          ancestors: [],
-          branchContinues: [],
-          hasNextSibling: false,
-        },
-        ...albumRows,
-      ]
-    : albumRows;
-
+  const treeRows = buildAlbumRows(albums, children, excludedIds, rootOption);
   const maxVisibleDepth = rootOption ? MAX_VISIBLE_DEPTH + 1 : MAX_VISIBLE_DEPTH;
-  const empty =
-    !rootOption && !loading && albumRows.every((row) => row.kind === 'album' && disabledIds.has(row.album.id));
+  const empty = !loading && treeRows.every(({ album }) => album && disabledIds.has(album.id));
   const rows =
     empty && emptyLabel ? (
       <EmptyState description={emptyLabel} />
     ) : (
       <AlbumRows role={selectionMode ? 'radiogroup' : undefined}>
         {treeRows.map((row) => {
-          const { depth, ancestors, branchContinues, hasNextSibling } = row;
-          const album = row.kind === 'album' ? row.album : null;
+          const { depth, album, path, branchContinues, hasNextSibling } = row;
           const albumId = album?.id ?? null;
           const selected = selectionMode && value === albumId;
           const rowDisabled = album ? disabledIds.has(album.id) : false;
           const unavailable = disabled || loading || rowDisabled;
           const iconColor =
             selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : undefined;
-          const label = row.kind === 'root' ? row.label : row.album.name;
-          const fullPath =
-            row.kind === 'root' ? row.label : [...ancestors, row.album].map((ancestor) => ancestor.name).join(' / ');
+          const label = album?.name ?? path;
           const { subalbumCount = 0, photoCount = 0 } = album ?? {};
-          const description = row.kind === 'root' ? row.description : formatAlbumCounts(t, row.album);
+          const description = album ? formatAlbumCounts(t, album) : rootOption?.description;
           const descriptionColor = iconColor ?? colors.text.secondary;
-          const accessibilityLabel = [accessibilityContext ?? label, fullPath, description].filter(Boolean).join('. ');
+          const accessibilityLabel = [accessibilityContext ?? label, path, description].filter(Boolean).join('. ');
           const visibleDepth = Math.min(depth, maxVisibleDepth);
           const hiddenDepth = depth - visibleDepth;
 
@@ -334,7 +259,7 @@ export const GalleryAlbumTreePicker = ({
                   <AlbumName color={iconColor ?? colors.text.default} numberOfLines={2}>
                     {label}
                   </AlbumName>
-                  {row.kind === 'root' ? (
+                  {!album ? (
                     <Text.Caption color={descriptionColor} style={{ width: '100%' }}>
                       {description}
                     </Text.Caption>

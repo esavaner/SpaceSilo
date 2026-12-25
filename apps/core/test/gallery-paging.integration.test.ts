@@ -71,7 +71,7 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
   for (const query of ['cursor=bad', 'cursor=', 'cursor=999999999999999999:album:a', 'skip=1']) {
     await expectStatus(400, httpRequest(api + '/gallery?' + query, { token }));
   }
-  expect(await expectJson(400, httpRequest(api + '/gallery?trash=maybe', { token }))).toMatchObject({
+  expect(await expectJson(400, httpRequest(api + '/gallery?includeMainSizes=maybe', { token }))).toMatchObject({
     message: 'api.commonFieldMustBeBoolean',
   });
 });
@@ -126,11 +126,7 @@ it('rechecks access, membership, excluded groups, pending IDs and Trash on every
   expect(filtered.hasMore).toBe(false);
   await prisma.media.updateMany({ where: { groupId: first }, data: { deletedAt: date } });
   expect((await gallery.findAll({ groupIds: [first] }, owner)).items).toEqual([]);
-  const trashed = await page({ groupIds: first, trash: 'true', take: '1' });
-  expect(trashed.items[0].id).toBe('a2');
-  const last = await page({ groupIds: first, trash: 'true', cursor: trashed.nextCursor! });
-  expect(last.items.map((row) => row.id)).toEqual(['a1']);
-  expect(last.hasMore).toBe(false);
+  expect(await gallery.timeline({ groupIds: [first] }, owner)).toEqual([]);
 });
 
 it('distinguishes direct and descendant membership and respects nested album filters across pages', async () => {
@@ -188,7 +184,7 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   await photo('private', await group('Excluded'), old);
   const [scope] = await expectJson(
     200,
-    httpRequest(api + '/gallery/timeline?trash=false&includeMainSizes=false&groupIds=' + id, { token })
+    httpRequest(api + '/gallery/timeline?includeMainSizes=false&groupIds=' + id, { token })
   );
   expect(Object.keys(scope).sort()).toEqual(['dates', 'groupId', 'ids', 'type']);
   expect(scope.ids).toHaveLength(2);
@@ -221,7 +217,7 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   expect((await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' })).items[0].mainSize).toBe(
     5_000_000_000
   );
-  const result = await page({ groupIds: id, itemIds: 'deep', trash: 'false', includeMainSizes: 'false' });
+  const result = await page({ groupIds: id, itemIds: 'deep', includeMainSizes: 'false' });
   expect(result.items[0].mainSize).toBeUndefined();
   expect(result.items.map((row) => row.id)).toEqual(['deep']);
   await prisma.mediaFile.updateMany({ where: { path: { in: ['first', 'deep'] } }, data: { available: false } });
@@ -231,9 +227,9 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   ]);
   expect((await page({ groupIds: id, includeMainSizes: 'true' })).items[0].mainSize).toBeUndefined();
   await prisma.media.update({ where: { id: 'first' }, data: { deletedAt: date } });
-  expect(await gallery.timeline({ ...query, trash: true }, owner)).toEqual([
-    { groupId: id, type: 'photo', ids: ['first'], dates: [+date], mainSizes: [null] },
-  ]);
+  const body = { section: 'photos', groupIds: [id], skip: 0 };
+  const trash = await expectJson(201, httpRequest(api + '/trash/page', { method: 'POST', token, body }));
+  expect(trash.items).toMatchObject([{ id: 'first', gallery: { incomplete: true } }]);
 });
 
 it('seeks to deep mixed pages without walking the earlier rows in a crowded date tie', async () => {

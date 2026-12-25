@@ -1,7 +1,7 @@
 import {
-  compareDates,
   compareGalleryItems,
   compareText,
+  galleryRowKey,
   type DatedItem,
   type GalleryImagePageResponse,
   type GalleryImageResponse,
@@ -13,18 +13,8 @@ type GalleryFeedSource<T extends DatedItem> = {
   id: string;
   items: T[];
   pending: boolean;
-  showAllLoaded?: boolean;
   // A combined server feed can have older, already loaded rows on another server.
   boundary?: (DatedItem & { serverId: string }) | null;
-};
-
-// Server cursors use descending IDs to break ties. Camera Roll cursors do
-// not. A stable sort preserves their provider order for equal timestamps.
-export const compareMixedItems = (a: DatedItem & { serverId: string }, b: DatedItem & { serverId: string }) => {
-  const localA = a.serverId === 'device';
-  const localB = b.serverId === 'device';
-  if (!localA && !localB) return compareGalleryItems(a, b);
-  return compareDates(a, b) || Number(localA) - Number(localB);
 };
 
 // An empty page with a next cursor has no date yet. Try it first, subject
@@ -34,7 +24,7 @@ export function newestGalleryBoundary<T extends { id: string; item: GalleryFeedS
 ): T | undefined {
   return candidates.sort((a, b) =>
     a.item && b.item
-      ? compareMixedItems(a.item, b.item)
+      ? compareGalleryItems(a.item, b.item)
       : Number(!!a.item) - Number(!!b.item) || compareText(a.id, b.id)
   )[0];
 }
@@ -117,11 +107,11 @@ export async function refreshPendingThumbnails(
 // The poll requests every pending ID in this exact view. Drop rows no
 // longer visible here without inferring a deletion from a filtered result.
 export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshed: GalleryImageResponse[]) {
-  const byId = new Map(refreshed.map((item) => [`${item.type}:${item.id}`, item]));
+  const byId = new Map(refreshed.map((item) => [galleryRowKey(item.type, item.id), item]));
   const items = page.items.flatMap<GalleryImageResponse>((item) => {
     if (!item.thumbnailPending) return item;
-    const next = byId.get(`${item.type}:${item.id}`);
-    if (!next || next.type !== item.type || next.groupId !== item.groupId) return [];
+    const next = byId.get(galleryRowKey(item.type, item.id));
+    if (!next || next.groupId !== item.groupId) return [];
     if (item.contentVersion !== next.contentVersion) return next;
     if (next.thumbnailPending) return item;
     return {
@@ -175,7 +165,6 @@ export function nextGalleryPage(source: string, phoneAvailable: boolean, serverB
 export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string }>(
   sources: Array<GalleryFeedSource<T>>
 ) => {
-  const device = sources.find((source) => source.id === 'device');
   // Compare raw cursors before subtracting any pairs. An upload date may be
   // months newer than the phone date, even for an entire page of matches.
   const boundaries = sources
@@ -185,12 +174,9 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
   const watermark = boundary?.item;
   const items = sources
     .flatMap((source) => source.items)
-    .sort(compareMixedItems)
+    .sort(compareGalleryItems)
     .filter(
-      (item) =>
-        (device?.showAllLoaded && item.serverId === 'device') ||
-        !boundary ||
-        (watermark && compareMixedItems(item, watermark) <= 0)
+      (item) => item.serverId === 'device' || !boundary || (watermark && compareGalleryItems(item, watermark) <= 0)
     )
     .filter(uniqueGalleryItems());
   return {

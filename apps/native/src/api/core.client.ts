@@ -508,11 +508,11 @@ export class CoreApiClient extends ApiClient {
     addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
       this.send<Api.AlbumPlacementResponse>('POST', `${ALBUM_PATH}/${id}/photos`, dto, signal),
     removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>
-      this.send<Api.AlbumResponse>('DELETE', `${ALBUM_PATH}/${encodeURIComponent(id)}/photos`, dto),
+      this.send<{ count: number }>('DELETE', `${ALBUM_PATH}/${encodeURIComponent(id)}/photos`, dto),
     update: (id: string, dto: Api.UpdateAlbumRequest) =>
       this.send<Api.AlbumResponse>('PATCH', `${ALBUM_PATH}/${id}`, dto),
     remove: (id: string, dto: Api.DeleteAlbumRequest) =>
-      this.send<Api.AlbumResponse>('DELETE', `${ALBUM_PATH}/${id}`, dto),
+      this.send<{ id: string }>('DELETE', `${ALBUM_PATH}/${id}`, dto),
   };
 
   public readonly photo = {
@@ -544,6 +544,6 @@ export class CoreApiClient extends ApiClient {
         fileName,
         options
       ),
-    trashMany: this.mutation<Api.PhotoSelectionRequest, Api.MediaBulkActionResponse>('PATCH', `${PHOTO_PATH}/trash`),
+    trashMany: this.mutation<Api.PhotoSelectionRequest, { count: number }>('PATCH', `${PHOTO_PATH}/trash`),
   };
 }

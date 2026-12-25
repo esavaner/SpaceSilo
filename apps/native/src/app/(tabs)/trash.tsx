@@ -24,7 +24,7 @@ import { createGalleryItemResolver, galleryColumnCount } from '@/components/gall
 import { gallerySources } from '@/components/gallery/gallery-sources';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
 import { GallerySourceBar } from '@/components/gallery/GallerySources';
-import { groupGalleryItems } from '@/utils/gallery-feed-merge';
+import { galleryTileKey, groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
 import { groupLabel } from '@/utils/group-transfers';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
@@ -37,8 +37,7 @@ import { hasGroupAccess, requiredTrashAccess, type TrashActionRequest } from '@r
 import { getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { tApiErr } from '@/i18n/translate';
-import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
-import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
+import { refreshDeviceMatches } from '@/lib/refresh-device-matches';
 import { useServerContext } from '@/providers/ServerProvider';
 import { mergeServerErrors } from '@/utils/list-state';
 import {
@@ -49,11 +48,6 @@ import {
   type TrashCount,
   type TrashEntry,
 } from '@/utils/trash';
-
-const tileKey = (tile: GalleryItem) => {
-  if (tile.type === 'device-photo') return tile.id;
-  return trashKey({ serverId: tile.serverId, kind: tile.type, id: tile.id });
-};
 
 const TrashSection = styled(Section)`
   gap: ${theme.spacing[100]};
@@ -116,6 +110,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       const results = await Promise.all(
         tasks.map(async ({ serverId, ...request }) => {
           const server = servers.get(serverId)!;
+          const accountId = server.client.account?.id;
           try {
             const result = await server.client.trash.change(request);
             if (result.renamed) toast.info('restoredWithNewName', t('trash.renamed', { server: server.label }));
@@ -124,12 +119,8 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
             toast.error('trashFailed', t('trash.failed', { server: server.label, reason: tApiErr(t, error) }));
             return 0;
           } finally {
-            const accountId = server.client.account?.id;
-            if (request.kind === 'photo' && accountId) {
-              void invalidateDeviceMediaMatches(serverId, accountId, request.ids === 'all' ? 'trash' : request.ids)
-                .then((ids) => publishDeviceMediaStatuses({ serverId, accountId }, ids))
-                .catch(() => toast.error('phoneCheckFailed', t('phone.checkFailed')));
-            }
+            if (request.kind === 'photo')
+              refreshDeviceMatches(t, serverId, accountId, request.ids === 'all' ? 'trash' : request.ids);
           }
         })
       );
@@ -157,8 +148,6 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         onConfirm={() => run('purge', targets)}
       />
     );
-  const restorable = counts.filter((entry) => canAct(entry));
-  const deletable = counts.filter((entry) => canAct(entry, 'purge'));
   const selectedKeys = new Set(selected.map(trashKey));
   const toggle = (item: TrashEntry) => {
     if (!canAct(item) || pending) return;
@@ -198,10 +187,42 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     galleryGroups.flatMap((group) => group.items)
   );
   const toggleTile = (tile: GalleryItem) => {
-    const entry = galleryEntries.get(tileKey(tile));
+    const entry = galleryEntries.get(galleryTileKey(tile));
     if (entry && !photos.isLoading) toggle(entry);
   };
-  const actionsEnabled = !pending && !isGroupsFetching && !sections.some((section) => section.isLoading);
+  const actions = (selection?: TrashEntry[]) => {
+    const restore = selection ?? counts.filter((entry) => canAct(entry));
+    const purge = selection ?? counts.filter((entry) => canAct(entry, 'purge'));
+    if (!restore.length && !purge.length) return null;
+    const loading = !selection && (isGroupsFetching || sections.some((section) => section.isLoading));
+    return (
+      <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending || loading}>
+        {({ closeAndRun }) => (
+          <>
+            {restore.length > 0 && (
+              <MenuAction
+                icon={Icon.Undo2}
+                label={t(selection ? 'trash.restoreSelected' : 'trash.restoreAll')}
+                disabled={selection?.some((entry) => !canAct(entry))}
+                onPress={() => closeAndRun(() => void run('restore', restore))}
+              />
+            )}
+            {purge.length > 0 && (
+              <MenuAction
+                icon={Icon.Trash}
+                destructive
+                label={t(selection ? 'trash.delete' : 'trash.deleteAll')}
+                disabled={selection?.some((entry) => !canAct(entry, 'purge'))}
+                onPress={() =>
+                  closeAndRun(() => confirmPurge(purge, t(selection ? 'trash.confirmSelection' : 'trash.confirmAll')))
+                }
+              />
+            )}
+          </>
+        )}
+      </PageOptionsDropdown>
+    );
+  };
 
   return (
     <BaseLayout
@@ -226,57 +247,13 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           groupFilter={{ groups, servers: filteredServers, isGroupIncluded, handleToggleIncludedGroup }}
         />
       }
-      action={
-        !!(restorable.length || deletable.length) && (
-          <PageOptionsDropdown kind="actions" label={t('actions')} disabled={!actionsEnabled}>
-            {({ closeAndRun }) => (
-              <>
-                {restorable.length > 0 && (
-                  <MenuAction
-                    icon={Icon.Undo2}
-                    label={t('trash.restoreAll')}
-                    onPress={() => closeAndRun(() => void run('restore', restorable))}
-                  />
-                )}
-                {deletable.length > 0 && (
-                  <MenuAction
-                    icon={Icon.Trash}
-                    destructive
-                    label={t('trash.deleteAll')}
-                    onPress={() => closeAndRun(() => confirmPurge(deletable, t('trash.confirmAll')))}
-                  />
-                )}
-              </>
-            )}
-          </PageOptionsDropdown>
-        )
-      }
+      action={actions()}
       selection={
         selected.length
           ? {
               label: t('selected', { itemCount: selected.length }),
               onClear: () => setSelected([]),
-              actions: (
-                <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending}>
-                  {({ closeAndRun }) => (
-                    <>
-                      <MenuAction
-                        icon={Icon.Undo2}
-                        label={t('trash.restoreSelected')}
-                        disabled={!selected.every((item) => canAct(item))}
-                        onPress={() => closeAndRun(() => void run('restore', selected))}
-                      />
-                      <MenuAction
-                        icon={Icon.Trash}
-                        destructive
-                        label={t('trash.delete')}
-                        disabled={!selected.every((item) => canAct(item, 'purge'))}
-                        onPress={() => closeAndRun(() => confirmPurge(selected, t('trash.confirmSelection')))}
-                      />
-                    </>
-                  )}
-                </PageOptionsDropdown>
-              ),
+              actions: actions(selected),
             }
           : undefined
       }
@@ -350,7 +327,6 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 sources={sources}
                 showSourceMarks={showSourceMarks}
                 columnCount={columns}
-                getItemKey={tileKey}
                 selectedItemKeys={selectedKeys}
                 isSelectionMode={selected.length > 0}
                 scrollViewRef={scroller}

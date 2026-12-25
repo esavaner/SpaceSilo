@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
+  changePhotos,
   startCore,
   expectJson,
   expectStatus,
@@ -206,14 +207,7 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).files.bytes).toBeGreaterThan(
     transferChunkSize
   );
-  await expectStatus(
-    200,
-    httpRequest(team.url + '/gallery/photo/restore', {
-      token: team.token,
-      method: 'PATCH',
-      body: { photoIds: [source.id] },
-    })
-  );
+  await expectStatus(200, changePhotos(team.url, team.token, 'restore', groupId, [source.id]));
   await post('complete', cleanup, 409);
   expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: [{ capturedAt }] });
   expect(await fixture.prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
@@ -340,14 +334,7 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { groupId: target } });
   expect(rebuilt.movedTo.mediaId).not.toBe(moved);
   expect((await get(rebuilt.movedTo.mediaId)).hash).toBe(hash);
-  await expectStatus(
-    200,
-    httpRequest(team.url + '/gallery/photo/restore', {
-      token: team.token,
-      method: 'PATCH',
-      body: { photoIds: [rebuilt.mediaId] },
-    })
-  );
+  await expectStatus(200, changePhotos(team.url, team.token, 'restore', personal, [rebuilt.mediaId]));
   expect(await check()).toMatchObject({ status: 'on-server', mediaId: rebuilt.mediaId });
   expect(await check()).not.toHaveProperty('movedTo');
 });

@@ -1,4 +1,4 @@
-import type { GalleryItemType } from '@repo/shared/common';
+import { galleryRowKey, isGalleryDate, type GalleryItemType } from '@repo/shared/common';
 import { Prisma, type FindGalleryImagesRequest } from '@repo/shared/server';
 import { Err } from './api-message';
 
@@ -6,14 +6,14 @@ export type GalleryRow = { id: string; type: GalleryItemType; date: Date; direct
 
 // Store the actual sort values. Looking the ID up again would move the boundary
 // on a date edit and lose it completely on deletion.
-export const galleryCursor = (row: GalleryRow) => `${+row.date}:${row.type}:${row.id}`;
+export const galleryCursor = (row: GalleryRow) => `${+row.date}:${galleryRowKey(row.type, row.id)}`;
 
 function parseCursor(value?: string) {
   if (value === undefined) return;
   const match = /^(-?\d{1,15}):(photo|album):([\w-]+)$/.exec(value);
   if (!match) throw Err.BadRequest('api.commonErrorBadRequest');
   const date = new Date(Number(match[1]));
-  if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) throw Err.BadRequest('api.commonErrorBadRequest');
+  if (!isGalleryDate(date)) throw Err.BadRequest('api.commonErrorBadRequest');
   return { date: date.toISOString(), type: match[2], id: match[3] };
 }
 
@@ -30,8 +30,7 @@ export const albumDescendants = (parent: string, groupId: string) => Prisma.sql`
 export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string[], limit?: number) {
   const pageLimit = limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty;
   const cursor = parseCursor(query.cursor);
-  const mode = query.trash ? 'photos-only' : (query.viewMode ?? 'photos-only');
-  const parent = query.trash ? null : query.parentAlbumId;
+  const { viewMode: mode = 'photos-only', parentAlbumId: parent } = query;
   const withSizes = !limit && query.includeMainSizes;
   const group = limit ? Prisma.sql`"groupId" = g.gid` : Prisma.sql`"groupId" IN (${Prisma.join(groups)})`;
   const ids = query.itemIds ? Prisma.sql`AND id IN (${Prisma.join(query.itemIds)})` : Prisma.empty;
@@ -56,21 +55,19 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
       'photos-and-albums': parent ? Prisma.sql`AND ${direct} AND NOT ${descendant}` : unassigned,
       'photos-not-in-albums-only': parent ? Prisma.sql`AND false` : unassigned,
     }[mode];
-    // Read visibility and main size together. Trash also shows bundles with no available files.
+    // Read visibility and main size together.
     const files = withSizes
-      ? Prisma.sql`${query.trash ? Prisma.sql`LEFT` : Prisma.empty} JOIN (
+      ? Prisma.sql`JOIN (
           SELECT "mediaId", path, size, role FROM "MediaFile" WHERE available
         ) f ON f."mediaId" = m.id`
       : Prisma.empty;
-    const visible = query.trash ? Prisma.sql`"deletedAt" IS NOT NULL` : Prisma.sql`"deletedAt" IS NULL`;
-    const available =
-      query.trash || withSizes
-        ? Prisma.empty
-        : Prisma.sql`AND EXISTS (SELECT 1 FROM "MediaFile" f WHERE f."mediaId" = m.id AND f.available)`;
+    const available = withSizes
+      ? Prisma.empty
+      : Prisma.sql`AND EXISTS (SELECT 1 FROM "MediaFile" f WHERE f."mediaId" = m.id AND f.available)`;
     sources.push(Prisma.sql`(
       SELECT "groupId", id COLLATE "C", 'photo' AS type, "capturedAt" AS date, ${direct} AS direct
         ${withSizes ? Prisma.sql`, max(f.size) FILTER (WHERE f.role = 'main' AND f.path = m.path)::float8 AS "mainSize"` : Prisma.empty}
-      FROM "Media" m ${files} WHERE ${group} AND ${visible} ${available} ${scope} ${ids}
+      FROM "Media" m ${files} WHERE ${group} AND "deletedAt" IS NULL ${available} ${scope} ${ids}
         ${seek(Prisma.sql`"capturedAt"`, 'photo')}
       ${withSizes ? Prisma.sql`GROUP BY m.id` : Prisma.empty}
       ${limit ? Prisma.sql`ORDER BY date DESC, id COLLATE "C" DESC ${pageLimit}` : Prisma.empty}

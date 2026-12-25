@@ -7,7 +7,6 @@ const local = (id) => ({
   type: 'device-photo',
   id,
   serverId: 'device',
-  localUri: 'content://' + id,
   badgeStatus: 'local-only',
 });
 const remote = (id) => ({
@@ -706,10 +705,10 @@ it('resets the recycled image and ignores a late local failure after an edit at 
   const { render, images, counts } = await mountGrid();
   const item = local('edited');
   render([item]);
-  const old = images.get(item.localUri);
+  const old = images.get(item.deviceItem.uri);
   render([{ ...item, deviceItem: { ...item.deviceItem, modificationTime: 2 } }]);
   act(() => old.onError());
-  const edited = images.get(item.localUri);
+  const edited = images.get(item.deviceItem.uri);
   expect(edited.recyclingKey).not.toBe(old.recyclingKey);
   expect(edited.source.cacheKey).not.toBe(old.source.cacheKey);
   expect(counts.mounts).toBe(2);

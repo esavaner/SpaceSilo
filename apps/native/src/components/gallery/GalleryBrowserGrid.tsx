@@ -290,16 +290,10 @@ export type GalleryDevicePhotoItem = {
   id: string;
   serverId: 'device';
   label: string;
-  localUri: string | null;
-  filename: string;
-  mimeType: string;
-  size: number | null;
   capturedAt: Date | null;
   createdAt: Date;
-  modifiedAt: Date | null;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
   previous?: DeviceMediaStatus;
-  displayable: boolean;
   deviceItem: DeviceMediaItem;
   backupThumbnail?: { serverId: string; accountId: string; uri: string; authorization: string };
 };
@@ -457,7 +451,7 @@ function GalleryTileContent({
 
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const photoLabel = isDevicePhoto ? item.filename : item.name;
+  const photoLabel = isDevicePhoto ? item.deviceItem.filename : item.name;
   const origin = isDevicePhoto ? item.label : (sourceLabel ?? [item.label, item.groupName].join(' / '));
   const showOrigin = sourceMark && (hovered || (focused && (Platform.isTV || supportsHoverSelection)));
   const mark = sourceMark && <SourceMark mark={sourceMark} color={sourceColor} />;
@@ -525,7 +519,7 @@ function GalleryTileContent({
       onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
-    } else if (!isDevicePhoto || item.localUri) {
+    } else if (!isDevicePhoto || item.deviceItem.uri) {
       // A verified pair can shift every later index while a press is in flight.
       onSelectPhoto(itemKey);
     }
@@ -708,7 +702,6 @@ function GalleryTileContent({
 const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
 export const GalleryGrid = memo(function GalleryGrid({
-  getItemKey = galleryTileKey,
   onTouchStart,
   onTouchEnd,
   ref,
@@ -734,7 +727,6 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus,
   preferredItemKey,
 }: {
-  getItemKey?: (item: GalleryItem) => string;
   onTouchStart?: () => void;
   onTouchEnd?: () => void;
   ref?: Ref<GalleryGridHandle>;
@@ -917,7 +909,7 @@ export const GalleryGrid = memo(function GalleryGrid({
       revealPhoto(photo) {
         const row = getGalleryTilePosition(after, photo);
         if (Platform.OS === 'web' && row) {
-          const key = getItemKey(photo);
+          const key = galleryTileKey(photo);
           const tile = webTiles.current.get(key);
           pendingFocus.current = tile ? null : key;
           tile?.focus();
@@ -954,7 +946,7 @@ export const GalleryGrid = memo(function GalleryGrid({
         );
       },
     }),
-    [after, getItemKey, onScrollToOffset, reportVisible, scrollMetricsRef, viewportStep, windowed]
+    [after, onScrollToOffset, reportVisible, scrollMetricsRef, viewportStep, windowed]
   );
 
   const selectedItemKeysRef = useRef(selectedItemKeys);
@@ -1058,28 +1050,26 @@ export const GalleryGrid = memo(function GalleryGrid({
     // A date above the finger can disappear without a layout event on any
     // of its siblings' tiles. Use the same coordinates as the row window.
     const { groups, layouts, columns } = dragLayout.current;
-    for (const group of groups) {
-      const { width, gridY, y: top = 0 } = layouts[group.key];
-      const size = width / columns;
-      const dy = y - top - gridY;
-      if (dy < 0 || !size || x < 0 || x >= width) return;
-      const row = Math.floor(dy / size);
-      if (row * columns >= group.items.length) continue;
-      const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
-      const gap = parseFloat(SPACING);
-      if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
-      const slot = group.items[row * columns + column];
-      const item = slot && dragLayout.current.resolveTile(slot);
-      if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
-      const key = getItemKey(item);
-      if (state.visitedKeys.has(key)) return;
-      state.visitedKeys.add(key);
-      if (!selectedItemKeysRef.current.has(key)) {
-        toggleItemSelectionRef.current(item, 'add');
-      }
-      return;
+    const group = groups[galleryGroupAt({ groups, layouts, origin: 0 }, y)];
+    if (!group) return;
+    const { width, gridY, y: top = 0 } = layouts[group.key];
+    const size = width / columns;
+    const dy = y - top - gridY;
+    if (dy < 0 || !size || x < 0 || x >= width) return;
+    const row = Math.floor(dy / size);
+    const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
+    const gap = parseFloat(SPACING);
+    if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
+    const slot = group.items[row * columns + column];
+    const item = slot && dragLayout.current.resolveTile(slot);
+    if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
+    const key = galleryTileKey(item);
+    if (state.visitedKeys.has(key)) return;
+    state.visitedKeys.add(key);
+    if (!selectedItemKeysRef.current.has(key)) {
+      toggleItemSelectionRef.current(item, 'add');
     }
-  }, [getItemKey, scrollMetricsRef]);
+  }, [scrollMetricsRef]);
 
   const measureSelectionDrag = useCallback(
     (itemKey: string) => {
@@ -1278,7 +1268,9 @@ export const GalleryGrid = memo(function GalleryGrid({
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
   const itemKeys =
-    Platform.isTV && preferredItemKey !== undefined ? loadedGroups.flatMap((group) => group.items.map(getItemKey)) : [];
+    Platform.isTV && preferredItemKey !== undefined
+      ? loadedGroups.flatMap((group) => group.items.map(galleryTileKey))
+      : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
   const endTouch = () => {
@@ -1326,10 +1318,7 @@ export const GalleryGrid = memo(function GalleryGrid({
         // Auto-scroll may take the pan's original tile outside overscan.
         // Keep only that gesture owner mounted alongside the current window.
         const dragKey = dragStateRef.current.sourceKey;
-        const pin =
-          window && dragKey
-            ? group.items.findIndex((item) => ('time' in item ? galleryTileKey(item) : getItemKey(item)) === dragKey)
-            : -1;
+        const pin = window && dragKey ? group.items.findIndex((item) => galleryTileKey(item) === dragKey) : -1;
         const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
         if (pinned) visibleItems.push(group.items[pin]);
         // A sparse library can have one heading per photo. Mount only the dates
@@ -1391,7 +1380,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                       />
                     </View>
                   );
-                const itemKey = getItemKey(item);
+                const itemKey = galleryTileKey(item);
                 const source = item.type !== 'device-photo' ? sources?.get(getGroupKey(item)) : undefined;
                 return (
                   <GalleryTile

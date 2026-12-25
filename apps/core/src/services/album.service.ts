@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { buildAlbumPath, uniqueIds } from '@repo/shared/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
-  type AlbumBulkActionResponse,
   type AlbumPlacementResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
@@ -24,23 +23,11 @@ import { GroupAccessService, type GroupAccessRequirement } from './group-access.
 
 const connectIds = (ids: string[]) => ids.map((id) => ({ id }));
 
-const ALBUM_SEARCH_SELECT = {
+const ALBUM_SELECT = {
   id: true,
   name: true,
   parentId: true,
   groupId: true,
-} satisfies Prisma.AlbumSelect;
-
-const ALBUM_RESPONSE_SELECT = {
-  ...ALBUM_SEARCH_SELECT,
-  capturedAt: true,
-  createdAt: true,
-  group: { select: { name: true } },
-  updatedAt: true,
-  deletedAt: true,
-  ownerId: true,
-  media: { where: { deletedAt: null }, select: { id: true } },
-  subalbums: { where: { deletedAt: null }, select: { id: true } },
 } satisfies Prisma.AlbumSelect;
 
 type GalleryAlbumRecord = AlbumSummary & {
@@ -69,12 +56,7 @@ export class AlbumService {
     };
   }
 
-  async findAccessibleAlbumOrThrow(
-    id: string,
-    user: TokenPayload,
-    required: GroupAccessRequirement,
-    state: 'active' | 'deleted' = 'active'
-  ) {
+  async findAccessibleAlbumOrThrow(id: string, user: TokenPayload, required: GroupAccessRequirement) {
     const album = await this.prisma.album.findUnique({
       where: { id },
       select: { id: true, parentId: true, groupId: true, deletedAt: true },
@@ -84,9 +66,7 @@ export class AlbumService {
 
     await this.groupAccess.assert(user, album.groupId, required);
 
-    if ((state === 'active' && album.deletedAt) || (state === 'deleted' && !album.deletedAt)) {
-      throw Err.NotFound('api.albumsErrorNotFound');
-    }
+    if (album.deletedAt) throw Err.NotFound('api.albumsErrorNotFound');
 
     return album;
   }
@@ -150,20 +130,19 @@ export class AlbumService {
       WHERE a.id = d.id AND a."capturedAt" IS DISTINCT FROM d.latest`;
   }
 
-  async findIdsForMedia(mediaIds: string[], db: Prisma.TransactionClient = this.prisma) {
+  async refreshCapturedAtForMedia(mediaIds: string[], db: Prisma.TransactionClient = this.prisma) {
     const ids = uniqueIds(mediaIds);
-    if (!ids.length) return [];
+    if (!ids.length) return;
 
     const albums = await db.album.findMany({
       where: { deletedAt: null, media: { some: { id: { in: ids } } } },
       select: { id: true },
     });
 
-    return albums.map((album) => album.id);
-  }
-
-  async refreshCapturedAtForMedia(mediaIds: string[], db: Prisma.TransactionClient = this.prisma) {
-    await this.refreshAlbums(await this.findIdsForMedia(mediaIds, db), db);
+    await this.refreshAlbums(
+      albums.map((album) => album.id),
+      db
+    );
   }
 
   // Hydrate only the authorized IDs on the final mixed page. Prefer direct
@@ -208,7 +187,7 @@ export class AlbumService {
     `;
   }
 
-  async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload) {
+  async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload): Promise<AlbumResponse> {
     const photoIds = uniqueIds(createAlbumDto.photoIds);
     const parentId = createAlbumDto.parentId ?? null;
     const parent = parentId ? await this.findAccessibleAlbumOrThrow(parentId, user, 'edit') : null;
@@ -228,11 +207,11 @@ export class AlbumService {
         parentId,
         media: photoIds.length ? { connect: connectIds(photoIds) } : undefined,
       },
-      select: { id: true },
+      select: ALBUM_SELECT,
     });
 
-    await this.refreshAlbums([createdAlbum.id]);
-    return this.findOne(createdAlbum.id, user);
+    if (photoIds.length) await this.refreshAlbums([createdAlbum.id]);
+    return createdAlbum;
   }
 
   async changePhotos(id: string, ids: string[], action: 'connect' | 'disconnect', user: TokenPayload) {
@@ -256,7 +235,7 @@ export class AlbumService {
       await this.refreshAlbums([album.id]);
     }
 
-    if (action === 'disconnect') return this.findOne(album.id, user);
+    if (action === 'disconnect') return { count: changes.length };
     const placement = await this.albumMembership(album.id, album.groupId, photoIds);
     if (!placement) throw Err.NotFound('api.albumsErrorNotFound');
     return placement;
@@ -293,13 +272,11 @@ export class AlbumService {
         group: this.groupAccess.accessibleGroupFilter(user),
         groupId: query.groupId || undefined,
         parentId: query.parentId,
-        deletedAt: query.trash ? { not: null } : null,
+        deletedAt: null,
       },
-      orderBy: query.trash
-        ? [{ deletedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }]
-        : [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
+      orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
       select: {
-        ...ALBUM_SEARCH_SELECT,
+        ...ALBUM_SELECT,
         capturedAt: true,
         createdAt: true,
         _count: {
@@ -331,7 +308,7 @@ export class AlbumService {
       },
       orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
       take: query.limit ?? 50,
-      select: ALBUM_SEARCH_SELECT,
+      select: ALBUM_SELECT,
     });
 
     const albumsById = new Map(matchingAlbums.map((album) => [album.id, album]));
@@ -346,7 +323,7 @@ export class AlbumService {
           group,
           deletedAt: null,
         },
-        select: ALBUM_SEARCH_SELECT,
+        select: ALBUM_SELECT,
       });
 
       if (!parentAlbums.length) {
@@ -360,43 +337,22 @@ export class AlbumService {
     return matchingAlbums.map((album) => ({ ...album, path: buildAlbumPath(albumsById, album.id) }));
   }
 
-  async findOne(id: string, user: TokenPayload) {
-    await this.findAccessibleAlbumOrThrow(id, user, 'read');
-    return this.albumResponse(id);
-  }
-
-  private async albumResponse(id: string): Promise<AlbumResponse> {
-    const result = await this.prisma.album.findUnique({ where: { id }, select: ALBUM_RESPONSE_SELECT });
-    if (!result) throw Err.NotFound('api.albumsErrorNotFound');
-    const { group, subalbums, media, ...album } = result;
-    return {
-      ...album,
-      groupName: group.name,
-      subalbumIds: subalbums.map(({ id }) => id),
-      photoIds: media.map(({ id }) => id),
-      photoCount: media.length,
-      subalbumCount: subalbums.length,
-    };
-  }
-
-  async update(id: string, { photoIds, parentId, name }: UpdateAlbumRequest, user: TokenPayload) {
+  async update(id: string, { parentId, name }: UpdateAlbumRequest, user: TokenPayload): Promise<AlbumResponse> {
     const album = await this.findAccessibleAlbumOrThrow(id, user, 'edit');
     if (parentId) {
       const parent = await this.findAccessibleAlbumOrThrow(parentId, user, 'edit');
       if (parent.groupId !== album.groupId) throw Err.BadRequest('api.albumsGroupMismatch');
       await this.ensureNoCycle(id, parentId);
     }
-    const ids = photoIds === undefined ? undefined : uniqueIds(photoIds);
-    if (ids) await this.ensureEditablePhotos(ids, user, album.groupId);
-
-    await this.prisma.album.update({
-      where: { id },
-      data: { name, parentId, media: ids ? { set: connectIds(ids) } : undefined },
+    const updated = await this.prisma.album.update({
+      where: { id, deletedAt: null },
+      data: { name, parentId },
+      select: ALBUM_SELECT,
     });
-
-    const previousParent = parentId !== undefined && parentId !== album.parentId ? album.parentId : null;
-    await this.refreshAlbums(previousParent ? [id, previousParent] : [id]);
-    return this.findOne(id, user);
+    if (updated.parentId !== album.parentId) {
+      await this.refreshAlbums(album.parentId ? [id, album.parentId] : [id]);
+    }
+    return updated;
   }
 
   async remove(id: string, dto: DeleteAlbumRequest, user: TokenPayload) {
@@ -421,37 +377,10 @@ export class AlbumService {
       await tx.album.update({ where: { id }, data: { deletedAt, media: { set: [] } } });
     });
     if (album.parentId) await this.refreshAlbums([album.parentId]);
-    return this.albumResponse(id);
+    return { id };
   }
 
-  async removeAllTrashed(user: TokenPayload, groupIds?: string[]): Promise<AlbumBulkActionResponse> {
-    const groups = uniqueIds(groupIds);
-    const where: Prisma.AlbumWhereInput = {
-      group: this.groupAccess.accessibleGroupFilter(user, 'admin'),
-      groupId: groups.length ? { in: groups } : undefined,
-      deletedAt: { not: null },
-    };
-    const albums = await this.prisma.album.findMany({
-      where,
-      select: { id: true },
-    });
-    const albumIds = albums.map((album) => album.id);
-
-    const count = albumIds.length
-      ? (await this.prisma.album.deleteMany({ where: { id: { in: albumIds }, ...where } })).count
-      : 0;
-
-    return {
-      action: 'delete-permanently',
-      albumIds,
-      scope: 'all',
-      status: 'success',
-      count,
-    };
-  }
-
-  // Both callers supply groups already checked for edit access. Walk up once to collect
-  // deleted ancestors, then pass the nearest surviving parent down each branch.
+  // Walk up to collect deleted ancestors, then pass the nearest surviving parent down each branch.
   restoreTrashed(groupIds: string[], ids: string[] | 'all', cutoff: Date) {
     return this.prisma.$transaction(async (tx) => {
       const restored = await tx.$queryRaw<{ id: string }[]>`
@@ -484,11 +413,5 @@ export class AlbumService {
       );
       return { count: restored.length };
     });
-  }
-
-  async restore(id: string, user: TokenPayload) {
-    const album = await this.findAccessibleAlbumOrThrow(id, user, 'edit', 'deleted');
-    await this.restoreTrashed([album.groupId], [id], album.deletedAt!);
-    return this.findOne(album.id, user);
   }
 }

@@ -1,4 +1,4 @@
-import { fileResources, galleryResources, invalidateServerQueries } from '@/utils/list-state';
+import { fileResources, galleryTrashResources, invalidateServerQueries } from '@/utils/list-state';
 import type { TransferAction } from '@repo/shared/common';
 import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { useRequiredContext } from '../hooks/useRequiredContext';
@@ -9,8 +9,7 @@ import { useServerContext } from './ServerProvider';
 import type { FileUploadCollision } from './FileUploadProvider';
 import { useUploadCollision } from '../hooks/useUploadCollision';
 import { LocalMessageError, tApiErr } from '../i18n/translate';
-import { publishDeviceMediaStatuses } from '../lib/device-media-refresh';
-import { invalidateDeviceMediaMatches } from '../lib/device-media-store';
+import { refreshDeviceMatches } from '@/lib/refresh-device-matches';
 import { groupUploadBatches, isUploadFinished } from '../utils/upload-summary';
 import type { FileListItem } from '../utils/file-pages';
 import type { MoveTarget } from '../utils/file-transfers';
@@ -83,8 +82,8 @@ function useTransferQueue() {
     for (const [batchId, batch] of refreshes.current) {
       if (jobs.some((job) => job.batchId === batchId && active(job) && belongs(job))) continue;
       refreshes.current.delete(batchId);
-      const resources = batch.kind === 'gallery' ? [...galleryResources, 'media-info'] : fileResources;
-      for (const serverId of batch.servers) invalidateServerQueries(query, serverId, [...resources, 'trash']);
+      const resources = batch.kind === 'gallery' ? galleryTrashResources : [...fileResources, 'trash'];
+      for (const serverId of batch.servers) invalidateServerQueries(query, serverId, resources);
     }
     const job = jobs.find((job) => job.status === 'queued' && belongs(job));
     if (!job) return;
@@ -153,9 +152,7 @@ function useTransferQueue() {
         batch.servers.add(source.serverId).add(destination.serverId);
         refreshes.current.set(job.batchId, batch);
         if (job.kind === 'gallery' && job.action === 'move') {
-          void invalidateDeviceMediaMatches(source.serverId, source.accountId, [job.mediaId])
-            .then((ids) => publishDeviceMediaStatuses(source, ids))
-            .catch(() => toast.error('phoneCheckFailed', t('phone.checkFailed')));
+          refreshDeviceMatches(t, source.serverId, source.accountId, [job.mediaId]);
         }
         // Advance even if this job was removed during an account change.
         setJobs((list) => [...list]);

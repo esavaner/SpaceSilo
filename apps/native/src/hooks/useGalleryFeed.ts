@@ -1,6 +1,7 @@
 import { InfiniteQueryObserver, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import {
+  compareGalleryItems,
   GALLERY_PAGE_SIZE,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
@@ -9,7 +10,6 @@ import {
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
 import {
-  compareMixedItems,
   galleryItemKey,
   newestGalleryBoundary,
   refreshPendingThumbnails,
@@ -25,10 +25,7 @@ async function fetchPage(server: ServerConnectionWithClient, request: FindGaller
   const observedAt = Date.now();
   const page = await server.client.gallery.findAll(request, signal);
   if (accountId && !signal.aborted && server.client.account?.id === accountId) {
-    void observeServerMedia({ serverId: server.id, accountId }, observedAt, {
-      items: page.items,
-      trash: request.trash,
-    });
+    void observeServerMedia({ serverId: server.id, accountId }, observedAt, { items: page.items });
   }
   return page;
 }
@@ -154,8 +151,8 @@ export const useGalleryFeed = ({
     const items = feeds
       .flatMap((feed) => feed.items)
       .filter(uniqueGalleryItems())
-      .sort(compareMixedItems)
-      .filter((item) => indexed || mixed || !watermark || compareMixedItems(item, watermark) <= 0);
+      .sort(compareGalleryItems)
+      .filter((item) => indexed || mixed || !watermark || compareGalleryItems(item, watermark) <= 0);
     return { feeds, items, next, watermark };
   }, [indexed, mixed, results, servers]);
 

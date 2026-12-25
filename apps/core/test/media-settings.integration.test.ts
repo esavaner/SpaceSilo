@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
+  changePhotos,
   startCore,
   expectJson,
   expectStatus,
@@ -92,21 +93,12 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     groups: [{ groupId: photo.groupId, files: { count: 1, bytes: original.length }, trash: { count: 0, bytes: 0 } }],
     derivatives,
   });
-  const photoAction = (action: string) =>
-    expectStatus(
-      200,
-      httpRequest(url + '/gallery/photo/' + action, {
-        token,
-        method: 'PATCH',
-        body: { photoIds: [photo.id] },
-      })
-    );
-  await photoAction('trash');
+  await expectStatus(200, changePhotos(url, token, 'trash', photo.groupId, [photo.id]));
   expect(await stats()).toMatchObject({
     groups: [{ groupId: photo.groupId, files: { count: 0, bytes: 0 }, trash: { count: 1, bytes: original.length } }],
     derivatives,
   });
-  await photoAction('restore');
+  await expectStatus(200, changePhotos(url, token, 'restore', photo.groupId, [photo.id]));
   const updated = { ...settings, previewsEnabled: true, thumbnailMaxSize: 120, previewMaxSize: 240 };
   await save(updated);
   await expectStatus(201, start('previews'));
@@ -191,15 +183,10 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   await finish('thumbnails', 2, 1);
   expect(await read(photo.id, 'thumbnail')).toEqual(next);
   expect(await sharp(await read(other.id, 'thumbnail')).metadata()).toMatchObject({ height: 300 });
-  const remove = (method: string, action: string) =>
-    httpRequest(url + '/gallery/photo/' + action, {
-      token,
-      method,
-      body: { photoIds: [photo.id, other.id] },
-    });
-  await expectStatus(200, remove('PATCH', 'trash'));
+  const ids = [photo.id, other.id];
+  await expectStatus(200, changePhotos(url, token, 'trash', photo.groupId, ids));
   expect((await storage()).previews.count).toBe(2);
-  await expectStatus(200, remove('DELETE', 'permanent'));
+  await expectStatus(200, changePhotos(url, token, 'purge', photo.groupId, ids));
   for (const total of Object.values(await storage())) expect(total).toEqual({ count: 0, bytes: 0 });
 }, 30_000);
 

@@ -40,10 +40,6 @@ vi.mock('@repo/shared/native', async () => {
       view.button = props;
       return null;
     },
-    ProgressBar: ({ value }) => {
-      view.progress = value;
-      return null;
-    },
     ...(await import('./theme.mjs')),
   };
 });
@@ -51,7 +47,7 @@ vi.mock('@repo/shared/native', async () => {
 async function renderSummary(element) {
   view.root = createTestRoot();
   view.text = [];
-  view.button = view.progress = view.dialog = undefined;
+  view.button = view.dialog = undefined;
   await act(async () => view.root.render(element));
 }
 
@@ -178,17 +174,9 @@ it('uses the combined file count across groups without a duplicate group view', 
   expect(view.text).not.toContain('Avg. 3.0 KB');
 });
 
-it('shows progress during the scan', async () => {
-  await renderScan({ status: 'running', phase: 'hashing', progress: 45, totalFiles: 10, processedFiles: 5 });
-  expect(view.progress).toBe(45);
-  expect(view.text).toContain('5 of 10 files processed');
-  expect(view.button).toBeUndefined();
-});
-
 it('keeps unchanged and reserved files out of the scan result headline', async () => {
   await renderScan({ processedFiles: 7000, skippedFiles: 7000, reservedRoots: ['_internal'] });
   expect(view.text).toEqual(['Scan complete', 'No new files found.', '7,000', 'Files checked']);
-  expect(view.progress).toBeUndefined();
   await openDetails();
   expect(view.text).toContain('No new files found.');
   expect(view.text).toContain('Unchanged or skipped files');

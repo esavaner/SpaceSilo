@@ -56,7 +56,7 @@ async function setupGallery(platform = 'android') {
     ScrollView: Container,
     Pressable: Container,
     Linking: { openSettings },
-    Platform: platform === 'web' ? { OS: 'web' } : { OS: 'android', isTV: platform === 'tv' },
+    Platform: { OS: 'android', isTV: platform === 'tv' },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
@@ -182,7 +182,7 @@ async function setupGallery(platform = 'android') {
   const { StartupProvider } = await import('../src/providers/StartupProvider');
   const startup = (ready) =>
     act(() => root.render(createElement(StartupProvider, null, ready && createElement(GalleryBrowser))));
-  const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
+  const show = () => act(() => root.render(createElement(GalleryBrowser)));
   return {
     buttons,
     device,
@@ -190,6 +190,7 @@ async function setupGallery(platform = 'android') {
     grid: () => grid.mock.lastCall[0],
     groups,
     invalidateDeviceMediaMatches,
+    invalidateQueries,
     loadedGroupServers,
     labels,
     layout: () => layout.mock.lastCall[0],
@@ -208,13 +209,6 @@ async function setupGallery(platform = 'android') {
     viewer,
   };
 }
-
-it('hides the web scrollbar while keeping the Gallery date handle available', async () => {
-  const { layout, show } = await setupGallery('web');
-  show();
-  expect(layout().showsVerticalScrollIndicator).toBe(false);
-  expect(layout().scrollOverlay.props.onSeek).toBeTypeOf('function');
-});
 
 it('remembers TV focus for refresh without requesting focus on every delayed native event', async () => {
   const { grid, layout, show } = await setupGallery('tv');
@@ -533,7 +527,7 @@ it('keeps the warning for the available server when another expiry check fails',
 });
 
 it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
-  const { feed, grid, groups, invalidateDeviceMediaMatches, layout, server, servers, show, toast } =
+  const { feed, grid, groups, invalidateDeviceMediaMatches, invalidateQueries, layout, server, servers, show, toast } =
     await setupGallery();
   server.client.photo = { trashMany: vi.fn().mockResolvedValue({ count: 1 }) };
   const failed = vi.fn().mockRejectedValue(new Error('offline'));
@@ -546,13 +540,16 @@ it('clears only successfully trashed photos and their device matches across serv
   expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
   expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
   expect(grid().selectedItemKeys).toEqual(new Set(['s2:copy']));
+  const refreshed = invalidateQueries.mock.calls.map(([{ queryKey }]) => queryKey);
+  expect(refreshed).toContainEqual(['gallery', 's']);
+  expect(refreshed.every(([, serverId]) => serverId === 's')).toBe(true);
   expect(toast.success).toHaveBeenCalledWith('gallery.trashed');
   expect(toast.error).toHaveBeenCalledWith('gallery.serverFailed');
 });
 
 it('confirms album removal and leaves photos from subalbums selected', async () => {
   const { feed, grid, layout, openModal, server, show } = await setupGallery();
-  const removePhotos = vi.fn().mockResolvedValue(undefined);
+  const removePhotos = vi.fn().mockResolvedValue({ count: 1 });
   server.client.album = { removePhotos };
   feed.items[0].parentAlbumId = 'album';
   feed.items.push({ ...feed.items[0], id: 'nested', parentAlbumId: 'subalbum' });
@@ -567,7 +564,7 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
 });
 
 async function setupTrash() {
-  const { feed, grid, groups, labels, root } = await setupGallery();
+  const { feed, grid, groups, labels, layout, root } = await setupGallery();
   const items = { photos: [], files: [], notes: [] };
   vi.doMock('@/components/modals/NoteDetails.modal', () => ({ TrashedNoteDetailsModal: () => null }));
   vi.doMock('@/hooks/useTrashSection', () => ({
@@ -581,7 +578,7 @@ async function setupTrash() {
   }));
   const { default: TrashPage } = await import('../src/app/(tabs)/trash');
   const show = () => act(() => root.render(createElement(TrashPage)));
-  return { feed, grid, groups, items, labels, show };
+  return { feed, grid, groups, items, labels, layout, show };
 }
 
 it('keeps Trash file names separate from their folders and leaves slashes in note titles', async () => {
@@ -609,7 +606,7 @@ it('keeps Trash file names separate from their folders and leaves slashes in not
 });
 
 it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
-  const { feed, grid, groups, items, labels, show } = await setupTrash();
+  const { feed, grid, groups, items, labels, layout, show } = await setupTrash();
   groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
   const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
   const addPhoto = (gallery) => {
@@ -623,6 +620,12 @@ it('uses Gallery group labels and marks for the current page of Trash photos', a
   expect(grid().showSourceMarks).toBe(true);
   expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
   expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
+  const [personal, family] = grid().galleryGroups[0].items;
+  act(() => grid().onToggleItemSelection(personal));
+  expect(galleryAction(layout, 'trash.delete').disabled).toBe(false);
+  act(() => grid().onToggleItemSelection(family));
+  expect(galleryAction(layout, 'trash.delete').disabled).toBe(true);
+  expect(galleryAction(layout, 'trash.restoreSelected').disabled).toBe(false);
 });
 
 it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {
@@ -894,30 +897,4 @@ it('shows settings inline after denial and keeps server photos visible until acc
   expect(labels.map((label) => label.children)).toEqual(['phone.permission.limited']);
   expect(buttons.map((button) => button.children)).toEqual(['phone.permission.manage']);
   expect(startUploads).not.toHaveBeenCalled();
-});
-
-it('keeps backup badges without the account message or camera roll refresh button', async () => {
-  const { buttons, device, grid, labels, screen, server, show } = await setupGallery();
-  function render(key) {
-    show(key);
-    expect(labels).toEqual([]);
-    expect(buttons).toEqual([]);
-  }
-  render();
-  expect(grid().galleryGroups[0].items).toHaveLength(2);
-  device.statuses.one = 'on-server';
-  device.loadingMore = true;
-  render();
-  expect(grid().galleryGroups[0].items).toMatchObject([{ deviceId: 'one', badgeStatus: 'on-server' }]);
-  screen.focused = false;
-  render();
-  screen.focused = true;
-  device.loadingMore = false;
-  device.loading = true;
-  render();
-  device.loading = false;
-  render('relaunch');
-  server.client.account = { id: 'b', email: 'another-long-account-name@example.test' };
-  device.statuses = {};
-  render('relaunch');
 });

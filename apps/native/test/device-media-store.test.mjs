@@ -1114,7 +1114,6 @@ it('keeps the same verified prefix across independently delayed server and Camer
         })),
         hasMore: state.hasMore,
         pending: state.loading,
-        showAllLoaded: true,
       },
     ]);
     frames.push(

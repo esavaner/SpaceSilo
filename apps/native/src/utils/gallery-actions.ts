@@ -1,6 +1,5 @@
 import type { GalleryImageResponse } from '@repo/shared/common';
 import type { CoreApiClient } from '@/api/core.client';
-import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
 const countLabel = (t: TFunction, noun: 'album' | 'photo', count?: number) =>
@@ -17,21 +16,6 @@ export const formatSelectionCount = (t: TFunction, photos: number, albums = 0) =
   const photoCount = countLabel(t, 'photo', photos);
   const albumCount = countLabel(t, 'album', albums);
   return photoCount && albumCount ? t('gallery.mixed', { photoCount, albumCount }) : photoCount || albumCount;
-};
-
-export const invalidateGalleryQueries = (
-  queryClient: QueryClient,
-  albumsKey: readonly unknown[] = ['albums'],
-  includeSearchAndStats = true
-) => {
-  queryClient.invalidateQueries({ queryKey: ['gallery'] });
-  queryClient.invalidateQueries({ queryKey: albumsKey });
-  if (includeSearchAndStats) {
-    queryClient.invalidateQueries({ queryKey: ['album-search'] });
-    // The mounted server tab does not refetch stats on its own.
-    queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
-  }
-  return queryClient.invalidateQueries({ queryKey: ['trash'] });
 };
 
 type SelectionIds = { photoIds?: string[]; albumIds?: string[] };

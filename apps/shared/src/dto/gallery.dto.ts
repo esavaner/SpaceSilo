@@ -34,9 +34,6 @@ export class FindGalleryImagesRequest {
   viewMode?: GalleryViewMode;
 
   @QueryBoolean()
-  trash?: boolean;
-
-  @QueryBoolean()
   includeMainSizes?: boolean;
 
   @QueryStrings()

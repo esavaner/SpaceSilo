@@ -70,6 +70,18 @@ export function httpRequest(url: string, { token, method, body, headers, redirec
   });
 }
 
+export function changePhotos(
+  url: string,
+  token: string,
+  action: 'trash' | 'restore' | 'purge',
+  groupId: string,
+  ids: string[]
+) {
+  const trash = action === 'trash';
+  const body = trash ? { photoIds: ids } : { kind: 'photo', groupIds: [groupId], action, ids };
+  return httpRequest(url + (trash ? '/gallery/photo/trash' : '/trash'), { token, method: 'PATCH', body });
+}
+
 export function uploadForm(
   name: string,
   contents: string | Uint8Array,

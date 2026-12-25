@@ -16,7 +16,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { startCore, expectJson, expectStatus, httpRequest, importBuilt, setupDevice, uploadForm } from './core-fixture';
+import {
+  changePhotos,
+  startCore,
+  expectJson,
+  expectStatus,
+  httpRequest,
+  importBuilt,
+  setupDevice,
+  uploadForm,
+} from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -39,9 +48,9 @@ function galleryRequest(path: string, method: string, body?: object) {
   return httpRequest(baseUrl + '/api/gallery' + path, { token, method, body });
 }
 
-async function changePhoto(id: string, action: 'trash' | 'restore' | 'permanent') {
-  const method = action === 'permanent' ? 'DELETE' : 'PATCH';
-  await expectStatus(200, galleryRequest('/photo/' + action, method, { photoIds: [id] }));
+async function changePhoto(id: string, action: 'trash' | 'restore' | 'purge', status = 200) {
+  const { groupId } = await prisma.media.findUniqueOrThrow({ where: { id }, select: { groupId: true } });
+  await expectStatus(status, changePhotos(baseUrl + '/api', token, action, groupId, [id]));
 }
 
 const transferStep = (step: string, body: object, status = 201) =>
@@ -436,6 +445,20 @@ describe('Gallery Trash expiry', () => {
     expect(paths.every((path) => fs.existsSync(path))).toBe(true);
   });
 
+  it('leaves a photo re-trashed after the restore request in Trash', async () => {
+    const { target, state } = await trashed('newer deletion');
+    const deletedAt = new Date(Date.now() + 60_000);
+    const lock = deviceMedia.lockReceiptOwners.bind(deviceMedia);
+    using race = vi.spyOn(deviceMedia, 'lockReceiptOwners').mockImplementationOnce(async (ids, tx) => {
+      await prisma.media.update({ where: { id: target.id }, data: { deletedAt } });
+      return lock(ids, tx);
+    });
+    const result = await expectJson(200, changePhotos(baseUrl + '/api', token, 'restore', target.groupId, [target.id]));
+    expect(race).toHaveBeenCalled();
+    expect(result.count).toBe(0);
+    expect(await state()).toMatchObject({ state: 'trashed' });
+  });
+
   it('defers a protected version through the last cleanup operation and rejects a manual purge', async () => {
     const { target, files, paths, state } = await trashed('protected');
     const { mediaContentVersion } = await importBuilt('common/media-assets');
@@ -444,7 +467,7 @@ describe('Gallery Trash expiry', () => {
       data: ['a', 'b'].map((operationId) => ({ ...protection, operationId })),
     });
     expect(await purges.purge(target, { retentionDays: 7 })).toBe(false);
-    await expectStatus(409, galleryRequest('/photo/permanent', 'DELETE', { photoIds: [target.id] }));
+    await changePhoto(target.id, 'purge', 409);
     await prisma.deviceMediaCleanupProtection.deleteMany({ where: { ...protection, operationId: 'a' } });
     await purges.run();
     expect(await state()).toMatchObject({ state: 'trashed' });
@@ -898,14 +921,14 @@ describe('device media backup checks', () => {
     expect(await check()).not.toHaveProperty('movedTo');
     await writeFile(path, input.companion.content);
     expect(await check()).toMatchObject({ movedTo });
-    await changePhoto(mediaId, 'permanent');
+    await changePhoto(mediaId, 'purge');
     expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo });
     const again = await commitUpload({ ...input, id: 'moved-manual', allowDeletionOverride: true });
     expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
     expect(await check()).not.toHaveProperty('movedTo');
     await prisma.groupMember.update({ where: { groupId_userId: membership }, data: { access: 'admin' } });
     await changePhoto(id, 'trash');
-    await changePhoto(id, 'permanent');
+    await changePhoto(id, 'purge');
     expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
     expect(await (await startUpload({ ...input, id: 'after-purge' })).json()).toMatchObject({
       outcome: 'committed',
@@ -923,12 +946,12 @@ describe('device media backup checks', () => {
       const group = await prisma.group.create({ data: { name, ownerId: userId } });
       const { id, ticket, signature } = await prepareMove(current, group.id);
       await transferStep('complete', { ticket, signature });
-      await changePhoto(current, 'permanent');
+      await changePhoto(current, 'purge');
       expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo: { mediaId: id, groupId: group.id } });
       current = id;
     }
     await changePhoto(current, 'trash');
-    await changePhoto(current, 'permanent');
+    await changePhoto(current, 'purge');
     expect(await prisma.deviceMediaReceipt.findUniqueOrThrow({ where: { id: receiptId } })).toMatchObject({
       movedToId: null,
       movedToGroupId: null,
@@ -945,7 +968,7 @@ describe('device media backup checks', () => {
     const { media, asset } = await backedUpPhoto(input.content, 'installation-chosen', input.id);
     await changePhoto(media.id, 'trash');
     const again = await commitUpload({ ...input, allowDeletionOverride: true });
-    await changePhoto(media.id, 'permanent');
+    await changePhoto(media.id, 'purge');
     expect(await (await requestCheck([asset])).json()).toMatchObject({
       results: [{ status: 'on-server', mediaId: again.mediaId }],
     });
@@ -981,7 +1004,7 @@ describe('device media backup checks', () => {
       results: [{ status: 'in-server-trash', receiptId: receipt.id }],
     });
 
-    await changePhoto(media.id, 'permanent');
+    await changePhoto(media.id, 'purge');
     expect(await prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
       state: 'purged',
       mediaId: media.id,
@@ -1650,7 +1673,7 @@ describe('device media backup checks', () => {
       capturedAt: '2024-05-06T12:00:00.000Z',
     });
     await changePhoto(mediaId, 'trash');
-    await changePhoto(mediaId, 'permanent');
+    await changePhoto(mediaId, 'purge');
 
     const retry = {
       id: 'purge-upload-retry',
@@ -2043,7 +2066,7 @@ describe('deferred device derivatives', () => {
         });
       } else {
         await changePhoto(mediaId, 'trash');
-        if (action === 'permanent') await changePhoto(mediaId, 'permanent');
+        if (action === 'permanent') await changePhoto(mediaId, 'purge');
       }
       blocked.release();
       await blocked.finished;

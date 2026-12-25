@@ -1,4 +1,4 @@
-import { isCaptureOffset } from '@repo/shared/common';
+import { isCaptureOffset, isGalleryDate } from '@repo/shared/common';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -14,7 +14,7 @@ export const parseCaptureDate = (input: string) => {
   if (!/^(?!0000)\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return null;
   const date = new Date(value.replace(' ', 'T'));
   // Reject dates and local times that rolled forward, including daylight saving gaps.
-  return formatCaptureDate(date) === value ? date.toISOString() : null;
+  return isGalleryDate(date) && formatCaptureDate(date) === value ? date.toISOString() : null;
 };
 
 export const captureOffsetMinutes = (days: string, hours: string, minutes: string, earlier: boolean) => {

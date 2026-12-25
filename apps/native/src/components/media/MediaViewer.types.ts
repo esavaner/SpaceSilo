@@ -20,14 +20,8 @@ export type MediaViewerSource =
     }
   | {
       kind: 'device-media';
-      id: string;
-      name: string;
-      uri: string;
-      mimeType: string;
-      size: number;
       createdAt: Date;
-      modifiedAt: Date | null;
-      deviceItem?: DeviceMediaItem;
+      deviceItem: DeviceMediaItem;
       backup?: { serverId: string; accountId: string; mediaId: string };
     };
 
@@ -50,7 +44,7 @@ export const mediaViewerSourceKey = (source: MediaViewerSource) =>
       ? source.gallery?.deviceId && !source.fileId
         ? `device:${source.gallery.deviceId}`
         : `${source.serverId}:${source.mediaId}${source.fileId ? ':' + source.fileId : ''}`
-      : `device:${source.id}`;
+      : `device:${source.deviceItem.id}`;
 
 export function mediaViewerServer(source: MediaViewerSource, servers: ServerConnectionWithClient[]) {
   if (source.kind === 'device-media') return;

@@ -4,7 +4,6 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import {
   PhotoSelectionRequest,
   CreateAlbumRequest,
-  MediaBulkScopeRequest,
   DeleteAlbumRequest,
   FindAlbumsRequest,
   SearchAlbumsRequest,
@@ -48,24 +47,9 @@ export class AlbumController {
     return this.albumService.search(query, user);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string, @User() user: TokenPayload) {
-    return this.albumService.findOne(id, user);
-  }
-
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateAlbumDto: UpdateAlbumRequest, @User() user: TokenPayload) {
     return this.albumService.update(id, updateAlbumDto, user);
-  }
-
-  @Patch(':id/restore')
-  restore(@Param('id') id: string, @User() user: TokenPayload) {
-    return this.albumService.restore(id, user);
-  }
-
-  @Delete('trash')
-  removeAllTrashed(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
-    return this.albumService.removeAllTrashed(user, dto?.groupIds);
   }
 
   @Delete(':id')

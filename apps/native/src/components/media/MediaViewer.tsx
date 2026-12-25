@@ -221,16 +221,17 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
   const device = source.kind === 'device-media' ? source.deviceItem : gallery?.deviceItem;
   const localImage = device?.uri && device.type !== 'video' ? device : undefined;
   let summary: ResolvedMedia | undefined;
-  if (source.kind === 'device-media' && localImage) {
-    const { backup, name, uri, mimeType, size } = source;
+  if (source.kind === 'device-media' && localImage?.uri) {
+    const { backup } = source;
+    const { filename: name, size, uri } = localImage;
     const target = backup && servers.find((s) => s.id === backup.serverId && s.client.account?.id === backup.accountId);
     const authorization = target?.client.getAuthHeaders().Authorization;
     summary = {
       key,
       kind: 'image',
       name,
-      size,
-      mimeType,
+      size: size ?? 0,
+      mimeType: getFileMimeType(name),
       ...deviceFile(uri),
       resolveLocalUri: async () => (await resolveDeviceMediaItemDetails(localImage)).uri,
       device: localImage,
@@ -284,7 +285,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
   const query = {
     queryKey:
       source.kind === 'device-media'
-        ? ['viewer-device', source.id, source.uri]
+        ? ['viewer-device', source.deviceItem.id, source.deviceItem.uri]
         : source.kind === 'file'
           ? ['viewer-file', source.serverId, server?.client.account?.id, source.groupId, source.fileUri, source.trashId]
           : [
@@ -297,15 +298,16 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
             ],
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<ResolvedMedia> => {
       if (source.kind === 'device-media') {
-        const deviceItem = source.deviceItem ? await resolveDeviceMediaItemDetails(source.deviceItem) : null;
-        const uri = deviceItem?.uri ?? source.uri;
-        const name = deviceItem?.filename || source.name;
+        const deviceItem = await resolveDeviceMediaItemDetails(source.deviceItem);
+        const uri = deviceItem.uri ?? source.deviceItem.uri ?? '';
+        const name = deviceItem.filename || source.deviceItem.filename;
+        const mimeType = getFileMimeType(name);
         return {
           key,
-          kind: getViewerFileKind(name, source.mimeType),
+          kind: getViewerFileKind(name, mimeType),
           name,
-          size: deviceItem?.size ?? source.size,
-          mimeType: getFileMimeType(name),
+          size: deviceItem.size ?? source.deviceItem.size ?? 0,
+          mimeType,
           ...deviceFile(uri),
         };
       }
@@ -1061,7 +1063,7 @@ function ViewerPager({
 
   const neighbors = [index - 1, index + 1].filter((i) => {
     const item = items[i];
-    if (!item || (item.kind === 'device-media' && item.deviceItem?.type === 'video')) return false;
+    if (!item || (item.kind === 'device-media' && item.deviceItem.type === 'video')) return false;
     return (
       !local || i === index + direction || (warm === activeKey && mediaViewerSourceKey(item).startsWith('device:'))
     );
@@ -1159,7 +1161,7 @@ const MediaViewerShell = forwardRef<
   const title =
     media?.name ??
     (source.kind === 'device-media'
-      ? source.name
+      ? source.deviceItem.filename
       : source.kind === 'file'
         ? source.fileUri.split('/').pop() || source.fileUri
         : t('nav.viewer'));

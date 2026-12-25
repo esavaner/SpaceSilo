@@ -3,6 +3,7 @@ import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
 import {
   API_PREFIX_PATH,
+  galleryRowKey,
   getFileExtension,
   getFileMimeType,
   mediaPath,
@@ -10,6 +11,8 @@ import {
   storedComponentRole,
   uniqueIds,
   isCaptureOffset,
+  isGalleryDate,
+  requiredTrashAccess,
   isSupportedMedia,
   isSupportedVideo,
 } from '@repo/shared/common';
@@ -17,11 +20,12 @@ import {
   Prisma,
   type ChangeCaptureDateRequest,
   type UploadMediaRequest,
+  type FindGalleryImagesRequest,
   type GalleryImageResponse,
   type GroupAccessLevel,
   type Media,
   type MediaFile,
-  type MediaBulkActionResponse,
+  type TrashActionRequest,
   type MediaFileInfoResponse,
   type MediaInfoResponse,
   type TokenPayload,
@@ -56,7 +60,7 @@ import {
 import type { Response } from 'express';
 import { formatErrorCode } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
-import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
 import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/viewer-token';
@@ -105,8 +109,6 @@ type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
   mediaId?: string;
 };
 
-type BulkAction = MediaBulkActionResponse['action'];
-
 type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
 
 const withAssetMetadata = (metadata: unknown, assetMetadata?: AssetMetadata): Prisma.InputJsonObject | undefined => {
@@ -141,13 +143,12 @@ export class MediaService {
     const date = capturedAt === undefined ? undefined : new Date(capturedAt);
     if (
       (date !== undefined) === (offsetMinutes !== undefined) ||
-      (date && (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999)) ||
+      (date && !isGalleryDate(date)) ||
       (offsetMinutes !== undefined && !isCaptureOffset(offsetMinutes))
     ) {
       throw Err.BadRequest('api.photosCaptureDate');
     }
-    const photos = await this.ensurePhotos(dto.photoIds, user, { deletedAt: null }, 'edit');
-    const ids = photos.map((photo) => photo.id);
+    const ids = await this.editablePhotoIds(dto.photoIds, user);
     if (!ids.length) throw Err.BadRequest('api.photosPhotosMissing');
 
     const shift = Prisma.sql`${offsetMinutes} * interval '1 minute'`;
@@ -173,7 +174,14 @@ export class MediaService {
   }
 
   // Both Gallery and Trash hydrate only the IDs authorized for this page.
-  async galleryTiles(db: Prisma.TransactionClient, photoIds: string[], albumIds: string[], includeMainSizes = false) {
+  async galleryTiles(
+    db: Prisma.TransactionClient,
+    rows: { id: string; type: string; direct?: boolean }[],
+    query?: FindGalleryImagesRequest
+  ) {
+    const ids = (type: 'photo' | 'album') => rows.filter((row) => row.type === type).map((row) => row.id);
+    const photoIds = ids('photo');
+    const includeMainSizes = !!query?.includeMainSizes;
     const photos = photoIds.length
       ? await db.media.findMany({
           where: { id: { in: photoIds } },
@@ -184,8 +192,8 @@ export class MediaService {
           },
         })
       : [];
-    const albums = await this.albumService.findGalleryAlbums(db, albumIds);
-    return [
+    const albums = await this.albumService.findGalleryAlbums(db, ids('album'));
+    const tiles = [
       ...photos.map((photo) => {
         const item = this.toGalleryImageResponse(photo);
         if (includeMainSizes) {
@@ -199,6 +207,26 @@ export class MediaService {
         path: album.derivativeDueAt ? null : album.thumbnailPath,
       })),
     ];
+    const byId = new Map(tiles.map((tile) => [galleryRowKey(tile.item.type, tile.item.id), tile]));
+    const paths = query ? tiles.flatMap(({ path }) => (path ? [path] : [])) : [];
+    const thumbnails = paths.length
+      ? await db.mediaDerivative.findMany({
+          where: { path: { in: paths } },
+          select: { path: true, thumbnailVersion: true, thumbHash: true },
+        })
+      : [];
+    const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
+    // Follow the SQL order exactly, including ties at a cursor or a bulk deletion.
+    return rows.map(({ type, id, direct }) => {
+      const { item, path } = byId.get(galleryRowKey(type, id))!;
+      if (direct) item.parentAlbumId = query?.parentAlbumId;
+      const thumbnail = path && byPath.get(path);
+      if (thumbnail) {
+        item.thumbnailVersion = thumbnail.thumbnailVersion ?? undefined;
+        item.thumbHash = thumbnail.thumbHash ?? undefined;
+      }
+      return item;
+    });
   }
 
   private toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
@@ -232,78 +260,66 @@ export class MediaService {
     return { ...photo, access };
   }
 
-  private async ensurePhotos(
-    photoIds: string[],
-    user: TokenPayload,
-    state: Prisma.MediaWhereInput,
-    required: GroupAccessRequirement
-  ) {
+  private async editablePhotoIds(photoIds: string[], user: TokenPayload) {
     const ids = uniqueIds(photoIds);
     const photos = await this.prisma.media.findMany({
-      where: { id: { in: ids }, ...state },
-      select: { id: true, groupId: true, deletedAt: true },
+      where: { id: { in: ids }, deletedAt: null },
+      select: { groupId: true },
     });
-    if (photos.length !== ids.length) {
-      throw Err.BadRequest('api.photosPhotosMissing');
-    }
-
-    await this.groupAccess.assertMany(user, [...new Set(photos.map((photo) => photo.groupId))], required);
-
-    return photos;
+    if (photos.length !== ids.length) throw Err.BadRequest('api.photosPhotosMissing');
+    await this.groupAccess.assertMany(user, [...new Set(photos.map((photo) => photo.groupId))], 'edit');
+    return ids;
   }
 
-  // Trash, restore and permanent delete act on the whole media item, sidecar files included.
-  async bulkAction(
-    action: BulkAction,
-    user: TokenPayload,
-    ids: string[] | 'all',
-    groupIds?: string[]
-  ): Promise<MediaBulkActionResponse> {
-    const scope = ids === 'all' ? 'all' : 'selected';
-    const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
-    const required = action === 'delete-permanently' ? 'admin' : 'edit';
-    const where = {
-      ...state,
-      group: this.groupAccess.accessibleGroupFilter(user, required),
-      groupId: groupIds?.length ? { in: uniqueIds(groupIds) } : undefined,
-    };
-    const targets =
-      ids === 'all'
-        ? await this.prisma.media.findMany({ where, select: { id: true, groupId: true, deletedAt: true } })
-        : await this.ensurePhotos(ids, user, state, required);
-    const photoIds = targets.map((photo) => photo.id);
+  async trash(photoIds: string[], user: TokenPayload) {
+    const ids = await this.editablePhotoIds(photoIds, user);
+    const where = { deletedAt: null, group: this.groupAccess.accessibleGroupFilter(user, 'edit') };
+    return { count: await this.setDeletedAt(ids, where, new Date()) };
+  }
 
-    if (!photoIds.length) {
-      return { action, photoIds: [], scope, status: 'success', count: 0 };
-    }
-
-    // Albums must be read before a permanent delete drops the links.
-    const albumIds = await this.albumService.findIdsForMedia(photoIds);
-    let changed = photoIds;
-    if (action === 'delete-permanently') {
-      for (const target of targets) {
-        if (!(await this.purges.purge(target, { user }))) throw Err.Conflict('api.photo.purgeChanged');
-      }
-    } else {
-      changed = await this.prisma.$transaction(async (tx) => {
-        await this.deviceMedia.lockReceiptOwners(photoIds, tx);
-        const updated = await tx.media.updateManyAndReturn({
-          where: { ...where, id: { in: photoIds } },
-          data: { deletedAt: action === 'trash' ? new Date() : null },
-          select: { id: true },
-        });
-        // A purge may have won the lock for just part of a restore selection.
-        const updatedIds = updated.map((photo) => photo.id);
-        if (action === 'trash') await this.deviceMedia.markTrashed(updatedIds, tx);
-        else await this.deviceMedia.markRestored(updatedIds, tx);
-        return updatedIds;
+  async changeTrash(scope: Prisma.MediaWhereInput, action: TrashActionRequest['action'], user: TokenPayload) {
+    const group = this.groupAccess.accessibleGroupFilter(user, requiredTrashAccess('photo', action));
+    const where = { ...scope, group };
+    let count = 0;
+    for (;;) {
+      const photos = await this.prisma.media.findMany({
+        where,
+        select: { id: true, groupId: true, deletedAt: true },
+        take: 200,
       });
+      if (!photos.length) return { count };
+      if (action === 'restore') {
+        count += await this.setDeletedAt(
+          photos.map(({ id }) => id),
+          where,
+          null
+        );
+      } else {
+        for (const photo of photos) {
+          if (!(await this.purges.purge(photo, { user }))) throw Err.Conflict('api.photo.purgeChanged');
+          count++;
+        }
+      }
     }
+  }
 
-    if (action === 'restore' && changed.length) this.derivatives.wake();
-    await this.albumService.refreshAlbums(albumIds);
-
-    return { action, photoIds: changed, scope, status: 'success', count: changed.length };
+  private async setDeletedAt(ids: string[], where: Prisma.MediaWhereInput, deletedAt: Date | null) {
+    const count = await this.prisma.$transaction(async (tx) => {
+      await this.deviceMedia.lockReceiptOwners(ids, tx);
+      // Recheck the request cutoff and access after waiting for concurrent writes.
+      const updated = await tx.media.updateManyAndReturn({
+        where: { ...where, id: { in: ids } },
+        data: { deletedAt },
+        select: { id: true },
+      });
+      const changed = updated.map((photo) => photo.id);
+      if (deletedAt) await this.deviceMedia.markTrashed(changed, tx);
+      else await this.deviceMedia.markRestored(changed, tx);
+      await this.albumService.refreshCapturedAtForMedia(changed, tx);
+      return changed.length;
+    });
+    if (!deletedAt && count) this.derivatives.wake();
+    return count;
   }
 
   private async resolveUploadTarget(groupId: string, originalName: string, capturedAt: Date | null) {
@@ -893,14 +909,6 @@ export class MediaService {
       previewRevision: this.assets.activePreviewRevision,
       files: fileInfos.sort((left, right) => Number(right.isMain) - Number(left.isMain)),
     };
-  }
-
-  async remove(id: string, user: TokenPayload) {
-    const photo = await this.prisma.media.findUnique({ where: { id }, select: { groupId: true, deletedAt: true } });
-    const { deletedAt } = await this.requirePhoto(photo, user);
-    if (deletedAt) return this.bulkAction('delete-permanently', user, [id]);
-    await this.bulkAction('trash', user, [id]);
-    return this.findOne(id, user);
   }
 
   private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {

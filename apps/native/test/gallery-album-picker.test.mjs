@@ -52,7 +52,12 @@ it('explains unavailable album destinations while keeping the root and valid cho
   await render({ albums, disabledAlbumIds: ['b'] });
   expect(empty).not.toHaveBeenCalled();
   expect(button.mock.calls[0][0].accessibilityHint).toBe('2 albums / 1 photo');
+  expect(button.mock.calls[1][0].accessibilityLabel).toContain('A / B');
   expect(button.mock.calls[1][0].disabled).toBe(true);
   button.mock.calls[0][0].onPress();
   expect(onValueChange).toHaveBeenLastCalledWith('a');
+  await render({ albums: [...albums, { id: 'c', name: 'C', parentId: 'missing' }], excludedAlbumIds: ['a'] });
+  expect(button).toHaveBeenCalledOnce();
+  button.mock.lastCall[0].onPress();
+  expect(onValueChange).toHaveBeenLastCalledWith('c');
 });

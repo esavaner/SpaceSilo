@@ -66,15 +66,14 @@ export class TrashService {
         SELECT * FROM (${rows}) t ORDER BY "deletedAt" DESC, kind, id DESC LIMIT ${take ?? TRASH_PAGE_SIZE} OFFSET ${skip}`;
         if (section === 'photos' && items.length) {
           const { days } = await this.retention(tx);
-          // Only hydrate the current page with the same thumbnail and media metadata as Gallery.
-          const ids = (kind: 'photo' | 'album') => items.filter((item) => item.kind === kind).map((item) => item.id);
-          const tiles = await this.media.galleryTiles(tx, ids('photo'), ids('album'));
-          // Photos and albums can have the same ID.
-          const byId = new Map(tiles.map(({ item }) => [item.type + ':' + item.id, item]));
-          for (const item of items) {
+          const tiles = await this.media.galleryTiles(
+            tx,
+            items.map(({ kind, id }) => ({ type: kind, id }))
+          );
+          for (const [index, item] of items.entries()) {
             if (days && item.kind === 'photo')
               item.expiresAt = new Date(item.deletedAt.getTime() + days * TRASH_DAY_MS);
-            item.gallery = byId.get(item.kind + ':' + item.id);
+            item.gallery = tiles[index];
           }
         }
         return { items, counts };
@@ -91,13 +90,12 @@ export class TrashService {
 
     // Do not sweep up newly trashed items while processing a large batch.
     const cutoff = new Date();
-    if (kind === 'file') return this.files.changeTrash(groupIds, ids, restore, cutoff);
-
     const where = {
       groupId: { in: groupIds },
       deletedAt: { lte: cutoff },
       ...(ids !== 'all' && { id: { in: ids } }),
     };
+    if (kind === 'file') return this.files.changeTrash(where, restore);
     if (kind === 'note') {
       return restore
         ? this.prisma.note.updateMany({ where, data: { deletedAt: null } })
@@ -107,14 +105,6 @@ export class TrashService {
       return restore ? this.albums.restoreTrashed(groupIds, ids, cutoff) : this.prisma.album.deleteMany({ where });
     }
 
-    // Reuse the media lifecycle for sidecars, album dates and phone backup receipts.
-    let count = 0;
-    for (;;) {
-      const photos = await this.prisma.media.findMany({ where, select: { id: true }, take: 200 });
-      if (!photos.length) return { count };
-      const photoIds = photos.map(({ id }) => id);
-      const result = await this.media.bulkAction(restore ? 'restore' : 'delete-permanently', user, photoIds);
-      count += result.count;
-    }
+    return this.media.changeTrash(where, action, user);
   }
 }

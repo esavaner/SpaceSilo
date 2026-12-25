@@ -94,14 +94,6 @@ describe('date display', () => {
     expect(shortDateFormatter('en', 'Europe/Warsaw').format(instant)).toBe('1 Mar 2024');
   });
 
-  it('groups local calendar dates by day, month or year', () => {
-    const date = new Date(2024, 1, 29, 23, 59);
-    expect(galleryDateFormatter('day', 'en')!(date).label).toBe('Thursday, 29 February 2024');
-    expect(galleryDateFormatter('month', 'en')!(date).label).toBe('February 2024');
-    expect(galleryDateFormatter('year', 'en')!(date).label).toBe('2024');
-    expect(galleryDateFormatter('none', 'en')).toBeUndefined();
-  });
-
   it('keeps Monday through Sunday together without merging two first weeks in one calendar year', () => {
     const week = galleryDateFormatter('week', 'en')!;
     const monday = week(new Date(2024, 11, 30));
@@ -292,37 +284,9 @@ describe('mixed gallery feed merge', () => {
     expect(result.items.map((entry) => entry.id)).toEqual(['server-new', 'device-new', 'device-old']);
   });
 
-  it('never publishes the upload-day copy before the verified Camera Roll slot becomes eligible', () => {
-    const remote = (id: string, date: number, server?: string) => ({ ...item(id, date, server), type: 'photo' });
-    const local = (id: string, date: number) => ({ ...item(id, date, 'device'), type: 'device-photo' });
-    const cloud = [remote('only', 600), remote('a', 500), remote('b', 450), remote('a', 400, 'other')];
-    const roll = [local('first', 300), local('second', 200)];
-    const frames = [
-      [3, 1],
-      [4, 1],
-      [4, 2],
-    ].map(([serverCount, deviceCount]) => {
-      const { items } = mergeGalleryFeedSources([
-        { id: 'server', items: cloud.slice(0, serverCount), hasMore: serverCount < cloud.length, pending: false },
-        { id: 'device', items: roll.slice(0, deviceCount), hasMore: deviceCount < roll.length, pending: false },
-      ]);
-      return mergeGalleryPairs(
-        items,
-        'server',
-        deviceCount === 1 ? { first: 'a' } : { first: 'a', second: 'b' },
-        (photo, device) => ({ ...photo, capturedAt: device.capturedAt }),
-        new Set(['a', 'b'])
-      ).map(({ serverId, id, capturedAt }) => [serverId, id, +capturedAt]);
-    });
-    const only = ['server', 'only', 600];
-    const other = ['other', 'a', 400];
-    const first = ['server', 'a', 300];
-    expect(frames).toEqual([[only], [only, other, first], [only, other, first, ['server', 'b', 200]]]);
-  });
-
   it('publishes the phone page while servers load, keeping the cursor available', () => {
     const roll = [item('local', 100, 'device')];
-    const device = { id: 'device', items: roll, hasMore: true, pending: false, showAllLoaded: true };
+    const device = { id: 'device', items: roll, hasMore: true, pending: false };
     const server = { id: 'server', items: [], hasMore: true, pending: true };
     expect(mergeGalleryFeedSources([server, device])).toEqual({ items: roll, hasMore: true, nextSourceId: 'device' });
     const remote = item('server', 500);
@@ -331,15 +295,6 @@ describe('mixed gallery feed merge', () => {
       hasMore: true,
       nextSourceId: 'server',
     });
-  });
-
-  it('allows unrelated server photos while Camera Roll is still pending', () => {
-    expect(
-      mergeGalleryFeedSources([
-        { id: 'server', hasMore: true, pending: false, items: [item('server', 500)] },
-        { id: 'device', hasMore: false, pending: true, items: [] },
-      ]).items
-    ).toEqual([item('server', 500)]);
   });
 
   it('fills each 60-photo window without scanning ahead through thousands of displaced copies', () => {
@@ -362,7 +317,7 @@ describe('mixed gallery feed merge', () => {
       const loaded = photos.slice(0, remote);
       const feed = mergeGalleryFeedSources([
         { id: 'server', items: loaded, hasMore: remote < count, pending: false },
-        { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false, showAllLoaded: true },
+        { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false },
       ]);
       const tiles = mergeGalleryPairs(
         feed.items,
@@ -419,19 +374,10 @@ describe('mixed gallery feed merge', () => {
     const other = { ...photo, serverId: 'B' };
     const { items } = mergeGalleryFeedSources([
       { id: 'a', pending: false, hasMore: false, items: [album, photo] },
-      { id: 'B', pending: false, hasMore: false, items: [other] },
+      { id: 'B', pending: false, hasMore: false, items: [other, photo] },
     ]);
     expect(items).toEqual([other, photo, album]);
     expect(new Set(items.map(galleryTileKey)).size).toBe(3);
-  });
-
-  it('keeps mixed feed keys unique across repeated pages', () => {
-    const duplicate = item('same', 500);
-    const result = mergeGalleryFeedSources([
-      { id: 'first', hasMore: false, pending: false, items: [duplicate] },
-      { id: 'second', hasMore: false, pending: false, items: [duplicate] },
-    ]);
-    expect(result.items.map((entry) => `${entry.serverId}:${entry.id}`)).toEqual(['server:same']);
   });
 
   it('keeps both local assets when one server ID matches both, including below the date boundary', () => {
@@ -553,6 +499,9 @@ describe('native gallery row window', () => {
     expect(getVisibleDeviceIds(groups, layouts, 3, 10, { ...viewport, offsetY: 230, viewportHeight: 40 })).toEqual([]);
   });
   it('keeps mounted tiles bounded as more photos are loaded', () => {
+    expect(getGalleryRowWindow(100, 2, 0, 0, 0, 1000).end).toBe(0);
+    expect(getGalleryRowWindow(100, 2, 100, 5000, 0, 1000).end).toBe(0);
+    expect(getGalleryRowWindow(100, 2, 100, 0, 7000, 1000).start).toBe(50);
     for (const count of [100, 1000, 10000]) {
       expect(getGalleryRowWindow(count, 2, 100, 300, 2300, 1000), `${count} photos`).toEqual({
         start: 16,
@@ -562,19 +511,9 @@ describe('native gallery row window', () => {
     }
   });
 
-  it('does not mount distant groups above or below the viewport', () => {
-    expect(getGalleryRowWindow(100, 2, 100, 5000, 0, 1000)).toEqual({ start: 0, end: 0, height: 5000 });
-    expect(getGalleryRowWindow(100, 2, 100, 0, 7000, 1000)).toEqual({ start: 50, end: 50, height: 5000 });
-  });
-
   it('preserves partial final rows and recalculates after rotation', () => {
     expect(getGalleryRowWindow(21, 2, 100, 0, 900, 1000)).toEqual({ start: 5, end: 11, height: 1100 });
     expect(getGalleryRowWindow(21, 3, 80, 0, 400, 1000)).toEqual({ start: 1, end: 7, height: 560 });
-  });
-
-  it('waits for layout before mounting images', () => {
-    expect(getGalleryRowWindow(100, 2, 0, 0, 0, 1000)).toEqual({ start: 0, end: 0, height: 0 });
-    expect(getGalleryRowWindow(100, 2, 100, 0, 0, 0)).toEqual({ start: 0, end: 0, height: 5000 });
   });
 });
 

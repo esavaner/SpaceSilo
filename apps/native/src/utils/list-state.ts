@@ -4,7 +4,8 @@ import { appendToGroup } from '@repo/shared/common';
 
 export const fileResources = ['files', 'file-search', 'server-file-storage'];
 export const galleryLists = ['gallery', 'albums', 'album-search'];
-export const galleryResources = [...galleryLists, 'server-gallery-stats'];
+export const galleryResources = [...galleryLists, 'server-gallery-stats', 'media-info'];
+export const galleryTrashResources = [...galleryResources, 'trash'];
 
 export function invalidateServerQueries(client: QueryClient, serverId: string, resources: string[]) {
   for (const resource of resources) void client.invalidateQueries({ queryKey: [resource, serverId] });

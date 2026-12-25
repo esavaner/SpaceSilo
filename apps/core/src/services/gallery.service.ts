@@ -6,7 +6,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { locks } from 'node:worker_threads';
 import {
-  compareGalleryItems,
   getMediaFileStem,
   numberedFilename,
   uniqueIds,
@@ -682,12 +681,11 @@ export class GalleryService {
   private async readGallery<T>(
     query: FindGalleryImagesRequest,
     user: TokenPayload,
-    read: (db: Prisma.TransactionClient, groups: string[], parentId?: string) => Promise<T>
+    read: (db: Prisma.TransactionClient, groups: string[]) => Promise<T>
   ) {
-    const parent =
-      query.parentAlbumId && !query.trash
-        ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, 'read')
-        : null;
+    const parent = query.parentAlbumId
+      ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, 'read')
+      : null;
     const included = uniqueIds(query.groupIds);
     const excluded = uniqueIds(query.excludedGroupIds);
     const where = {
@@ -699,8 +697,7 @@ export class GalleryService {
         const groups = await db.group.findMany({ where, select: { id: true } });
         return read(
           db,
-          groups.map(({ id }) => id),
-          parent?.id
+          groups.map(({ id }) => id)
         );
       },
       { isolationLevel: 'RepeatableRead' }
@@ -715,32 +712,12 @@ export class GalleryService {
 
   findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
     const take = query.take ?? 50;
-    return this.readGallery(query, user, async (db, groups, parentId) => {
+    return this.readGallery(query, user, async (db, groups) => {
       if (!groups.length) return { items: [], hasMore: false };
       const rows = await db.$queryRaw<GalleryRow[]>(galleryPageQuery(query, groups, take + 1));
       const hasMore = rows.length > take;
       const page = rows.slice(0, take);
-      const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
-      const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
-      const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
-      const tiles = await this.mediaService.galleryTiles(db, photoIds, albumIds, query.includeMainSizes);
-      const paths = tiles.flatMap(({ path }) => (path ? [path] : []));
-      const thumbnails = paths.length
-        ? await db.mediaDerivative.findMany({
-            where: { path: { in: paths } },
-            select: { path: true, thumbnailVersion: true, thumbHash: true },
-          })
-        : [];
-      const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
-      const items = tiles
-        .map(({ item, path }) => {
-          if (item.type === 'photo' && parentId && directIds.has(item.id)) item.parentAlbumId = parentId;
-          const thumbnail = path ? byPath.get(path) : undefined;
-          if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
-          if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
-          return item;
-        })
-        .sort(compareGalleryItems);
+      const items = await this.mediaService.galleryTiles(db, page, query);
       return { items, hasMore, nextCursor: hasMore ? galleryCursor(page[take - 1]) : undefined };
     });
   }

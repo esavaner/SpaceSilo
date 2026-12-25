@@ -4,7 +4,6 @@ import {
   OptionalNonEmptyString,
   OptionalString,
   OptionalStrings,
-  QueryBoolean,
   SearchLimit,
   StringArray,
 } from './validation';
@@ -13,15 +12,13 @@ import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
 export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number];
 
-class AlbumOptions {
+export class CreateAlbumRequest {
   @OptionalString()
   parentId?: string | null;
 
   @OptionalStrings()
   photoIds?: string[];
-}
 
-export class CreateAlbumRequest extends AlbumOptions {
   @NonEmptyString()
   name!: string;
 
@@ -50,9 +47,6 @@ export class FindAlbumsRequest {
 
   @OptionalString()
   groupId?: string;
-
-  @QueryBoolean()
-  trash?: boolean;
 }
 
 export class SearchAlbumsRequest {
@@ -66,7 +60,10 @@ export class SearchAlbumsRequest {
   groupId?: string;
 }
 
-export class UpdateAlbumRequest extends AlbumOptions {
+export class UpdateAlbumRequest {
+  @OptionalString()
+  parentId?: string | null;
+
   @OptionalNonEmptyString()
   name?: string;
 }
@@ -76,15 +73,16 @@ export interface AlbumSearchPathItem {
   name: string;
 }
 
-export interface AlbumSearchResponse extends AlbumSearchPathItem {
+export interface AlbumResponse extends AlbumSearchPathItem {
   groupId: string;
-  parentId?: string | null;
+  parentId: string | null;
+}
+
+export interface AlbumSearchResponse extends AlbumResponse {
   path: AlbumSearchPathItem[];
 }
 
-export interface AlbumSummary extends AlbumSearchPathItem {
-  groupId: string;
-  parentId: string | null;
+export interface AlbumSummary extends AlbumResponse {
   createdAt: Date;
   capturedAt: Date | null;
   photoCount: number;
@@ -96,27 +94,4 @@ export interface AlbumPlacementResponse {
   groupId: string;
   deletedAt: Date | null;
   photoIds: string[];
-}
-
-export interface AlbumResponse extends AlbumSearchPathItem {
-  capturedAt?: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt?: Date | null;
-  ownerId: string;
-  groupId: string;
-  groupName: string;
-  parentId?: string | null;
-  subalbumIds?: string[];
-  photoIds?: string[];
-  photoCount?: number;
-  subalbumCount?: number;
-}
-
-export interface AlbumBulkActionResponse {
-  action: 'delete-permanently';
-  albumIds: string[];
-  scope: 'all';
-  status: 'success';
-  count: number;
 }

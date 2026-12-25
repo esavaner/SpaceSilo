@@ -1,3 +1,4 @@
+import { galleryItemKey } from './gallery-feed-merge';
 import { fileResources, galleryResources } from '@/utils/list-state';
 import type { GalleryAlbumItem, GalleryPhotoItem } from '@/components/gallery/GalleryBrowserGrid';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
@@ -6,7 +7,9 @@ import type { TrashActionRequest, TrashItem, TrashPageResponse } from '@repo/sha
 export type TrashEntry = TrashItem & { serverId: string };
 export type TrashCount = TrashPageResponse['counts'][number] & { serverId: string };
 export const trashKey = (item: Pick<TrashEntry, 'serverId' | 'kind' | 'id'>) =>
-  JSON.stringify([item.serverId, item.kind, item.id]);
+  item.kind === 'album' || item.kind === 'photo'
+    ? galleryItemKey({ serverId: item.serverId, type: item.kind, id: item.id })
+    : JSON.stringify([item.serverId, item.kind, item.id]);
 
 export function trashViewer(
   entries: (TrashEntry & { tile?: GalleryPhotoItem | GalleryAlbumItem })[],

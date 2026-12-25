@@ -1,5 +1,5 @@
 import { ArrayNotEmpty, IsDateString, IsInt, IsOptional, Matches } from 'class-validator';
-import { IfProvided, OptionalConflict, OptionalNonEmptyString, OptionalStrings, StringArray } from './validation';
+import { IfProvided, OptionalConflict, OptionalNonEmptyString, StringArray } from './validation';
 import type { UploadConflict } from './files.dto';
 import type { GroupAccessRequirement } from '../constants/common';
 
@@ -33,19 +33,6 @@ export class ChangeCaptureDateRequest {
   @IfProvided()
   @IsInt()
   offsetMinutes?: number;
-}
-
-export class MediaBulkScopeRequest {
-  @OptionalStrings()
-  groupIds?: string[];
-}
-
-export interface MediaBulkActionResponse {
-  action: 'trash' | 'restore' | 'delete-permanently';
-  photoIds: string[];
-  scope: 'selected' | 'all';
-  status: 'success';
-  count: number;
 }
 
 export interface MediaFileInfoResponse {

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { fileComparator, getFileExtension, getFileMimeType, numberedFilename } from '@repo/shared/common';
 import {
+  type Prisma,
   type ArchiveSelectionRequest,
   MoveOrCopyFileRequest,
   CheckFileRequest,
@@ -510,8 +511,7 @@ export class FilesService {
     return { message: 'api.filesRemoveSuccess' };
   }
 
-  async changeTrash(groupIds: string[], ids: string[] | 'all', restore: boolean, cutoff: Date) {
-    const where = { deletedAt: { lte: cutoff }, groupId: { in: groupIds }, ...(ids !== 'all' && { id: { in: ids } }) };
+  async changeTrash(where: Prisma.TrashedFileWhereInput, restore: boolean) {
     let count = 0;
     let renamed = 0;
     for (;;) {

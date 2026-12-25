@@ -1,6 +1,6 @@
 import { ItemDetails, Row, SectionHeader } from '../layout';
 import { CaptureDateEditor, type CaptureDateChange } from '../gallery/CaptureDateEditor';
-import { invalidateGalleryQueries } from '@/utils/gallery-actions';
+import { galleryLists, invalidateServerQueries } from '@/utils/list-state';
 import { tApiErr } from '@/i18n/translate';
 import { toast } from '@/lib/toast';
 import { archiveDownload, fileDownload, type ViewerFile } from '../../hooks/useDownload';
@@ -10,6 +10,7 @@ import { resolveDeviceMediaItemVersionDetails } from '@/lib/device-media-library
 import { fileSize, formatMediaLocation } from '@/utils/common';
 import {
   DEFAULT_MIME_TYPE,
+  getFileMimeType,
   getViewerFileKind,
   hasGroupAccess,
   type MediaFileInfoResponse,
@@ -241,8 +242,8 @@ export function MediaViewerInfo({
   });
   const query = local ? undefined : lookup ? fileQuery : mediaQuery;
   const { isLoading, isError } = query ?? {};
-  const formatDate = (value?: Date | string | null) =>
-    value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
+  const formatDate = (value?: Date | string | number | null) =>
+    value != null ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
 
   const file = lookup && fileQuery.data;
   const media = source.kind === 'media' ? mediaQuery.data : undefined;
@@ -266,7 +267,14 @@ export function MediaViewerInfo({
       download: () => server.client.photo.download(media.id, selectedFile.id),
     };
   }
-  const item = local ? source : (file ?? selectedFile);
+  const item = local
+    ? {
+        name: source.deviceItem.filename,
+        mimeType: getFileMimeType(source.deviceItem.filename),
+        size: details.data?.size ?? source.deviceItem.size ?? undefined,
+        createdAt: source.createdAt,
+      }
+    : (file ?? selectedFile);
   const access = file?.group.access ?? media?.access;
   const path = selectedFile?.path ?? file?.uri;
   const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile ?? {};
@@ -277,7 +285,7 @@ export function MediaViewerInfo({
     onSuccess: () => {
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
-      void invalidateGalleryQueries(queryClient);
+      invalidateServerQueries(queryClient, serverId, galleryLists);
       toast.success('captureDateSaved', t('gallery.capture.saved', { count: 1 }));
     },
     onError: (error) => toast.error('captureDateFailed', tApiErr(t, error, 'gallery.capture.failed')),
@@ -315,7 +323,7 @@ export function MediaViewerInfo({
                   name={'originalName' in item ? item.originalName : item.name}
                   mimeType={item.mimeType}
                   extension={selectedFile?.extension.slice(1) ?? file?.type}
-                  size={phone ? (details.data?.size ?? phone.size ?? undefined) : item.size}
+                  size={item.size}
                   isDirectory={file?.isDirectory}
                   displayable={selectedFile?.displayable}
                 />
@@ -357,7 +365,7 @@ export function MediaViewerInfo({
                   [file ? t('files.info.created') : t('gallery.info.added'), formatDate(item.createdAt)],
                   [
                     t('files.info.modified'),
-                    formatDate(local ? source.modifiedAt : (file?.modificationTime ?? selectedFile?.modifiedAt)),
+                    formatDate(phone ? phone.modificationTime : (file?.modificationTime ?? selectedFile?.modifiedAt)),
                   ],
                 ]}
               >
