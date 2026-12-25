@@ -1,4 +1,6 @@
 import styled from 'styled-components/native';
+import sharingIllustration from '@/assets/images/sharing.png';
+import searchIllustration from '@/assets/images/search.png';
 import { AddButton } from '@/components/page-header';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
@@ -121,7 +123,13 @@ export default function SharingPage() {
               errors={links.errors}
               fallback={
                 !links.data.length &&
-                !links.isLoading && <EmptyState title={t('sharing.empty')} description={t('sharing.emptyHelp')} />
+                !links.isLoading && (
+                  <EmptyState
+                    illustration={sharingIllustration}
+                    title={t('sharing.empty')}
+                    description={t('sharing.emptyHelp')}
+                  />
+                )
               }
             />
             {links.data.length > 0 && <ShareLinkList links={links.data} />}
@@ -142,6 +150,7 @@ export default function SharingPage() {
               fallback={
                 listState === 'empty' && (
                   <EmptyState
+                    illustration={filtered ? searchIllustration : sharingIllustration}
                     title={t(filtered ? 'groups.empty' : 'groups.none')}
                     action={
                       filtered ? (

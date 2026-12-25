@@ -1,4 +1,6 @@
 import { Button, EmptyState, Icon, LoadingState, Pagination, Text, theme, useModal } from '@repo/shared/native';
+import trashIllustration from '@/assets/images/trash.png';
+import searchIllustration from '@/assets/images/search.png';
 import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
@@ -280,6 +282,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           !counts.length &&
           !refreshing && (
             <EmptyState
+              illustration={filtered ? searchIllustration : trashIllustration}
               title={t(filtered ? 'trash.noMatches' : 'trash.empty')}
               action={
                 filtered && (

@@ -1,4 +1,5 @@
 import { WrappingRow, CompactStack, SecondaryText, TitleDetails } from '../layout';
+import galleryIllustration from '@/assets/images/gallery.png';
 import { formatSelectionCount, type GallerySelectionActionResult } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { createGalleryItemResolver, galleryColumnCount } from './gallery-items';
@@ -1599,6 +1600,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       ) : listState === 'empty' ? (
         <EmptyState
           key="empty"
+          illustration={galleryIllustration}
           title={currentAlbum ? t('albums.empty') : t('gallery.empty')}
           action={
             !isTv && (

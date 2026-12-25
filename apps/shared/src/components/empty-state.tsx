@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from 'react';
-import { useWindowDimensions, type ViewProps } from 'react-native';
+import { useWindowDimensions, type ImageSourcePropType, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 import { ModalRegion } from './component-utils';
@@ -10,6 +10,7 @@ const EmptyImage = require('../assets/empty.png') as number;
 
 const Container = styled.View<{ $compact: boolean }>`
   align-items: center;
+  justify-content: center;
   gap: ${theme.spacing[200]};
   padding: ${({ $compact }) => ($compact ? theme.spacing[400] : theme.spacing[800])} ${theme.spacing[400]};
   border-radius: ${theme.radius[300]};
@@ -17,6 +18,7 @@ const Container = styled.View<{ $compact: boolean }>`
 `;
 
 const Illustration = styled.Image`
+  max-width: 100%;
   margin-bottom: ${theme.spacing[100]};
 `;
 
@@ -28,17 +30,24 @@ const ActionWrapper = styled.View`
 type Props = Omit<ViewProps, 'children'> & {
   action?: ReactNode;
   description?: string;
+  illustration?: ImageSourcePropType;
   title?: string;
 };
 
-export const EmptyState = ({ action, description, title, ...rest }: Props) => {
+export const EmptyState = ({ action, description, illustration = EmptyImage, style, title, ...rest }: Props) => {
   const { height } = useWindowDimensions();
   const compact = useContext(ModalRegion) === 'body';
-  const size = height < 600 ? 64 : 104;
+  const size = Math.min(160, Math.round(height * 0.19));
   return (
-    <Container $compact={compact} {...rest}>
+    <Container $compact={compact} style={[!compact && { minHeight: height * 0.55 }, style]} {...rest}>
       {!compact && height >= 400 && (
-        <Illustration source={EmptyImage} resizeMode="contain" alt="" style={{ width: size, height: size }} />
+        <Illustration
+          source={illustration}
+          resizeMode="contain"
+          alt=""
+          accessible={false}
+          style={{ width: size, height: size }}
+        />
       )}
       {title ? (
         <Text.M center weight={600}>

@@ -7,11 +7,21 @@ import { FullScreenPage } from '../src/components/full-screen-page';
 import { usePasswordRequirements } from '../src/hooks/usePasswordRequirements';
 
 const input = vi.hoisted(() => vi.fn(() => null));
+const image = vi.hoisted(() => vi.fn(() => null));
+const dimensions = vi.hoisted(() => ({ width: 390, height: 844 }));
+const keyboard = vi.hoisted(() => ({ metrics: vi.fn(), addListener: vi.fn(() => ({ remove: vi.fn() })) }));
 const platform = vi.hoisted(() => ({ OS: 'web', isTV: false }));
 const button = vi.hoisted(() => vi.fn(() => null));
 const keyboardView = vi.hoisted(() => vi.fn(({ children }) => children));
 const scrollView = vi.hoisted(() => vi.fn(() => null));
-vi.mock('react-native', () => ({ Platform: platform, KeyboardAvoidingView: keyboardView, ScrollView: scrollView }));
+vi.mock('react-native', () => ({
+  Platform: platform,
+  KeyboardAvoidingView: keyboardView,
+  ScrollView: scrollView,
+  Image: image,
+  Keyboard: keyboard,
+  useWindowDimensions: () => dimensions,
+}));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
 vi.mock('react-i18next');
 vi.mock('styled-components/native');
@@ -23,8 +33,12 @@ vi.mock('@repo/shared/native', async () => ({
   ...(await import('./theme.mjs')),
 }));
 
-async function mountAuth({ OS = 'web', isTV = false, ...props } = {}) {
+async function mountAuth({ OS = 'web', isTV = false, height = 844, ...props } = {}) {
   Object.assign(platform, { OS, isTV });
+  dimensions.height = height;
+  image.mockClear();
+  keyboard.addListener.mockClear();
+  keyboard.metrics.mockReset();
   const root = createTestRoot(() => input.mockReset());
   const fields = {};
   const focus = vi.fn();
@@ -39,6 +53,29 @@ async function mountAuth({ OS = 'web', isTV = false, ...props } = {}) {
   const enter = (name) => act(async () => fields['form.' + name].onSubmitEditing());
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
 }
+
+it.each([false, true])('keeps the welcome image decorative on tall screens (setup %s)', async (setup) => {
+  await mountAuth({ setup });
+  expect(image.mock.lastCall[0]).toMatchObject({ alt: '', accessible: false, resizeMode: 'contain' });
+});
+
+it.each([false, true])('leaves room for form fields on short screens (setup %s)', async (setup) => {
+  const { fields } = await mountAuth({ setup, height: 360 });
+  expect(image).not.toHaveBeenCalled();
+  expect(fields['form.password']).toBeDefined();
+});
+
+it('makes room for the keyboard and restores the welcome image after dismissal', async () => {
+  await mountAuth({ OS: 'android' });
+  const listeners = Object.fromEntries(keyboard.addListener.mock.calls);
+  image.mockClear();
+  keyboard.metrics.mockReturnValue({ screenY: 460 });
+  await act(async () => listeners.keyboardDidShow());
+  expect(image).not.toHaveBeenCalled();
+  keyboard.metrics.mockReturnValue(undefined);
+  await act(async () => listeners.keyboardDidHide());
+  expect(image).toHaveBeenCalled();
+});
 
 it('validates every visible login field, focuses the first error and submits corrected values with Enter', async () => {
   const { fields, focus, onSubmit, edit, enter, submit } = await mountAuth({ includeServerUrl: true });

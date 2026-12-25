@@ -1,11 +1,12 @@
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
+import { Image, Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { MAX_PASSWORD_BYTES, PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
-import { Button, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
+import { Button, EmptyState, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
+import sharingIllustration from '@/assets/images/sharing.png';
 import { FormActions, ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
 import { galleryColumnCount } from '@/components/gallery/gallery-items';
 
@@ -255,7 +256,8 @@ function SharedContent({ fragment }: { fragment: string }) {
     if (!busy && password) void load('', false, password);
   };
   const inPreview = page?.collection && selected;
-  const columns = Math.min(5, galleryColumnCount(useWindowDimensions().width));
+  const { width, height } = useWindowDimensions();
+  const columns = Math.min(5, galleryColumnCount(width));
   const media = page?.items.filter((entry) => entry.kind === 'media') ?? [];
   return (
     <Content>
@@ -265,7 +267,16 @@ function SharedContent({ fragment }: { fragment: string }) {
       </Row>
       {locked ? (
         <Unlock>
-          <Text.H3>{t('sharing.protected')}</Text.H3>
+          {height >= 520 && (
+            <Image
+              source={sharingIllustration}
+              resizeMode="contain"
+              alt=""
+              accessible={false}
+              style={{ width: '100%', height: 128 }}
+            />
+          )}
+          <Text.H3 center>{t('sharing.protected')}</Text.H3>
           <PasswordInput
             label={t('form.password')}
             value={password}
@@ -326,7 +337,7 @@ function SharedContent({ fragment }: { fragment: string }) {
             </Panel>
           ) : (
             <>
-              {!page.items.length && <SecondaryText>{t('sharing.emptyFolder')}</SecondaryText>}
+              {!page.items.length && <EmptyState title={t('sharing.emptyFolder')} />}
               {page.items
                 .filter((entry) => entry.kind !== 'media')
                 .map((entry) => {

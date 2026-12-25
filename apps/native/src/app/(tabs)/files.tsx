@@ -1,4 +1,5 @@
 import { Row, TitleDetails } from '@/components/layout';
+import searchIllustration from '@/assets/images/search.png';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileItemDetails, FileList } from '@/components/FileList';
 import { GroupBadge } from '@/components/GroupBadge';
@@ -256,7 +257,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                 search.isLoading ? (
                   <LoadingState label={t('loading')} />
                 ) : !search.errors.length ? (
-                  <EmptyState description={t('files.noMatches')} />
+                  <EmptyState illustration={searchIllustration} description={t('files.noMatches')} />
                 ) : undefined
               }
             />

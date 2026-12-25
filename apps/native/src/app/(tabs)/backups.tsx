@@ -1,4 +1,5 @@
 import { backupMedia, backupPeriods, backupSettings } from '@repo/shared/common';
+import backupIllustration from '@/assets/images/backup.png';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -284,6 +285,7 @@ export default function BackupsPage() {
         fallback={
           state === 'empty' && (
             <EmptyState
+              illustration={backupIllustration}
               title={t(canCreate ? 'backups.empty' : 'backups.needServers')}
               description={t(canCreate ? 'backups.createHelp' : 'backups.serversHelp')}
               action={

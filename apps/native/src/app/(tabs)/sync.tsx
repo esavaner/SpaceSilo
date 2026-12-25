@@ -1,4 +1,5 @@
 import { SyncSummary } from '@/components/SyncSummary';
+import backupIllustration from '@/assets/images/backup.png';
 import { FormActions, InsetPanel, ItemDetails, SecondaryText, WrappingGrid, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsPanel } from '@/components/settings-layout';
 import { Platform } from 'react-native';
@@ -109,6 +110,7 @@ const SyncPage = () => {
         <LoadingState label={t('loading')} />
       ) : !configured ? (
         <EmptyState
+          illustration={backupIllustration}
           title={t('sync.setup.title')}
           description={t('sync.setup.help')}
           action={<Button onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}>{t('sync.setup.action')}</Button>}

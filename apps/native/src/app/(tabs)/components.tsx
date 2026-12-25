@@ -1,6 +1,7 @@
 // Test page: keep example text here; do not add translations for this file.
 import { Redirect, useRootNavigationState } from 'expo-router';
 import { BaseLayout } from '@/components/base-layout';
+import searchIllustration from '@/assets/images/search.png';
 import { GroupBadge } from '@/components/GroupBadge';
 import { WrappingGrid as Row } from '@/components/layout';
 import { Fragment, useEffect, useState } from 'react';
@@ -485,6 +486,7 @@ export default function ComponentsPage() {
             description="Create the first project to start organizing your files."
             action={<Button variant="secondary">Create project</Button>}
           />
+          <EmptyState illustration={searchIllustration} title="No matching projects" />
         </Section>
         <Section>
           <SectionHeader>List row</SectionHeader>

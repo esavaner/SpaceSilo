@@ -1,4 +1,6 @@
 import { notePreview, noteTitle } from '@/utils/common';
+import notesIllustration from '@/assets/images/notes.png';
+import searchIllustration from '@/assets/images/search.png';
 import { ItemDetails, Row, useCardGrid, WrappingGrid, WrappingRow } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
@@ -119,6 +121,7 @@ export default function NotesPage() {
         fallback={
           listState === 'empty' && (
             <EmptyState
+              illustration={filtered ? searchIllustration : notesIllustration}
               title={t(filtered ? 'notes.noMatches' : 'notes.empty')}
               description={query.trim() ? t('notes.searchHelp') : !filtered ? t('notes.emptyHelp') : undefined}
               action={

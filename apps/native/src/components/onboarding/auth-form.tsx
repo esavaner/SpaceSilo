@@ -1,8 +1,11 @@
 import { FormActions, Panel } from '@/components/layout';
+import welcome from '@/assets/images/welcome.png';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import { Button, PasswordInput, Text, theme } from '@repo/shared/native';
 import { Controller, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useSyncExternalStore } from 'react';
+import { Image, Keyboard, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -75,11 +78,40 @@ export function CredentialFields<T extends CredentialValues>({
 
 const Form = styled(Panel)`
   background-color: ${theme.colors.surface.weak};
+  border-radius: ${theme.radius[400]};
   width: 100%;
   max-width: 480px;
   align-self: center;
   gap: ${theme.spacing[400]};
 `;
+
+function subscribeKeyboard(change: () => void) {
+  const show = Keyboard.addListener('keyboardDidShow', change);
+  const hide = Keyboard.addListener('keyboardDidHide', change);
+  return () => {
+    show.remove();
+    hide.remove();
+  };
+}
+
+// Native windows can keep their full height behind the keyboard. Web has no Keyboard.metrics.
+const keyboardTop = () => Keyboard.metrics?.()?.screenY;
+
+function WelcomeImage({ setup }: { setup?: boolean }) {
+  const { height, width } = useWindowDimensions();
+  const top = useSyncExternalStore(subscribeKeyboard, keyboardTop, keyboardTop);
+  const available = Math.min(height, top ?? height);
+  if (available < (setup ? 660 : 520)) return null;
+  return (
+    <Image
+      source={welcome}
+      alt=""
+      accessible={false}
+      resizeMode="contain"
+      style={{ width: '100%', height: Math.min(144, width * 0.3, available * 0.18) }}
+    />
+  );
+}
 
 export type OnboardingFormValues = {
   name?: string;
@@ -121,7 +153,8 @@ export function OnboardingAuthForm({
 
   return (
     <Form>
-      <Text.H1>{title}</Text.H1>
+      <WelcomeImage setup={setup} />
+      <Text.H1 center>{title}</Text.H1>
       {setup && (
         <>
           <FormInput
