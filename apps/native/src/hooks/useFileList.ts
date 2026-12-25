@@ -56,8 +56,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     if (!server || !group) return;
     const showServer = servers.length > 1;
     if (badge && isOwnPersonalGroup(group, server.client.account?.id)) return showServer ? server.label : undefined;
-    const name = groupLabel(group, groups);
-    return showServer ? `${server.label} · ${name}` : name;
+    return groupLabel(group, groups, showServer ? server.label : undefined);
   };
 
   const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;

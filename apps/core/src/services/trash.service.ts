@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { requiredTrashAccess, TRASH_DAY_MS, TRASH_PAGE_SIZE } from '@repo/shared/common';
 import {
   Prisma,
@@ -9,6 +9,7 @@ import {
   type TrashRetention,
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
+import { FileScope, visibleStats } from '@/common/file-scope';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from './album.service';
 import { FilesService } from './files.service';
@@ -58,7 +59,7 @@ export class TrashService {
           false AS "isDirectory" FROM "Note" WHERE ${scope}`,
     }[section];
 
-    return this.prisma.$transaction(
+    const page = await this.prisma.$transaction(
       async (tx) => {
         const counts = await tx.$queryRaw<TrashPageResponse['counts']>`
         SELECT kind, "groupId", count(*)::int AS count FROM (${rows}) t GROUP BY kind, "groupId"`;
@@ -80,6 +81,24 @@ export class TrashService {
       },
       { isolationLevel: 'RepeatableRead' }
     );
+    if (section === 'files') {
+      // Only inspect the returned page, after releasing the database transaction.
+      const files = page.items.filter((item) => !item.isDirectory);
+      for (const [groupId, items] of Map.groupBy(files, (item) => item.groupId)) {
+        using scope = new FileScope();
+        try {
+          const trash = scope.directory(groupId, '', false, true);
+          for (const item of items) {
+            const stats = await visibleStats(trash, item.id);
+            if (stats?.isFile()) item.size = stats.size;
+          }
+        } catch (error) {
+          // A concurrent restore or purge can leave the directory unavailable.
+          if (!(error instanceof NotFoundException)) throw error;
+        }
+      }
+    }
+    return page;
   }
 
   async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload) {

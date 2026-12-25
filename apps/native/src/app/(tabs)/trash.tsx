@@ -1,25 +1,15 @@
-import {
-  Button,
-  Checkbox,
-  EmptyState,
-  Icon,
-  LoadingState,
-  Pagination,
-  Text,
-  theme,
-  useModal,
-} from '@repo/shared/native';
+import { Button, EmptyState, Icon, LoadingState, Pagination, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, type ScrollViewInstance, useWindowDimensions } from 'react-native';
+import { Platform, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import { MenuAction, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
-import { GroupBadge } from '@/components/GroupBadge';
-import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
+import { FileRow, FileRows } from '@/components/FileList';
+import { Section, WrappingRow } from '@/components/layout';
 import { createGalleryItemResolver, galleryColumnCount } from '@/components/gallery/gallery-items';
 import { gallerySources } from '@/components/gallery/gallery-sources';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
@@ -31,11 +21,11 @@ import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
-import { ServerBadge } from '@/components/ServerBadge';
 import { ServerErrors } from '@/components/ServerErrors';
 import { hasGroupAccess, requiredTrashAccess, type TrashActionRequest } from '@repo/shared/common';
 import { getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
+import { useTrashRowSelection } from '@/hooks/useFileSelection';
 import { tApiErr } from '@/i18n/translate';
 import { refreshDeviceMatches } from '@/lib/refresh-device-matches';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -57,11 +47,6 @@ const SectionHeading = styled(WrappingRow)`
   padding-bottom: ${theme.spacing[200]};
 `;
 
-const ItemRow = styled(Row)<{ $selected: boolean }>`
-  padding: ${theme.spacing[200]} 0;
-  background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
-`;
-
 export default function TrashPage() {
   const enabled = useIsFocused();
   const groups = useGroupList({ enabled });
@@ -77,7 +62,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const { t, i18n } = useTranslation();
   const { openModal } = useModal();
   const client = useQueryClient();
-  const { filteredServers } = useServerContext();
+  const { filteredServers, servers: allServers } = useServerContext();
   const { groups, includedGroups, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } =
     groupList;
   const filtered = includedGroups.length < groups.length;
@@ -103,10 +88,10 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     return !Platform.isTV && !!group && hasGroupAccess(group.access, requiredTrashAccess(entry.kind, action));
   };
 
-  const run = async (action: TrashActionRequest['action'], targets: TrashEntry[] | TrashCount[]) => {
+  const run = async (action: TrashActionRequest['action'], targets: TrashEntry[] | TrashCount[] | TrashEntry) => {
     setPending(true);
     try {
-      const tasks = trashRequests(action, targets);
+      const tasks = trashRequests(action, Array.isArray(targets) ? targets : [targets]);
       const results = await Promise.all(
         tasks.map(async ({ serverId, ...request }) => {
           const server = servers.get(serverId)!;
@@ -130,7 +115,8 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           action === 'restore' ? 'restoredFromTrash' : 'permanentlyDeleted',
           t(action === 'restore' ? 'trash.restored' : 'trash.purged', { count })
         );
-      setSelected([]);
+      if (Array.isArray(targets)) setSelected([]);
+      else if (count) setSelected((current) => current.filter((entry) => trashKey(entry) !== trashKey(targets)));
 
       await Promise.all(trashRefreshKeys(tasks).map((queryKey) => client.invalidateQueries({ queryKey })));
     } finally {
@@ -149,6 +135,27 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       />
     );
   const selectedKeys = new Set(selected.map(trashKey));
+  const addRows = (section: typeof files, keys: string[]) => {
+    if (pending || section.isLoading) return;
+    const additions = section.items.filter((item) => keys.includes(trashKey(item)) && canAct(item));
+    setSelected((current) => {
+      const existing = new Set(current.map(trashKey));
+      const next = additions.filter((item) => !existing.has(trashKey(item)));
+      return next.length ? [...current, ...next] : current;
+    });
+  };
+  const fileSelection = useTrashRowSelection(
+    scroller,
+    files.pagination.currentPage,
+    pending || files.isLoading,
+    (keys) => addRows(files, keys)
+  );
+  const noteSelection = useTrashRowSelection(
+    scroller,
+    notes.pagination.currentPage,
+    pending || notes.isLoading,
+    (keys) => addRows(notes, keys)
+  );
   const toggle = (item: TrashEntry) => {
     if (!canAct(item) || pending) return;
     const key = trashKey(item);
@@ -167,7 +174,6 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const galleryEntries = new Map(galleryItems.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const date = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
-  const time = useMemo(() => new Intl.DateTimeFormat(i18n.language, { timeStyle: 'medium' }), [i18n.language]);
   const galleryGroups = groupGalleryItems(galleryItems, formatGroup).map((group) => ({
     ...group,
     items: group.items.flatMap((entry) => {
@@ -279,6 +285,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       />
       {sections.map(({ section, items, counts, pagination, total, isLoading }) => {
         if (!total) return null;
+        const selection = section === 'files' ? fileSelection : noteSelection;
         const restoreScope = counts.filter((entry) => canAct(entry));
         const purgeScope = counts.filter((entry) => canAct(entry, 'purge'));
         return (
@@ -342,78 +349,43 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 preferredItemKey={preview ? null : focusedTile}
               />
             ) : (
-              items.map((item) => {
-                const key = trashKey(item);
-                const checked = selectedKeys.has(key);
-                const editable = canAct(item);
-                const group = groupMap.get(getGroupKey(item));
-                const groupName = group ? groupLabel(group, groups) : t('groups.unknown');
-                const separator = item.kind === 'file' ? item.name.lastIndexOf('/') : -1;
-                const name = item.name.slice(separator + 1);
-                const folder = separator < 0 ? '/' : '/' + item.name.slice(0, separator);
-                const deletedAt = new Date(item.deletedAt);
-                const deletedDate = date.format(deletedAt);
-                const deletedTime = time.format(deletedAt);
-                const label = [item.name, groupName, servers.get(item.serverId)?.label, deletedDate, deletedTime].join(
-                  ', '
-                );
-                const previewable = item.kind === 'note' || (item.kind === 'file' && !item.isDirectory);
-                const showPreview = previewable && (!selected.length || !editable);
-                return (
-                  <ItemRow key={key} $selected={checked}>
-                    {editable && (
-                      <Checkbox
-                        label={label}
-                        hideLabel
-                        checked={checked}
+              <FileRows selection={selection}>
+                <View>
+                  {items.map((item, index) => {
+                    const key = trashKey(item);
+                    const group = groupMap.get(getGroupKey(item));
+                    const server = servers.get(item.serverId);
+                    return (
+                      <FileRow
+                        trash
+                        key={key}
+                        item={item}
+                        index={index}
+                        group={group}
+                        source={
+                          group
+                            ? groupLabel(group, groups, allServers.length > 1 ? server?.label : undefined)
+                            : t('groups.unknown')
+                        }
+                        dateFormatter={date}
+                        selection={selection}
+                        selecting={selected.length > 0}
+                        selected={selectedKeys.has(key)}
                         disabled={pending || isLoading}
-                        onValueChange={() => toggle(item)}
+                        onToggle={() => toggle(item)}
+                        onRestore={canAct(item) ? () => void run('restore', item) : undefined}
+                        onOpen={() => {
+                          if (item.kind === 'file') return setPreview(trashViewer(items, item));
+                          if (server)
+                            openModal(
+                              <TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />
+                            );
+                        }}
                       />
-                    )}
-                    {item.isDirectory ? <Icon.Folder size={22} /> : <Icon.FileText size={22} />}
-                    <Pressable
-                      style={{ flex: 1, minWidth: 0 }}
-                      disabled={pending || isLoading || (!editable && !previewable)}
-                      accessibilityRole="button"
-                      accessibilityLabel={showPreview ? t('trash.preview', { name: label }) : label}
-                      onPress={() => {
-                        if (!showPreview) return toggle(item);
-                        if (item.kind !== 'note') return setPreview(trashViewer(items, item));
-                        const server = servers.get(item.serverId);
-                        if (!server) return;
-                        openModal(
-                          <TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />
-                        );
-                      }}
-                    >
-                      <Row>
-                        <ItemDetails>
-                          <Text.M weight={600} numberOfLines={2}>
-                            {name}
-                          </Text.M>
-                          <WrappingRow>
-                            <GroupBadge group={group} label={groupName} />
-                            <ServerBadge serverId={item.serverId} />
-                            {item.kind === 'file' && (
-                              <Text.Caption color={theme.colors.text.secondary} style={{ maxWidth: '100%' }}>
-                                {folder}
-                              </Text.Caption>
-                            )}
-                          </WrappingRow>
-                        </ItemDetails>
-                        <Text.Caption
-                          color={theme.colors.text.secondary}
-                          style={{ textAlign: 'right', maxWidth: '40%' }}
-                        >
-                          {deletedDate}
-                          {'\n'}
-                          {deletedTime}
-                        </Text.Caption>
-                      </Row>
-                    </Pressable>
-                  </ItemRow>
-                );
-              })
+                    );
+                  })}
+                </View>
+              </FileRows>
             )}
           </TrashSection>
         );

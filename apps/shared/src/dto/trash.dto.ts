@@ -52,6 +52,7 @@ export type TrashItem = {
   deletedAt: Date;
   expiresAt?: Date;
   isDirectory: boolean;
+  size?: number;
   gallery?: GalleryImageResponse;
 };
 

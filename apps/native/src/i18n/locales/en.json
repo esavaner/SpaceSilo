@@ -1336,6 +1336,7 @@
     "restoreAll": "Restore all",
     "restored_one": "Restored one item.",
     "restored_other": "Restored {{count}} items.",
+    "restoreItem": "Restore {{name}}",
     "restoreSection": "Restore section",
     "restoreSelected": "Restore selected",
     "expiry": {

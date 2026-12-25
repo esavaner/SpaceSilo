@@ -1,5 +1,6 @@
 import { ActivityIndicator, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
+import { fileBasename, filenameExtension } from '@repo/shared/common';
 import styled, { css } from 'styled-components/native';
 import { fileIcons } from '../utils/fileIcons';
 import { fileSize } from '@/utils/common';
@@ -18,10 +19,12 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFileList';
-import type { useFileSelection } from '@/hooks/useFileSelection';
+import type { RowSelection, useFileSelection } from '@/hooks/useFileSelection';
+import { fileParentPath } from '@/utils/file-pages';
+import { trashKey, type TrashEntry } from '@/utils/trash';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useState, type ReactElement } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileName.modal';
 import { GroupBadge } from './GroupBadge';
@@ -96,11 +99,13 @@ type FileItemDetailsProps = {
   metadata: string;
   source?: string;
   group?: GroupListItem;
+  folder?: string;
+  note?: boolean;
 };
 
-export function FileItemDetails({ item, metadata, source, group }: FileItemDetailsProps) {
+export function FileItemDetails({ item, metadata, source, group, folder, note }: FileItemDetailsProps) {
   const colors = useThemeColors();
-  const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
+  const extension = note ? '' : filenameExtension(item.name).slice(1);
   const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
   return (
     <>
@@ -112,12 +117,19 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
         />
       </FileIcon>
       <FileDetails pointerEvents="none">
-        <Text.M weight={600}>{item.name}</Text.M>
+        <Text.M weight={600} numberOfLines={note ? 2 : undefined}>
+          {item.name}
+        </Text.M>
         <WrappingRow>
-          <Text.S numberOfLines={1} style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
+          {source && <GroupBadge group={group} label={source} />}
+          {folder && (
+            <Text.S style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
+              {folder}
+            </Text.S>
+          )}
+          <Text.S style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
             {metadata}
           </Text.S>
-          {source && <GroupBadge group={group} label={source} />}
         </WrappingRow>
       </FileDetails>
     </>
@@ -125,66 +137,109 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
 }
 
 type FileRowProps = {
-  item: FileListItem;
   index: number;
   group?: GroupListItem;
-  path: string;
   source?: string;
   dateFormatter: Intl.DateTimeFormat;
-  selection: ReturnType<typeof useFileSelection>;
+  selection: RowSelection;
   selecting: boolean;
   selected: boolean;
-  onClick: (item: FileListItem, toggleOnly: boolean) => void;
-};
+} & (
+  | {
+      trash?: false;
+      item: FileListItem;
+      path: string;
+      onClick: (item: FileListItem, toggleOnly: boolean) => void;
+    }
+  | {
+      trash: true;
+      item: TrashEntry;
+      disabled: boolean;
+      onRestore?: () => void;
+      onOpen: () => void;
+      onToggle: () => void;
+    }
+);
 
-const FileRow = memo(function FileRow({
-  item,
-  index,
-  group,
-  path,
-  source,
-  dateFormatter,
-  selection,
-  selecting,
-  selected,
-  onClick,
-}: FileRowProps) {
+export const FileRow = memo(function FileRow(props: FileRowProps) {
+  const { item, index, group, source, dateFormatter, selection, selecting, selected } = props;
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const key = getFileKey(item);
-  const date = dateFormatter.format(new Date(item.modificationTime));
+  const key = props.trash ? trashKey(props.item) : getFileKey(props.item);
+  const date = dateFormatter.format(new Date(props.trash ? props.item.deletedAt : props.item.modificationTime));
+  const note = props.trash && props.item.kind === 'note';
+  const folder = props.trash && !note ? '/' + fileParentPath(item.name) : undefined;
+  const name = folder ? fileBasename(item.name) : item.name;
+  const label = [item.name, source, date].filter(Boolean).join(', ');
+  const selectable = !props.trash || !!props.onRestore;
+  const disabled = props.trash && props.disabled;
+  const showCheckbox = props.trash || selecting;
+  const preview = props.trash && !item.isDirectory && (!selecting || !selectable);
+  const click = (toggleOnly: boolean) => {
+    if (!props.trash) return props.onClick(props.item, toggleOnly);
+    if (selectable && (selecting || toggleOnly || item.isDirectory)) return props.onToggle();
+    if (!item.isDirectory) props.onOpen();
+  };
 
   return (
     <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
       <FileTarget
-        accessibilityLabel={item.name}
-        {...selection.target({ index, key, selected }, (toggleOnly) => onClick(item, toggleOnly))}
+        accessibilityRole="button"
+        accessibilityLabel={preview ? t('trash.preview', { name: label }) : label}
+        disabled={disabled || (!selectable && item.isDirectory)}
+        {...(selectable ? selection.target({ index, key, selected }, click) : { onPress: () => click(false) })}
       />
-      <SelectionSlot $visible={selecting} pointerEvents="box-none">
-        {selecting && (
+      <SelectionSlot $visible={showCheckbox} pointerEvents="box-none">
+        {showCheckbox && (
           <SelectionPadding pointerEvents="box-none">
             <Checkbox
               hitSlop={10}
-              label={t('files.select', { name: item.name })}
+              label={t('files.select', { name: label })}
               hideLabel
               checked={selected}
-              onValueChange={() => onClick(item, true)}
+              disabled={disabled || !selectable}
+              onValueChange={() => click(true)}
             />
           </SelectionPadding>
         )}
       </SelectionSlot>
       <FileItemDetails
-        item={item}
-        metadata={item.isDirectory ? date : `${fileSize(item.size)} · ${date}`}
+        item={{ name, isDirectory: item.isDirectory }}
+        metadata={item.isDirectory || item.size === undefined ? date : `${fileSize(item.size)} · ${date}`}
         source={source}
         group={group}
+        folder={folder}
+        note={note}
       />
-      {!selecting && (
-        <FileOptionsDropdown file={item} path={path} canEdit={canEditGroup(group)} onOpenChange={setMenuOpen} />
-      )}
+      {props.trash
+        ? props.onRestore && (
+            <Button
+              isIcon
+              size="small"
+              variant="tertiary"
+              accessibilityLabel={t('trash.restoreItem', { name: label })}
+              disabled={disabled}
+              onPress={props.onRestore}
+            >
+              <Icon.Undo2 size={18} aria-hidden />
+            </Button>
+          )
+        : !selecting && (
+            <FileOptionsDropdown
+              file={props.item}
+              path={props.path}
+              canEdit={canEditGroup(group)}
+              onOpenChange={setMenuOpen}
+            />
+          )}
     </FileEntry>
   );
 });
+
+export function FileRows({ selection, children }: { selection: RowSelection; children: ReactElement }) {
+  if (!selection.gesture) return children;
+  return <GestureDetector gesture={selection.gesture}>{children}</GestureDetector>;
+}
 
 type FileListProps = Pick<ScrollViewProps, 'refreshControl'> & {
   list: ReturnType<typeof useFileList>;
@@ -201,7 +256,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
   const {
     canAdd,
     folder,
-    sourceBadge,
+    sourceLabel,
     unavailable,
     findGroup,
     items,
@@ -263,7 +318,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
           index={index}
           group={findGroup(item)}
           path={list.currentPath}
-          source={folder ? undefined : sourceBadge(item)}
+          source={sourceLabel(item)}
           dateFormatter={dateFormatter}
           selection={selection}
           selecting={hasSelectedItems}
@@ -274,10 +329,9 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
     />
   );
 
-  if (!selection.gesture) return content;
   return (
-    <GestureDetector gesture={selection.gesture}>
+    <FileRows selection={selection}>
       <View style={{ flex: 1 }}>{content}</View>
-    </GestureDetector>
+    </FileRows>
   );
 };

@@ -671,7 +671,7 @@ describe('backend permissions', () => {
     const scope = { groupIds: [groupId], section: 'files', skip: 0 };
     expect(await requestJson(201, '/trash/page', outsider, 'POST', scope)).toEqual({ counts: [], items: [] });
     expect((await requestJson(201, '/trash/page', reader, 'POST', scope)).items).toContainEqual(
-      expect.objectContaining({ id: file.id, name: fileUri })
+      expect.objectContaining({ id: file.id, name: fileUri, size: 8 })
     );
     await writeFile(join(root, fileUri), 'replacement');
     const restore = { groupIds: [groupId], ids: [file.id], kind: 'file', action: 'restore' };

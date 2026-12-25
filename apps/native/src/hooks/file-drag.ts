@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import type { FlatList, ViewInstance } from 'react-native';
+import type { FlatList, ScrollViewInstance, ViewInstance } from 'react-native';
 import { getFileKey, type FileFolder, type FileListItem, type useFileList } from './useFileList';
 import type { FileSearchItem } from './useFileSearch';
 import { canEditGroup, getGroupKey } from './useGroupList';
@@ -53,7 +53,7 @@ function clip(a: Bounds, b: Bounds) {
 
 // Keep fractional offsets between frames even when the native scroll view rounds them.
 export function createEdgeScroll() {
-  let active: FlatList<FileSearchItem> | FlatList<FileListItem> | null = null;
+  let active: FlatList<FileSearchItem> | FlatList<FileListItem> | ScrollViewInstance | null = null;
   let offset = 0;
   return (list: typeof active, pointerY: number, elapsed: number) => {
     const viewport = list?.getNativeScrollRef();
@@ -71,7 +71,8 @@ export function createEdgeScroll() {
     const next = Math.max(0, Math.min(viewport.scrollHeight - height, offset + (speed * 720 * elapsed) / 1000));
     if (next === offset) return false;
     offset = next;
-    list?.scrollToOffset({ animated: false, offset });
+    if (list && 'scrollToOffset' in list) list.scrollToOffset({ animated: false, offset });
+    else list?.scrollTo({ animated: false, y: offset });
     return true;
   };
 }

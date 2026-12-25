@@ -1,10 +1,11 @@
 import { useIsFocused } from 'expo-router';
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import {
   AppState,
   Platform,
   type GestureResponderEvent,
   type PointerEvent as RowPointerEvent,
+  type ScrollViewInstance,
   type ViewInstance,
 } from 'react-native';
 import { Gesture, PointerType } from 'react-native-gesture-handler';
@@ -18,8 +19,12 @@ type Origin = { index: number; key: string; selected: boolean };
 
 // Keep the recognizer and scroll loop on the pane. FlatList can recycle the
 // pressed row long before the pointer is released.
-function createSelection(add: (keys: string[]) => void, drag: FileDrag, pane: PaneTargets) {
-  const { listRef, rows } = pane;
+function createSelection(
+  listRef: PaneTargets['listRef'] | RefObject<ScrollViewInstance | null>,
+  add: (keys: string[]) => void,
+  transfer?: { drag: FileDrag; pane: PaneTargets }
+) {
+  const rows: PaneTargets['rows'] = transfer?.pane.rows ?? new Map();
   let moving: ReturnType<typeof startFileMove>;
   let origin: Origin | undefined;
   let suppressPress = false;
@@ -82,8 +87,8 @@ function createSelection(add: (keys: string[]) => void, drag: FileDrag, pane: Pa
     suppressPress = true;
     point = { x, y };
     moved = direct;
-    if (direct || origin.selected) {
-      moving = startFileMove(drag, pane, origin);
+    if (transfer && (direct || origin.selected)) {
+      moving = startFileMove(transfer.drag, transfer.pane, origin);
       if (!moving) return cancel();
     } else {
       index = origin.index;
@@ -227,8 +232,6 @@ function createSelection(add: (keys: string[]) => void, drag: FileDrag, pane: Pa
   }
 
   return {
-    listRef,
-    pane,
     gesture: web || Platform.isTV ? undefined : nativeGesture(),
     cancel,
     register(index: number, key: string, view: ViewInstance | null) {
@@ -250,6 +253,8 @@ function createSelection(add: (keys: string[]) => void, drag: FileDrag, pane: Pa
   };
 }
 
+export type RowSelection = ReturnType<typeof createSelection>;
+
 export function useFileSelection(
   list: ReturnType<typeof useFileList>,
   drag: FileDrag,
@@ -257,14 +262,38 @@ export function useFileSelection(
   searching: boolean
 ) {
   const { addToSelection, listKey } = list;
-  const focused = useIsFocused();
-  const selection = useMemo(() => createSelection(addToSelection, drag, pane), [addToSelection, drag, pane]);
+  const selection = useMemo(
+    () => ({ ...createSelection(pane.listRef, addToSelection, { drag, pane }), listRef: pane.listRef, pane }),
+    [addToSelection, drag, pane]
+  );
   useLayoutEffect(() => {
     drag.panes.set(pane, { list, searching });
     return () => {
       drag.panes.delete(pane);
     };
   }, [drag, list, searching, pane]);
+  useCancelSelection(selection, listKey, searching);
+  return selection;
+}
+
+export function useTrashRowSelection(
+  scroller: RefObject<ScrollViewInstance | null>,
+  page: number,
+  disabled: boolean,
+  add: (keys: string[]) => void
+) {
+  // Keep the gesture alive across selection changes, using the current page and permissions.
+  const latest = useRef(add);
+  useLayoutEffect(() => {
+    latest.current = add;
+  });
+  const selection = useMemo(() => createSelection(scroller, (keys) => latest.current(keys)), [scroller]);
+  useCancelSelection(selection, page, disabled);
+  return selection;
+}
+
+function useCancelSelection(selection: RowSelection, listKey: string | number, disabled: boolean) {
+  const focused = useIsFocused();
   useLayoutEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') selection.cancel();
@@ -275,6 +304,5 @@ export function useFileSelection(
       subscription.remove();
       blur?.remove();
     };
-  }, [selection, listKey, focused, searching]);
-  return selection;
+  }, [selection, listKey, focused, disabled]);
 }

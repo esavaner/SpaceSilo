@@ -1,6 +1,6 @@
-import { act, Children, createElement, useEffect } from 'react';
-import { createTestRoot } from './react-root.mjs';
-import { expect, it, vi } from 'vitest';
+import { act, Children, createElement, useEffect, useImperativeHandle } from 'react';
+import { advance, createTestRoot } from './react-root.mjs';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 async function setupGallery(platform = 'android') {
   const root = createTestRoot(() => {
@@ -40,6 +40,8 @@ async function setupGallery(platform = 'android') {
   const openModal = vi.fn();
   const openSettings = vi.fn().mockResolvedValue(undefined);
   const buttons = [];
+  const rows = [];
+  const checks = [];
   const startUploads = vi.fn();
   const labels = [];
   const captureText = (props) => {
@@ -50,13 +52,24 @@ async function setupGallery(platform = 'android') {
   const loadingState = vi.fn(() => null);
   const Container = ({ children }) => children;
   const styled = (Component) => (css) => (props) => createElement(Component, { ...props, css: css.join('') });
-  styled.View = styled.Pressable = () => Container;
-  vi.doMock('styled-components/native', () => ({ default: styled }));
+  styled.View = () =>
+    function View({ ref, children }) {
+      const top = rows.length * 50;
+      useImperativeHandle(ref, () => ({ getBoundingClientRect: () => ({ top, bottom: top + 50, height: 50 }) }));
+      return children;
+    };
+  styled.Pressable = () => (props) => {
+    if (props.onPointerDown || props.accessibilityRole === 'button') rows.push(props);
+    return props.children;
+  };
+  vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
     ScrollView: Container,
+    View: Container,
+    AppState: { addEventListener: () => ({ remove() {} }) },
     Pressable: Container,
     Linking: { openSettings },
-    Platform: { OS: 'android', isTV: platform === 'tv' },
+    Platform: { OS: platform === 'web' ? 'web' : 'android', isTV: platform === 'tv' },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
@@ -70,7 +83,10 @@ async function setupGallery(platform = 'android') {
     },
     LoadingState: loadingState,
     Pagination: () => null,
-    Checkbox: () => null,
+    Checkbox: (props) => {
+      checks.push(props);
+      return null;
+    },
     EmptyState: () => null,
     Select: () => null,
     ...(await import('./theme.mjs')),
@@ -95,7 +111,7 @@ async function setupGallery(platform = 'android') {
     }),
   }));
   const layout = vi.fn(({ children }) => {
-    labels.length = buttons.length = 0;
+    labels.length = buttons.length = rows.length = checks.length = 0;
     return children;
   });
   vi.doMock('../src/components/gallery/GalleryBrowserHeader', () => ({
@@ -185,6 +201,8 @@ async function setupGallery(platform = 'android') {
   const show = () => act(() => root.render(createElement(GalleryBrowser)));
   return {
     buttons,
+    rows,
+    checks,
     device,
     feed,
     grid: () => grid.mock.lastCall[0],
@@ -564,45 +582,123 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
 });
 
 async function setupTrash() {
-  const { feed, grid, groups, labels, layout, root } = await setupGallery();
+  const gallery = await setupGallery('web');
   const items = { photos: [], files: [], notes: [] };
+  vi.doMock('react-native-gesture-handler', () => ({}));
+  vi.doMock('expo-localization', () => ({}));
+  vi.doMock('@/components/dropdowns/FileOptions.dropdown', () => ({}));
+  vi.doMock('@/components/modals/FileName.modal', () => ({}));
   vi.doMock('@/components/modals/NoteDetails.modal', () => ({ TrashedNoteDetailsModal: () => null }));
   vi.doMock('@/hooks/useTrashSection', () => ({
     useTrashSection: (section) => ({
       section,
       items: items[section],
       total: items[section].length,
+      pagination: { currentPage: 0 },
       counts: [],
       errors: [],
     }),
   }));
   const { default: TrashPage } = await import('../src/app/(tabs)/trash');
-  const show = () => act(() => root.render(createElement(TrashPage)));
-  return { feed, grid, groups, items, labels, layout, show };
+  const show = () => act(() => gallery.root.render(createElement(TrashPage)));
+  return { ...gallery, items, show };
 }
 
 it('keeps Trash file names separate from their folders and leaves slashes in note titles', async () => {
   const { items, labels, show } = await setupTrash();
   const entry = { serverId: 's', groupId: 'personal', deletedAt: new Date(2026, 11, 25, 16, 30) };
   items.files.push(
-    { ...entry, id: '1', kind: 'file', name: 'work/taxes/report.pdf' },
+    { ...entry, id: '1', kind: 'file', name: 'work/taxes/report.pdf', size: 1024 },
     { ...entry, id: '2', kind: 'file', name: 'archive', isDirectory: true }
   );
   items.notes.push({ ...entry, id: '3', kind: 'note', name: 'Ideas / plans' });
   show();
-  const dates = labels.filter(({ style }) => style?.textAlign === 'right');
-  expect(labels.filter((label) => !dates.includes(label)).map(({ children }) => children)).toEqual([
+  expect(labels.map(({ children }) => children)).toEqual([
     'report.pdf',
     'Personal',
     '/work/taxes',
+    '1.0 KB · 25 Dec 2026',
     'archive',
     'Personal',
     '/',
+    '25 Dec 2026',
     'Ideas / plans',
     'Personal',
+    '25 Dec 2026',
   ]);
-  expect(dates).toHaveLength(3);
-  for (const { children } of dates) expect(Children.toArray(children).join('')).toContain('25 Dec 2026');
+});
+
+it('previews files and notes, sweeps only editable rows and restores one item without clearing the others', async () => {
+  const { buttons, checks, groups, items, layout, openModal, rows, server, show, viewer } = await setupTrash();
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  vi.stubGlobal('requestAnimationFrame', (tick) => setTimeout(() => tick(performance.now()), 16));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), window));
+  vi.stubGlobal('document', new EventTarget());
+  server.client.trash.change = vi.fn(async () => ({ count: 1 }));
+  groups.push({ id: 'shared', serverId: 's', name: 'Shared', access: 'read' });
+  const file = {
+    serverId: 's',
+    groupId: 'personal',
+    deletedAt: new Date(),
+    kind: 'file',
+    id: 'a',
+    name: 'work/a.html',
+  };
+  items.files.push(file, { ...file, id: 'b', groupId: 'shared' }, { ...file, id: 'c', isDirectory: true });
+  const note = { ...file, kind: 'note', name: 'Plans' };
+  items.notes.push(note, { ...note, id: 'd', name: 'Shopping' });
+  show();
+  const viewport = {
+    scrollTop: 0,
+    scrollHeight: 300,
+    getBoundingClientRect: () => ({ top: 0, bottom: 300, height: 300 }),
+    setPointerCapture() {},
+    hasPointerCapture: () => false,
+  };
+  layout().scrollerRef.current = { getNativeScrollRef: () => viewport };
+  const restores = () => buttons.filter((button) => button.accessibilityLabel === 'trash.restoreItem');
+  expect(checks).toHaveLength(5);
+  expect(checks[1].disabled).toBe(true);
+  expect(restores()).toHaveLength(4);
+  const click = (index) => act(() => rows[index].onPress({ nativeEvent: { detail: 1 } }));
+  click(1);
+  expect(viewer.mock.lastCall[0].items[1]).toMatchObject({ fileUri: file.name, trashId: 'b' });
+  act(() => viewer.mock.lastCall[0].onClose());
+  click(3);
+  expect(openModal.mock.lastCall[0].props.noteId).toBe('a');
+
+  const sweep = async (start, end) => {
+    const pointer = { isPrimary: true, button: 0, buttons: 1, pointerId: 1, clientX: 20, clientY: start * 50 + 25 };
+    rows[start].onPointerDown({ nativeEvent: pointer });
+    await advance(330);
+    act(() => {
+      for (const type of ['pointermove', 'pointerup'])
+        window.dispatchEvent(Object.assign(new Event(type), pointer, { clientY: end * 50 + 25 }));
+    });
+    click(start);
+  };
+  await sweep(0, 4);
+  expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, false]);
+  await sweep(4, 3);
+  expect(checks.map((check) => check.checked)).toEqual([true, false, true, true, true]);
+  await act(async () => restores()[2].onPress());
+  expect(server.client.trash.change).toHaveBeenCalledExactlyOnceWith({
+    action: 'restore',
+    kind: 'note',
+    ids: ['a'],
+    groupIds: ['personal'],
+  });
+  expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, true]);
+  await act(async () => restores()[0].onPress());
+  expect(server.client.trash.change).toHaveBeenLastCalledWith({
+    action: 'restore',
+    kind: 'file',
+    ids: ['a'],
+    groupIds: ['personal'],
+  });
+  expect(checks.map((check) => check.checked)).toEqual([false, false, true, false, true]);
 });
 
 it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
