@@ -30,7 +30,7 @@ export const GroupDestinationFields = ({ destination, showGroupSelect = true }: 
 
       {showGroupSelect && destination.serverGroups.length > 0 ? (
         <Select
-          label={t('belongsTo')}
+          label={t('saveTo')}
           placeholder={t('groups.select')}
           closeLabel={t('close')}
           options={destination.serverGroups.map((group) => {

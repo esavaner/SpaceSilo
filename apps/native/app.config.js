@@ -1,4 +1,6 @@
-const brandBackground = '#182e74';
+const en = require('./src/i18n/locales/en.json');
+
+const brandBackground = '#f0efeb';
 
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -14,8 +16,8 @@ module.exports = () => {
 
   return {
     expo: {
-      name: 'SpaceSilo',
-      slug: 'spacesilo',
+      name: en.nav.app,
+      slug: 'stowfinch',
       version: '0.0.1',
       orientation: isTV ? 'landscape' : 'default',
       icon: './src/assets/images/icon.png',
@@ -23,6 +25,10 @@ module.exports = () => {
       userInterfaceStyle: 'automatic',
       ios: {
         supportsTablet: true,
+        icon: {
+          light: './src/assets/images/icon.png',
+          dark: './src/assets/images/icon-dark.png',
+        },
       },
       android: {
         adaptiveIcon: {
@@ -59,6 +65,10 @@ module.exports = () => {
             imageWidth: 144,
             resizeMode: 'contain',
             backgroundColor: brandBackground,
+            dark: {
+              image: './src/assets/images/splash-dark.png',
+              backgroundColor: '#0f0f0f',
+            },
           },
         ],
         'expo-font',
@@ -74,8 +84,7 @@ module.exports = () => {
                 'expo-media-library',
                 {
                   granularPermissions: ['photo', 'video'],
-                  photosPermission:
-                    'Allow SpaceSilo to read your photos and videos and verify whether they are backed up.',
+                  photosPermission: en.phone.permission.prompt,
                   savePhotosPermission: false,
                 },
               ],

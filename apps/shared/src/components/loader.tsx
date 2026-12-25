@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { ActivityIndicator, Modal, Platform, StyleSheet, type ViewProps } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 import { BrandMark } from './brand-mark';
@@ -71,16 +71,9 @@ function LoaderBackdrop() {
             strokeOpacity={0.16}
           />
         ))}
-        <Path fill={text.light} d="M90 -132Q91 -121 100 -120Q91 -119 90 -108Q89 -119 80 -120Q89 -121 90 -132" />
-        <Circle cx={-116} cy={196} r={12} fill={base.yellow[400]} />
-        <Path
-          d="M-128 196C-154 213 -77 188 -105 191"
-          fill="none"
-          stroke={base.blue[100]}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-        />
-        <Circle cx={-120} cy={-314} r={5} fill={base.blue[200]} />
+        <Circle cx={90} cy={-120} r={5} fill={text.light} />
+        <Circle cx={-180} cy={140} r={7} fill={base.blue[200]} opacity={0.8} />
+        <Circle cx={-120} cy={-314} r={4} fill={base.blue[300]} />
       </Svg>
     </OrbitBackdrop>
   );
@@ -90,6 +83,12 @@ const Brand = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
+`;
+
+const LogoTile = styled.View`
+  background-color: ${theme.colors.text.light};
+  border-radius: ${theme.radius[300]};
+  padding: ${theme.spacing[100]};
 `;
 
 type Props = ViewProps & {
@@ -127,7 +126,9 @@ export const Loader = ({ block, fullPage, title, size, color: colorProp, onReque
         <FullPageWrapper {...props} style={[props.style, StyleSheet.absoluteFill]}>
           <LoaderBackdrop />
           <Brand aria-hidden>
-            <BrandMark size={40} ringColor={colors.base.blue[100]} />
+            <LogoTile>
+              <BrandMark size={40} onLight />
+            </LogoTile>
             {title && (
               <Text.H2
                 color={colors.text.light}

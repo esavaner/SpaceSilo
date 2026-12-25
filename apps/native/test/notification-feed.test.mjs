@@ -25,7 +25,7 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
   vi.doMock('../src/hooks/useToastHistory', () => ({ useToastHistory: () => ({ entries: [] }) }));
   vi.doMock('@/utils/notifications', () => ({
-    notificationSummary: () => ({ title: 'Group invitation', tone: 'info' }),
+    notificationSummary: () => ({ title: 'Alex invited you to Family', tone: 'info' }),
   }));
   const { NotificationsProvider, useNotifications } = await import('../src/hooks/useNotifications');
   const { client, render: mountView } = createQueryRoot();
@@ -51,7 +51,7 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
   await act(async () => client.invalidateQueries({ queryKey: ['notifications', '1'] }));
   await flush();
   expect(feed.unread).toBe(2);
-  expect(toast.info).toHaveBeenCalledExactlyOnceWith('Group invitation', { description: 'Work' });
+  expect(toast.info).toHaveBeenCalledExactlyOnceWith('Alex invited you to Family', { description: 'Work' });
   work.list.mockResolvedValueOnce(undefined);
   await act(async () => client.invalidateQueries({ queryKey: ['notifications', '1'] }));
   await flush();

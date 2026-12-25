@@ -16,7 +16,7 @@ export const GroupExitModal = ({ group, action, onSuccess }: Props) => {
   const { leaveGroup, removeGroup, isPending } = useGroupActions();
   const leaving = action === 'leave';
   const confirm = leaving ? leaveGroup : removeGroup;
-  const title = t(leaving ? 'groups.leave' : 'groups.remove');
+  const title = leaving ? t('groups.leave', { name: group.name }) : t('groups.remove');
 
   return (
     <FormModal

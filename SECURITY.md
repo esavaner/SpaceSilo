@@ -1,4 +1,4 @@
-# SpaceSilo security
+# Stowfinch security
 
 Follow [production setup](README.md#production) and create the owner privately with a unique password. Keep PostgreSQL, storage and the app's HTTP port off the public internet.
 
@@ -30,7 +30,7 @@ Revoke the link to stop new requests. Removing the creator's edit access suspend
 
 ## HTTPS proxy
 
-Serve the whole domain over HTTPS with a valid certificate. Keep the web export read-only and the origin exclusive to SpaceSilo. Scripts on it can read refresh tokens in `localStorage`. For a separate trusted web client, set `CORS_ORIGINS` to comma-separated exact origins without paths, trailing slashes or wildcards.
+Serve the whole domain over HTTPS with a valid certificate. Keep the web export read-only and the origin exclusive to Stowfinch. Scripts on it can read refresh tokens in `localStorage`. For a separate trusted web client, set `CORS_ORIGINS` to comma-separated exact origins without paths, trailing slashes or wildcards.
 
 | Proxy location              | Upstream                                                                                            |
 | --------------------------- | --------------------------------------------------------------------------------------------------- |

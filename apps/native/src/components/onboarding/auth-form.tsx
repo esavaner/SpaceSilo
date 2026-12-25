@@ -1,11 +1,10 @@
 import { FormActions, Panel } from '@/components/layout';
-import welcome from '@/assets/images/welcome.png';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
-import { Button, PasswordInput, Text, theme } from '@repo/shared/native';
+import { BrandMark, Button, PasswordInput, Text, theme } from '@repo/shared/native';
 import { Controller, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSyncExternalStore } from 'react';
-import { Image, Keyboard, useWindowDimensions } from 'react-native';
+import { Keyboard, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -103,13 +102,9 @@ function WelcomeImage({ setup }: { setup?: boolean }) {
   const available = Math.min(height, top ?? height);
   if (available < (setup ? 660 : 520)) return null;
   return (
-    <Image
-      source={welcome}
-      alt=""
-      accessible={false}
-      resizeMode="contain"
-      style={{ width: '100%', height: Math.min(144, width * 0.3, available * 0.18) }}
-    />
+    <View style={{ alignItems: 'center' }}>
+      <BrandMark size={Math.min(144, width * 0.3, available * 0.18)} />
+    </View>
   );
 }
 

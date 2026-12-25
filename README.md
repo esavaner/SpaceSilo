@@ -1,6 +1,6 @@
-# SpaceSilo
+# Stowfinch
 
-Self-hosted files, photos and notes for phones, web and Android TV.
+Self-hosted files, photos and notes for phones, web and Android TV. Each account has a personal shelf. Create shared shelves to give others access.
 
 [Run locally](#development) · [Run checks](#validation) · [Deploy](#production) · [Contribute](AGENTS.md)
 

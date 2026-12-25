@@ -113,7 +113,7 @@ function mountDrawer() {
 it('shows the destination and the separate Personal backup state in photo details', async () => {
   const { render } = mountDrawer();
   await render('media', media.files, { personalStatus: 'in-server-trash' });
-  expect(view.labels.join(' ')).toContain('Group Trip Phone Stored in another group Personal backup In server Trash');
+  expect(view.labels.join(' ')).toContain('Shelf Trip Phone Stored on another shelf Personal backup In server Trash');
 });
 
 it('keeps downloads for single files and photos without showing Select', async () => {
@@ -139,7 +139,7 @@ it('shares the order and translated labels across drawers and targets the select
       'Storage',
       'Identifiers',
     ]);
-    expect(view.labels.join(' ')).toContain('Server Home Group Trip Your access');
+    expect(view.labels.join(' ')).toContain('Server Home Shelf Trip Your access');
     expect(view.labels.join(' ')).not.toMatch(/Hidden owner|hidden.example|files\.access\.|gallery\.info\./);
     expect(view.labels).toContain(kind === 'file' ? 'Full access' : 'Read only');
   }

@@ -28,7 +28,7 @@ pnpm.cmd --filter @repo/core dev
 
 ## Gallery Trash expiry
 
-Expiry is off by default. Only the owner can enable it in **Connections → server → Settings**. The period (1–3,650 days) covers all groups and items already in Trash. Restoring cancels expiry. The [worker](src/services/gallery-purge.service.ts) checks at startup and hourly, counting 24-hour days from the latest move to Trash.
+Expiry is off by default. Only the owner can enable it in **Connections → server → Settings**. The period (1–3,650 days) covers all shelves and items already in Trash. Restoring cancels expiry. The [worker](src/services/gallery-purge.service.ts) checks at startup and hourly, counting 24-hour days from the latest move to Trash.
 
 **Expiry can delete the last copy** of a server original and its companions. It leaves albums, phone originals, files and notes alone. Changed or missing files and unresolved phone cleanup protections defer deletion.
 

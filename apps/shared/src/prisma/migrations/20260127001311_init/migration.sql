@@ -20,7 +20,7 @@ CREATE TYPE "DeviceMediaReceiptState" AS ENUM ('active', 'trashed', 'purged');
 CREATE TABLE "InstanceSettings" (
     "id" INTEGER NOT NULL DEFAULT 1,
     "state" "InstanceSetupState" NOT NULL DEFAULT 'unconfigured',
-    "serverName" TEXT NOT NULL DEFAULT 'SpaceSilo',
+    "serverName" TEXT NOT NULL DEFAULT 'Stowfinch',
     "disabled" BOOLEAN NOT NULL DEFAULT false,
     "maxUploadSize" BIGINT NOT NULL DEFAULT 10737418240,
     "trashRetentionDays" INTEGER,

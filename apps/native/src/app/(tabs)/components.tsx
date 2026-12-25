@@ -8,6 +8,7 @@ import { Fragment, useEffect, useState } from 'react';
 import {
   Avatar,
   Badge,
+  BrandMark,
   Icon,
   InfoNote,
   Text,
@@ -276,8 +277,8 @@ export default function ComponentsPage() {
           </Row>
           <Badge backgroundColor="#ef8354">Custom color</Badge>
           <Row style={{ alignItems: 'center' }}>
-            <GroupBadge group={{ name: 'Group', personal: false, color: baseColors.teal[500] }} />
-            <GroupBadge group={{ name: 'Compact group', personal: false, color: baseColors.teal[500] }} compact />
+            <GroupBadge group={{ name: 'Shelf', personal: false, color: baseColors.teal[500] }} />
+            <GroupBadge group={{ name: 'Compact shelf', personal: false, color: baseColors.teal[500] }} compact />
             <GroupBadge group={{ name: 'Personal', personal: true }} />
           </Row>
         </Section>
@@ -299,7 +300,7 @@ export default function ComponentsPage() {
         </Section>
         <Section>
           <SectionHeader>Info note</SectionHeader>
-          <InfoNote>Everyone in this group can see these files.</InfoNote>
+          <InfoNote>Everyone with access to this shelf can see these files.</InfoNote>
           <InfoNote details={{ label: 'Details', text: 'You can retry a transfer during this session.' }}>
             Keep the app open until the transfer finishes.
           </InfoNote>
@@ -541,10 +542,19 @@ export default function ComponentsPage() {
         </Section>
 
         <Section>
+          <SectionHeader>Stowfinch</SectionHeader>
+          <Row>
+            {[16, 28, 52, 112].map((size) => (
+              <BrandMark key={size} size={size} />
+            ))}
+          </Row>
+        </Section>
+
+        <Section>
           <SectionHeader>Avatar</SectionHeader>
-          <Avatar size="sm" alt="Space Silo" />
+          <Avatar size="sm" alt="Stowfinch" />
           <Avatar alt="Project Atlas" color="#ef8354" />
-          <Avatar size="lg" alt="Space Silo" color="#1f8a70" />
+          <Avatar size="lg" alt="Stowfinch" color="#1f8a70" />
         </Section>
         <Section>
           <SectionHeader>Base colors</SectionHeader>
@@ -565,7 +575,7 @@ export default function ComponentsPage() {
           <ColorPreview palette={colors} backdrop={colors.surface.medium} withGroupTitle />
         </Section>
       </BaseLayout>
-      {showFullPageLoader && <Loader fullPage title="SpaceSilo" onRequestClose={() => setShowFullPageLoader(false)} />}
+      {showFullPageLoader && <Loader fullPage title="Stowfinch" onRequestClose={() => setShowFullPageLoader(false)} />}
     </>
   );
 }

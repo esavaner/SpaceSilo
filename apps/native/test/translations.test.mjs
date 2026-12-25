@@ -5,6 +5,14 @@ import { ApiError, ConnectionStatus } from '../src/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/translate';
 import { formatAlbumCounts, formatSelectionCount } from '../src/utils/gallery-actions';
 
+it('uses Stowfinch and distinguishes shelves from the Gallery grouping action', () => {
+  expect(t('nav.app')).toBe('Stowfinch');
+  expect(t('nav.groups')).toBe('Shelves');
+  expect(t('group')).toBe('Shelf');
+  expect(t('gallery.groupBy.title')).toBe('Group by');
+  expect(t('notes.sharedVia', { group: 'Family', server: 'Home' })).toBe('Shared via Family on Home');
+});
+
 it('tells people how to get back in when their sign-in expires', () => {
   const error = new ApiError(401, JSON.stringify({ statusCode: 401, message: 'api.authInvalidRefreshToken' }));
   expect(tApiErr(t, error, 'connections.retryFailed')).toBe('Please sign in again to continue.');

@@ -25,10 +25,9 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
   switch (event.kind) {
     case 'invite': {
       const { group, access, inviter } = event.invite;
-      const by = t('invites.by', { name: inviter.name || inviter.email });
       return {
-        title: t('notifications.invitation'),
-        details: [group.name, t(`files.access.${access}`), by].join(' · '),
+        title: t('notifications.invitation', { name: inviter.name || inviter.email, group: group.name }),
+        details: t(`files.access.${access}`),
         tone: 'info',
       };
     }

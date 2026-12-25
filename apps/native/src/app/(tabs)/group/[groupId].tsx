@@ -195,7 +195,7 @@ export default function SingleGroupPage() {
                 style={{ alignSelf: 'flex-start' }}
                 onPress={() => openModal(<GroupExitModal action="leave" group={group} onSuccess={back} />)}
               >
-                <Text.Button color={theme.colors.error.default}>{t('groups.leave')}</Text.Button>
+                <Text.Button color={theme.colors.error.default}>{t('groups.leave', { name: group.name })}</Text.Button>
               </Button>
             )}
           </Panel>

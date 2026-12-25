@@ -15,7 +15,7 @@ try {
   await prisma.$transaction(async (tx) => {
     const claim = await tx.instanceSettings.updateMany({
       where: { id: 1, state: 'unconfigured' },
-      data: { state: 'configured', serverName: 'SpaceSilo' },
+      data: { state: 'configured', serverName: 'Stowfinch' },
     });
     if (!claim.count || (await tx.user.count()) || (await tx.group.count())) {
       throw new Error('Seed only a fresh, empty development database');
@@ -36,7 +36,7 @@ try {
     }
   });
 
-  console.log(`Seeded dev user ${email} with personal group ${groupId}.`);
+  console.log(`Seeded dev user ${email} with personal shelf ${groupId}.`);
 } finally {
   await prisma.$disconnect();
 }

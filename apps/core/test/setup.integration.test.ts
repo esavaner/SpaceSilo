@@ -62,6 +62,12 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 }, 60_000);
 
 describe('first-run setup', () => {
+  it('defaults the fresh server name to Stowfinch', async () => {
+    expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
+      serverName: 'Stowfinch',
+    });
+  });
+
   it('rejects a weak owner password before creating a user or storage', async () => {
     expect(
       await expectJson(

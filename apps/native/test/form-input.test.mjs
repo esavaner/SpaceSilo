@@ -18,7 +18,7 @@ vi.mock('react-native', () => ({
   Platform: platform,
   KeyboardAvoidingView: keyboardView,
   ScrollView: scrollView,
-  Image: image,
+  View: ({ children }) => children,
   Keyboard: keyboard,
   useWindowDimensions: () => dimensions,
 }));
@@ -26,6 +26,7 @@ vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ t
 vi.mock('react-i18next');
 vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => ({
+  BrandMark: image,
   Input: input,
   PasswordInput: input,
   Button: button,
@@ -55,9 +56,9 @@ async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, 
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
 }
 
-it.each([false, true])('keeps the welcome image decorative on tall screens (setup %s)', async (setup) => {
+it.each([false, true])('shows the Perch mark on tall screens (setup %s)', async (setup) => {
   await mountAuth({ setup });
-  expect(image.mock.lastCall[0]).toMatchObject({ alt: '', accessible: false, resizeMode: 'contain' });
+  expect(image.mock.lastCall[0].size).toBe(117);
 });
 
 it.each([false, true])('leaves room for form fields on short screens (setup %s)', async (setup) => {
