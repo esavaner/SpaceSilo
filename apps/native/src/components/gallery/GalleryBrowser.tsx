@@ -685,8 +685,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const selectedDevicePhotos = selectedItems.filter((item) => item.type === 'device-photo');
   const selectedAlbums = selectedItems.filter((item) => item.type === 'album');
   const selectedItemKeys = new Set(selectedItems.map(galleryTileKey));
-  const { sources, visible } = gallerySources(galleryServers, groups, galleryItems);
-  const showSources = visible.length > 0 && (sources.size > 1 || galleryServers.length > 1);
+  const { sources, visible, showSources, showSourceMarks } = gallerySources(galleryServers, groups, galleryItems);
   const selection = gallerySelection(selectedItems, sources);
   const { group: selectedGroup, editable: canEditSelection, canTrash: canTrashSelection } = selection;
   const selectedServer = selectedGroup && serversById.get(selectedGroup.serverId);
@@ -1669,7 +1668,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         loadedTiles={loadedTiles}
         onPosition={viewerKey ? undefined : requestPosition}
         sources={sources}
-        showSourceMarks={visible.length > 1}
+        showSourceMarks={showSourceMarks}
         columnCount={columnCount}
         isSelectionMode={isSelectionMode}
         selectedItemKeys={selectedItemKeys}

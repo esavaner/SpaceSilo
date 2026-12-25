@@ -49,6 +49,7 @@ async function setupGallery(platform = 'android') {
   styled.View = styled.Pressable = () => Container;
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
+    ScrollView: Container,
     Linking: { openSettings },
     Platform: platform === 'web' ? { OS: 'web' } : { OS: 'android', isTV: platform === 'tv' },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
@@ -63,11 +64,13 @@ async function setupGallery(platform = 'android') {
       return null;
     },
     LoadingState: loadingState,
+    Pagination: () => null,
     EmptyState: () => null,
     Select: () => null,
     ...(await import('./theme.mjs')),
     useModal: () => ({ openModal }),
     Text: Object.assign(() => null, {
+      Caption: () => null,
       H3: () => null,
       S: (props) => {
         labels.push(props);
@@ -190,6 +193,7 @@ async function setupGallery(platform = 'android') {
     loadingState,
     openModal,
     openSettings,
+    root,
     screen,
     server,
     servers,
@@ -556,6 +560,35 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
   await act(async () => openModal.mock.lastCall[0].props.onConfirm());
   expect(removePhotos).toHaveBeenCalledWith('album', { photoIds: ['copy'] });
   expect(grid().selectedItemKeys).toEqual(new Set(['s:nested']));
+});
+
+it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
+  const { feed, grid, groups, labels, root } = await setupGallery();
+  groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
+  const items = [];
+  vi.doMock('@/components/modals/NoteDetails.modal', () => ({ TrashedNoteDetailsModal: () => null }));
+  vi.doMock('@/hooks/useTrashSection', () => ({
+    useTrashSection: (section) => ({
+      section,
+      items: section === 'photos' ? items : [],
+      total: section === 'photos' ? items.length : 0,
+      counts: [],
+      errors: [],
+    }),
+  }));
+  const { default: TrashPage } = await import('../src/app/(tabs)/trash');
+  const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
+  const addPhoto = (gallery) => {
+    items.push({ ...gallery, gallery, kind: 'photo', deletedAt: new Date(2) });
+    act(() => root.render(createElement(TrashPage)));
+  };
+  addPhoto(feed.items[0]);
+  expect(grid().showSourceMarks).toBe(false);
+  expect(sourceLabels()).toEqual(['Home / Personal']);
+  addPhoto({ ...feed.items[0], id: 'other', groupId: 'family', groupName: 'Family' });
+  expect(grid().showSourceMarks).toBe(true);
+  expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
+  expect(sourceLabels()).toEqual(['Home / Personal', 'Home / Family']);
 });
 
 it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {

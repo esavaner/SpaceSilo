@@ -54,11 +54,11 @@ export function gallerySources(servers: ServerConnection[], groups: GroupListIte
       add(getGroupKey(group), initials, `${name} / ${groupLabel(group, peers)}`, group);
     }
   }
-  const visible = new Set<string>();
+  const visibleKeys = new Set<string>();
   for (const item of items) {
     if (item.type === 'device-photo') continue;
     const key = getGroupKey(item);
-    visible.add(key);
+    visibleKeys.add(key);
     // The feed can arrive before group permissions, or while that request is failing.
     if (!sources.has(key)) {
       const name = serverLabel({ id: item.serverId, label: item.label, baseUrl: item.baseUrl }, servers);
@@ -66,7 +66,13 @@ export function gallerySources(servers: ServerConnection[], groups: GroupListIte
       add(key, initials, `${name} / ${item.groupName}`);
     }
   }
-  return { sources, visible: [...sources.values()].filter((source) => visible.has(source.key)) };
+  const visible = [...sources.values()].filter((source) => visibleKeys.has(source.key));
+  return {
+    sources,
+    visible,
+    showSources: visible.length > 0 && (sources.size > 1 || servers.length > 1),
+    showSourceMarks: visible.length > 1,
+  };
 }
 
 export type SelectedSource = GallerySource & {

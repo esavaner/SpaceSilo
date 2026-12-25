@@ -21,7 +21,9 @@ import { MenuAction, PageOptionsDropdown } from '@/components/dropdowns/PageOpti
 import { GroupBadge } from '@/components/GroupBadge';
 import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
 import { createGalleryItemResolver, galleryColumnCount } from '@/components/gallery/gallery-items';
+import { gallerySources } from '@/components/gallery/gallery-sources';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
+import { GallerySourceBar } from '@/components/gallery/GallerySources';
 import { groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
@@ -190,6 +192,11 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       ];
     }),
   }));
+  const { sources, visible, showSources, showSourceMarks } = gallerySources(
+    filteredServers,
+    groups,
+    galleryGroups.flatMap((group) => group.items)
+  );
   const toggleTile = (tile: GalleryItem) => {
     const entry = galleryEntries.get(tileKey(tile));
     if (entry && !photos.isLoading) toggle(entry);
@@ -336,9 +343,12 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 )}
               </WrappingRow>
             </SectionHeading>
+            {section === 'photos' && showSources && <GallerySourceBar visible={visible} />}
             {section === 'photos' ? (
               <GalleryGrid
                 galleryGroups={galleryGroups}
+                sources={sources}
+                showSourceMarks={showSourceMarks}
                 columnCount={columns}
                 getItemKey={tileKey}
                 selectedItemKeys={selectedKeys}

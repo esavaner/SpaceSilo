@@ -101,14 +101,14 @@ function SourceName({ source, count }: { source: GallerySource; count?: number }
 
 export function GallerySourceBar({
   visible,
-  selected,
+  selected = [],
   restricted,
   onReview,
 }: {
   visible: GallerySource[];
-  selected: SelectedSource[];
-  restricted: boolean;
-  onReview: () => void;
+  selected?: SelectedSource[];
+  restricted?: boolean;
+  onReview?: () => void;
 }) {
   const { t } = useTranslation();
   const selecting = selected.length > 0;
@@ -129,7 +129,7 @@ export function GallerySourceBar({
           </Entry>
         ))}
       </ScrollView>
-      {selecting && (
+      {selecting && onReview && (
         <Button size="small" variant="secondary" onPress={onReview} accessibilityLabel={t('gallery.review.title')}>
           {restricted ? <Icon.TriangleExclamationPoint size={16} aria-hidden /> : <Icon.Info size={16} aria-hidden />}
           {t('gallery.review.open')}
