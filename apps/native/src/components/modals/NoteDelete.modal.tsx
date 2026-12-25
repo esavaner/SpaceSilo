@@ -11,7 +11,7 @@ type NoteDeleteModalProps = {
 
 export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
   const { t } = useTranslation();
-  const { removeNote, isPending } = useNoteActions();
+  const { mutate, isPending } = useNoteActions();
 
   return (
     <FormModal
@@ -21,7 +21,7 @@ export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
       destructive
       loading={isPending}
       disableClickOutside={isPending}
-      onConfirm={() => removeNote({ id: note.id, serverId: note.serverId })}
+      onConfirm={() => mutate({ action: 'delete', id: note.id, serverId: note.serverId })}
     >
       <Text>{note.title?.trim() || notePreview(note.content, 48) || t('notes.untitled')}</Text>
     </FormModal>

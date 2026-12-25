@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
-import { fileComparator, getFileExtension, getFileMimeType, numberedFilename } from '@repo/shared/common';
+import { fileComparator, fileExtensionLabel, getFileMimeType, numberedFilename } from '@repo/shared/common';
 import {
   type Prisma,
   type ArchiveSelectionRequest,
@@ -55,8 +55,6 @@ import { reserve } from '@/common/utils';
 import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/viewer-token';
 import { SettingsService } from './settings.service';
 
-const extensionOf = (name: string) => getFileExtension(name).slice(1);
-
 function fileEntry(
   groupId: string,
   uri: string,
@@ -70,7 +68,7 @@ function fileEntry(
     size: stats.size,
     modificationTime: stats.mtime,
     isDirectory: stats.isDirectory(),
-    type: extensionOf(name),
+    type: fileExtensionLabel(name),
     mimeType: getFileMimeType(name),
   };
 }
@@ -258,15 +256,14 @@ export class FilesService {
     groupIds.forEach(assertValidGroupId);
     await this.groupAccess.assertMany(user, groupIds);
     const files: FileEntryResponse[] = [];
-    for (const item of dto.items) {
-      const { groupId } = item;
+    for (const { groupId, path, skip: offset, take: folderLimit } of dto.items) {
+      const start = offset ?? 0;
       const folder: FileEntryResponse[] = [];
-      const directory = fileUri(groupId, item.path ?? '');
+      const directory = fileUri(groupId, path ?? '');
       // A focused folder can disappear while open in the other pane.
       const required = dto.items.length === 1 && Boolean(directory);
-      const start = item.skip ?? 0;
       // No one folder can contribute more than skip + take rows to the merged page.
-      const limit = start + Math.min(item.take ?? Infinity, take == null ? Infinity : skip + take);
+      const limit = start + Math.min(folderLimit ?? Infinity, take == null ? Infinity : skip + take);
       const entrySort = (sort === 'name' || sort === 'type') && Number.isFinite(limit) ? { sort, order } : undefined;
       const options = { required, entrySort, directoriesOnly: dto.directoriesOnly };
       for await (const { name, uri, stats } of listEntries(groupId, directory, options)) {
@@ -276,8 +273,8 @@ export class FilesService {
         folder.push(file);
         if (entrySort && folder.length >= limit) break;
       }
-      if (!entrySort && (start || item.take != null)) folder.sort(compare);
-      const end = item.take == null ? folder.length : Math.min(start + item.take, folder.length);
+      if (!entrySort && (start || folderLimit != null)) folder.sort(compare);
+      const end = folderLimit == null ? folder.length : Math.min(folder.length, start + folderLimit);
       for (let i = start; i < end; i++) files.push(folder[i]);
     }
     return files.sort(compare).slice(skip, take == null ? undefined : skip + take);
@@ -305,7 +302,7 @@ export class FilesService {
           const isDirectory = stats.isDirectory();
           if (isDirectory) directories.push(uri);
           if (!matches(uri)) continue;
-          results.push({ name, uri, isDirectory, groupId, type: isDirectory ? '' : extensionOf(name) });
+          results.push({ name, uri, isDirectory, groupId, type: isDirectory ? '' : fileExtensionLabel(name) });
           if (results.length >= limit) return results;
         }
       }

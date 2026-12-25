@@ -1,4 +1,9 @@
-import type { GalleryImageResponse } from '@repo/shared/common';
+import {
+  appendToGroup,
+  buildAlbumPath,
+  type AlbumChildDeletionAction,
+  type GalleryImageResponse,
+} from '@repo/shared/common';
 import type { CoreApiClient } from '@/api/core.client';
 import type { TFunction } from 'i18next';
 
@@ -19,9 +24,9 @@ export const formatSelectionCount = (t: TFunction, photos: number, albums = 0) =
 };
 
 type SelectionIds = { photoIds?: string[]; albumIds?: string[] };
-export type GallerySelectionTask = SelectionIds & { run: () => Promise<unknown> };
+type GallerySelectionTask = SelectionIds & { run: () => Promise<unknown> };
 
-export async function runGallerySelectionTasks(tasks: GallerySelectionTask[], completed: SelectionIds = {}) {
+async function runGallerySelectionTasks(tasks: GallerySelectionTask[], completed: SelectionIds = {}) {
   const saved = { photos: new Set(completed.photoIds), albums: new Set(completed.albumIds) };
   const failed = { photos: new Set<string>(), albums: new Set<string>() };
   const errors: unknown[] = [];
@@ -63,4 +68,32 @@ export function placeInAlbum(
     else tasks.push({ albumIds: [album.id], run: () => client.update(album.id, { parentId: albumId }) });
   }
   return runGallerySelectionTasks(tasks, { albumIds, photoIds: mode === 'create' ? photoIds : [] });
+}
+
+export async function trashGallerySelection(
+  client: {
+    album: Pick<CoreApiClient['album'], 'findAll' | 'remove'>;
+    photo: Pick<CoreApiClient['photo'], 'trashMany'>;
+  },
+  groupId: string,
+  albumIds: string[],
+  photoIds: string[],
+  childAction: AlbumChildDeletionAction
+) {
+  // Read the tree at confirmation. A selected album may have moved since the grid or picker loaded.
+  const selected = new Set(albumIds);
+  const albums =
+    childAction === 'delete-recursively' && selected.size > 1 ? await client.album.findAll({ groupId }) : [];
+  const byId = new Map(albums.map((album) => [album.id, album]));
+  const grouped = new Map<string, string[]>();
+  for (const id of selected) {
+    const root = buildAlbumPath(byId, id).find((album) => selected.has(album.id));
+    appendToGroup(grouped, root?.id ?? id, id);
+  }
+  const tasks: GallerySelectionTask[] = [];
+  for (const [id, albumIds] of grouped) {
+    tasks.push({ albumIds, run: () => client.album.remove(id, { childAction }) });
+  }
+  if (photoIds.length) tasks.push({ photoIds, run: () => client.photo.trashMany({ photoIds }) });
+  return runGallerySelectionTasks(tasks);
 }

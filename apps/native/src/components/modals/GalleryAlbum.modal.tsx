@@ -2,11 +2,10 @@ import { CompactStack, SecondaryText } from '../layout';
 import {
   formatSelectionCount,
   placeInAlbum,
-  runGallerySelectionTasks,
+  trashGallerySelection,
   type GallerySelectionActionResult,
-  type GallerySelectionTask,
 } from '@/utils/gallery-actions';
-import { galleryLists, galleryTrashResources, invalidateServerQueries } from '@/utils/list-state';
+import { galleryLists, invalidateServerQueries, invalidateTrash } from '@/utils/list-state';
 import { toast } from '@/lib/toast';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
@@ -16,13 +15,10 @@ import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinat
 import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  appendToGroup,
   buildAlbumPath,
-  uniqueIds,
   type AlbumChildDeletionAction,
   type AlbumResponse,
   type AlbumSearchPathItem,
-  type AlbumSummary,
 } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -45,66 +41,6 @@ type GalleryItem = {
 type SelectedAlbum = GalleryItem & {
   parentAlbumId?: string | null;
 };
-
-function AlbumTrashForm({
-  title,
-  description,
-  confirmLabel,
-  isPending,
-  loadingAlbums,
-  error,
-  onSubmit,
-}: {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  isPending: boolean;
-  loadingAlbums?: boolean;
-  error?: unknown;
-  onSubmit: (action: AlbumChildDeletionAction) => void;
-}) {
-  const { t } = useTranslation();
-  const [action, setAction] = useState<AlbumChildDeletionAction>();
-  const [submitted, setSubmitted] = useState(false);
-  const disabled = loadingAlbums || Boolean(error);
-
-  return (
-    <FormModal
-      title={title}
-      message={description}
-      disableClickOutside={isPending}
-      loading={isPending}
-      confirmDisabled={disabled}
-      confirmLabel={confirmLabel}
-      destructive
-      onConfirm={() => {
-        setSubmitted(true);
-        if (action && !disabled) onSubmit(action);
-      }}
-    >
-      {error ? (
-        <InputInfo error>{tApiErr(t, error, 'albums.loadFailed')}</InputInfo>
-      ) : (
-        <CompactStack>
-          <Select
-            label={t('albums.subalbums')}
-            placeholder={t('albums.chooseAction')}
-            error={submitted && !action ? t('albums.chooseAction') : undefined}
-            closeLabel={t('close')}
-            value={action}
-            disabled={isPending}
-            options={[
-              { label: t('albums.moveSubs'), value: 'move-to-parent' },
-              { label: t('albums.deleteSubs'), value: 'delete-recursively' },
-            ]}
-            onValueChange={(next) => setAction(next as AlbumChildDeletionAction)}
-          />
-          <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
-        </CompactStack>
-      )}
-    </FormModal>
-  );
-}
 
 const reportSelectionFailure = (
   t: TFunction,
@@ -477,138 +413,91 @@ export const GalleryAddToAlbumModal = ({
   );
 };
 
-const groupAlbumsForDeletion = (
-  selectedAlbums: SelectedAlbum[],
-  albums: AlbumSummary[],
-  childAction: AlbumChildDeletionAction
-) => {
-  if (childAction === 'move-to-parent') {
-    return selectedAlbums.map((album) => ({ rootId: album.id, albumIds: [album.id] }));
-  }
+type TrashProps =
+  | { server: ServerConnectionWithClient; album: AlbumSearchPathItem; onDeleted: () => void }
+  | (GroupSelectionProps & { expiryWarning?: string });
 
-  const albumById = new Map(albums.map((album) => [album.id, album]));
-  const selectedIds = new Set(selectedAlbums.map((album) => album.id));
-  const grouped = new Map<string, string[]>();
-
-  for (const album of selectedAlbums) {
-    const visited = new Set([album.id]);
-    let rootId = album.id;
-    let parentId = albumById.get(album.id)?.parentId ?? album.parentAlbumId ?? null;
-
-    while (parentId && !visited.has(parentId)) {
-      visited.add(parentId);
-      if (selectedIds.has(parentId)) {
-        rootId = parentId;
-      }
-      parentId = albumById.get(parentId)?.parentId ?? null;
-    }
-
-    appendToGroup(grouped, rootId, album.id);
-  }
-
-  return [...grouped].map(([rootId, albumIds]) => ({ rootId, albumIds: uniqueIds(albumIds) }));
-};
-
-export const GalleryTrashSelectionModal = ({
-  server,
-  expiryWarning,
-  groupId,
-  groupName,
-  selectedPhotos,
-  selectedAlbums,
-  onCompleted,
-}: GroupSelectionProps & { expiryWarning?: string }) => {
+export function GalleryTrashModal(props: TrashProps) {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
-  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
-
-  const { mutate: trashSelection, isPending } = useMutation({
-    mutationFn: async (selectedAction: AlbumChildDeletionAction) => {
-      const tasks: GallerySelectionTask[] = [];
-
-      const photoIds = selectedPhotos.map((photo) => photo.id);
-      if (photoIds.length) {
-        tasks.push({ photoIds, run: () => server.client.photo.trashMany({ photoIds }) });
+  const { server } = props;
+  const single = 'album' in props;
+  const [action, setAction] = useState<AlbumChildDeletionAction>();
+  const [submitted, setSubmitted] = useState(false);
+  const { mutate, isPending } = useMutation({
+    mutationFn: async (childAction: AlbumChildDeletionAction) => {
+      if (single) {
+        await server.client.album.remove(props.album.id, { childAction });
+        return;
       }
-
-      for (const { rootId, albumIds } of groupAlbumsForDeletion(selectedAlbums, albums, selectedAction)) {
-        tasks.push({ albumIds, run: () => server.client.album.remove(rootId, { childAction: selectedAction }) });
-      }
-
-      return runGallerySelectionTasks(tasks);
+      return trashGallerySelection(
+        server.client,
+        props.groupId,
+        props.selectedAlbums.map(({ id }) => id),
+        props.selectedPhotos.map(({ id }) => id),
+        childAction
+      );
     },
     onSuccess: (result) => {
-      invalidateServerQueries(queryClient, server.id, galleryTrashResources);
-
-      const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
-      if (completedCount) {
-        toast.success('movedToTrash', t('gallery.selectionTrashed', { itemCount: completedCount }));
+      void invalidateTrash(queryClient, { serverId: server.id, kind: 'album' });
+      if (single) {
+        toast.success('movedToTrash', t('albums.trashed', { name: props.album.name }));
+        props.onDeleted();
+      } else if (result) {
+        const itemCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
+        if (itemCount) toast.success('movedToTrash', t('gallery.selectionTrashed', { itemCount }));
+        reportSelectionFailure(t, result, 'gallery.trashGroupFailed', props.groupName, server.label);
+        props.onCompleted(result);
       }
-
-      reportSelectionFailure(t, result, 'gallery.trashGroupFailed', groupName, server.label);
-
-      onCompleted(result);
       closeModal();
     },
-    onError: (error) => {
-      toast.error('trashFailed', tApiErr(t, error, 'gallery.selectionFailed'));
-    },
+    onError: (error) =>
+      toast.error('trashFailed', tApiErr(t, error, single ? 'albums.deleteFailed' : 'gallery.selectionFailed')),
   });
 
-  const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
-
-  return (
-    <AlbumTrashForm
-      title={t('albums.trashSelection')}
-      description={[
-        t('albums.trashHelp', { itemCount: selectionCount, group: groupName, server: server.label }),
-        expiryWarning,
+  const message = single
+    ? t('albums.deleteHelp', { name: props.album.name })
+    : [
+        t('albums.trashHelp', {
+          itemCount: formatSelectionCount(t, props.selectedPhotos.length, props.selectedAlbums.length),
+          group: props.groupName,
+          server: server.label,
+        }),
+        props.expiryWarning,
       ]
         .filter(Boolean)
-        .join('\n\n')}
-      confirmLabel={t('trash.move')}
-      isPending={isPending}
-      loadingAlbums={isLoadingAlbums}
-      error={albumsError}
-      onSubmit={trashSelection}
-    />
-  );
-};
-
-type GalleryDeleteAlbumModalProps = {
-  server: ServerConnectionWithClient;
-  album: AlbumSearchPathItem;
-  onDeleted: () => void;
-};
-
-export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDeleteAlbumModalProps) => {
-  const { t } = useTranslation();
-  const { closeModal } = useModal();
-  const queryClient = useQueryClient();
-  const { mutate: remove, isPending } = useMutation({
-    mutationFn: (selectedAction: AlbumChildDeletionAction) =>
-      server.client.album.remove(album.id, {
-        childAction: selectedAction,
-      }),
-    onSuccess: () => {
-      invalidateServerQueries(queryClient, server.id, [...galleryLists, 'trash']);
-      toast.success('movedToTrash', t('albums.trashed', { name: album.name }));
-      onDeleted();
-      closeModal();
-    },
-    onError: (error) => {
-      toast.error('trashFailed', tApiErr(t, error, 'albums.deleteFailed'));
-    },
-  });
+        .join('\n\n');
 
   return (
-    <AlbumTrashForm
-      title={t('albums.delete')}
-      description={t('albums.deleteHelp', { name: album.name })}
-      confirmLabel={t('albums.trash')}
-      isPending={isPending}
-      onSubmit={remove}
-    />
+    <FormModal
+      title={t(single ? 'albums.delete' : 'albums.trashSelection')}
+      message={message}
+      disableClickOutside={isPending}
+      loading={isPending}
+      confirmLabel={t(single ? 'albums.trash' : 'trash.move')}
+      destructive
+      onConfirm={() => {
+        setSubmitted(true);
+        if (action && !isPending) mutate(action);
+      }}
+    >
+      <CompactStack>
+        <Select
+          label={t('albums.subalbums')}
+          placeholder={t('albums.chooseAction')}
+          error={submitted && !action ? t('albums.chooseAction') : undefined}
+          closeLabel={t('close')}
+          value={action}
+          disabled={isPending}
+          options={[
+            { label: t('albums.moveSubs'), value: 'move-to-parent' },
+            { label: t('albums.deleteSubs'), value: 'delete-recursively' },
+          ]}
+          onValueChange={(next) => setAction(next as AlbumChildDeletionAction)}
+        />
+        <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
+      </CompactStack>
+    </FormModal>
   );
-};
+}

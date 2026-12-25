@@ -1,6 +1,6 @@
 import { ActivityIndicator, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { fileBasename, filenameExtension } from '@repo/shared/common';
+import { fileBasename, fileExtensionLabel } from '@repo/shared/common';
 import styled, { css } from 'styled-components/native';
 import { fileIcons } from '../utils/fileIcons';
 import { fileSize } from '@/utils/common';
@@ -103,7 +103,7 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
   const note = 'kind' in item && item.kind === 'note';
   const folder = 'kind' in item && item.kind === 'file' ? '/' + fileParentPath(item.name) : undefined;
   const name = folder ? fileBasename(item.name) : item.name;
-  const extension = note ? '' : filenameExtension(name).slice(1);
+  const extension = note ? '' : fileExtensionLabel(name);
   const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
   return (
     <>

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   hasGroupAccess,
+  uniqueIds,
   effectiveGroupAccess,
   hasServerWideAccess,
   type GroupAccessRequirement,
@@ -49,16 +50,38 @@ export class GroupAccessService {
     return access;
   }
 
+  async editablePhotoIds(user: TokenPayload, requested?: string[], albumGroupId?: string) {
+    const ids = uniqueIds(requested);
+    if (!ids.length) return ids;
+    const photos = await this.prisma.media.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { groupId: true },
+    });
+    if (photos.length !== ids.length) {
+      throw Err.BadRequest(albumGroupId ? 'api.albumsPhotosMissing' : 'api.photosPhotosMissing');
+    }
+    const groups = new Set(photos.map((photo) => photo.groupId));
+    if (albumGroupId && (groups.size !== 1 || !groups.has(albumGroupId))) {
+      throw Err.BadRequest('api.albumsGroupMismatch');
+    }
+    await this.assertMany(user, [...groups], 'edit');
+    return ids;
+  }
+
   async assertTransfer(user: TokenPayload, groupId: string, destinationGroupId: string) {
     if (groupId === destinationGroupId) {
       await this.assert(user, groupId, 'edit');
       return;
     }
     // Check both ends against the same snapshot of current memberships.
-    const editable = await this.prisma.group.count({
-      where: { id: { in: [groupId, destinationGroupId] }, ...this.accessibleGroupFilter(user, 'edit') },
+    await this.assertGroupScope(user, [groupId, destinationGroupId], 'edit');
+  }
+
+  async assertGroupScope(user: TokenPayload, ids: string[], required: GroupAccessRequirement) {
+    const allowed = await this.prisma.group.count({
+      where: { id: { in: ids }, ...this.accessibleGroupFilter(user, required) },
     });
-    if (editable !== 2) throw Err.Forbidden('api.groupsAccessDenied');
+    if (allowed !== new Set(ids).size) throw Err.Forbidden('api.groupsAccessDenied');
   }
 
   async resolveGroupId(user: TokenPayload, groupId?: string) {

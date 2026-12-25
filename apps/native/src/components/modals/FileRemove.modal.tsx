@@ -1,6 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { useFileActions } from '@/hooks/useFileActions';
-import { Icon, Text, useThemeColors } from '@repo/shared/native';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useServerClient } from '@/hooks/useServerQueries';
+import { useServerContext } from '@/providers/ServerProvider';
+import { tApiErr } from '@/i18n/translate';
+import { toast } from '@/lib/toast';
+import { invalidateTrash } from '@/utils/list-state';
+import { Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { FormModal } from './Confirm.modal';
@@ -15,10 +20,45 @@ type FileRemoveModalProps = {
 export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { remove, isPending } = useFileActions(onSuccess);
-  const { findGroup } = useGroupList({
-    serverId: files.every((file) => file.serverId === files[0].serverId) ? files[0]?.serverId : undefined,
+  const { allServers } = useServerContext();
+  const queryClient = useQueryClient();
+  const { closeModal } = useModal();
+  const getServerClient = useServerClient();
+  const serverIds = [...new Set(files.map((file) => file.serverId))];
+  const { mutate: remove, isPending } = useMutation({
+    mutationFn: async () => {
+      const failures = new Map<string, unknown>();
+      let moved = 0;
+      // Bound concurrent requests and refresh the lists only once per selection.
+      for (let start = 0; start < files.length; start += 6) {
+        const batch = files.slice(start, start + 6);
+        const results = await Promise.allSettled(
+          batch.map(async ({ serverId, uri, groupId }) =>
+            getServerClient(serverId).files.remove({ groupId, fileUri: uri })
+          )
+        );
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled') moved++;
+          else failures.set(batch[index].serverId, result.reason);
+        });
+      }
+      return { moved, failures };
+    },
+    onSuccess: ({ moved, failures }) => {
+      if (moved) {
+        closeModal();
+        onSuccess?.();
+        toast.success('movedToTrash', t('trash.moved', { count: moved }));
+        for (const serverId of serverIds) void invalidateTrash(queryClient, { serverId, kind: 'file' });
+      }
+      for (const [serverId, error] of failures) {
+        const server = allServers.find((candidate) => candidate.id === serverId)?.label ?? serverId;
+        toast.error('trashFailed', t('trash.failed', { server, reason: tApiErr(t, error, 'files.removeFailed') }));
+      }
+    },
+    onError: (error) => toast.error('trashFailed', tApiErr(t, error, 'files.removeFailed')),
   });
+  const { findGroup } = useGroupList({ serverId: serverIds.length === 1 ? serverIds[0] : undefined });
   const canRemove = files.length > 0 && files.every((file) => canEditGroup(findGroup(file)));
 
   return (
@@ -31,8 +71,7 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
       confirmDisabled={!canRemove}
       disableClickOutside={isPending}
       onConfirm={() => {
-        if (!canRemove) return;
-        remove(files.map(({ uri, groupId, serverId }) => ({ fileUri: uri, groupId, serverId })));
+        if (canRemove) remove();
       }}
     >
       <FileSelection files={files} title={files.length > 1 ? t('selected', { itemCount: files.length }) : undefined}>

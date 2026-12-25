@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { TRASH_DAY_MS } from '@repo/shared/common';
-import type { GalleryPurge, Media, MediaFile, TokenPayload } from '@repo/shared/server';
+import type { GalleryPurge, Media, MediaFile, Prisma, TokenPayload, TrashRetention } from '@repo/shared/server';
 import { lstatSync, promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,6 +16,14 @@ import { MediaDerivativesService } from './media-derivatives.service';
 const PAGE = 100;
 type Target = Pick<Media, 'id' | 'groupId' | 'deletedAt'>;
 type Request = { user: TokenPayload } | { retentionDays: number };
+
+export async function trashRetention(db: Prisma.TransactionClient): Promise<TrashRetention> {
+  const { trashRetentionDays } = await db.instanceSettings.findUniqueOrThrow({
+    where: { id: 1 },
+    select: { trashRetentionDays: true },
+  });
+  return { days: trashRetentionDays };
+}
 
 function inspect(path: string) {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
@@ -78,12 +86,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
 
   private async sweep(recover: boolean) {
     if (recover) await this.recover();
-    const policy = () =>
-      this.prisma.instanceSettings.findUniqueOrThrow({
-        where: { id: 1 },
-        select: { trashRetentionDays: true },
-      });
-    const { trashRetentionDays: retentionDays } = await policy();
+    const { days: retentionDays } = await trashRetention(this.prisma);
     if (!retentionDays || retentionDays < 1) return;
     const cutoff = new Date(Date.now() - retentionDays * TRASH_DAY_MS);
     let after: Target | undefined;
@@ -110,7 +113,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
           this.logger.warn(`Could not expire Gallery item ${target.id}. Will retry on the next pass.`);
         }
       }
-      if (page.length < PAGE || (await policy()).trashRetentionDays !== retentionDays) break;
+      if (page.length < PAGE || (await trashRetention(this.prisma)).days !== retentionDays) break;
       after = page.at(-1);
     }
   }

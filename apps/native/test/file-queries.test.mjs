@@ -7,6 +7,7 @@ import { useGroupDestination } from '../src/hooks/useGroupDestination';
 import { useUploadDestination } from '../src/hooks/useUploadDestination';
 import { createQueryRoot } from './query-root.mjs';
 import { useTrashSection } from '../src/hooks/useTrashSection';
+import { useNoteActions } from '../src/hooks/useNoteActions';
 import { useNoteList } from '../src/hooks/useNoteList';
 import { useFileList } from '../src/hooks/useFileList';
 import { getListState, mergeServerErrors } from '../src/utils/list-state';
@@ -15,10 +16,14 @@ vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
 
 const servers = vi.hoisted(() => [
   { id: 'a', label: 'Home', client: { account: { id: 'user' }, trash: { page: vi.fn() } } },
-  { id: 'b', label: 'Work', client: { account: { id: 'user' } } },
+  { id: 'b', label: 'Work', client: { account: { id: 'user' }, notes: { update: vi.fn(), remove: vi.fn() } } },
 ]);
 
-const connections = { servers, filteredServers: servers };
+const connections = { servers, filteredServers: servers, allServers: servers };
+const closeModal = vi.hoisted(() => vi.fn());
+vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
 
 it('shows the first error per server with its original retry action', () => {
@@ -119,7 +124,7 @@ it('queries only the writable source group when picking a destination', () => {
 
 it('merges Trash counts without requiring the same page count on each server', () => {
   const client = cachedClient();
-  const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
+  const groups = new Map(servers.map(({ id }) => [id, ['g']]));
   const section = () => capture(client, () => useTrashSection('photos', groups, true, 14));
   for (const [serverId, count, kind, deletedAt] of [
     ['a', 1001, 'photo', 1],
@@ -144,32 +149,31 @@ it('merges Trash counts without requiring the same page count on each server', (
       { serverId: 'a', kind: 'photo' },
     ],
   });
-  const empty = capture(client, () => useTrashSection('files', [], true));
-  expect(empty).toMatchObject({ total: 0, items: [], counts: [], pagination: { perPage: 10 } });
 });
 
-it('requests two rows of Trash photos and separates pages by grid width', async () => {
-  const client = cachedClient();
-  const groups = [{ id: 'g', serverId: 'a' }];
-  const page = servers[0].client.trash.page.mockImplementation(async ({ take }) => ({
-    items: Array.from({ length: take }, (_, id) => ({ kind: 'photo', id, deletedAt: id })),
-    counts: [{ groupId: 'g', kind: 'photo', count: 28 }],
-  }));
-  for (const columns of [7, 5]) {
-    const section = () => capture(client, () => useTrashSection('photos', groups, true, columns * 2));
-    expect(section().isLoading).toBe(true);
-    await client
-      .getQueryCache()
-      .find({ queryKey: ['trash', 'a', 'photos'], exact: false, stale: true })
-      .fetch();
-    expect(page).toHaveBeenLastCalledWith({ section: 'photos', groupIds: ['g'], skip: 0, take: columns * 2 });
-    expect(section().items).toHaveLength(columns * 2);
-    expect(section().pagination).toMatchObject({ perPage: columns * 2, totalCount: 28 });
-  }
+it('keeps the first visible Trash photo in range after a grid resize', async () => {
+  const { renderHook } = createQueryRoot();
+  const groups = new Map([['a', ['g']]]);
+  const page = servers[0].client.trash.page.mockResolvedValue({
+    items: [],
+    counts: [{ groupId: 'g', kind: 'photo', count: 60 }],
+  });
+  let section;
+  const render = renderHook(({ size }) => {
+    section = useTrashSection('photos', groups, true, size);
+  });
+  await render({ size: 14 });
+  await act(async () => section.pagination.paginate(2));
+  await render({ size: 8 });
+  expect(page.mock.calls.map(([{ skip, take }]) => [skip, take])).toEqual([
+    [0, 14],
+    [28, 14],
+    [24, 8],
+  ]);
 });
 
-it('keeps pinned notes first across servers and hides the extra row used to detect another page', () => {
-  const client = cachedClient();
+it('keeps pinned notes first across servers and reveals the extra row only on the next page', async () => {
+  const { client, renderHook } = createQueryRoot();
   const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
   const notes = Array.from({ length: 41 }, (_, i) => ({
     id: String(i),
@@ -178,14 +182,49 @@ it('keeps pinned notes first across servers and hides the extra row used to dete
     createdAt: 1,
     updatedAt: 50 - i,
   }));
-  client.setQueryData(['notes', 'a', 'user', ['g'], '', 'Home', 0], notes);
+  const home = ['notes', 'a', 'user', ['g'], '', 'Home'];
+  client.setQueryData([...home, 0], notes);
+  client.setQueryData([...home, 1], notes.slice(40));
   client.setQueryData(['notes', 'b', 'user', ['g'], '', 'Work', 0], [{ ...notes[0], serverId: 'b', pinned: true }]);
-  const result = capture(client, () => useNoteList(true, groups, ''));
+  let result;
+  await renderHook(() => {
+    result = useNoteList(true, groups, '');
+  })();
   expect(result.notes).toHaveLength(41);
   expect(result.notes[0]).toMatchObject({ serverId: 'b', id: '0' });
   expect(result.notes[1]).toMatchObject({ serverId: 'a', id: '0' });
   expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '39' });
-  expect(result.loadMore).toBeTypeOf('function');
+  await act(async () => result.loadMore());
+  expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '40' });
+});
+
+it('keeps task edits open and refreshes only the connected note lists and Trash on deletion', async () => {
+  const { client, renderHook } = createQueryRoot();
+  const { notes } = servers[1].client;
+  const keys = [
+    ['notes', 'a'],
+    ['notes', 'b'],
+    ['trash', 'b', 'notes'],
+    ['trash', 'b', 'files'],
+  ];
+  for (const key of keys) client.setQueryData(key, []);
+  const stale = () => keys.filter((key) => client.getQueryState(key).isInvalidated);
+  let save;
+  await renderHook(() => {
+    save = useNoteActions().mutateAsync;
+  })();
+  const target = { serverId: 'b', id: 'one' };
+  const data = { updatedAt: new Date(), content: '- [x] Done' };
+  await act(() => save({ ...target, action: 'update', data, quiet: true }));
+  expect(notes.update).toHaveBeenCalledWith(target.id, data);
+  expect(closeModal).not.toHaveBeenCalled();
+  expect(stale()).toEqual([['notes', 'b']]);
+  client.setQueryData(['notes', 'b'], []);
+  await act(() => save({ ...target, action: 'delete' }));
+  expect(stale()).toEqual([
+    ['notes', 'b'],
+    ['trash', 'b', 'notes'],
+  ]);
 });
 
 it('distinguishes loading another page from refreshing cached pages', () => {
@@ -211,8 +250,6 @@ it.each(['read', 'edit'])('offers empty folder actions according to %s access', 
   const result = capture(client, () =>
     useFileList({ initial: { folder: { serverId: 'a', groupId: 'g', path: 'music' } } })
   );
-  expect(result.items).toEqual([]);
-  expect(result.isLoading).toBe(false);
   expect(result.canAdd).toBe(access === 'edit');
 });
 

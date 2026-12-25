@@ -108,6 +108,7 @@ export function filenameExtension(basename: string) {
 
 export const fileBasename = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 export const getFileExtension = (path: string) => filenameExtension(fileBasename(path));
+export const fileExtensionLabel = (path: string) => getFileExtension(path).slice(1);
 
 export const getFileMimeType = (name: string) => {
   const extension = getFileExtension(name);

@@ -17,27 +17,20 @@ import { GallerySourceBar } from '@/components/gallery/GallerySources';
 import { galleryTileKey, groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
 import { groupLabel } from '@/utils/group-transfers';
-import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
+import { galleryPhotoSource, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerErrors } from '@/components/ServerErrors';
-import { hasGroupAccess, requiredTrashAccess, type TrashActionRequest } from '@repo/shared/common';
+import { hasGroupAccess, requiredTrashAccess, type TrashAction } from '@repo/shared/common';
 import { getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { useTrashRowSelection } from '@/hooks/useFileSelection';
 import { tApiErr } from '@/i18n/translate';
 import { refreshDeviceMatches } from '@/lib/refresh-device-matches';
 import { useServerContext } from '@/providers/ServerProvider';
-import { mergeServerErrors } from '@/utils/list-state';
-import {
-  trashKey,
-  trashRefreshKeys,
-  trashRequests,
-  trashViewer,
-  type TrashCount,
-  type TrashEntry,
-} from '@/utils/trash';
+import { invalidateTrash, mergeServerErrors, sortedGroupIds } from '@/utils/list-state';
+import { trashKey, trashRequests, type TrashCount, type TrashEntry } from '@/utils/trash';
 
 const TrashSection = styled(Section)`
   gap: ${theme.spacing[100]};
@@ -63,32 +56,45 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const { openModal } = useModal();
   const client = useQueryClient();
   const { filteredServers, servers: allServers } = useServerContext();
-  const { groups, includedGroups, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } =
-    groupList;
+  const {
+    groups,
+    includedGroups,
+    findGroup,
+    groupErrors,
+    isGroupsFetching,
+    isGroupIncluded,
+    handleToggleIncludedGroup,
+  } = groupList;
   const filtered = includedGroups.length < groups.length;
   const columns = galleryColumnCount(useWindowDimensions().width);
-  const photos = useTrashSection('photos', includedGroups, enabled, columns * 2);
-  const files = useTrashSection('files', includedGroups, enabled);
-  const notes = useTrashSection('notes', includedGroups, enabled);
+  const groupIds = sortedGroupIds(includedGroups);
+  const photos = useTrashSection('photos', groupIds, enabled, columns * 2);
+  const files = useTrashSection('files', groupIds, enabled);
+  const notes = useTrashSection('notes', groupIds, enabled);
   const sections = [photos, files, notes];
   const titles = { photos: t('trash.photos'), files: t('nav.files'), notes: t('nav.notes') };
   const servers = new Map(filteredServers.map((server) => [server.id, server]));
-  const groupMap = new Map(includedGroups.map((group) => [getGroupKey(group), group]));
-  const [selected, setSelected] = useState<TrashEntry[]>([]);
+  const [selected, setSelected] = useState(() => new Map<string, TrashEntry>());
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<{ items: MediaViewerSource[]; index: number } | null>(null);
   const [focusedTile, setFocusedTile] = useState<string | null>(null);
   const scroller = useRef<ScrollViewInstance>(null);
   const scrollMetrics = useRef<GalleryScrollMetrics>({ contentHeight: 0, offsetY: 0, viewportHeight: 0 });
   const counts = sections.flatMap((section) => section.counts);
+  const loading = isGroupsFetching || sections.some((section) => section.isLoading);
   const refreshing = isGroupsFetching || sections.some((section) => section.isFetching);
   const errors = mergeServerErrors(groupErrors, ...sections.map((section) => section.errors));
-  const canAct = (entry: TrashCount | TrashEntry, action: TrashActionRequest['action'] = 'restore') => {
-    const group = groupMap.get(getGroupKey(entry));
-    return !Platform.isTV && !!group && hasGroupAccess(group.access, requiredTrashAccess(entry.kind, action));
+  const canAct = (entry: TrashCount | TrashEntry, action: TrashAction = 'restore') => {
+    const group = findGroup(entry);
+    return (
+      !Platform.isTV &&
+      !!group &&
+      isGroupIncluded(group) &&
+      hasGroupAccess(group.access, requiredTrashAccess(entry.kind, action))
+    );
   };
 
-  const run = async (action: TrashActionRequest['action'], targets: TrashEntry[] | TrashCount[] | TrashEntry) => {
+  const run = async (action: TrashAction, targets: TrashEntry[] | TrashCount[] | TrashEntry) => {
     setPending(true);
     try {
       const tasks = trashRequests(action, Array.isArray(targets) ? targets : [targets]);
@@ -115,10 +121,16 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           action === 'restore' ? 'restoredFromTrash' : 'permanentlyDeleted',
           t(action === 'restore' ? 'trash.restored' : 'trash.purged', { count })
         );
-      if (Array.isArray(targets)) setSelected([]);
-      else if (count) setSelected((current) => current.filter((entry) => trashKey(entry) !== trashKey(targets)));
+      if (Array.isArray(targets)) setSelected(new Map());
+      else if (count)
+        setSelected((current) => {
+          const next = new Map(current);
+          next.delete(trashKey(targets));
+          return next;
+        });
 
-      await Promise.all(trashRefreshKeys(tasks).map((queryKey) => client.invalidateQueries({ queryKey })));
+      // A response can be lost after a change, so refresh all attempted scopes.
+      await invalidateTrash(client, ...tasks);
     } finally {
       setPending(false);
     }
@@ -134,7 +146,6 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         onConfirm={() => run('purge', targets)}
       />
     );
-  const selectedKeys = new Set(selected.map(trashKey));
   const entries = new Map(
     sections.flatMap(({ items, isLoading }) => (isLoading ? [] : items.map((item) => [trashKey(item), item] as const)))
   );
@@ -142,60 +153,65 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     if (pending) return;
     setSelected((current) => {
       // Keep items from other pages, even if a sweep doubles back over an existing selection.
-      const next = new Map(current.map((item) => [trashKey(item), item]));
+      const next = new Map(current);
       for (const key of keys) {
         const item = entries.get(key);
         if (!item || !canAct(item)) continue;
-        if (!next.has(key)) next.set(key, item);
-        else if (intent !== 'add') next.delete(key);
+        if (intent === 'add' || !next.delete(key)) next.set(key, item);
       }
-      return [...next.values()];
+      return next;
     });
   };
   const fileSelection = useTrashRowSelection(scroller, files, pending, select);
   const noteSelection = useTrashRowSelection(scroller, notes, pending, select);
   const hydrate = createGalleryItemResolver(filteredServers);
-  const galleryItems = photos.items.map((entry) => ({
-    ...entry,
-    createdAt: entry.deletedAt,
-    tile: entry.gallery && hydrate(entry.gallery, entry.serverId),
-  }));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const date = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
-  const galleryGroups = groupGalleryItems(galleryItems, formatGroup).map((group) => ({
-    ...group,
-    items: group.items.flatMap((entry) => {
-      if (!entry.tile) return [];
-      return [
-        {
-          ...entry.tile,
-          expiryLabel: entry.expiresAt ? t('expires', { date: date.format(new Date(entry.expiresAt)) }) : undefined,
-          selectable: canAct(entry) && !photos.isLoading && !pending,
-        },
-      ];
-    }),
-  }));
-  const { sources, visible, showSources, showSourceMarks } = gallerySources(
-    filteredServers,
-    groups,
-    galleryGroups.flatMap((group) => group.items)
-  );
+  const galleryItems = photos.items.flatMap((entry) => {
+    const tile = entry.gallery && hydrate(entry.gallery, entry.serverId);
+    if (!tile) return [];
+    return [
+      {
+        ...tile,
+        deletedAt: entry.deletedAt,
+        expiryLabel: entry.expiresAt ? t('expires', { date: date.format(new Date(entry.expiresAt)) }) : undefined,
+        selectable: canAct(entry) && !photos.isLoading && !pending,
+      },
+    ];
+  });
+  const galleryGroups = groupGalleryItems(galleryItems, formatGroup, (item) => item.deletedAt);
+  const { sources, visible, showSources, showSourceMarks } = gallerySources(filteredServers, groups, galleryItems);
   const toggleTile = (tile: GalleryItem, intent?: 'add') => select([galleryTileKey(tile)], intent);
   const open = (key: string) => {
     const item = entries.get(key);
     if (!item) return;
-    if (item.kind !== 'note') return setPreview(trashViewer(item.kind === 'file' ? files.items : galleryItems, item));
-    const server = servers.get(item.serverId);
-    const group = groupMap.get(getGroupKey(item));
-    if (server) openModal(<TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />);
+    if (item.kind === 'note') {
+      const server = servers.get(item.serverId);
+      if (server)
+        openModal(<TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={findGroup(item)} />);
+    } else if (item.kind === 'file') {
+      const rows = files.items.filter((file) => !file.isDirectory);
+      const index = rows.indexOf(item);
+      const items = rows.map(({ serverId, groupId, name, id }) => ({
+        kind: 'file' as const,
+        serverId,
+        groupId,
+        fileUri: name,
+        trashId: id,
+      }));
+      if (index >= 0) setPreview({ items, index });
+    } else {
+      const rows = galleryItems.filter((tile) => tile.type === 'photo');
+      const index = rows.findIndex((tile) => galleryTileKey(tile) === key);
+      if (index >= 0) setPreview({ items: rows.map(galleryPhotoSource), index });
+    }
   };
   const actions = (selection?: TrashEntry[]) => {
     const restore = selection ?? counts.filter((entry) => canAct(entry));
     const purge = selection ?? counts.filter((entry) => canAct(entry, 'purge'));
     if (!restore.length && !purge.length) return null;
-    const loading = !selection && (isGroupsFetching || sections.some((section) => section.isLoading));
     return (
-      <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending || loading}>
+      <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending || (!selection && loading)}>
         {({ closeAndRun }) => (
           <>
             {restore.length > 0 && (
@@ -248,11 +264,11 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       }
       action={actions()}
       selection={
-        selected.length
+        selected.size
           ? {
-              label: t('selected', { itemCount: selected.length }),
-              onClear: () => setSelected([]),
-              actions: actions(selected),
+              label: t('selected', { itemCount: selected.size }),
+              onClear: () => setSelected(new Map()),
+              actions: actions([...selected.values()]),
             }
           : undefined
       }
@@ -298,7 +314,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     jump: t('pagination.jump'),
                   }}
                 />
-                {!selected.length && restoreScope.length > 0 && (
+                {!selected.size && restoreScope.length > 0 && (
                   <Button
                     variant="secondary"
                     size="small"
@@ -308,7 +324,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     {t('trash.restoreSection')}
                   </Button>
                 )}
-                {!selected.length && purgeScope.length > 0 && (
+                {!selected.size && purgeScope.length > 0 && (
                   <Button
                     variant="destructive"
                     size="small"
@@ -327,8 +343,8 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 sources={sources}
                 showSourceMarks={showSourceMarks}
                 columnCount={columns}
-                selectedItemKeys={selectedKeys}
-                isSelectionMode={selected.length > 0}
+                selectedItemKeys={selected}
+                isSelectionMode={selected.size > 0}
                 scrollViewRef={scroller}
                 scrollMetricsRef={scrollMetrics}
                 onScrollToOffset={(y) => scroller.current?.scrollTo({ y, animated: false })}
@@ -343,7 +359,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 <View>
                   {items.map((item, index) => {
                     const key = trashKey(item);
-                    const group = groupMap.get(getGroupKey(item));
+                    const group = findGroup(item);
                     const editable = canAct(item);
                     return (
                       <FileRow
@@ -354,10 +370,10 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         source={group ? groupLabel(group, groups, allServers) : t('groups.unknown')}
                         dateFormatter={date}
                         selection={selection}
-                        selected={selectedKeys.has(key)}
+                        selected={selected.has(key)}
                         disabled={pending || isLoading}
                         onRestore={editable ? () => void run('restore', item) : undefined}
-                        onOpen={!item.isDirectory && (!selected.length || !editable) ? () => open(key) : undefined}
+                        onOpen={!item.isDirectory && (!selected.size || !editable) ? () => open(key) : undefined}
                       />
                     );
                   })}
@@ -367,7 +383,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           </TrashSection>
         );
       })}
-      {(isGroupsFetching || sections.some((section) => section.isLoading)) && <LoadingState label={t('loading')} />}
+      {loading && <LoadingState label={t('loading')} />}
       {preview && (
         <MediaViewer
           presentation="modal"

@@ -254,6 +254,17 @@ async function setupQueue() {
   };
 }
 
+function expectTransferRefresh(invalidate, section, resources) {
+  const keys = invalidate.mock.calls.map(([filter]) => filter.queryKey);
+  for (const id of ['from', 'to']) {
+    expect(keys.filter(([resource, server]) => resource === 'trash' && server === id)).toEqual([
+      ['trash', id, section],
+    ]);
+    for (const resource of resources) expect(keys).toContainEqual([resource, id]);
+  }
+  invalidate.mockClear();
+}
+
 it('queues Gallery moves across servers and groups, verifies again on cleanup retry and leaves duplicates alone', async () => {
   const state = await setupQueue();
   const { source, destination, servers, invalidate } = state;
@@ -281,8 +292,7 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
   const items = [photo, local, { ...local, mediaId: 'duplicate' }, { ...local, groupId: 'same' }];
   await act(async () => state.queue.enqueue({ kind: 'gallery', action: 'move', target, labels: new Map(), items }));
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['failed', 'moved', 'skipped', 'skipped']);
-  expect(invalidate).toHaveBeenCalledTimes(12);
-  invalidate.mockClear();
+  expectTransferRefresh(invalidate, 'photos', ['gallery', 'albums']);
   const [first] = state.queue.jobs;
   expect(first.filePath).toBe(receipt.filePath);
   expect(source.read.mock.calls.map(([request]) => request.fileId)).toEqual(['image', 'metadata']);
@@ -303,9 +313,7 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
   expect(destination.write).toHaveBeenCalledTimes(2);
   expect(source.complete).toHaveBeenCalledTimes(2);
   expect(source.complete.mock.lastCall[0]).toEqual({ ticket: 'private-ticket', signature: 'proof' });
-  for (const id of ['from', 'to'])
-    for (const resource of ['gallery', 'albums', 'album-search', 'trash', 'server-gallery-stats'])
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: [resource, id] });
+  expectTransferRefresh(invalidate, 'photos', ['gallery', 'albums', 'album-search', 'server-gallery-stats']);
 });
 
 it('queues mixed sources, cancels individual items, refreshes both panes and never retries completed jobs', async () => {
@@ -334,8 +342,7 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
     reading.resolve(new Blob(['ab']));
   });
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['canceled', 'moved', 'skipped', 'canceled']);
-  expect(invalidate).toHaveBeenCalledTimes(8);
-  invalidate.mockClear();
+  expectTransferRefresh(invalidate, 'files', ['files', 'file-search']);
   expect(toast.info).toHaveBeenLastCalledWith('files.moveSummary · files.skipped · transfers.stopped', {
     id: first.batchId,
   });
@@ -355,9 +362,7 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
   expect(toast.success).toHaveBeenCalledExactlyOnceWith('files.moveSummary', { id: state.queue.jobs[0].batchId });
   expect(destination.local).toHaveBeenCalledOnce();
   expect(source.complete).toHaveBeenCalledOnce();
-  for (const id of ['from', 'to'])
-    for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: [resource, id] });
+  expectTransferRefresh(invalidate, 'files', ['files', 'file-search', 'server-file-storage']);
   servers[0].client.account = { id: 'different' };
   await render();
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['moved', 'skipped']);

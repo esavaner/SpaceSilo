@@ -423,7 +423,7 @@ export class CoreApiClient extends ApiClient {
     retention: () => this.get<Api.TrashRetention>('/trash/retention'),
     updateRetention: this.mutation<Api.TrashRetention, Api.TrashRetention>('PATCH', '/trash/retention'),
     page: this.mutation<Api.TrashPageRequest, Api.TrashPageResponse>('POST', '/trash/page'),
-    change: this.mutation<Api.TrashActionRequest, { count: number; renamed?: number }>('PATCH', '/trash'),
+    change: this.mutation<Api.TrashActionRequest, Api.TrashActionResponse>('PATCH', '/trash'),
   };
 
   public readonly notes = {

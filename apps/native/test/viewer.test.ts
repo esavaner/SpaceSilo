@@ -16,10 +16,13 @@ describe('media info', () => {
     expect(files).toHaveLength(2);
   });
 
-  it('keeps main file and sidecar viewer state separate', () => {
+  it('keeps sidecars and trashed copies at the same path distinct', () => {
     const item = { kind: 'media', serverId: 'home', mediaId: 'photo' } as const;
     const keys = [item, { ...item, fileId: 'xmp' }, { ...item, fileId: 'video' }].map(mediaViewerSourceKey);
     expect(new Set(keys).size).toBe(3);
+    const live = { kind: 'file' as const, serverId: 'home', groupId: 'family', fileUri: 'a.pdf' };
+    const copies = [live, { ...live, trashId: 'a' }, { ...live, trashId: 'b' }];
+    expect(new Set(copies.map(mediaViewerSourceKey)).size).toBe(3);
   });
 
   it('ignores invalid coordinates but preserves zero', () => {

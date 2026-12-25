@@ -52,7 +52,8 @@ export function sameGalleryTileProps<T extends TileProps>(before: T, after: T) {
 
 export function groupGalleryItems<T extends DatedItem>(
   items: T[],
-  formatGroup?: (date: Date) => { key: string; label: string }
+  formatGroup?: (date: Date) => { key: string; label: string },
+  dateOf: (item: T) => Date | string = (item) => item.capturedAt ?? item.createdAt
 ) {
   if (!formatGroup) return [{ key: 'all', label: '', items }];
 
@@ -61,7 +62,7 @@ export function groupGalleryItems<T extends DatedItem>(
   // A badge update rebuilds the mixed feed. Format each local day only once per pass.
   const days = new Map<string, Group>();
   for (const item of items) {
-    const date = new Date(item.capturedAt ?? item.createdAt);
+    const date = new Date(dateOf(item));
     const day = date.toDateString();
     let group = days.get(day);
     if (!group) {

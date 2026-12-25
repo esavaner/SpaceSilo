@@ -7,7 +7,13 @@ import { useServerContext, type ServerConnectionWithClient } from '@/providers/S
 import { fileSize, formatDuration } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
-import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
+import {
+  getFileMimeType,
+  fileBasename,
+  fileExtensionLabel,
+  getViewerFileKind,
+  type ViewerFileKind,
+} from '@repo/shared/common';
 import { Button, Icon, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
@@ -43,7 +49,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
 import { ShowOriginalsSwitch, useShowOriginals } from './ShowOriginalsSwitch';
-import { mediaViewerServer, mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
+import { fileLookup, mediaViewerServer, mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
 import { PhotoZoomContext, requireSingleTouch, usePhotoPreview, usePhotoZoom } from './usePhotoZoom';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
@@ -321,7 +327,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
       }
 
       if (source.kind === 'file') {
-        const file = { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId };
+        const file = fileLookup(source);
         const metadata = await server.client.files.viewer(file, signal);
         const download = fileDownload(server.client, file, metadata);
         return {
@@ -413,7 +419,7 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
 function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const extension = getFileExtension(media.name).slice(1);
+  const extension = fileExtensionLabel(media.name);
   const type = media.mimeType || extension || '-';
 
   return (
@@ -1163,7 +1169,7 @@ const MediaViewerShell = forwardRef<
     (source.kind === 'device-media'
       ? source.deviceItem.filename
       : source.kind === 'file'
-        ? source.fileUri.split('/').pop() || source.fileUri
+        ? fileBasename(source.fileUri) || source.fileUri
         : t('nav.viewer'));
 
   const exitFullscreen = useCallback(() => {

@@ -12,8 +12,8 @@ import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ServerBadge } from '@/components/ServerBadge';
-import { canEditGroup, getGroupKey, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
-import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
+import { canEditGroup, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
+import { useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { getListState, mergeServerErrors } from '@/utils/list-state';
 import { useTranslation } from 'react-i18next';
@@ -70,6 +70,7 @@ export default function NotesPage() {
   const isFocused = useIsFocused();
   const {
     groups,
+    findGroup,
     groupErrors,
     includedGroups,
     isGroupIncluded,
@@ -81,43 +82,17 @@ export default function NotesPage() {
   const { notes: visibleNotes, isNotesFetching, noteErrors, loadMore } = useNoteList(isFocused, includedGroups, query);
   const serverErrors = mergeServerErrors(groupErrors, noteErrors);
 
-  const groupLookup = new Map(groups.map((group) => [getGroupKey(group), group]));
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
   const filtered = Boolean(query.trim()) || includedGroups.length < groups.length;
 
   const listState = getListState(visibleNotes.length, isNotesFetching || isGroupsFetching);
 
-  const openCreateModal = () => {
-    openModal(<NoteEditorModal groups={groups} />);
-  };
+  const openCreateModal = () => openModal(<NoteEditorModal groups={groups} />);
 
   const resetFilters = () => {
     setQuery('');
     resetGroupFilter();
-  };
-
-  const openDetailsModal = (note: NoteListItem) => {
-    const group = groupLookup.get(getGroupKey(note));
-    const serverLabel = serverLookup.get(note.serverId)?.label ?? t('connections.current');
-
-    openModal(
-      <NoteDetailsModal
-        note={note}
-        groups={groups}
-        group={group}
-        serverLabel={serverLabel}
-        canEdit={canEditGroup(group)}
-      />
-    );
-  };
-
-  const openEditModal = (note: NoteListItem) => {
-    openModal(<NoteEditorModal note={note} groups={groups} />);
-  };
-
-  const openDeleteModal = (note: NoteListItem) => {
-    openModal(<NoteDeleteModal note={note} />);
   };
 
   return (
@@ -166,15 +141,29 @@ export default function NotesPage() {
       {visibleNotes.length > 0 && (
         <WrappingGrid onLayout={onLayout}>
           {visibleNotes.map((note) => {
-            const group = groupLookup.get(getGroupKey(note));
+            const group = findGroup(note);
             const canEdit = canEditGroup(group);
+            const server = serverLookup.get(note.serverId);
             const title = noteTitle(note, t('notes.untitled'), 72);
             const hasTitle = Boolean(note.title?.trim());
-            const showGroup = !isOwnPersonalGroup(group, serverLookup.get(note.serverId)?.client.account?.id);
+            const showGroup = !isOwnPersonalGroup(group, server?.client.account?.id);
 
             return (
               <NoteCard key={`${note.serverId}:${note.id}`} style={{ width: cardWidth }}>
-                <NoteContent accessibilityRole="button" onPress={() => openDetailsModal(note)}>
+                <NoteContent
+                  accessibilityRole="button"
+                  onPress={() =>
+                    openModal(
+                      <NoteDetailsModal
+                        note={note}
+                        groups={groups}
+                        group={group}
+                        serverLabel={server?.label ?? t('connections.current')}
+                        canEdit={canEdit}
+                      />
+                    )
+                  }
+                >
                   {(hasTitle || note.pinned) && (
                     <Row>
                       {hasTitle && (
@@ -206,7 +195,7 @@ export default function NotesPage() {
                         isIcon
                         variant="tertiary"
                         accessibilityLabel={`${t('notes.edit')} · ${title}`}
-                        onPress={() => openEditModal(note)}
+                        onPress={() => openModal(<NoteEditorModal note={note} groups={groups} />)}
                       >
                         <Icon.Pencil size={18} />
                       </Button>
@@ -214,7 +203,7 @@ export default function NotesPage() {
                         isIcon
                         variant="tertiary"
                         accessibilityLabel={`${t('notes.trash')} · ${title}`}
-                        onPress={() => openDeleteModal(note)}
+                        onPress={() => openModal(<NoteDeleteModal note={note} />)}
                       >
                         <Icon.Trash size={18} color={colors.error.default} />
                       </Button>

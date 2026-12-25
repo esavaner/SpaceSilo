@@ -162,6 +162,8 @@ async function setupGallery(platform = 'android') {
   vi.doMock('@/hooks/useGroupList', () => ({
     useGroupList: () => ({
       groups,
+      groupsByKey: new Map(groups.map((group) => [group.serverId + ':' + group.id, group])),
+      findGroup: (item) => groups.find((group) => group.serverId === item.serverId && group.id === item.groupId),
       loadedGroupServers,
       groupErrors: [],
       includedGroups: groups,
@@ -664,7 +666,13 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
   expect(restores()).toHaveLength(4);
   const click = (index) => act(() => rows[index].onPress({ nativeEvent: { detail: 1 } }));
   click(1);
-  expect(viewer.mock.lastCall[0].items[1]).toMatchObject({ fileUri: file.name, trashId: 'b' });
+  expect(viewer.mock.lastCall[0]).toMatchObject({
+    index: 1,
+    items: [
+      { fileUri: file.name, trashId: 'a' },
+      { fileUri: file.name, trashId: 'b' },
+    ],
+  });
   act(() => viewer.mock.lastCall[0].onClose());
   click(3);
   expect(openModal.mock.lastCall[0].props.noteId).toBe('a');
@@ -701,8 +709,30 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
   expect(checks.map((check) => check.checked)).toEqual([false, false, true, false, true]);
 });
 
+it('groups by deletion day and previews only photos, even with repeated IDs across servers and albums', async () => {
+  const { feed, grid, groups, items, server, servers, show, viewer } = await setupTrash();
+  servers.push({ ...server, id: 'work' });
+  groups.push({ ...groups[0], serverId: 'work' });
+  const photo = feed.items[0];
+  const album = { ...photo, type: 'album', name: 'Trips' };
+  const work = { ...photo, serverId: 'work', capturedAt: new Date(2024, 4, 1) };
+  for (const gallery of [album, photo, work]) {
+    items.photos.push({ ...gallery, gallery, kind: gallery.type, deletedAt: new Date(2026, 11, 25) });
+  }
+  show();
+  expect(grid().galleryGroups).toHaveLength(1);
+  act(() => grid().onSelectPhoto('work:copy'));
+  expect(viewer.mock.lastCall[0]).toMatchObject({
+    index: 1,
+    items: [
+      { kind: 'media', serverId: 's', mediaId: 'copy', gallery: { id: 'copy' } },
+      { serverId: 'work', mediaId: 'copy', gallery: { capturedAt: work.capturedAt } },
+    ],
+  });
+});
+
 it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
-  const { feed, grid, groups, items, labels, layout, show, viewer } = await setupTrash();
+  const { feed, grid, groups, items, labels, layout, show } = await setupTrash();
   groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
   const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
   const addPhoto = (gallery) => {
@@ -717,9 +747,6 @@ it('uses Gallery group labels and marks for the current page of Trash photos', a
   expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
   expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
   const [personal, family] = grid().galleryGroups[0].items;
-  act(() => grid().onSelectPhoto('s:copy'));
-  expect(viewer.mock.lastCall[0].items[0]).toMatchObject({ kind: 'media', mediaId: 'copy', gallery: { id: 'copy' } });
-  act(() => viewer.mock.lastCall[0].onClose());
   act(() => grid().onToggleItemSelection(personal));
   act(() => grid().onToggleItemSelection(personal, 'add'));
   expect(grid().selectedItemKeys.has('s:copy')).toBe(true);

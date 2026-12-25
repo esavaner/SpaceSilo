@@ -1,13 +1,11 @@
 import type { UserSearchResponse } from './user.dto';
 import type { GroupAccessRequirement } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
-import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import {
   IfProvided,
   NestedArray,
   NonEmptyString,
-  NonNegativeInt,
   OptionalBoolean,
   OptionalCount,
   OptionalString,
@@ -112,14 +110,10 @@ class FindAllFilesItemRequest {
   @OptionalString()
   path?: string;
 
-  @IsOptional()
-  @Type(() => Number)
-  @NonNegativeInt()
+  @OptionalCount()
   take?: number;
 
-  @IsOptional()
-  @Type(() => Number)
-  @NonNegativeInt()
+  @OptionalCount()
   skip?: number;
 }
 
@@ -193,7 +187,6 @@ export interface FileInfoResponse extends FileEntryResponse {
 
 export interface FileActionResponse {
   message: ApiMessageKey;
-  filePath?: string;
   folderDir?: string;
 }
 

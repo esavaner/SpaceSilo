@@ -4,15 +4,16 @@ import {
   Prisma,
   type TokenPayload,
   type TrashActionRequest,
+  type TrashActionResponse,
   type TrashPageRequest,
   type TrashPageResponse,
   type TrashRetention,
 } from '@repo/shared/server';
-import { Err } from '@/common/api-message';
 import { FileScope, visibleStats } from '@/common/file-scope';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from './album.service';
 import { FilesService } from './files.service';
+import { trashRetention } from './gallery-purge.service';
 import { GroupAccessService } from './group-access.service';
 import { MediaService } from './media.service';
 
@@ -26,12 +27,8 @@ export class TrashService {
     private readonly albums: AlbumService
   ) {}
 
-  async retention(db: Prisma.TransactionClient = this.prisma): Promise<TrashRetention> {
-    const { trashRetentionDays } = await db.instanceSettings.findUniqueOrThrow({
-      where: { id: 1 },
-      select: { trashRetentionDays: true },
-    });
-    return { days: trashRetentionDays };
+  retention() {
+    return trashRetention(this.prisma);
   }
 
   async updateRetention({ days }: TrashRetention) {
@@ -44,7 +41,7 @@ export class TrashService {
     if (!groups.length) return { items: [], counts: [] };
 
     // Page albums and photos together, including ties at a bulk deletion timestamp.
-    const scope = Prisma.sql`"groupId" IN (${Prisma.join(groups)}) AND "deletedAt" IS NOT NULL`;
+    const scope = Prisma.sql`"groupId" = ANY(${groups}::text[]) AND "deletedAt" IS NOT NULL`;
     const rows = {
       photos: Prisma.sql`
         SELECT 'photo' AS kind, id, "groupId", "deletedAt", path AS name, false AS "isDirectory"
@@ -66,7 +63,7 @@ export class TrashService {
         const items = await tx.$queryRaw<TrashPageResponse['items']>`
         SELECT * FROM (${rows}) t ORDER BY "deletedAt" DESC, kind, id DESC LIMIT ${take ?? TRASH_PAGE_SIZE} OFFSET ${skip}`;
         if (section === 'photos' && items.length) {
-          const { days } = await this.retention(tx);
+          const { days } = await trashRetention(tx);
           const tiles = await this.media.galleryTiles(
             tx,
             items.map(({ kind, id }) => ({ type: kind, id }))
@@ -101,11 +98,9 @@ export class TrashService {
     return page;
   }
 
-  async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload) {
+  async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload): Promise<TrashActionResponse> {
+    await this.access.assertGroupScope(user, groupIds, requiredTrashAccess(kind, action));
     const restore = action === 'restore';
-    const required = requiredTrashAccess(kind, action);
-    const allowed = new Set(await this.access.findAccessibleGroupIds(user, required, groupIds));
-    if (groupIds.some((id) => !allowed.has(id))) throw Err.Forbidden('api.groupsAccessDenied');
 
     // Do not sweep up newly trashed items while processing a large batch.
     const cutoff = new Date();

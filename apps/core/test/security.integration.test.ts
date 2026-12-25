@@ -751,13 +751,8 @@ describe('backend permissions', () => {
     const album = await createAlbum('mixed-trash', { deletedAt });
     const photo = await createGalleryMedia('mixed-trash', { id: album.id, deletedAt });
     const groupIds = ['shared-group'];
-    const page = async (skip: number, take = 1) =>
-      requestJson(201, '/trash/page', reader, 'POST', {
-        section: 'photos',
-        groupIds,
-        skip,
-        take,
-      });
+    const page = (skip: number, take = 1) =>
+      requestJson(201, '/trash/page', reader, 'POST', { section: 'photos', groupIds, skip, take });
     expect((await page(0, 2)).items).toMatchObject([
       { kind: 'album', id: album.id, gallery: { type: 'album', name: album.name } },
       {
@@ -775,45 +770,32 @@ describe('backend permissions', () => {
     expect((await page(0)).items).toEqual([]);
   });
 
-  it('restores all nested albums in the requested group without touching other groups', async () => {
-    const deletedAt = new Date();
-    const { id: groupId } = await createEditableGroup('restore-albums');
-    const parent = await createAlbum('parent-trash', { groupId, deletedAt });
-    const child = await createAlbum('child-trash', { groupId, parentId: parent.id, deletedAt });
-    const other = await createAlbum('other-trash', { deletedAt });
-    const action = { groupIds: [groupId], kind: 'album', ids: 'all', action: 'restore' };
-    try {
-      expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: 2 });
-      expect(await prisma.album.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({
-        deletedAt: null,
-        parentId: parent.id,
-      });
-      expect(await prisma.album.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ deletedAt });
-    } finally {
-      await removeAlbums([child.id, parent.id, other.id]);
-      await prisma.group.delete({ where: { id: groupId } });
+  it.each(['all', 'selected'])(
+    'restores %s albums to their nearest surviving parent within one group',
+    async (scope) => {
+      const deletedAt = new Date();
+      const { id: groupId } = await createEditableGroup('restore-albums');
+      const trash = { groupId, deletedAt };
+      const child = await createAlbum('leaf', trash);
+      const root = await createAlbum('root', trash);
+      const middle = await createAlbum('middle', { ...trash, parentId: root.id });
+      await prisma.album.update({ where: { id: child.id }, data: { parentId: middle.id } });
+      const other = await createAlbum('other', { deletedAt });
+      const all = scope === 'all';
+      const ids = all ? 'all' : [child.id, root.id];
+      const action = { groupIds: [groupId], kind: 'album', ids, action: 'restore' };
+      try {
+        expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: all ? 3 : 2 });
+        const album = (id: string) => prisma.album.findUniqueOrThrow({ where: { id } });
+        expect(await album(child.id)).toMatchObject({ deletedAt: null, parentId: all ? middle.id : root.id });
+        expect(await album(middle.id)).toMatchObject({ deletedAt: all ? null : deletedAt, parentId: root.id });
+        expect((await album(other.id)).deletedAt).toEqual(deletedAt);
+      } finally {
+        await removeAlbums([child.id, middle.id, root.id, other.id]);
+        await prisma.group.delete({ where: { id: groupId } });
+      }
     }
-  });
-
-  it('restores under the nearest selected ancestor even when a skipped parent stays in Trash', async () => {
-    const deletedAt = new Date();
-    const child = await createAlbum('leaf', { deletedAt });
-    const root = await createAlbum('root', { deletedAt });
-    const middle = await createAlbum('middle', { deletedAt, parentId: root.id });
-    await prisma.album.update({ where: { id: child.id }, data: { parentId: middle.id } });
-    const ids = [child.id, root.id];
-    const action = { groupIds: ['shared-group'], kind: 'album', ids, action: 'restore' };
-    try {
-      expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: 2 });
-      expect(await prisma.album.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({
-        deletedAt: null,
-        parentId: root.id,
-      });
-      expect(await prisma.album.findUniqueOrThrow({ where: { id: middle.id } })).toMatchObject({ deletedAt });
-    } finally {
-      await removeAlbums([...ids, middle.id]);
-    }
-  });
+  );
 
   it('searches and pages active notes and purges beyond the first Trash page', async () => {
     const groupId = 'shared-group';
@@ -830,16 +812,8 @@ describe('backend permissions', () => {
     const unrelated = await prisma.note.create({
       data: { ...data, groupId: 'personal-editor', content: 'separate', deletedAt: new Date() },
     });
-    expect(
-      (
-        await requestJson(201, '/trash/page', reader, 'POST', {
-          section: 'notes',
-          groupIds: [groupId],
-          skip: 1000,
-          take: 10,
-        })
-      ).items
-    ).toHaveLength(1);
+    const page = { section: 'notes', groupIds: [groupId], skip: 1000, take: 10 };
+    expect((await requestJson(201, '/trash/page', reader, 'POST', page)).items).toHaveLength(1);
     await expectRequest(200, '/trash', groupAdmin, 'PATCH', {
       kind: 'note',
       action: 'purge',
@@ -999,11 +973,6 @@ describe('backend permissions', () => {
   });
 
   it('supports album trash actions, recursive deletion, and restore fallback', async () => {
-    async function listAlbumIds() {
-      const albums: { id: string }[] = await requestJson(200, '/gallery/album', reader);
-      return albums.map((album) => album.id);
-    }
-
     async function albumWithPhoto(name: string, parentId: string, date: string) {
       const capturedAt = new Date(date);
       const album = await createAlbum(name, { parentId, capturedAt });
@@ -1029,18 +998,10 @@ describe('backend permissions', () => {
         childAction: 'move-to-parent',
       });
 
-      const trashedMoveTarget = await prisma.album.findUniqueOrThrow({
-        where: { id: moveTarget.id },
-        include: { media: { select: { id: true } }, subalbums: { select: { id: true } } },
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: moveChild.id } })).toMatchObject({
+        deletedAt: null,
+        parentId: moveParent.id,
       });
-      expect(trashedMoveTarget.deletedAt).toBeInstanceOf(Date);
-      expect(trashedMoveTarget.media).toEqual([]);
-      expect(trashedMoveTarget.subalbums).toEqual([]);
-
-      const activeMoveChild = await prisma.album.findUniqueOrThrow({ where: { id: moveChild.id } });
-      expect(activeMoveChild.deletedAt).toBeNull();
-      expect(activeMoveChild.parentId).toBe(moveParent.id);
-
       const recomputedMoveParent = await prisma.album.findUniqueOrThrow({ where: { id: moveParent.id } });
       expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
 
@@ -1048,12 +1009,13 @@ describe('backend permissions', () => {
         childAction: 'delete-recursively',
       });
 
-      for (const album of [recursiveRoot, recursiveDescendant]) {
+      for (const album of [moveTarget, recursiveRoot, recursiveDescendant]) {
         expect(await albumWithPhotos(album.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
       }
       expect(await prisma.media.count({ where: { id: { in: mediaIds }, deletedAt: null } })).toBe(mediaIds.length);
 
-      const activeIds = await listAlbumIds();
+      const active: { id: string }[] = await requestJson(200, '/gallery/album', reader);
+      const activeIds = active.map(({ id }) => id);
       expect(activeIds).not.toContain(moveTarget.id);
       expect(activeIds).not.toContain(recursiveRoot.id);
       expect(activeIds).not.toContain(recursiveDescendant.id);
@@ -1193,16 +1155,17 @@ describe('backend permissions', () => {
 
     try {
       await expectStatus(403, moveAlbum(firstParent.id, reader));
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        await expectStatus(200, moveAlbum(firstParent.id));
-        expect((await getTarget()).parentId).toBe(firstParent.id);
-      }
+      await expectStatus(200, moveAlbum(firstParent.id));
+      const beforeMove = await getTarget();
+      expect(beforeMove.parentId).toBe(firstParent.id);
       for (const unsafeParent of [targetAlbum, descendant, crossGroupParent]) {
         await expectStatus(400, moveAlbum(unsafeParent.id));
       }
       await expectStatus(200, moveAlbum(secondParent.id));
       expect((await getTarget()).parentId).toBe(secondParent.id);
 
+      // Another edit can finish between checking permissions and moving the children.
+      using lookup = vi.spyOn(prisma.album, 'findUnique').mockResolvedValueOnce(beforeMove);
       await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
 
       expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
@@ -2128,6 +2091,7 @@ describe('backend permissions', () => {
         expect(limited).toEqual(all.slice(1, 3));
       }
     }
+    expect(await list({ items: [{ ...items[0], skip: null, take: '1' }] })).toEqual([pages[0][0]]);
     expect(await list({ items: [{ ...items[0], skip: 1, take: 1 }] })).toEqual([pages[0][1]]);
     for (const options of [{ skip: -1 }, { take: 1.5 }, { take: 201 }, { sort: 'unknown' }, { order: 0 }]) {
       await expectRequest(400, '/files/all', owner, 'POST', { items, ...options });

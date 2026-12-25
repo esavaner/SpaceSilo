@@ -28,7 +28,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const contentRef = useRef<TextInputInstance>(null);
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [color, setColor] = useState(note?.color ?? '');
-  const { createNote, updateNote, isPending } = useNoteActions();
+  const { mutate, isPending } = useNoteActions();
 
   const handleSubmit = () => {
     if (isPending) return;
@@ -36,16 +36,16 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     if (!trimmedContent) contentRef.current?.focus();
     if (!selectedGroup || !trimmedContent) return;
 
+    const { serverId } = selectedGroup;
     const data = {
-      serverId: selectedGroup.serverId,
       groupId: selectedGroup.id,
       title,
       content: trimmedContent,
       pinned,
       color: color || null,
     };
-    if (note) updateNote({ ...data, id: note.id, updatedAt: note.updatedAt });
-    else createNote(data);
+    if (note) mutate({ action: 'update', serverId, id: note.id, data: { ...data, updatedAt: note.updatedAt } });
+    else mutate({ action: 'create', serverId, data });
   };
 
   return (

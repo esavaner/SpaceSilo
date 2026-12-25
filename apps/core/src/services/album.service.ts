@@ -87,21 +87,6 @@ export class AlbumService {
     }
   }
 
-  private async ensureEditablePhotos(photoIds: string[], user: TokenPayload, groupId: string) {
-    if (!photoIds.length) return;
-    const photos = await this.prisma.media.findMany({
-      where: { id: { in: photoIds }, deletedAt: null },
-      select: { groupId: true },
-    });
-
-    if (photos.length !== photoIds.length) throw Err.BadRequest('api.albumsPhotosMissing');
-    if (photos.some((photo) => photo.groupId !== groupId)) {
-      throw Err.BadRequest('api.albumsGroupMismatch');
-    }
-
-    await this.groupAccess.assert(user, groupId, 'edit');
-  }
-
   async refreshAlbums(albumIds: string[], db: Prisma.TransactionClient = this.prisma) {
     if (!albumIds.length) return;
     // Recompute overlapping branches together. Only unaffected children can supply a cached date.
@@ -188,7 +173,6 @@ export class AlbumService {
   }
 
   async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload): Promise<AlbumResponse> {
-    const photoIds = uniqueIds(createAlbumDto.photoIds);
     const parentId = createAlbumDto.parentId ?? null;
     const parent = parentId ? await this.findAccessibleAlbumOrThrow(parentId, user, 'edit') : null;
     const groupId = await this.groupAccess.resolveGroupId(user, createAlbumDto.groupId ?? parent?.groupId);
@@ -197,7 +181,7 @@ export class AlbumService {
       throw Err.BadRequest('api.albumsGroupMismatch');
     }
 
-    await this.ensureEditablePhotos(photoIds, user, groupId);
+    const photoIds = await this.groupAccess.editablePhotoIds(user, createAlbumDto.photoIds, groupId);
 
     const createdAlbum = await this.prisma.album.create({
       data: {
@@ -216,8 +200,7 @@ export class AlbumService {
 
   async changePhotos(id: string, ids: string[], action: 'connect' | 'disconnect', user: TokenPayload) {
     const album = await this.findAccessibleAlbumOrThrow(id, user, 'edit');
-    const photoIds = uniqueIds(ids);
-    await this.ensureEditablePhotos(photoIds, user, album.groupId);
+    const photoIds = await this.groupAccess.editablePhotoIds(user, ids, album.groupId);
 
     let changes = connectIds(photoIds);
     if (action === 'disconnect' && photoIds.length) {
@@ -355,28 +338,34 @@ export class AlbumService {
     return updated;
   }
 
-  async remove(id: string, dto: DeleteAlbumRequest, user: TokenPayload) {
-    const album = await this.findAccessibleAlbumOrThrow(id, user, 'edit');
-    const deletedAt = new Date();
+  async remove(id: string, { childAction }: DeleteAlbumRequest, user: TokenPayload) {
+    const { groupId } = await this.findAccessibleAlbumOrThrow(id, user, 'edit');
     await this.prisma.$transaction(async (tx) => {
-      if (dto.childAction === 'move-to-parent') {
+      // One selection can trash a parent and its child in parallel. Finish each reparenting before the next.
+      await tx.$queryRaw`SELECT id FROM "Group" WHERE id = ${groupId} FOR NO KEY UPDATE`;
+      const deletedAt = new Date();
+      const { parentId } = await tx.album.update({
+        where: { id, groupId, deletedAt: null },
+        data: { deletedAt, media: { set: [] } },
+        select: { parentId: true },
+      });
+      if (childAction === 'move-to-parent') {
         await tx.album.updateMany({
-          where: { parentId: id, groupId: album.groupId, deletedAt: null },
-          data: { parentId: album.parentId },
+          where: { parentId: id, groupId, deletedAt: null },
+          data: { parentId },
         });
-      } else if (dto.childAction === 'delete-recursively') {
+      } else if (childAction === 'delete-recursively') {
         // Detach only the albums changed by this statement, never the photos themselves.
         await tx.$executeRaw`
-          ${albumDescendants(id, album.groupId)}, removed AS (
+          ${albumDescendants(id, groupId)}, removed AS (
             UPDATE "Album" SET "deletedAt" = ${deletedAt}, "updatedAt" = ${deletedAt}
-            WHERE id IN (SELECT id FROM descendants) AND id <> ${id}
+            WHERE id IN (SELECT id FROM descendants)
             RETURNING id
           )
           DELETE FROM "_AlbumToMedia" WHERE "A" IN (SELECT id FROM removed)`;
       }
-      await tx.album.update({ where: { id }, data: { deletedAt, media: { set: [] } } });
+      if (parentId) await this.refreshAlbums([parentId], tx);
     });
-    if (album.parentId) await this.refreshAlbums([album.parentId]);
     return { id };
   }
 

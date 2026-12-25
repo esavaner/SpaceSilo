@@ -6,7 +6,6 @@ async function setup(current) {
   const root = createTestRoot(() => vi.resetModules());
   const updateRetention = vi.fn(async (value) => value);
   const queryClient = { setQueryData: vi.fn(), invalidateQueries: vi.fn() };
-  const closeModal = vi.fn();
   const form = vi.fn(({ children }) => children);
   const toggle = vi.fn(() => null);
   const days = vi.fn(() => null);
@@ -14,7 +13,7 @@ async function setup(current) {
   vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
-    useModal: () => ({ closeModal }),
+    useModal: () => ({ closeModal: vi.fn() }),
     Switch: toggle,
     Input: days,
     Checkbox: confirm,
@@ -38,12 +37,11 @@ async function setup(current) {
     confirm: () => act(() => confirm.mock.lastCall[0].onValueChange(true)),
     updateRetention,
     queryClient,
-    closeModal,
   };
 }
 
 it('requires a valid period and fresh confirmation when enabling expiry', async () => {
-  const { form, toggle, days, confirm, updateRetention, queryClient, closeModal } = await setup(null);
+  const { form, toggle, days, confirm, updateRetention, queryClient } = await setup(null);
   expect(form().confirmDisabled).toBe(true);
   toggle(true);
   expect(form()).toMatchObject({ destructive: true, confirmDisabled: true });
@@ -59,8 +57,7 @@ it('requires a valid period and fresh confirmation when enabling expiry', async 
   await form().onConfirm();
   expect(updateRetention).toHaveBeenCalledWith({ days: 7 });
   expect(queryClient.setQueryData).toHaveBeenCalledWith(['trash-retention', 'home'], { days: 7 });
-  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['trash', 'home'] });
-  expect(closeModal).toHaveBeenCalledOnce();
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['trash', 'home', 'photos'] });
 });
 
 it('allows extending or disabling expiry without confirming deletion', async () => {

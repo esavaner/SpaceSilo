@@ -23,7 +23,7 @@ export function GalleryTrashRetentionModal({
     mutationFn: (days: number | null) => server.client.trash.updateRetention({ days }),
     onSuccess: (retention) => {
       queryClient.setQueryData(['trash-retention', server.id], retention);
-      void queryClient.invalidateQueries({ queryKey: ['trash', server.id] });
+      void queryClient.invalidateQueries({ queryKey: ['trash', server.id, 'photos'] });
       closeModal();
       toast.success('limitsSaved', t('limits.saved'));
     },
@@ -33,7 +33,7 @@ export function GalleryTrashRetentionModal({
   const [days, setDays] = useState(String(current ?? 30));
   const [confirmed, setConfirmed] = useState(false);
   const next = enabled ? Number(days) : null;
-  const invalid = enabled && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > MAX_TRASH_RETENTION_DAYS);
+  const invalid = next !== null && (!/^\d+$/.test(days) || next < 1 || next > MAX_TRASH_RETENTION_DAYS);
   const shortens = next !== null && (current === null || next < current);
 
   return (

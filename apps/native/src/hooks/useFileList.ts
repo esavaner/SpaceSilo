@@ -78,11 +78,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
 
   useEffect(() => {
     setSelectedKeys(new Set());
-  }, [listKey]);
-
-  useEffect(() => {
-    if (!enabled) setSelectedKeys(new Set());
-  }, [enabled]);
+  }, [listKey, enabled]);
 
   const {
     sources,
@@ -144,14 +140,6 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     });
   }, []);
 
-  const handleClearSelection = () => {
-    setSelectedKeys(new Set());
-  };
-
-  const handleSelectAll = () => {
-    setSelectedKeys(new Set(items.map(getFileKey)));
-  };
-
   const handleSort = (sort: FileSort['sort']) => {
     setComparator((prev) => ({ sort, order: prev.sort === sort && prev.order === 1 ? -1 : 1 }));
   };
@@ -189,10 +177,10 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     groups,
     select,
     openItem,
-    handleClearSelection,
+    handleClearSelection: () => setSelectedKeys(new Set()),
     handleToggleIncludedGroup,
     handlePathClick,
-    handleSelectAll,
+    handleSelectAll: () => setSelectedKeys(new Set(items.map(getFileKey))),
     handleSort,
     hasSelectedAll,
     hasSelectedItems,

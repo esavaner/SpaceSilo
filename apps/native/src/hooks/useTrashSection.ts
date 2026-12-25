@@ -1,14 +1,12 @@
 import { TRASH_PAGE_SIZE, type TrashPageResponse, type TrashSection } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
-import type { GroupListItem } from './useGroupList';
-import { sortedGroupIds } from '../utils/list-state';
 import { useServerQueries } from './useServerQueries';
 import { observeServerMedia } from '../lib/device-media-refresh';
 
 export function useTrashSection(
   section: TrashSection,
-  groups: GroupListItem[],
+  groupIds: Map<string, string[]>,
   enabled: boolean,
   pageSize = TRASH_PAGE_SIZE
 ) {
@@ -20,7 +18,6 @@ export function useTrashSection(
     previous?: (TrashPageResponse & { serverId: string })[];
   }>({ offset: 0, perPage: pageSize });
   const page = Math.floor(offset / perPage);
-  const groupIds = sortedGroupIds(groups);
   const {
     data: loaded,
     errors,

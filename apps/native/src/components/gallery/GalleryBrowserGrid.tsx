@@ -742,7 +742,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   showSourceMarks?: boolean;
   columnCount: number;
   isSelectionMode: boolean;
-  selectedItemKeys: Set<string>;
+  selectedItemKeys: Pick<ReadonlySet<string>, 'has'>;
   scrollViewRef: RefObject<ScrollViewInstance | null>;
   scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;

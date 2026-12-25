@@ -20,7 +20,7 @@ import {
 } from '../src/utils/gallery-feed-merge';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../src/utils/capture-date';
 import { galleryDateFormatter, shortDateFormatter } from '../src/utils/dates';
-import { placeInAlbum } from '../src/utils/gallery-actions';
+import { placeInAlbum, trashGallerySelection } from '../src/utils/gallery-actions';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -47,6 +47,25 @@ it('stops album paths at missing ancestors and cycles without returning private 
   expect(buildAlbumPath(albums, child.id)).toEqual(path);
   parent.parentId = child.id;
   expect(buildAlbumPath(albums, child.id)).toEqual(path);
+});
+
+it('checks the current tree only for recursive Trash and keeps failed branches selected', async () => {
+  const findAll = vi.fn().mockResolvedValue([
+    { id: 'a', name: 'Trips', parentId: null },
+    { id: 'b', name: 'Summer', parentId: null },
+    { id: 'c', name: 'Beach', parentId: 'b' },
+  ]);
+  const remove = vi.fn().mockResolvedValueOnce({ id: 'a' }).mockRejectedValueOnce(new Error('offline'));
+  const client = { album: { findAll, remove }, photo: { trashMany: vi.fn() } };
+  const ids = ['a', 'b', 'c'];
+  const result = await trashGallerySelection(client, 'family', ids, ['b'], 'delete-recursively');
+  expect(findAll).toHaveBeenCalledWith({ groupId: 'family' });
+  expect(remove.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+  expect(result).toMatchObject({ completedAlbumIds: ['a'], failedAlbums: 2, completedPhotoIds: ['b'] });
+  remove.mockClear();
+  await trashGallerySelection(client, 'family', ids, [], 'move-to-parent');
+  expect(findAll).toHaveBeenCalledOnce();
+  expect(remove.mock.calls.map(([id]) => id)).toEqual(ids);
 });
 
 it('skips existing placements and tracks failed photos separately from failed subalbums', async () => {

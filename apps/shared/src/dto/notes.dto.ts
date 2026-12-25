@@ -1,3 +1,4 @@
+import type { Prisma } from '../prisma/generated/client';
 import { IsDate, IsHexColor, IsOptional } from 'class-validator';
 import {
   NonEmptyString,
@@ -54,15 +55,17 @@ export class UpdateNoteRequest extends NoteOptions {
   content?: string;
 }
 
-export interface NoteResponse {
-  id: string;
-  groupId: string;
-  ownerId: string;
-  title?: string | null;
-  content: string;
-  pinned: boolean;
-  color?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt?: Date | null;
-}
+export const NOTE_SNAPSHOT_SELECT = {
+  id: true,
+  groupId: true,
+  ownerId: true,
+  title: true,
+  content: true,
+  color: true,
+  pinned: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.NoteSelect;
+
+export const NOTE_RESPONSE_SELECT = { ...NOTE_SNAPSHOT_SELECT, deletedAt: true };
+export type NoteResponse = Prisma.NoteGetPayload<{ select: typeof NOTE_RESPONSE_SELECT }>;

@@ -1,9 +1,8 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
-import type { Backup, BackupStatsResponse } from '@repo/shared/server';
+import { NOTE_SNAPSHOT_SELECT, type Backup, type BackupStatsResponse } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { NOTE_SNAPSHOT_SELECT } from './notes.service';
 import { NotificationsService } from './notifications.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';

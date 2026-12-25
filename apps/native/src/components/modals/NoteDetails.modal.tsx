@@ -43,7 +43,7 @@ type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'groups' | 'group'> &
 export function TrashedNoteDetailsModal({ server, noteId, groups, group }: TrashedNoteDetailsProps) {
   const { t } = useTranslation();
   const { data, error } = useQuery({
-    queryKey: ['trash', server.id, 'note', server.client.account?.id, noteId],
+    queryKey: ['trash', server.id, 'notes', server.client.account?.id, noteId],
     queryFn: () => server.client.notes.findTrashed(noteId),
     gcTime: 0,
     retry: false,
@@ -78,7 +78,7 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
   const { t, i18n } = useTranslation();
   const groupName = group?.name ?? t('groups.unknown');
   const { openModal } = useModal();
-  const { updateNote, isPending } = useNoteActions();
+  const { mutate, isPending } = useNoteActions();
   const [currentNote, setCurrentNote] = useState(note);
   const title = noteTitle(currentNote, t('notes.untitled'), 64);
 
@@ -91,12 +91,12 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
     const previous = currentNote;
     const optimistic = { ...currentNote, content };
     setCurrentNote(optimistic);
-    updateNote(
+    mutate(
       {
+        action: 'update',
         id: currentNote.id,
         serverId: currentNote.serverId,
-        updatedAt: currentNote.updatedAt,
-        content,
+        data: { updatedAt: currentNote.updatedAt, content },
         quiet: true,
       },
       {

@@ -1,16 +1,10 @@
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import type { DeviceMediaItem } from '@/lib/device-media-library';
 import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
-import { fileBasename } from '@repo/shared/common';
+import { fileBasename, type FileLookupRequest } from '@repo/shared/common';
 
 export type MediaViewerSource =
-  | {
-      kind: 'file';
-      serverId: string;
-      groupId: string;
-      fileUri: string;
-      trashId?: string;
-    }
+  | (FileLookupRequest & { kind: 'file'; serverId: string })
   | {
       kind: 'media';
       serverId: string;
@@ -24,6 +18,19 @@ export type MediaViewerSource =
       deviceItem: DeviceMediaItem;
       backup?: { serverId: string; accountId: string; mediaId: string };
     };
+
+export const fileLookup = ({ groupId, fileUri, trashId }: FileLookupRequest): FileLookupRequest => ({
+  groupId,
+  fileUri,
+  trashId,
+});
+
+export const galleryPhotoSource = (gallery: GalleryPhotoItem): MediaViewerSource => ({
+  kind: 'media',
+  serverId: gallery.serverId,
+  mediaId: gallery.id,
+  gallery,
+});
 
 export function viewerPage(source?: MediaViewerSource, files?: Extract<MediaViewerSource, { kind: 'file' }>[]) {
   if (source?.kind !== 'file' || !files) return { items: source ? [source] : [], activeIndex: 0 };

@@ -88,7 +88,8 @@ export const useGroupList = ({
   const isGroupIncluded = (group: Pick<GroupListItem, 'id' | 'serverId'>) =>
     !excludedGroupKeySet.has(getGroupKey(group));
 
-  const availableGroupKeys = groupList.map(getGroupKey).join('|');
+  const groupsByKey = new Map(groupList.map((group) => [getGroupKey(group), group]));
+  const availableGroupKeys = [...groupsByKey.keys()].join('|');
   const canPruneExcluded = pruneExcluded && !isGroupsLoading && groupErrors.length === 0;
 
   useEffect(() => {
@@ -111,8 +112,8 @@ export const useGroupList = ({
 
   return {
     groups: groupList,
-    findGroup: ({ serverId, groupId }: GroupLocation) =>
-      groupList.find((group) => group.serverId === serverId && group.id === groupId),
+    groupsByKey,
+    findGroup: (location: GroupLocation) => groupsByKey.get(getGroupKey(location)),
     // Missing groups are meaningful only once this account has a complete list.
     loadedGroupServers: new Set(
       sources.filter((source) => source.pages[0] !== undefined).map((source) => source.serverId)

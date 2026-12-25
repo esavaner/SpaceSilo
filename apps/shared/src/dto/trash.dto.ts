@@ -1,18 +1,22 @@
 import type { GalleryImageResponse } from './gallery.dto';
 import { ArrayNotEmpty, IsIn, ValidateIf } from 'class-validator';
-import { MAX_TRASH_RETENTION_DAYS } from '../constants/common';
+import {
+  MAX_TRASH_RETENTION_DAYS,
+  trashActions,
+  trashSectionByKind,
+  type TrashAction,
+  type TrashKind,
+  type TrashSection,
+} from '../constants/common';
 import { NonNegativeInt, PageSize, StrictPositiveInt, StringArray } from './validation';
+
+export type { TrashSection } from '../constants/common';
 
 export class TrashRetention {
   @ValidateIf((_, value) => value !== null)
   @StrictPositiveInt(MAX_TRASH_RETENTION_DAYS)
   days!: number | null;
 }
-
-const trashSections = ['photos', 'files', 'notes'] as const;
-const trashKinds = ['photo', 'album', 'file', 'note'] as const;
-export type TrashSection = (typeof trashSections)[number];
-type TrashKind = (typeof trashKinds)[number];
 
 class TrashScope {
   @StringArray()
@@ -21,7 +25,7 @@ class TrashScope {
 }
 
 export class TrashPageRequest extends TrashScope {
-  @IsIn(trashSections)
+  @IsIn(Object.values(trashSectionByKind))
   section!: TrashSection;
 
   @NonNegativeInt()
@@ -32,17 +36,19 @@ export class TrashPageRequest extends TrashScope {
 }
 
 export class TrashActionRequest extends TrashScope {
-  @IsIn(trashKinds)
+  @IsIn(Object.keys(trashSectionByKind))
   kind!: TrashKind;
 
-  @IsIn(['restore', 'purge'])
-  action!: 'restore' | 'purge';
+  @IsIn(trashActions)
+  action!: TrashAction;
 
   @ValidateIf((_, value) => value !== 'all')
   @StringArray()
   @ArrayNotEmpty()
   ids!: string[] | 'all';
 }
+
+export type TrashActionResponse = { count: number; renamed?: number };
 
 export type TrashItem = {
   kind: TrashKind;

@@ -1,14 +1,32 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { ServerQueryError } from '@/hooks/useServerQueries';
-import { appendToGroup } from '@repo/shared/common';
+import { appendToGroup, trashSectionByKind, type TrashKind } from '@repo/shared/common';
 
-export const fileResources = ['files', 'file-search', 'server-file-storage'];
+export const fileLists = ['files', 'file-search', 'file-info', 'viewer-file', 'viewer-file-siblings'];
+export const fileResources = [...fileLists, 'server-file-storage'];
 export const galleryLists = ['gallery', 'albums', 'album-search'];
 export const galleryResources = [...galleryLists, 'server-gallery-stats', 'media-info'];
-export const galleryTrashResources = [...galleryResources, 'trash'];
+const trashSources = { photos: galleryResources, files: fileResources, notes: ['notes'] };
 
 export function invalidateServerQueries(client: QueryClient, serverId: string, resources: string[]) {
-  for (const resource of resources) void client.invalidateQueries({ queryKey: [resource, serverId] });
+  return Promise.all(resources.map((resource) => client.invalidateQueries({ queryKey: [resource, serverId] })));
+}
+
+// Photos and albums share a page. Refresh each affected server and section once.
+export function invalidateTrash(client: QueryClient, ...changes: { serverId: string; kind: TrashKind }[]) {
+  const seen = new Set<string>();
+  const pending: Promise<unknown>[] = [];
+  for (const { serverId, kind } of changes) {
+    const section = trashSectionByKind[kind];
+    const key = serverId + ':' + section;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pending.push(
+      client.invalidateQueries({ queryKey: ['trash', serverId, section] }),
+      invalidateServerQueries(client, serverId, trashSources[section])
+    );
+  }
+  return Promise.all(pending);
 }
 
 // Count visible results so a slower server never replaces rows that are already on screen.

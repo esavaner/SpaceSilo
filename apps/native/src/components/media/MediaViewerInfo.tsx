@@ -22,7 +22,7 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { Platform, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { mediaViewerServer, type MediaViewerSource } from './MediaViewer.types';
+import { fileLookup, mediaViewerServer, type MediaViewerSource } from './MediaViewer.types';
 
 const Panel = styled.View`
   flex: 1;
@@ -225,8 +225,7 @@ export function MediaViewerInfo({
     enabled: Boolean(phone && phone.size === null),
     networkMode: 'always',
   });
-  const lookup =
-    source.kind === 'file' ? { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId } : undefined;
+  const lookup = source.kind === 'file' ? fileLookup(source) : undefined;
   const serverId = local ? '' : source.serverId;
   const fileQuery = useQuery({
     queryKey: ['file-info', serverId, server?.client.account?.id, lookup?.groupId, lookup?.fileUri, lookup?.trashId],

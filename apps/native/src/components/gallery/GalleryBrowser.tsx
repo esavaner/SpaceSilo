@@ -37,9 +37,8 @@ import {
 import {
   GalleryAddToAlbumModal,
   GalleryCreateAlbumModal,
-  GalleryDeleteAlbumModal,
   GalleryManageAlbumModal,
-  GalleryTrashSelectionModal,
+  GalleryTrashModal,
 } from '@/components/modals/GalleryAlbum.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
@@ -56,7 +55,7 @@ import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import {
   galleryLists,
-  galleryTrashResources,
+  invalidateTrash,
   getListState,
   idsByServer,
   invalidateServerQueries,
@@ -94,7 +93,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import styled from 'styled-components/native';
-import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
+import { galleryPhotoSource, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useIsFocused } from 'expo-router';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
@@ -216,11 +215,18 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
-  const { groups, loadedGroupServers, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } =
-    useGroupList({
-      enabled: isFocused,
-      serverScope: galleryServers,
-    });
+  const {
+    groups,
+    groupsByKey,
+    loadedGroupServers,
+    groupErrors,
+    isGroupsFetching,
+    isGroupIncluded,
+    handleToggleIncludedGroup,
+  } = useGroupList({
+    enabled: isFocused,
+    serverScope: galleryServers,
+  });
 
   const currentAlbum = albumPath.at(-1) ?? null;
   const deviceTargets = [
@@ -311,7 +317,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }),
   });
 
-  const groupsByKey = new Map(groups.map((group) => [getGroupKey(group), group]));
   const hasAccess = (item: { serverId: string; groupId: string }) =>
     !excludedGroupIdsByServer.get(item.serverId)?.includes(item.groupId) &&
     (!loadedGroupServers.has(item.serverId) || groupsByKey.has(getGroupKey(item)));
@@ -725,9 +730,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const viewerItems: MediaViewerSource[] = !viewerKey
     ? []
     : photos.map((item) => {
-        if (item.type === 'photo') {
-          return { kind: 'media', serverId: item.serverId, mediaId: item.id, gallery: item };
-        }
+        if (item.type === 'photo') return galleryPhotoSource(item);
         const mediaId = deviceMedia.statuses[item.id] === 'on-server' && deviceMedia.mediaIds[item.id];
         return {
           kind: 'device-media',
@@ -902,7 +905,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const handleOpenDeleteAlbumModal = () => {
     if (!currentAlbum || !albumServer) return;
     openModal(
-      <GalleryDeleteAlbumModal
+      <GalleryTrashModal
         server={albumServer}
         album={currentAlbum}
         onDeleted={() => returnToDepth(albumPath.length - 1)}
@@ -953,12 +956,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       );
     });
 
-  const runPhotoAction = async (photos: GalleryPhotoItem[], action: PhotoAction) => {
+  const photoTasks = (photos: GalleryPhotoItem[]) => {
     const byServer = idsByServer(photos);
-    const tasks = galleryServers.flatMap((server) => {
+    return galleryServers.flatMap((server) => {
       const photoIds = byServer.get(server.id);
       return photoIds ? [{ server, photoIds, accountId: server.client.account?.id }] : [];
     });
+  };
+
+  const runPhotoAction = async (action: PhotoAction, tasks = photoTasks(selectedPhotos)) => {
     if (!tasks.length) return;
     setActionPending(true);
     try {
@@ -982,16 +988,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         }
         count += result.value.count;
         for (const id of photoIds) completed.push(galleryItemKey({ serverId: server.id, id }));
-        if (action.type === 'trash' && result.value.count) refreshDeviceMatches(t, server.id, accountId, photoIds);
-        invalidateServerQueries(
-          queryClient,
-          server.id,
-          action.type === 'trash'
-            ? galleryTrashResources
-            : action.type === 'capture-date'
-              ? [...galleryLists, 'media-info']
-              : galleryLists
-        );
+        if (action.type === 'trash') {
+          if (result.value.count) refreshDeviceMatches(t, server.id, accountId, photoIds);
+          void invalidateTrash(queryClient, { serverId: server.id, kind: 'photo' });
+        } else {
+          const resources = action.type === 'capture-date' ? [...galleryLists, 'media-info'] : galleryLists;
+          void invalidateServerQueries(queryClient, server.id, resources);
+        }
       }
       if (completed.length) {
         deselect(completed);
@@ -1030,7 +1033,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       <CaptureDateModal
         initialDate={selectedPhotos.length === 1 ? (first.capturedAt ?? first.createdAt) : undefined}
         count={selectedPhotos.length}
-        onSave={(change) => void runPhotoAction(selectedPhotos, { type: 'capture-date', change })}
+        onSave={(change) => void runPhotoAction({ type: 'capture-date', change })}
       />
     );
   };
@@ -1050,7 +1053,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         })}
         confirmLabel={t('continue')}
         onConfirm={() =>
-          runPhotoAction(selectedCurrentAlbumPhotos, { type: 'remove-from-album', albumId: currentAlbum.id })
+          runPhotoAction(
+            { type: 'remove-from-album', albumId: currentAlbum.id },
+            photoTasks(selectedCurrentAlbumPhotos)
+          )
         }
       />
     );
@@ -1100,15 +1106,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (!selectedItems.length) return;
 
     // Read each server's current policy once, even when the selection spans several groups.
-    const byServer = idsByServer(selectedPhotos);
-    const targets = galleryServers.filter((server) => byServer.has(server.id));
+    const targets = photoTasks(selectedPhotos);
     let warning: string | undefined;
     if (targets.length) {
       setActionPending(true);
       try {
-        const policies = await Promise.allSettled(targets.map((server) => server.client.trash.retention()));
+        const policies = await Promise.allSettled(targets.map(({ server }) => server.client.trash.retention()));
         const expiring = policies.flatMap((result, index) => {
-          const server = serverLabel(targets[index], galleryServers);
+          const server = serverLabel(targets[index].server, galleryServers);
           if (result.status === 'rejected') return [t('trash.expiry.checkFailed', { server })];
           const { days } = result.value;
           return days ? [t('trash.expiry.source', { server, count: days })] : [];
@@ -1119,19 +1124,19 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       }
     }
     if (!selectedAlbums.length) {
-      if (!selectedPhotos.length) return;
-      if (!canEditSelection) toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
-      else if (warning) {
+      if (!canEditSelection) return toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
+      const trash = () => runPhotoAction({ type: 'trash' }, targets);
+      if (warning) {
         openModal(
           <ConfirmModal
             title={t('albums.trashSelection')}
             message={warning}
             confirmLabel={t('trash.move')}
             destructive
-            onConfirm={() => runPhotoAction(selectedPhotos, { type: 'trash' })}
+            onConfirm={trash}
           />
         );
-      } else await runPhotoAction(selectedPhotos, { type: 'trash' });
+      } else await trash();
       return;
     }
 
@@ -1141,11 +1146,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
 
     openModal(
-      <GalleryTrashSelectionModal
+      <GalleryTrashModal
         {...selectedDestination}
         expiryWarning={warning}
-        selectedPhotos={selectedPhotos}
-        selectedAlbums={selectedAlbums}
+        {...selectionProps}
         onCompleted={(result) => {
           refreshDeviceMatches(
             t,

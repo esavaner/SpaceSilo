@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import {
   childFileUri,
   fileComparator,
-  getFileExtension,
+  fileExtensionLabel,
   numberedFilename,
   type FileSort,
   type StorageUsage,
@@ -137,7 +137,7 @@ export async function* listChildren(
       children.push({
         name: entry.name,
         isDirectory: entry.isDirectory(),
-        type: entrySort?.sort === 'type' ? getFileExtension(entry.name).slice(1) : undefined,
+        type: entrySort?.sort === 'type' ? fileExtensionLabel(entry.name) : undefined,
       });
     }
     entries = entrySort ? children.sort(fileComparator(entrySort)) : children;

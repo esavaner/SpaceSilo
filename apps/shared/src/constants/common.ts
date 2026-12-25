@@ -1,4 +1,3 @@
-import type { TrashActionRequest } from '../dto/trash.dto';
 import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
 
 export const ACTIVITY_HISTORY_LIMIT = 50;
@@ -7,7 +6,13 @@ export const TRASH_PAGE_SIZE = 10;
 export const MAX_TRASH_RETENTION_DAYS = 3650;
 export const TRASH_DAY_MS = 86_400_000;
 
-export const requiredTrashAccess = (kind: TrashActionRequest['kind'], action: TrashActionRequest['action']) =>
+export const trashSectionByKind = { photo: 'photos', album: 'photos', file: 'files', note: 'notes' } as const;
+export type TrashKind = keyof typeof trashSectionByKind;
+export type TrashSection = (typeof trashSectionByKind)[TrashKind];
+export const trashActions = ['restore', 'purge'] as const;
+export type TrashAction = (typeof trashActions)[number];
+
+export const requiredTrashAccess = (kind: TrashKind, action: TrashAction) =>
   action === 'purge' && kind !== 'file' ? 'admin' : 'edit';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>

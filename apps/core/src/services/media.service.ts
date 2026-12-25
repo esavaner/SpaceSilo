@@ -9,9 +9,9 @@ import {
   mediaPath,
   numberedFilename,
   storedComponentRole,
-  uniqueIds,
   isCaptureOffset,
   isGalleryDate,
+  type TrashAction,
   requiredTrashAccess,
   isSupportedMedia,
   isSupportedVideo,
@@ -25,7 +25,6 @@ import {
   type GroupAccessLevel,
   type Media,
   type MediaFile,
-  type TrashActionRequest,
   type MediaFileInfoResponse,
   type MediaInfoResponse,
   type TokenPayload,
@@ -48,7 +47,6 @@ import {
   matchesThumbnail,
   mediaContentVersion,
   mediaFileVersion,
-  type DerivativeAssetPath,
   parseExif,
   probeVideo,
   readImageDimensions,
@@ -69,16 +67,22 @@ import { GalleryPurgeService } from './gallery-purge.service';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
-const MEDIA_SUMMARY_SELECT = {
+const MEDIA_ASSET_SELECT = {
   id: true,
+  capturedAt: true,
+  thumbnailPath: true,
+  derivativeDueAt: true,
+} satisfies Prisma.MediaSelect;
+
+const MEDIA_SCAN_SELECT = { ...MEDIA_ASSET_SELECT, path: true, hash: true } satisfies Prisma.MediaSelect;
+
+const MEDIA_SUMMARY_SELECT = {
+  ...MEDIA_ASSET_SELECT,
   path: true,
   updatedAt: true,
   files: { select: { role: true, hash: true, available: true } },
   createdAt: true,
-  capturedAt: true,
   metadata: true,
-  thumbnailPath: true,
-  derivativeDueAt: true,
   group: { select: { id: true, name: true } },
 } satisfies Prisma.MediaSelect;
 
@@ -148,7 +152,7 @@ export class MediaService {
     ) {
       throw Err.BadRequest('api.photosCaptureDate');
     }
-    const ids = await this.editablePhotoIds(dto.photoIds, user);
+    const ids = await this.groupAccess.editablePhotoIds(user, dto.photoIds);
     if (!ids.length) throw Err.BadRequest('api.photosPhotosMissing');
 
     const shift = Prisma.sql`${offsetMinutes} * interval '1 minute'`;
@@ -260,24 +264,13 @@ export class MediaService {
     return { ...photo, access };
   }
 
-  private async editablePhotoIds(photoIds: string[], user: TokenPayload) {
-    const ids = uniqueIds(photoIds);
-    const photos = await this.prisma.media.findMany({
-      where: { id: { in: ids }, deletedAt: null },
-      select: { groupId: true },
-    });
-    if (photos.length !== ids.length) throw Err.BadRequest('api.photosPhotosMissing');
-    await this.groupAccess.assertMany(user, [...new Set(photos.map((photo) => photo.groupId))], 'edit');
-    return ids;
-  }
-
   async trash(photoIds: string[], user: TokenPayload) {
-    const ids = await this.editablePhotoIds(photoIds, user);
+    const ids = await this.groupAccess.editablePhotoIds(user, photoIds);
     const where = { deletedAt: null, group: this.groupAccess.accessibleGroupFilter(user, 'edit') };
     return { count: await this.setDeletedAt(ids, where, new Date()) };
   }
 
-  async changeTrash(scope: Prisma.MediaWhereInput, action: TrashActionRequest['action'], user: TokenPayload) {
+  async changeTrash(scope: Prisma.MediaWhereInput, action: TrashAction, user: TokenPayload) {
     const group = this.groupAccess.accessibleGroupFilter(user, requiredTrashAccess('photo', action));
     const where = { ...scope, group };
     let count = 0;
@@ -479,21 +472,12 @@ export class MediaService {
     }
   }
 
-  private async prepareDisplayableAssets(
-    filePath: string,
-    input: Omit<DerivativeAssetPath, 'capturedAt'> & {
-      capturedAtHint?: Date | null;
-      fallbackCapturedAt: Date;
-    }
-  ) {
+  private async prepareDisplayableAssets(input: AttachFileInput, fallbackCapturedAt: Date) {
+    const { filePath, groupId, hash } = input;
     const video = isSupportedVideo(filePath);
-    const capturedAt = input.capturedAtHint ?? (video ? null : await extractCapturedAt(filePath));
-    const asset = {
-      groupId: input.groupId,
-      hash: input.hash,
-      capturedAt: capturedAt ?? input.fallbackCapturedAt,
-    };
-    const thumbnailPath = getStoredThumbnailPathForMedia(asset);
+    const capturedAt = input.capturedAt ?? (video ? null : await extractCapturedAt(filePath));
+    const resolvedCapturedAt = capturedAt ?? fallbackCapturedAt;
+    const thumbnailPath = getStoredThumbnailPathForMedia({ groupId, hash, capturedAt: resolvedCapturedAt });
     let metadata: AssetMetadata = { mediaType: 'image' };
     if (video) {
       try {
@@ -506,10 +490,10 @@ export class MediaService {
 
     try {
       await this.assets.generate({ mediaPath: filePath, thumbnailPath });
-      return { thumbnailPath, capturedAt, resolvedCapturedAt: asset.capturedAt, metadata };
+      return { thumbnailPath, capturedAt, resolvedCapturedAt, metadata };
     } catch (error) {
       this.logDerivativeFailure(filePath, 'create media derivatives', error);
-      return video ? { thumbnailPath: null, capturedAt, resolvedCapturedAt: asset.capturedAt, metadata } : null;
+      return video ? { thumbnailPath: null, capturedAt, resolvedCapturedAt, metadata } : null;
     }
   }
 
@@ -518,15 +502,10 @@ export class MediaService {
   }
 
   private async prepareAttachment(input: AttachFileInput, fallbackCapturedAt: Date) {
-    const { filePath, originalName, hash, groupId, size, modifiedAt } = input;
+    const { filePath, originalName, hash, size, modifiedAt } = input;
     const storedPath = getStoredMediaPath(filePath);
     const assets = isSupportedMedia(originalName)
-      ? await this.prepareDisplayableAssets(filePath, {
-          groupId,
-          hash,
-          capturedAtHint: input.capturedAt,
-          fallbackCapturedAt,
-        })
+      ? await this.prepareDisplayableAssets(input, fallbackCapturedAt)
       : null;
     const fileData = {
       originalName,
@@ -555,21 +534,14 @@ export class MediaService {
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
         where: { groupId_stemKey: { groupId, stemKey } },
-        select: {
-          id: true,
-          createdAt: true,
-          capturedAt: true,
-          metadata: true,
-          thumbnailPath: true,
-          derivativeDueAt: true,
-        },
+        select: { ...MEDIA_ASSET_SELECT, createdAt: true, metadata: true },
       });
       const createdAt = existing?.createdAt ?? new Date();
       const fallbackCapturedAt = existing?.capturedAt ?? createdAt;
       const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
       signal?.throwIfAborted();
-      const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
-      const role = storedComponentRole(originalName, !existing || promote);
+      const promoted = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
+      const role = storedComponentRole(originalName, !existing || promoted);
       const file = { ...fileData, role };
 
       if (existing) {
@@ -578,7 +550,7 @@ export class MediaService {
           where: { id: existing.id },
           data: {
             files: { create: file },
-            ...(promote
+            ...(promoted
               ? {
                   path: fileData.path,
                   hash,
@@ -593,7 +565,7 @@ export class MediaService {
           select,
         });
 
-        return { media, finalized: false, promoted: promote };
+        return { media, finalized: false, promoted };
       }
 
       try {
@@ -676,15 +648,7 @@ export class MediaService {
       return { duplicate: false, mediaId: media.id, finalized };
     }
 
-    const select = {
-      id: true,
-      path: true,
-      hash: true,
-      thumbnailPath: true,
-      derivativeDueAt: true,
-      capturedAt: true,
-      metadata: true,
-    } satisfies Prisma.MediaSelect;
+    const select = { ...MEDIA_SCAN_SELECT, metadata: true } satisfies Prisma.MediaSelect;
     const existing = input.existingFileId
       ? await this.prisma.mediaFile.findUniqueOrThrow({
           where: { id: input.existingFileId },
@@ -732,12 +696,7 @@ export class MediaService {
     const media = await this.prisma.media.findMany({
       where: { groupId, id: { in: [...mediaIds] } },
       select: {
-        id: true,
-        path: true,
-        hash: true,
-        thumbnailPath: true,
-        derivativeDueAt: true,
-        capturedAt: true,
+        ...MEDIA_SCAN_SELECT,
         files: {
           where: { available: true },
           orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],

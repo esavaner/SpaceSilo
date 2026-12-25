@@ -6,25 +6,11 @@ import {
   type NoteResponse,
   type TokenPayload,
   type UpdateNoteRequest,
-  type Prisma,
+  NOTE_RESPONSE_SELECT,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
 import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
-
-export const NOTE_SNAPSHOT_SELECT = {
-  id: true,
-  groupId: true,
-  ownerId: true,
-  title: true,
-  content: true,
-  color: true,
-  pinned: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.NoteSelect;
-
-const NOTE_RESPONSE_SELECT = { ...NOTE_SNAPSHOT_SELECT, deletedAt: true };
 
 @Injectable()
 export class NotesService {
@@ -48,17 +34,20 @@ export class NotesService {
     return note;
   }
 
-  async create(createNoteDto: CreateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    await this.groupAccess.assert(user, createNoteDto.groupId, 'edit');
+  async create(
+    { groupId, title, content, color, pinned }: CreateNoteRequest,
+    user: TokenPayload
+  ): Promise<NoteResponse> {
+    await this.groupAccess.assert(user, groupId, 'edit');
 
     return this.prisma.note.create({
       data: {
         ownerId: user.sub,
-        groupId: createNoteDto.groupId,
-        title: createNoteDto.title?.trim() || null,
-        content: requireText(createNoteDto.content, 'api.notesContentRequired'),
-        color: createNoteDto.color ?? null,
-        pinned: createNoteDto.pinned ?? false,
+        groupId,
+        title: title?.trim() || null,
+        content: requireText(content, 'api.notesContentRequired'),
+        color: color ?? null,
+        pinned: pinned ?? false,
       },
       select: NOTE_RESPONSE_SELECT,
     });
@@ -85,18 +74,14 @@ export class NotesService {
     const note = await this.findOne(id, user, 'edit');
 
     const { updatedAt, groupId, title, content, color, pinned } = updateNoteDto;
-    if (note.updatedAt.getTime() !== updatedAt.getTime()) {
-      throw Err.Conflict('api.notesStaleUpdate');
-    }
+    if (+note.updatedAt !== +updatedAt) throw Err.Conflict('api.notesStaleUpdate');
     if (!groupId && title === undefined && content === undefined && color === undefined && pinned === undefined) {
       return note;
     }
-    if (groupId && groupId !== note.groupId) {
-      await this.groupAccess.assert(user, groupId, 'edit');
-    }
+    if (groupId && groupId !== note.groupId) await this.groupAccess.assert(user, groupId, 'edit');
 
     const [updated] = await this.prisma.note.updateManyAndReturn({
-      where: { id, updatedAt, deletedAt: null },
+      where: { id, groupId: note.groupId, updatedAt, deletedAt: null },
       data: {
         groupId: groupId || undefined,
         title: title === undefined ? undefined : title?.trim() || null,
