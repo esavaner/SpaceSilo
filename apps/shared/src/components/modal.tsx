@@ -37,6 +37,7 @@ const ModalCard = styled.View<StyledProps>`
   flex-shrink: 1;
   max-height: 100%;
   background-color: ${theme.colors.surface.weak};
+  border: 1px solid ${theme.colors.surface.stronger};
   width: 100%;
   border-radius: ${theme.radius[400]};
   overflow: hidden;

@@ -164,7 +164,7 @@ export function MenuAction({
       disabled={disabled}
       onPress={onPress}
       accessibilityLabel={hint ? `${label}. ${hint}` : label}
-      style={hint ? { minHeight: 46, opacity: 1 } : { minHeight: 46 }}
+      style={hint ? { minHeight: 40, opacity: 1 } : { minHeight: 40 }}
     >
       <ActionIcon size={20} color={color} aria-hidden />
       <PageOptionsSection style={{ flexShrink: 1 }}>
