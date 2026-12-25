@@ -26,6 +26,7 @@ import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/comp
 import { GallerySourceBar } from '@/components/gallery/GallerySources';
 import { groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
+import { groupLabel } from '@/utils/group-transfers';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
@@ -176,7 +177,8 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   }));
   const galleryEntries = new Map(galleryItems.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
-  const expiryDate = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
+  const date = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
+  const time = useMemo(() => new Intl.DateTimeFormat(i18n.language, { timeStyle: 'medium' }), [i18n.language]);
   const galleryGroups = groupGalleryItems(galleryItems, formatGroup).map((group) => ({
     ...group,
     items: group.items.flatMap((entry) => {
@@ -184,9 +186,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       return [
         {
           ...entry.tile,
-          expiryLabel: entry.expiresAt
-            ? t('expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
-            : undefined,
+          expiryLabel: entry.expiresAt ? t('expires', { date: date.format(new Date(entry.expiresAt)) }) : undefined,
           selectable: canAct(entry) && !photos.isLoading && !pending,
         },
       ];
@@ -371,13 +371,23 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 const checked = selectedKeys.has(key);
                 const editable = canAct(item);
                 const group = groupMap.get(getGroupKey(item));
+                const groupName = group ? groupLabel(group, groups) : t('groups.unknown');
+                const separator = item.kind === 'file' ? item.name.lastIndexOf('/') : -1;
+                const name = item.name.slice(separator + 1);
+                const folder = separator < 0 ? '/' : '/' + item.name.slice(0, separator);
+                const deletedAt = new Date(item.deletedAt);
+                const deletedDate = date.format(deletedAt);
+                const deletedTime = time.format(deletedAt);
+                const label = [item.name, groupName, servers.get(item.serverId)?.label, deletedDate, deletedTime].join(
+                  ', '
+                );
                 const previewable = item.kind === 'note' || (item.kind === 'file' && !item.isDirectory);
                 const showPreview = previewable && (!selected.length || !editable);
                 return (
                   <ItemRow key={key} $selected={checked}>
                     {editable && (
                       <Checkbox
-                        label={item.name}
+                        label={label}
                         hideLabel
                         checked={checked}
                         disabled={pending || isLoading}
@@ -385,11 +395,11 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                       />
                     )}
                     {item.isDirectory ? <Icon.Folder size={22} /> : <Icon.FileText size={22} />}
-                    <ItemDetails
-                      as={Pressable}
+                    <Pressable
+                      style={{ flex: 1, minWidth: 0 }}
                       disabled={pending || isLoading || (!editable && !previewable)}
                       accessibilityRole="button"
-                      accessibilityLabel={showPreview ? t('trash.preview', { name: item.name }) : item.name}
+                      accessibilityLabel={showPreview ? t('trash.preview', { name: label }) : label}
                       onPress={() => {
                         if (!showPreview) return toggle(item);
                         if (item.kind !== 'note') return setPreview(trashViewer(items, item));
@@ -400,17 +410,31 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         );
                       }}
                     >
-                      <Text.M weight={600} numberOfLines={2}>
-                        {item.name}
-                      </Text.M>
-                      <WrappingRow>
-                        <GroupBadge group={group} compact />
-                        <ServerBadge serverId={item.serverId} />
-                        <Text.Caption color={theme.colors.text.secondary}>
-                          {new Date(item.deletedAt).toLocaleString(i18n.language)}
+                      <Row>
+                        <ItemDetails>
+                          <Text.M weight={600} numberOfLines={2}>
+                            {name}
+                          </Text.M>
+                          <WrappingRow>
+                            <GroupBadge group={group} label={groupName} />
+                            <ServerBadge serverId={item.serverId} />
+                            {item.kind === 'file' && (
+                              <Text.Caption color={theme.colors.text.secondary} style={{ maxWidth: '100%' }}>
+                                {folder}
+                              </Text.Caption>
+                            )}
+                          </WrappingRow>
+                        </ItemDetails>
+                        <Text.Caption
+                          color={theme.colors.text.secondary}
+                          style={{ textAlign: 'right', maxWidth: '40%' }}
+                        >
+                          {deletedDate}
+                          {'\n'}
+                          {deletedTime}
                         </Text.Caption>
-                      </WrappingRow>
-                    </ItemDetails>
+                      </Row>
+                    </Pressable>
                   </ItemRow>
                 );
               })

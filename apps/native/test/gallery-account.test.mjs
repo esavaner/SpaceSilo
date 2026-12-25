@@ -42,6 +42,10 @@ async function setupGallery(platform = 'android') {
   const buttons = [];
   const startUploads = vi.fn();
   const labels = [];
+  const captureText = (props) => {
+    labels.push(props);
+    return null;
+  };
   const loader = vi.fn();
   const loadingState = vi.fn(() => null);
   const Container = ({ children }) => children;
@@ -50,6 +54,7 @@ async function setupGallery(platform = 'android') {
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
     ScrollView: Container,
+    Pressable: Container,
     Linking: { openSettings },
     Platform: platform === 'web' ? { OS: 'web' } : { OS: 'android', isTV: platform === 'tv' },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
@@ -65,17 +70,16 @@ async function setupGallery(platform = 'android') {
     },
     LoadingState: loadingState,
     Pagination: () => null,
+    Checkbox: () => null,
     EmptyState: () => null,
     Select: () => null,
     ...(await import('./theme.mjs')),
     useModal: () => ({ openModal }),
     Text: Object.assign(() => null, {
-      Caption: () => null,
+      Caption: captureText,
       H3: () => null,
-      S: (props) => {
-        labels.push(props);
-        return null;
-      },
+      M: captureText,
+      S: captureText,
     }),
     Button: (props) => {
       buttons.push(props);
@@ -562,33 +566,63 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
   expect(grid().selectedItemKeys).toEqual(new Set(['s:nested']));
 });
 
-it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
+async function setupTrash() {
   const { feed, grid, groups, labels, root } = await setupGallery();
-  groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
-  const items = [];
+  const items = { photos: [], files: [], notes: [] };
   vi.doMock('@/components/modals/NoteDetails.modal', () => ({ TrashedNoteDetailsModal: () => null }));
   vi.doMock('@/hooks/useTrashSection', () => ({
     useTrashSection: (section) => ({
       section,
-      items: section === 'photos' ? items : [],
-      total: section === 'photos' ? items.length : 0,
+      items: items[section],
+      total: items[section].length,
       counts: [],
       errors: [],
     }),
   }));
   const { default: TrashPage } = await import('../src/app/(tabs)/trash');
+  const show = () => act(() => root.render(createElement(TrashPage)));
+  return { feed, grid, groups, items, labels, show };
+}
+
+it('keeps Trash file names separate from their folders and leaves slashes in note titles', async () => {
+  const { items, labels, show } = await setupTrash();
+  const entry = { serverId: 's', groupId: 'personal', deletedAt: new Date(2026, 11, 25, 16, 30) };
+  items.files.push(
+    { ...entry, id: '1', kind: 'file', name: 'work/taxes/report.pdf' },
+    { ...entry, id: '2', kind: 'file', name: 'archive', isDirectory: true }
+  );
+  items.notes.push({ ...entry, id: '3', kind: 'note', name: 'Ideas / plans' });
+  show();
+  const dates = labels.filter(({ style }) => style?.textAlign === 'right');
+  expect(labels.filter((label) => !dates.includes(label)).map(({ children }) => children)).toEqual([
+    'report.pdf',
+    'Personal',
+    '/work/taxes',
+    'archive',
+    'Personal',
+    '/',
+    'Ideas / plans',
+    'Personal',
+  ]);
+  expect(dates).toHaveLength(3);
+  for (const { children } of dates) expect(Children.toArray(children).join('')).toContain('25 Dec 2026');
+});
+
+it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
+  const { feed, grid, groups, items, labels, show } = await setupTrash();
+  groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
   const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
   const addPhoto = (gallery) => {
-    items.push({ ...gallery, gallery, kind: 'photo', deletedAt: new Date(2) });
-    act(() => root.render(createElement(TrashPage)));
+    items.photos.push({ ...gallery, gallery, kind: 'photo', deletedAt: new Date(2) });
+    show();
   };
   addPhoto(feed.items[0]);
   expect(grid().showSourceMarks).toBe(false);
-  expect(sourceLabels()).toEqual(['Home / Personal']);
+  expect(sourceLabels()).toEqual(['HP', 'Home / Personal']);
   addPhoto({ ...feed.items[0], id: 'other', groupId: 'family', groupName: 'Family' });
   expect(grid().showSourceMarks).toBe(true);
   expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
-  expect(sourceLabels()).toEqual(['Home / Personal', 'Home / Family']);
+  expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
 });
 
 it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {
