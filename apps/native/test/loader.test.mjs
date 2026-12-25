@@ -10,12 +10,12 @@ vi.mock('react-native', async () => ({
   ...(await import('react-native-web')),
   Modal: vi.fn(({ children }) => children),
 }));
-vi.mock('../../shared/src/assets/icons', () => ({ Icon: { Orbit: () => null } }));
 vi.mock('react-native-svg', () => ({
   default: 'svg',
   Circle: 'circle',
   Defs: 'defs',
   LinearGradient: 'linearGradient',
+  Path: 'path',
   Rect: 'rect',
   Stop: 'stop',
 }));
@@ -33,4 +33,10 @@ it('covers the system bars and exposes a labeled progress bar in the active them
   expect(html).toContain('aria-label="Loading gallery"');
   const [modal] = Modal.mock.calls[0];
   expect(modal).toMatchObject({ statusBarTranslucent: true, navigationBarTranslucent: true });
+});
+
+it('keeps the orbits above the absolutely positioned gradient on web', () => {
+  const html = renderToStaticMarkup(createElement(Loader, { fullPage: true }));
+  const orbits = html.match(/<svg[^>]*><circle/)?.[0];
+  expect(orbits).toContain('position:relative');
 });

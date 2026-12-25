@@ -5,7 +5,17 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { MAX_PASSWORD_BYTES, PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
-import { Button, EmptyState, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
+import {
+  BrandMark,
+  Button,
+  EmptyState,
+  Icon,
+  ListRow,
+  LoadingState,
+  PasswordInput,
+  Text,
+  theme,
+} from '@repo/shared/native';
 import sharingIllustration from '@/assets/images/sharing.png';
 import { FormActions, ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
 import { galleryColumnCount } from '@/components/gallery/gallery-items';
@@ -262,7 +272,7 @@ function SharedContent({ fragment }: { fragment: string }) {
   return (
     <Content>
       <Row>
-        <Icon.Share size={22} aria-hidden />
+        <BrandMark size={28} />
         <Text.H3>{t('nav.app')}</Text.H3>
       </Row>
       {locked ? (

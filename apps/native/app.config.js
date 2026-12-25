@@ -1,3 +1,5 @@
+const brandBackground = '#182e74';
+
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
@@ -24,9 +26,8 @@ module.exports = () => {
       },
       android: {
         adaptiveIcon: {
-          backgroundColor: '#E6F4FE',
+          backgroundColor: brandBackground,
           foregroundImage: './src/assets/images/android-icon-foreground.png',
-          backgroundImage: './src/assets/images/android-icon-background.png',
           monochromeImage: './src/assets/images/android-icon-monochrome.png',
         },
         predictiveBackGestureEnabled: false,
@@ -55,12 +56,9 @@ module.exports = () => {
           'expo-splash-screen',
           {
             image: './src/assets/images/splash.png',
-            imageWidth: 200,
+            imageWidth: 144,
             resizeMode: 'contain',
-            backgroundColor: '#ffffff',
-            dark: {
-              backgroundColor: '#000000',
-            },
+            backgroundColor: brandBackground,
           },
         ],
         'expo-font',

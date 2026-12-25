@@ -1,5 +1,6 @@
 export * from './avatar';
 export * from './badge';
+export * from './brand-mark';
 export * from './button';
 export * from './checkbox';
 export * from './color-picker';
