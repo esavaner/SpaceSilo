@@ -33,7 +33,8 @@ vi.mock('@repo/shared/native', async () => ({
   ...(await import('./theme.mjs')),
 }));
 
-async function mountAuth({ OS = 'web', isTV = false, height = 844, ...props } = {}) {
+async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, ...props } = {}) {
+  vi.stubGlobal('__DEV__', dev);
   Object.assign(platform, { OS, isTV });
   dimensions.height = height;
   image.mockClear();
@@ -145,6 +146,30 @@ it('rejects unsupported server URLs and normalizes a bare host with a port and p
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ serverUrl: 'https://localhost:3100/home', password: ' secret ' })
   );
+});
+
+it.each([
+  [true, 'localhost:3100', 'http://localhost:3100'],
+  [true, '127.0.0.1:3100', 'http://127.0.0.1:3100'],
+  [true, '[::1]:3100', 'http://[::1]:3100'],
+  [true, '10.0.2.2:3100', 'http://10.0.2.2:3100'],
+  [true, '172.31.0.1:3100', 'http://172.31.0.1:3100'],
+  [true, '172.32.0.1:3100', 'https://172.32.0.1:3100'],
+  [true, ' 192.168.1.10:3100/ ', 'http://192.168.1.10:3100'],
+  [true, '192.168.1.10.example.com:3100', 'https://192.168.1.10.example.com:3100'],
+  [true, 'https://localhost:3100', 'https://localhost:3100'],
+  [true, 'localhost:3101', 'https://localhost:3101'],
+  [true, 'example.com:3100', 'https://example.com:3100'],
+  [false, 'localhost:3100', 'https://localhost:3100'],
+  [false, '192.168.1.10:3100', 'https://192.168.1.10:3100'],
+  [false, 'http://localhost:3100', 'http://localhost:3100'],
+])('defaults to HTTP only for bare local Core addresses in development (dev %s, %s)', async (dev, address, expected) => {
+  const { edit, enter, onSubmit } = await mountAuth({ includeServerUrl: true, dev });
+  await edit('url', address);
+  await edit('email', 'user@example.com');
+  await edit('password', 'secret');
+  await enter('password');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverUrl: expected }));
 });
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {

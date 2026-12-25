@@ -1,4 +1,5 @@
 import {
+  CORE_PORT,
   emailSchema,
   fitsPasswordLimit,
   normalizeServerUrl,
@@ -9,12 +10,18 @@ import {
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
+// Expo connects directly to local Core over HTTP. Never override an explicit scheme.
+const devCoreAddress = new RegExp(
+  String.raw`^(?:localhost|127\.0\.0\.1|\[::1\]|(?:10\.\d+|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d+\.\d+):${CORE_PORT}/*$`,
+  'i'
+);
+
 export const useValidators = (emailPattern?: RegExp) => {
   const { t } = useTranslation();
 
   return {
     serverUrl: requiredTrimmedString(t('form.urlRequired'))
-      .transform(normalizeServerUrl)
+      .transform((value) => normalizeServerUrl(__DEV__ && devCoreAddress.test(value) ? `http://${value}` : value))
       .refine((value) => !!parseServerBaseUrl(value), t('form.urlInvalid')),
     serverName: requiredTrimmedString(t('api.server.name')),
     credentials: z.object({
