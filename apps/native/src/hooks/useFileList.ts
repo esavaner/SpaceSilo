@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { canEditGroup, isOwnPersonalGroup, useGroupList } from './useGroupList';
 import { useServerPaging, useServerQueries } from './useServerQueries';
+import type { FileSearchItem } from './useFileSearch';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
@@ -51,12 +52,13 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
   const sourceLabel = (source: GroupLocation, badge = false) => {
-    const server = servers.find((item) => item.id === source.serverId);
     const group = findGroup(source);
-    if (!server || !group) return;
-    const showServer = servers.length > 1;
-    if (badge && isOwnPersonalGroup(group, server.client.account?.id)) return showServer ? server.label : undefined;
-    return groupLabel(group, groups, showServer ? server.label : undefined);
+    if (!group) return;
+    if (badge && group.personal) {
+      const server = servers.find((item) => item.id === source.serverId);
+      if (isOwnPersonalGroup(group, server?.client.account?.id)) return servers.length > 1 ? server?.label : undefined;
+    }
+    return groupLabel(group, groups, servers);
   };
 
   const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;
@@ -131,20 +133,13 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const openFolder = (item: GroupLocation & { uri: string }) =>
     setFolder({ serverId: item.serverId, groupId: item.groupId, path: item.uri, label: sourceLabel(item) });
 
-  const handleSelectItem = useCallback((item: FileListItem) => {
-    const itemKey = getFileKey(item);
+  const select = useCallback((keys: string[], intent?: 'add') => {
     setSelectedKeys((previous) => {
+      if (intent === 'add' && keys.every((key) => previous.has(key))) return previous;
       const next = new Set(previous);
-      if (!next.delete(itemKey)) next.add(itemKey);
-      return next;
-    });
-  }, []);
-
-  const addToSelection = useCallback((keys: string[]) => {
-    setSelectedKeys((previous) => {
-      if (keys.every((key) => previous.has(key))) return previous;
-      const next = new Set(previous);
-      for (const key of keys) next.add(key);
+      for (const key of keys) {
+        if (intent === 'add' || !next.delete(key)) next.add(key);
+      }
       return next;
     });
   }, []);
@@ -161,8 +156,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     setComparator((prev) => ({ sort, order: prev.sort === sort && prev.order === 1 ? -1 : 1 }));
   };
 
-  const handleItemClick = (item: FileListItem, toggleOnly = false) => {
-    if (toggleOnly || hasSelectedItems) return handleSelectItem(item);
+  const openItem = (item: FileSearchItem) => {
     if (item.isDirectory) return openFolder(item);
     onFileSelect?.(item.uri, item.groupId, item.serverId);
   };
@@ -193,13 +187,12 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     ),
     serverErrors: mergeServerErrors(groupErrors, fileErrors),
     groups,
-    addToSelection,
-    handleItemClick,
+    select,
+    openItem,
     handleClearSelection,
     handleToggleIncludedGroup,
     handlePathClick,
     handleSelectAll,
-    handleSelectItem,
     handleSort,
     hasSelectedAll,
     hasSelectedItems,

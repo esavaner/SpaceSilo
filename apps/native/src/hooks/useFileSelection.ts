@@ -10,18 +10,20 @@ import {
 } from 'react-native';
 import { Gesture, PointerType } from 'react-native-gesture-handler';
 import type { useFileList } from './useFileList';
+import type { useTrashSection } from './useTrashSection';
 import { createEdgeScroll, startFileMove, type FileDrag, type PaneTargets } from './file-drag';
 
 const HOLD_MS = 320;
 const DRAG_DISTANCE = 10;
 const web = Platform.OS === 'web';
 type Origin = { index: number; key: string; selected: boolean };
+type SelectRows = (keys: string[], intent?: 'add') => void;
 
 // Keep the recognizer and scroll loop on the pane. FlatList can recycle the
 // pressed row long before the pointer is released.
 function createSelection(
   listRef: PaneTargets['listRef'] | RefObject<ScrollViewInstance | null>,
-  add: (keys: string[]) => void,
+  select: SelectRows,
   transfer?: { drag: FileDrag; pane: PaneTargets }
 ) {
   const rows: PaneTargets['rows'] = transfer?.pane.rows ?? new Map();
@@ -63,7 +65,7 @@ function createSelection(
         row = rows.get(index + step);
       }
     }
-    if (keys.length) add(keys);
+    if (keys.length) select(keys, 'add');
   }
 
   function move(x: number, y: number) {
@@ -92,7 +94,7 @@ function createSelection(
       if (!moving) return cancel();
     } else {
       index = origin.index;
-      add([origin.key]);
+      select([origin.key], 'add');
     }
     const scroll = createEdgeScroll();
     let previous = performance.now();
@@ -231,22 +233,25 @@ function createSelection(
     return Gesture.Race(pan(false).activateAfterLongPress(HOLD_MS), mouse);
   }
 
+  const toggle = (key: string) => select([key]);
   return {
     gesture: web || Platform.isTV ? undefined : nativeGesture(),
+    toggle,
     cancel,
     register(index: number, key: string, view: ViewInstance | null) {
       if (view) rows.set(index, { key, view });
       else rows.delete(index);
     },
-    target(row: Origin, click: (toggleOnly: boolean) => void) {
+    target(row: Origin, open?: () => void) {
       return {
         onTouchStart: web ? undefined : () => begin(row),
         onPointerDown: web ? (event: RowPointerEvent) => pointerDown(row, event) : undefined,
-        onLongPress: Platform.isTV ? () => click(true) : undefined,
+        onLongPress: Platform.isTV ? () => toggle(row.key) : undefined,
         onPress({ nativeEvent }: GestureResponderEvent) {
           const mouse = nativeEvent as Partial<MouseEvent>;
           if (suppressPress && (!web || mouse.detail !== 0)) return;
-          click(web && Boolean(mouse.ctrlKey || mouse.metaKey));
+          if (!open || (web && (mouse.ctrlKey || mouse.metaKey))) toggle(row.key);
+          else open();
         },
       };
     },
@@ -261,10 +266,10 @@ export function useFileSelection(
   pane: PaneTargets,
   searching: boolean
 ) {
-  const { addToSelection, listKey } = list;
+  const { select, listKey } = list;
   const selection = useMemo(
-    () => ({ ...createSelection(pane.listRef, addToSelection, { drag, pane }), listRef: pane.listRef, pane }),
-    [addToSelection, drag, pane]
+    () => ({ ...createSelection(pane.listRef, select, { drag, pane }), listRef: pane.listRef, pane }),
+    [select, drag, pane]
   );
   useLayoutEffect(() => {
     drag.panes.set(pane, { list, searching });
@@ -278,17 +283,20 @@ export function useFileSelection(
 
 export function useTrashRowSelection(
   scroller: RefObject<ScrollViewInstance | null>,
-  page: number,
-  disabled: boolean,
-  add: (keys: string[]) => void
+  section: ReturnType<typeof useTrashSection>,
+  pending: boolean,
+  select: SelectRows
 ) {
   // Keep the gesture alive across selection changes, using the current page and permissions.
-  const latest = useRef(add);
+  const latest = useRef(select);
   useLayoutEffect(() => {
-    latest.current = add;
+    latest.current = select;
   });
-  const selection = useMemo(() => createSelection(scroller, (keys) => latest.current(keys)), [scroller]);
-  useCancelSelection(selection, page, disabled);
+  const selection = useMemo(
+    () => createSelection(scroller, (keys, intent) => latest.current(keys, intent)),
+    [scroller]
+  );
+  useCancelSelection(selection, section.pagination.currentPage, pending || section.isLoading);
   return selection;
 }
 

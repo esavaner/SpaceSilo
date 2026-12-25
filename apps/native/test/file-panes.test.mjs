@@ -261,8 +261,9 @@ function mountRows(pane, first = 0, left = 0) {
   const target = (index) => {
     const item = pane.list.items[index];
     const key = getFileKey(item);
-    return selection.target({ index, key, selected: pane.list.selectedKeys.has(key) }, (toggle) =>
-      pane.list.handleItemClick(item, toggle)
+    return selection.target(
+      { index, key, selected: pane.list.selectedKeys.has(key) },
+      pane.list.hasSelectedItems ? undefined : () => pane.list.openItem(item)
     );
   };
   return { target, viewport, mount };
@@ -416,7 +417,7 @@ it('keeps the press-time intent when selection changes or the header shifts rows
   const [pane] = panes;
   const { target, viewport } = mountRows(pane);
   target(1).onPointerDown({ nativeEvent: pointer(175) });
-  await change(() => pane.list.handleSelectItem(pane.list.items[1]));
+  await change(() => pane.selection.toggle(getFileKey(pane.list.items[1])));
   await advance(300);
   // The new header places the previous row under the pointer.
   pane.selection.register(0, getFileKey(pane.list.items[0]), {
@@ -574,7 +575,7 @@ it('drags a single unselected row or the full mouse selection and resolves the e
       dispatch('pointerup', 125 + to * 50);
       target(from).onPress({ nativeEvent: { detail: 1 } });
     });
-  await change(() => pane.list.handleSelectItem(pane.list.items[2]));
+  await change(() => pane.selection.toggle(getFileKey(pane.list.items[2])));
   await drag(3, other);
   expect(overlay.reject).not.toHaveBeenCalled();
   expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'b', groupId: 'one', path: 'same' }]);
@@ -585,7 +586,7 @@ it('drags a single unselected row or the full mouse selection and resolves the e
     onSuccess: undefined,
   });
   expect(pane.list.selectedItems).toEqual([pane.list.items[2]]);
-  await change(() => pane.list.handleSelectItem(pane.list.items[3]));
+  await change(() => pane.selection.toggle(getFileKey(pane.list.items[3])));
   await drag(2, first);
   expect(overlay.drop.mock.lastCall[0].items).toEqual(pane.list.items.slice(2));
   await change(overlay.drop.mock.lastCall[0].onSuccess);
@@ -702,8 +703,8 @@ it('drags a mixed Home selection into another group and rejects it if either sou
     client.invalidateQueries({ queryKey: ['files'] });
   });
   await change(() => {
-    pane.list.handleSelectItem(pane.list.items[1]);
-    pane.list.handleSelectItem(pane.list.items[2]);
+    pane.selection.toggle(getFileKey(pane.list.items[1]));
+    pane.selection.toggle(getFileKey(pane.list.items[2]));
   });
   const { target } = mountRows(pane);
   const drag = () =>
@@ -777,7 +778,7 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await change(() => left.list.handleToggleIncludedGroup({ serverId: 'b', id: 'two' }));
   await change(() => left.list.handleSort('size'));
   await change(() =>
-    left.list.handleItemClick(left.list.items.find((item) => item.serverId === 'a' && item.groupId === 'two'))
+    left.list.openItem(left.list.items.find((item) => item.serverId === 'a' && item.groupId === 'two'))
   );
   expect(left.list.items).toMatchObject([{ serverId: 'a', groupId: 'two', uri: 'same/same' }]);
   await change(left.list.handleSelectAll);

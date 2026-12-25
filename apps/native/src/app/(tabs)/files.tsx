@@ -193,22 +193,16 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
     return () => subscription.remove();
   }, [active, currentModal, currentPath, focused, hasSelectedItems, searching]);
 
-  const handleSearchSelect = (file: FileSearchItem) => {
-    if (file.isDirectory) {
-      list.openFolder(file);
-    } else {
-      openFile(file.uri, file.groupId, file.serverId);
-    }
-    search.clearSearch();
-  };
-
   const renderResult = ({ item: file }: { item: FileSearchItem }) => (
     <SearchResult
       ref={(view) => {
         if (view) pane.results.set(file, view);
         else pane.results.delete(file);
       }}
-      onPress={() => handleSearchSelect(file)}
+      onPress={() => {
+        list.openItem(file);
+        search.clearSearch();
+      }}
     >
       <FileItemDetails
         item={file}
@@ -323,11 +317,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                         onPress={() =>
                           closeAndRun(() =>
                             openModal(
-                              <FileMoveCopyModal
-                                path={currentPath}
-                                selectedItems={selectedItems}
-                                onSuccess={handleClearSelection}
-                              />
+                              <FileMoveCopyModal selectedItems={selectedItems} onSuccess={handleClearSelection} />
                             )
                           )
                         }

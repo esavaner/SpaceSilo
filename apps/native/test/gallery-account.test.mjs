@@ -702,7 +702,7 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
 });
 
 it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
-  const { feed, grid, groups, items, labels, layout, show } = await setupTrash();
+  const { feed, grid, groups, items, labels, layout, show, viewer } = await setupTrash();
   groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
   const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
   const addPhoto = (gallery) => {
@@ -717,7 +717,12 @@ it('uses Gallery group labels and marks for the current page of Trash photos', a
   expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
   expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
   const [personal, family] = grid().galleryGroups[0].items;
+  act(() => grid().onSelectPhoto('s:copy'));
+  expect(viewer.mock.lastCall[0].items[0]).toMatchObject({ kind: 'media', mediaId: 'copy', gallery: { id: 'copy' } });
+  act(() => viewer.mock.lastCall[0].onClose());
   act(() => grid().onToggleItemSelection(personal));
+  act(() => grid().onToggleItemSelection(personal, 'add'));
+  expect(grid().selectedItemKeys.has('s:copy')).toBe(true);
   expect(galleryAction(layout, 'trash.delete').disabled).toBe(false);
   act(() => grid().onToggleItemSelection(family));
   expect(galleryAction(layout, 'trash.delete').disabled).toBe(true);

@@ -67,13 +67,10 @@ const FileTarget = styled.Pressable`
   }
 `;
 
-const SelectionSlot = styled.View<{ $visible: boolean }>`
+const SelectionSlot = styled.View`
   overflow: hidden;
-  width: ${({ $visible }) => ($visible ? theme.spacing[1000] : '0px')};
-  margin-right: ${({ $visible }) => ($visible ? theme.spacing[200] : '0px')};
-`;
-
-const SelectionPadding = styled.View`
+  width: ${theme.spacing[1000]};
+  margin-right: ${theme.spacing[200]};
   padding: ${theme.spacing[200]};
 `;
 
@@ -95,17 +92,18 @@ const FileDetails = styled.View`
 `;
 
 type FileItemDetailsProps = {
-  item: Pick<FileListItem, 'name' | 'isDirectory'>;
+  item: Pick<FileListItem, 'name' | 'isDirectory'> | TrashEntry;
   metadata: string;
   source?: string;
   group?: GroupListItem;
-  folder?: string;
-  note?: boolean;
 };
 
-export function FileItemDetails({ item, metadata, source, group, folder, note }: FileItemDetailsProps) {
+export function FileItemDetails({ item, metadata, source, group }: FileItemDetailsProps) {
   const colors = useThemeColors();
-  const extension = note ? '' : filenameExtension(item.name).slice(1);
+  const note = 'kind' in item && item.kind === 'note';
+  const folder = 'kind' in item && item.kind === 'file' ? '/' + fileParentPath(item.name) : undefined;
+  const name = folder ? fileBasename(item.name) : item.name;
+  const extension = note ? '' : filenameExtension(name).slice(1);
   const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
   return (
     <>
@@ -118,7 +116,7 @@ export function FileItemDetails({ item, metadata, source, group, folder, note }:
       </FileIcon>
       <FileDetails pointerEvents="none">
         <Text.M weight={600} numberOfLines={note ? 2 : undefined}>
-          {item.name}
+          {name}
         </Text.M>
         <WrappingRow>
           {source && <GroupBadge group={group} label={source} />}
@@ -137,101 +135,77 @@ export function FileItemDetails({ item, metadata, source, group, folder, note }:
 }
 
 type FileRowProps = {
+  item: FileListItem | TrashEntry;
   index: number;
   group?: GroupListItem;
   source?: string;
   dateFormatter: Intl.DateTimeFormat;
   selection: RowSelection;
-  selecting: boolean;
   selected: boolean;
-} & (
-  | {
-      trash?: false;
-      item: FileListItem;
-      path: string;
-      onClick: (item: FileListItem, toggleOnly: boolean) => void;
-    }
-  | {
-      trash: true;
-      item: TrashEntry;
-      disabled: boolean;
-      onRestore?: () => void;
-      onOpen: () => void;
-      onToggle: () => void;
-    }
-);
+  disabled?: boolean;
+  onOpen?: () => void;
+  onRestore?: () => void;
+};
 
-export const FileRow = memo(function FileRow(props: FileRowProps) {
-  const { item, index, group, source, dateFormatter, selection, selecting, selected } = props;
+export const FileRow = memo(function FileRow({
+  item,
+  index,
+  group,
+  source,
+  dateFormatter,
+  selection,
+  selected,
+  disabled,
+  onOpen,
+  onRestore,
+}: FileRowProps) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const key = props.trash ? trashKey(props.item) : getFileKey(props.item);
-  const date = dateFormatter.format(new Date(props.trash ? props.item.deletedAt : props.item.modificationTime));
-  const note = props.trash && props.item.kind === 'note';
-  const folder = props.trash && !note ? '/' + fileParentPath(item.name) : undefined;
-  const name = folder ? fileBasename(item.name) : item.name;
+  const trash = 'kind' in item;
+  const key = trash ? trashKey(item) : getFileKey(item);
+  const date = dateFormatter.format(new Date(trash ? item.deletedAt : item.modificationTime));
   const label = [item.name, source, date].filter(Boolean).join(', ');
-  const selectable = !props.trash || !!props.onRestore;
-  const disabled = props.trash && props.disabled;
-  const showCheckbox = props.trash || selecting;
-  const preview = props.trash && !item.isDirectory && (!selecting || !selectable);
-  const click = (toggleOnly: boolean) => {
-    if (!props.trash) return props.onClick(props.item, toggleOnly);
-    if (selectable && (selecting || toggleOnly || item.isDirectory)) return props.onToggle();
-    if (!item.isDirectory) props.onOpen();
-  };
-
+  const showCheckbox = trash || !onOpen;
+  const selectable = !trash || !!onRestore;
   return (
     <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
       <FileTarget
         accessibilityRole="button"
-        accessibilityLabel={preview ? t('trash.preview', { name: label }) : label}
-        disabled={disabled || (!selectable && item.isDirectory)}
-        {...(selectable ? selection.target({ index, key, selected }, click) : { onPress: () => click(false) })}
+        accessibilityLabel={trash && onOpen ? t('trash.preview', { name: label }) : label}
+        disabled={disabled || (!onOpen && !selectable)}
+        {...(selectable ? selection.target({ index, key, selected }, onOpen) : { onPress: onOpen })}
       />
-      <SelectionSlot $visible={showCheckbox} pointerEvents="box-none">
-        {showCheckbox && (
-          <SelectionPadding pointerEvents="box-none">
-            <Checkbox
-              hitSlop={10}
-              label={t('files.select', { name: label })}
-              hideLabel
-              checked={selected}
-              disabled={disabled || !selectable}
-              onValueChange={() => click(true)}
-            />
-          </SelectionPadding>
-        )}
-      </SelectionSlot>
+      {showCheckbox && (
+        <SelectionSlot pointerEvents="box-none">
+          <Checkbox
+            hitSlop={10}
+            label={t('files.select', { name: label })}
+            hideLabel
+            checked={selected}
+            disabled={disabled || !selectable}
+            onValueChange={() => selection.toggle(key)}
+          />
+        </SelectionSlot>
+      )}
       <FileItemDetails
-        item={{ name, isDirectory: item.isDirectory }}
+        item={item}
         metadata={item.isDirectory || item.size === undefined ? date : `${fileSize(item.size)} · ${date}`}
         source={source}
         group={group}
-        folder={folder}
-        note={note}
       />
-      {props.trash
-        ? props.onRestore && (
-            <Button
-              isIcon
-              size="small"
-              variant="tertiary"
-              accessibilityLabel={t('trash.restoreItem', { name: label })}
-              disabled={disabled}
-              onPress={props.onRestore}
-            >
-              <Icon.Undo2 size={18} aria-hidden />
-            </Button>
-          )
-        : !selecting && (
-            <FileOptionsDropdown
-              file={props.item}
-              path={props.path}
-              canEdit={canEditGroup(group)}
-              onOpenChange={setMenuOpen}
-            />
-          )}
+      {onRestore && (
+        <Button
+          isIcon
+          size="small"
+          variant="tertiary"
+          accessibilityLabel={t('trash.restoreItem', { name: label })}
+          disabled={disabled}
+          onPress={onRestore}
+        >
+          <Icon.Undo2 size={18} aria-hidden />
+        </Button>
+      )}
+      {!trash && onOpen && <FileOptionsDropdown file={item} canEdit={canEditGroup(group)} onOpenChange={setMenuOpen} />}
     </FileEntry>
   );
 });
@@ -260,8 +234,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
     unavailable,
     findGroup,
     items,
-    handleItemClick,
-    handleSelectItem,
+    openItem,
     hasSelectedItems,
     listState,
     listKey,
@@ -317,13 +290,11 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
           item={item}
           index={index}
           group={findGroup(item)}
-          path={list.currentPath}
           source={sourceLabel(item)}
           dateFormatter={dateFormatter}
           selection={selection}
-          selecting={hasSelectedItems}
           selected={selectedKeys.has(getFileKey(item))}
-          onClick={hasSelectedItems ? handleSelectItem : handleItemClick}
+          onOpen={hasSelectedItems ? undefined : () => openItem(item)}
         />
       )}
     />

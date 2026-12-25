@@ -26,10 +26,11 @@ export function serverLabel(server: NamedServer, servers: NamedServer[]) {
   return duplicate ? `${server.label} · ${server.baseUrl}` : server.label;
 }
 
-export function groupLabel(group: NamedGroup, groups: NamedGroup[], server?: string) {
+export function groupLabel(group: NamedGroup, groups: NamedGroup[], servers?: NamedServer[]) {
   const ambiguous = groups.some(
     (other) => other.serverId === group.serverId && other.id !== group.id && other.name === group.name
   );
   const name = ambiguous ? `${group.name} (${group.id})` : group.name;
-  return server ? `${server} · ${name}` : name;
+  const server = servers && servers.length > 1 ? servers.find((item) => item.id === group.serverId) : undefined;
+  return server ? `${server.label} · ${name}` : name;
 }

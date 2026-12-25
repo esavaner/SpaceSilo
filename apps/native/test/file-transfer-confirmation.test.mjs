@@ -134,8 +134,7 @@ async function setup() {
     screen,
     breadcrumb,
     change,
-    files: (selectedItems, path) =>
-      change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems, path }))),
+    files: (selectedItems) => change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems }))),
     gallery: (photos, onQueued) =>
       change(() => modal.openModal(createElement(GalleryTransferModal, { photos, onQueued }))),
     drop: (items, targets, onSuccess) => change(() => drag.overlay.current.drop({ items, targets, onSuccess })),
@@ -199,7 +198,7 @@ it('validates Gallery fields on submit, shows group badges and queues the select
 it('preselects the current folder in Files and reports invalid moves and failed copies there', async () => {
   const ui = await setup();
   const { fields, copy } = ui;
-  await ui.files([{ ...items[0], uri: 'work/a' }], 'work');
+  await ui.files([{ ...items[0], uri: 'work/a' }]);
   expect(fields.Server.value).toBe('s');
   expect(fields.Group.value).toBe('s:one');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);

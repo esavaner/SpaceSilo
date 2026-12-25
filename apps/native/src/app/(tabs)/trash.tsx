@@ -135,43 +135,31 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       />
     );
   const selectedKeys = new Set(selected.map(trashKey));
-  const addRows = (section: typeof files, keys: string[]) => {
-    if (pending || section.isLoading) return;
-    const additions = section.items.filter((item) => keys.includes(trashKey(item)) && canAct(item));
+  const entries = new Map(
+    sections.flatMap(({ items, isLoading }) => (isLoading ? [] : items.map((item) => [trashKey(item), item] as const)))
+  );
+  const select = (keys: string[], intent?: 'add') => {
+    if (pending) return;
     setSelected((current) => {
-      const existing = new Set(current.map(trashKey));
-      const next = additions.filter((item) => !existing.has(trashKey(item)));
-      return next.length ? [...current, ...next] : current;
+      // Keep items from other pages, even if a sweep doubles back over an existing selection.
+      const next = new Map(current.map((item) => [trashKey(item), item]));
+      for (const key of keys) {
+        const item = entries.get(key);
+        if (!item || !canAct(item)) continue;
+        if (!next.has(key)) next.set(key, item);
+        else if (intent !== 'add') next.delete(key);
+      }
+      return [...next.values()];
     });
   };
-  const fileSelection = useTrashRowSelection(
-    scroller,
-    files.pagination.currentPage,
-    pending || files.isLoading,
-    (keys) => addRows(files, keys)
-  );
-  const noteSelection = useTrashRowSelection(
-    scroller,
-    notes.pagination.currentPage,
-    pending || notes.isLoading,
-    (keys) => addRows(notes, keys)
-  );
-  const toggle = (item: TrashEntry) => {
-    if (!canAct(item) || pending) return;
-    const key = trashKey(item);
-    setSelected((current) =>
-      current.some((entry) => trashKey(entry) === key)
-        ? current.filter((entry) => trashKey(entry) !== key)
-        : [...current, item]
-    );
-  };
+  const fileSelection = useTrashRowSelection(scroller, files, pending, select);
+  const noteSelection = useTrashRowSelection(scroller, notes, pending, select);
   const hydrate = createGalleryItemResolver(filteredServers);
   const galleryItems = photos.items.map((entry) => ({
     ...entry,
     createdAt: entry.deletedAt,
     tile: entry.gallery && hydrate(entry.gallery, entry.serverId),
   }));
-  const galleryEntries = new Map(galleryItems.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const date = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
   const galleryGroups = groupGalleryItems(galleryItems, formatGroup).map((group) => ({
@@ -192,9 +180,14 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     groups,
     galleryGroups.flatMap((group) => group.items)
   );
-  const toggleTile = (tile: GalleryItem) => {
-    const entry = galleryEntries.get(galleryTileKey(tile));
-    if (entry && !photos.isLoading) toggle(entry);
+  const toggleTile = (tile: GalleryItem, intent?: 'add') => select([galleryTileKey(tile)], intent);
+  const open = (key: string) => {
+    const item = entries.get(key);
+    if (!item) return;
+    if (item.kind !== 'note') return setPreview(trashViewer(item.kind === 'file' ? files.items : galleryItems, item));
+    const server = servers.get(item.serverId);
+    const group = groupMap.get(getGroupKey(item));
+    if (server) openModal(<TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />);
   };
   const actions = (selection?: TrashEntry[]) => {
     const restore = selection ?? counts.filter((entry) => canAct(entry));
@@ -340,10 +333,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 scrollMetricsRef={scrollMetrics}
                 onScrollToOffset={(y) => scroller.current?.scrollTo({ y, animated: false })}
                 onOpenAlbum={toggleTile}
-                onSelectPhoto={(key) => {
-                  const entry = galleryEntries.get(key);
-                  if (entry && !isLoading) setPreview(trashViewer(galleryItems, entry));
-                }}
+                onSelectPhoto={open}
                 onToggleItemSelection={toggleTile}
                 onItemFocus={setFocusedTile}
                 preferredItemKey={preview ? null : focusedTile}
@@ -354,33 +344,20 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                   {items.map((item, index) => {
                     const key = trashKey(item);
                     const group = groupMap.get(getGroupKey(item));
-                    const server = servers.get(item.serverId);
+                    const editable = canAct(item);
                     return (
                       <FileRow
-                        trash
                         key={key}
                         item={item}
                         index={index}
                         group={group}
-                        source={
-                          group
-                            ? groupLabel(group, groups, allServers.length > 1 ? server?.label : undefined)
-                            : t('groups.unknown')
-                        }
+                        source={group ? groupLabel(group, groups, allServers) : t('groups.unknown')}
                         dateFormatter={date}
                         selection={selection}
-                        selecting={selected.length > 0}
                         selected={selectedKeys.has(key)}
                         disabled={pending || isLoading}
-                        onToggle={() => toggle(item)}
-                        onRestore={canAct(item) ? () => void run('restore', item) : undefined}
-                        onOpen={() => {
-                          if (item.kind === 'file') return setPreview(trashViewer(items, item));
-                          if (server)
-                            openModal(
-                              <TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />
-                            );
-                        }}
+                        onRestore={editable ? () => void run('restore', item) : undefined}
+                        onOpen={!item.isDirectory && (!selected.length || !editable) ? () => open(key) : undefined}
                       />
                     );
                   })}

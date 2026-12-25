@@ -14,7 +14,6 @@ import { Breadcrumb } from '../breadcrumb';
 import { ServerErrors } from '../ServerErrors';
 
 type Props = {
-  path?: string;
   selectedItems: FileListItem[];
   dropTargets?: MoveTarget[];
   onSuccess?: () => void;
@@ -55,7 +54,7 @@ function initialFolder(
   if (alternative) return { serverId: alternative.serverId, groupId: alternative.id, path: '' };
 }
 
-export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess }: Props) => {
+export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
@@ -63,13 +62,13 @@ export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess 
   const { enqueue } = useTransfers();
   const { transfer, prompt } = useFileTransfer();
   const [failure, setFailure] = useState<string>();
-  const sourcePath = path ?? fileParentPath(selectedItems[0].uri);
+  const sourcePath = fileParentPath(selectedItems[0].uri);
   const [initial] = useState(() => initialFolder(selectedItems, sourcePath, groupList.groups, dropTargets));
   const {
     folder,
     currentPath,
     setFolder,
-    handleItemClick,
+    openFolder,
     handlePathClick,
     items,
     hasMore,
@@ -180,7 +179,7 @@ export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess 
               key={getFileKey(item)}
               onPress={() => {
                 setFailure(undefined);
-                handleItemClick(item);
+                openFolder(item);
               }}
             />
           ))}
