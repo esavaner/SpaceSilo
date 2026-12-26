@@ -18,24 +18,24 @@ let team: TransferFixture;
 let post: TransferFixture['post'];
 let source: string;
 let dest: string;
-const groupId = 'from';
+const shelfId = 'from';
 const target = 'to';
 
 beforeAll(async () => {
   fixture = await startCore();
-  team = await setupTransfer(fixture, 'files', [groupId, target]);
+  team = await setupTransfer(fixture, 'files', [shelfId, target]);
   post = team.post;
-  source = join(fixture.tempDir, 'files', groupId);
+  source = join(fixture.tempDir, 'files', shelfId);
   dest = join(fixture.tempDir, 'files', target);
   fs.mkdirSync(source, { recursive: true });
   fs.mkdirSync(dest, { recursive: true });
 }, 120_000);
 
-const start = (name: string, action = 'move') => post('start', { action, groupId: target, name, newPath: '' });
+const start = (name: string, action = 'move') => post('start', { action, shelfId: target, name, newPath: '' });
 
 async function begin(fileUri: string, action = 'move') {
   const { id, publicKey } = await start(fileUri, action);
-  const request = { id, publicKey, action, groupId, fileUri };
+  const request = { id, publicKey, action, shelfId, fileUri };
   const snapshot: TransferSnapshot = await post('snapshot', request);
   const { ticket, digest, challenge } = snapshot;
   const commit = { id, digest, challenge };
@@ -43,7 +43,7 @@ async function begin(fileUri: string, action = 'move') {
   const relay = () =>
     team.relay(id, snapshot.entries, (path, offset) => ({
       action,
-      groupId,
+      shelfId,
       fileUri: [fileUri, path].filter(Boolean).join('/'),
       offset,
     }));
@@ -59,18 +59,18 @@ it('refuses to start work on an identical replacement that arrived while an item
       httpRequest(team.url + '/files/all', {
         token: team.token,
         method: 'POST',
-        body: { items: [{ groupId }] },
+        body: { items: [{ shelfId }] },
       })
     )
   ).find((entry: { uri: string }) => entry.uri === fileUri);
   expect(version).toMatch(/^[a-f0-9]{64}$/);
   const { id, publicKey } = await start(fileUri);
-  const request = { id, publicKey, action: 'move', groupId, fileUri, version };
+  const request = { id, publicKey, action: 'move', shelfId, fileUri, version };
   await post('snapshot', request);
   fs.renameSync(join(source, fileUri), join(source, 'queued-old'));
   fs.writeFileSync(join(source, fileUri), 'same');
   await post('snapshot', request, 409);
-  await post('local', { id, fileUri, version, groupId }, 409);
+  await post('local', { id, fileUri, version, shelfId }, 409);
   expect(fs.readFileSync(join(source, fileUri), 'utf8')).toBe('same');
 });
 
@@ -103,13 +103,13 @@ it('resumes chunks, verifies nested folders and replays lost publication and Tra
   expect(fs.statSync(join(dest, 'tree (1)', 'zero')).size).toBe(0);
   await post('complete', { ticket: job.ticket, signature: 'A'.repeat(86) }, 409);
   const cleanup = { ticket: job.ticket, signature: receipt.signature };
-  await team.access(groupId, 'read');
+  await team.access(shelfId, 'read');
   await post('complete', cleanup, 403);
   expect(fs.existsSync(dir)).toBe(true);
-  await team.access(groupId, 'edit');
+  await team.access(shelfId, 'edit');
   // Simulate process loss after creating the Trash row and before the rename.
   await fixture.prisma.trashedFile.create({
-    data: { id: job.commit.challenge, originalPath: 'tree', isDirectory: true, groupId, deletedBy: team.userId },
+    data: { id: job.commit.challenge, originalPath: 'tree', isDirectory: true, shelfId, deletedBy: team.userId },
   });
   await post('complete', cleanup);
   expect(fs.existsSync(dir)).toBe(false);
@@ -118,7 +118,7 @@ it('resumes chunks, verifies nested folders and replays lost publication and Tra
   expect(fs.readFileSync(dir, 'utf8')).toBe('replacement');
   expect(await fixture.prisma.trashedFile.count()).toBe(1);
   expect(
-    fs.readFileSync(join(fixture.tempDir, 'files', '_trash', groupId, job.commit.challenge, file.path)).equals(content)
+    fs.readFileSync(join(fixture.tempDir, 'files', '_trash', shelfId, job.commit.challenge, file.path)).equals(content)
   ).toBe(true);
 });
 
@@ -140,11 +140,11 @@ it('refuses changed descendants and refuses a damaged destination on cleanup ret
 
 it('allows a read-only copy, enforces owner, destination access and limits, and repairs corrupt staging', async () => {
   fs.writeFileSync(join(source, 'readonly'), 'valid');
-  await team.access(groupId, 'read');
+  await team.access(shelfId, 'read');
   const job = await begin('readonly', 'copy');
   expect(job.ticket).toBeUndefined();
   await post('snapshot', { ...job.request, action: 'move' }, 403);
-  await post('read', { groupId, fileUri: 'readonly', action: 'move', offset: 0 }, 403);
+  await post('read', { shelfId, fileUri: 'readonly', action: 'move', offset: 0 }, 403);
   const entry = { ...job.entries[0], id: job.id };
   await post('prepare', entry, 403, 'files', team.owner);
   await post('prepare', { ...entry, path: '../escape' }, 400);
@@ -160,7 +160,7 @@ it('allows a read-only copy, enforces owner, destination access and limits, and 
   await post('commit', job.commit);
   expect(fs.readFileSync(join(dest, 'readonly'), 'utf8')).toBe('valid');
   expect(fs.readFileSync(join(source, 'readonly'), 'utf8')).toBe('valid');
-  await team.access(groupId, 'edit');
+  await team.access(shelfId, 'edit');
 });
 
 it('rejects replace for regular files even when requested directly for remote or mixed local work', async () => {
@@ -170,7 +170,7 @@ it('rejects replace for regular files even when requested directly for remote or
   await job.relay();
   fs.writeFileSync(join(dest, fileUri), 'late arrival');
   await post('commit', { ...job.commit, conflict: 'replace' }, 400);
-  await post('local', { id: job.id, groupId, fileUri, conflict: 'replace' }, 400);
+  await post('local', { id: job.id, shelfId, fileUri, conflict: 'replace' }, 400);
   await post('commit', job.commit, 409);
   expect(fs.readFileSync(join(dest, fileUri), 'utf8')).toBe('late arrival');
   expect(fs.readFileSync(join(source, fileUri), 'utf8')).toBe('incoming');
@@ -181,7 +181,7 @@ it('keeps mixed-batch local work on the server and replays the original numbered
   fs.writeFileSync(join(source, 'local'), 'local');
   fs.writeFileSync(join(dest, 'local'), 'existing');
   const { id } = await start('local');
-  const request = { id, groupId, fileUri: 'local' };
+  const request = { id, shelfId, fileUri: 'local' };
   expect(await post('local', request, 409)).toMatchObject({ message: 'api.filesUploadCollision' });
   expect(fs.readFileSync(join(source, 'local'), 'utf8')).toBe('local');
   expect((await post('local', { ...request, conflict: 'rename' })).filePath).toBe('local (1)');
@@ -196,7 +196,7 @@ it('allows a new collision choice when a competing writer wins the final local r
   const fileUri = 'racing.txt';
   fs.writeFileSync(join(source, fileUri), 'original');
   const { id } = await start(fileUri);
-  const request = { id, groupId, fileUri };
+  const request = { id, shelfId, fileUri };
   const rename = fs.renameSync;
   using record = vi.spyOn(fs, 'renameSync');
   record.mockImplementationOnce((from, to) => {
@@ -248,16 +248,16 @@ it('reserves the source against concurrent edits and rechecks access after hashi
       httpRequest(team.url + '/files/folder', {
         token: team.owner,
         method: 'POST',
-        body: { groupId, newPath: 'reserved', name: 'late' },
+        body: { shelfId, newPath: 'reserved', name: 'late' },
       })
     );
-    await team.access(groupId, 'read');
+    await team.access(shelfId, 'read');
     return opendir(...args);
   });
   try {
     await post('complete', { ticket: job.ticket, signature }, 403);
   } finally {
-    await team.access(groupId, 'edit');
+    await team.access(shelfId, 'edit');
   }
   expect(fs.readdirSync(dir)).toEqual(['child']);
   expect(await fixture.prisma.trashedFile.findUnique({ where: { id: job.commit.challenge } })).toBeNull();

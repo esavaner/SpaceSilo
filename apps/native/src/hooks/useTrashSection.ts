@@ -6,7 +6,7 @@ import { observeServerMedia } from '../lib/device-media-refresh';
 
 export function useTrashSection(
   section: TrashSection,
-  groupIds: Map<string, string[]>,
+  shelfIds: Map<string, string[]>,
   enabled: boolean,
   pageSize = TRASH_PAGE_SIZE
 ) {
@@ -26,14 +26,14 @@ export function useTrashSection(
   } = useServerQueries({
     resource: 'trash',
     enabled,
-    servers: filteredServers.filter((server) => groupIds.has(server.id)),
-    params: (server) => [section, server.client.account?.id, groupIds.get(server.id)!, page, perPage],
+    servers: filteredServers.filter((server) => shelfIds.has(server.id)),
+    params: (server) => [section, server.client.account?.id, shelfIds.get(server.id)!, page, perPage],
     queryFn: async (server) => {
       const accountId = server.client.account?.id;
       const observedAt = Date.now();
       const result = await server.client.trash.page({
         section,
-        groupIds: groupIds.get(server.id)!,
+        shelfIds: shelfIds.get(server.id)!,
         skip: page * perPage,
         take: perPage,
       });

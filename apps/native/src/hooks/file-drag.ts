@@ -2,8 +2,8 @@ import { createRef } from 'react';
 import type { FlatList, ScrollViewInstance, ViewInstance } from 'react-native';
 import { getFileKey, type FileFolder, type FileListItem, type useFileList } from './useFileList';
 import type { FileSearchItem } from './useFileSearch';
-import { canEditGroup, getGroupKey } from './useGroupList';
-import type { GroupLocation } from '../utils/group-transfers';
+import { canEditShelf, getShelfKey } from './useShelfList';
+import type { ShelfLocation } from '../utils/shelf-transfers';
 import { moveProblem, type MoveTarget } from '../utils/file-transfers';
 
 type List = ReturnType<typeof useFileList>;
@@ -77,23 +77,23 @@ export function createEdgeScroll() {
   };
 }
 
-function availableGroup(list: List, source: GroupLocation) {
+function availableShelf(list: List, source: ShelfLocation) {
   if (list.unavailable || list.serverErrors.some((error) => error.serverId === source.serverId)) return;
-  return list.findGroup(source);
+  return list.findShelf(source);
 }
 
 export function destinations(list: List, folder?: FileFolder): MoveTarget[] {
   if (folder) {
-    const group = availableGroup(list, folder);
-    return group ? [{ ...folder, writable: canEditGroup(group), label: list.sourceLabel(folder) }] : [];
+    const shelf = availableShelf(list, folder);
+    return shelf ? [{ ...folder, writable: canEditShelf(shelf), label: list.sourceLabel(folder) }] : [];
   }
   // Home is the filtered union. Never infer the destination from the dragged source.
   if (list.isLoading) return [];
-  return list.groups.filter(list.isGroupIncluded).flatMap((group) => {
-    const { serverId, id: groupId } = group;
+  return list.shelves.filter(list.isShelfIncluded).flatMap((shelf) => {
+    const { serverId, id: shelfId } = shelf;
     if (list.serverErrors.some((error) => error.serverId === serverId)) return [];
     return [
-      { serverId, groupId, path: '', writable: canEditGroup(group), label: list.sourceLabel({ serverId, groupId }) },
+      { serverId, shelfId, path: '', writable: canEditShelf(shelf), label: list.sourceLabel({ serverId, shelfId }) },
     ];
   });
 }
@@ -126,7 +126,7 @@ function hitTest(
       item.isDirectory
         ? {
             bounds: clip(bounds, viewport),
-            targets: destinations(list, { serverId: item.serverId, groupId: item.groupId, path: item.uri }),
+            targets: destinations(list, { serverId: item.serverId, shelfId: item.shelfId, path: item.uri }),
           }
         : background();
     if (searching) {
@@ -156,14 +156,14 @@ export function startFileMove(
   if (!list || !item || getFileKey(item) !== origin.key) return;
   if (origin.selected && !list.selectedKeys.has(origin.key)) return;
   const items = origin.selected ? list.selectedItems : [item];
-  const sources = [...new Map(items.map((item) => [getGroupKey(item), item])).values()];
+  const sources = [...new Map(items.map((item) => [getShelfKey(item), item])).values()];
   const scroll = createEdgeScroll();
 
   function problem(hit: Hit | undefined, targets: MoveTarget[]) {
     const current = drag.panes.get(pane)?.list;
     for (const item of sources) {
-      const group = current && availableGroup(current, item);
-      if (!canEditGroup(group)) return 'files.editRequired';
+      const shelf = current && availableShelf(current, item);
+      if (!canEditShelf(shelf)) return 'files.editRequired';
     }
     if (!hit) return;
     if (!targets.length) return 'files.destinationUnavailable';

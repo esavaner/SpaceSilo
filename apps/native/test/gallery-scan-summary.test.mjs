@@ -69,16 +69,16 @@ async function openDetails() {
 }
 
 const empty = { count: 0, bytes: 0 };
-function renderStorage(groups, files, derivatives) {
+function renderStorage(shelves, files, derivatives) {
   view.fills = [];
   view.calculate = vi.fn();
-  view['server-gallery-stats'] = groups && { groups, derivatives };
+  view['server-gallery-stats'] = shelves && { shelves, derivatives };
   return renderSummary(
     createElement(ServerStorage, {
       server: { id: 'home', client: {} },
       focused: true,
       files: {
-        groups: files?.map((row) => ({ measuredAt: 123456789, ...row })),
+        shelves: files?.map((row) => ({ measuredAt: 123456789, ...row })),
         measuring: files === undefined,
         failed: files === null,
         calculate: view.calculate,
@@ -89,8 +89,8 @@ function renderStorage(groups, files, derivatives) {
 
 it('groups slices by path with separate trash entries and only one overall total', async () => {
   await renderStorage(
-    [{ groupId: 'home', files: { bytes: 6144, count: 3 }, trash: { bytes: 512, count: 1 } }],
-    [{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
+    [{ shelfId: 'home', files: { bytes: 6144, count: 3 }, trash: { bytes: 512, count: 1 } }],
+    [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
     { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
   );
   expect(view.fills).toHaveLength(6);
@@ -135,8 +135,8 @@ it('shows gallery data during a cold Files measurement and handles zero storage'
   expect(view.button).toBeUndefined();
 });
 
-it('offers a manual calculation instead of counting missing groups as zero', async () => {
-  await renderStorage([{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }], []);
+it('offers a manual calculation instead of counting missing shelves as zero', async () => {
+  await renderStorage([{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }], []);
   expect(view.text).toContain(en.connections.filesExcluded);
   expect(view.text).not.toContain('FILES_PATH');
   expect(view.button.children).toBe(en.connections.calculateFiles);
@@ -146,7 +146,7 @@ it('offers a manual calculation instead of counting missing groups as zero', asy
 });
 
 it('keeps file storage visible when gallery stats fail', async () => {
-  await renderStorage(null, [{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }]);
+  await renderStorage(null, [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }]);
   expect(view.text).toContain(en.connections.galleryStatsFailed);
   expect(view.text).toContain('1.0 KB');
   expect(view.text).not.toContain('Originals');
@@ -159,14 +159,14 @@ it('keeps gallery storage visible when file stats fail', async () => {
   expect(view.text).not.toContain('Files');
 });
 
-it('uses the combined file count across groups without a duplicate group view', async () => {
-  const groups = [
-    { groupId: 'a', files: { bytes: 1024, count: 1 }, trash: empty },
-    { groupId: 'b', files: { bytes: 9216, count: 3 }, trash: empty },
+it('uses the combined file count across shelves without a duplicate shelf view', async () => {
+  const shelves = [
+    { shelfId: 'a', files: { bytes: 1024, count: 1 }, trash: empty },
+    { shelfId: 'b', files: { bytes: 9216, count: 3 }, trash: empty },
   ];
   await renderStorage(
-    groups,
-    groups.map(({ groupId }) => ({ groupId, files: empty, trash: empty }))
+    shelves,
+    shelves.map(({ shelfId }) => ({ shelfId, files: empty, trash: empty }))
   );
   expect(view.text).toContain('Avg. 2.5 KB');
   expect(view.button).toBeUndefined();

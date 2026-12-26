@@ -27,7 +27,7 @@ export const FileInfoDrawer = ({ file, open, onClose }: FileInfoDrawerProps) => 
           source={{
             kind: 'file',
             serverId: file.serverId,
-            groupId: file.groupId,
+            shelfId: file.shelfId,
             fileUri: file.uri,
           }}
           onClose={onClose}

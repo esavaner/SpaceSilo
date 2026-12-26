@@ -18,14 +18,14 @@ export const trashKey = (item: Pick<TrashEntry, 'serverId' | 'kind' | 'id'>) =>
 export function trashRequests(action: TrashAction, targets: TrashEntry[] | TrashCount[]) {
   const requests = new Map<string, TrashActionRequest & { serverId: string }>();
   for (const target of targets) {
-    const { serverId, kind, groupId } = target;
+    const { serverId, kind, shelfId } = target;
     const key = JSON.stringify([serverId, kind]);
     let request = requests.get(key);
     if (!request) {
-      request = { serverId, kind, groupIds: [], action, ids: 'id' in target ? [] : 'all' };
+      request = { serverId, kind, shelfIds: [], action, ids: 'id' in target ? [] : 'all' };
       requests.set(key, request);
     }
-    if (!request.groupIds.includes(groupId)) request.groupIds.push(groupId);
+    if (!request.shelfIds.includes(shelfId)) request.shelfIds.push(shelfId);
     if ('id' in target && request.ids !== 'all') request.ids.push(target.id);
   }
   return [...requests.values()];

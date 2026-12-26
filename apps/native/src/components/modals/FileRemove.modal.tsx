@@ -7,7 +7,7 @@ import { toast } from '@/lib/toast';
 import { invalidateTrash } from '@/utils/list-state';
 import { Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
-import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
+import { canEditShelf, useShelfList } from '@/hooks/useShelfList';
 import { FormModal } from './Confirm.modal';
 import { FileSelection } from './FileSelection';
 import { Row } from '../layout';
@@ -33,8 +33,8 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
       for (let start = 0; start < files.length; start += 6) {
         const batch = files.slice(start, start + 6);
         const results = await Promise.allSettled(
-          batch.map(async ({ serverId, uri, groupId }) =>
-            getServerClient(serverId).files.remove({ groupId, fileUri: uri })
+          batch.map(async ({ serverId, uri, shelfId }) =>
+            getServerClient(serverId).files.remove({ shelfId, fileUri: uri })
           )
         );
         results.forEach((result, index) => {
@@ -58,8 +58,8 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
     },
     onError: (error) => toast.error('trashFailed', tApiErr(t, error, 'files.removeFailed')),
   });
-  const { findGroup } = useGroupList({ serverId: serverIds.length === 1 ? serverIds[0] : undefined });
-  const canRemove = files.length > 0 && files.every((file) => canEditGroup(findGroup(file)));
+  const { findShelf } = useShelfList({ serverId: serverIds.length === 1 ? serverIds[0] : undefined });
+  const canRemove = files.length > 0 && files.every((file) => canEditShelf(findShelf(file)));
 
   return (
     <FormModal

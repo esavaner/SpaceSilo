@@ -113,7 +113,7 @@ it('keeps HTML email validation for connections and distinguishes missing and in
   expect(schema.parse('user@local')).toBe('user@local');
 });
 
-it('rejects blank names but preserves spaces in file names and group IDs', () => {
+it('rejects blank names but preserves spaces in file names and shelf IDs', () => {
   const name = nonBlankString('required');
   const trimmed = requiredTrimmedString('required');
   for (const value of ['', ' \t ']) {

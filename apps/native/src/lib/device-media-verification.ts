@@ -70,13 +70,13 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
       (result.status === 'on-server' && (result.verifiedComponents !== result.requiredComponents || !result.mediaId))
     )
       return [];
-    const { status, mediaId, groupId, contentVersion, receiptId, creationKey, movedTo } = result;
+    const { status, mediaId, shelfId, contentVersion, receiptId, creationKey, movedTo } = result;
     const moved =
       (status === 'in-server-trash' || status === 'deleted-on-server') &&
       movedTo?.mediaId &&
       movedTo.mediaId !== mediaId &&
-      movedTo.groupId &&
-      movedTo.groupId !== response.personalGroupId &&
+      movedTo.shelfId &&
+      movedTo.shelfId !== response.personalShelfId &&
       movedTo.contentVersion;
     return [
       {
@@ -84,7 +84,7 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
         installationId,
         status,
         mediaId,
-        groupId,
+        shelfId,
         contentVersion,
         receiptId,
         creationKey,

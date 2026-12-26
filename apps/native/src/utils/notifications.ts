@@ -24,9 +24,9 @@ type Summary = { title: string; details: string; tone: 'info' | 'success' | 'war
 export function notificationSummary(t: TFunction, event: NotificationEvent): Summary {
   switch (event.kind) {
     case 'invite': {
-      const { group, access, inviter } = event.invite;
+      const { shelf, access, inviter } = event.invite;
       return {
-        title: t('notifications.invitation', { name: inviter.name || inviter.email, group: group.name }),
+        title: t('notifications.invitation', { name: inviter.name || inviter.email, shelf: shelf.name }),
         details: t(`files.access.${access}`),
         tone: 'info',
       };

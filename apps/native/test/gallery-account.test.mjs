@@ -21,8 +21,8 @@ async function setupGallery(platform = 'android') {
     id: 'copy',
     serverId: 's',
     type: 'photo',
-    groupId: 'personal',
-    groupName: 'Personal',
+    shelfId: 'personal',
+    shelfName: 'Personal',
     version: 'v1',
     imagePath: '/image',
     previewPath: '/preview',
@@ -157,20 +157,20 @@ async function setupGallery(platform = 'android') {
     },
     useGalleryPairReservations: () => ({ pending: false, reserved: device.reserved ?? new Set() }),
   }));
-  const groups = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
-  const loadedGroupServers = new Set();
-  vi.doMock('@/hooks/useGroupList', () => ({
-    useGroupList: () => ({
-      groups,
-      groupsByKey: new Map(groups.map((group) => [group.serverId + ':' + group.id, group])),
-      findGroup: (item) => groups.find((group) => group.serverId === item.serverId && group.id === item.groupId),
-      loadedGroupServers,
-      groupErrors: [],
-      includedGroups: groups,
-      isGroupIncluded: (group) => !group.excluded,
+  const shelves = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
+  const loadedShelfServers = new Set();
+  vi.doMock('@/hooks/useShelfList', () => ({
+    useShelfList: () => ({
+      shelves,
+      shelvesByKey: new Map(shelves.map((shelf) => [shelf.serverId + ':' + shelf.id, shelf])),
+      findShelf: (item) => shelves.find((shelf) => shelf.serverId === item.serverId && shelf.id === item.shelfId),
+      loadedShelfServers,
+      shelfErrors: [],
+      includedShelves: shelves,
+      isShelfIncluded: (shelf) => !shelf.excluded,
     }),
-    getGroupKey: (group) => group.serverId + ':' + (group.groupId ?? group.id),
-    canEditGroup: (group) => !!group && group.access !== 'read',
+    getShelfKey: (shelf) => shelf.serverId + ':' + (shelf.shelfId ?? shelf.id),
+    canEditShelf: (shelf) => !!shelf && shelf.access !== 'read',
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   const invalidateQueries = vi.fn();
@@ -208,10 +208,10 @@ async function setupGallery(platform = 'android') {
     device,
     feed,
     grid: () => grid.mock.lastCall[0],
-    groups,
+    shelves,
     invalidateDeviceMediaMatches,
     invalidateQueries,
-    loadedGroupServers,
+    loadedShelfServers,
     labels,
     layout: () => layout.mock.lastCall[0],
     loader,
@@ -311,8 +311,8 @@ it('opens Camera Roll during a stalled page and keeps the viewer open through re
   expect(startUploads).not.toHaveBeenCalled();
 });
 
-it('keeps an open server photo during Camera Roll matching but closes it on loss of group access', async () => {
-  const { grid, device, groups, loadedGroupServers, show, viewer } = await setupGallery();
+it('keeps an open server photo during Camera Roll matching but closes it on loss of shelf access', async () => {
+  const { grid, device, shelves, loadedShelfServers, show, viewer } = await setupGallery();
   const unmounted = vi.fn();
   viewer.mockImplementation(() => {
     useEffect(() => unmounted, []);
@@ -326,8 +326,8 @@ it('keeps an open server photo during Camera Roll matching but closes it on loss
   expect(unmounted).not.toHaveBeenCalled();
   const { items, index } = viewer.mock.lastCall[0];
   expect(items[index].mediaId).toBe('copy');
-  groups.length = 0;
-  loadedGroupServers.add('s');
+  shelves.length = 0;
+  loadedShelfServers.add('s');
   show();
   expect(unmounted).toHaveBeenCalledOnce();
 });
@@ -415,28 +415,28 @@ it('holds the touched column and updates a selected phone tile to the current fi
 });
 
 it('shows a verified move on the phone day with only current destination actions and an explicit backup option', async () => {
-  const { grid, layout, device, groups, loadedGroupServers, feed, show, openModal, startUploads } =
+  const { grid, layout, device, shelves, loadedShelfServers, feed, show, openModal, startUploads } =
     await setupGallery();
-  const group = { id: 'family', name: 'Family', serverId: 's', access: 'read' };
-  groups.push(group);
-  loadedGroupServers.add('s');
+  const shelf = { id: 'family', name: 'Family', serverId: 's', access: 'read' };
+  shelves.push(shelf);
+  loadedShelfServers.add('s');
   const photo = {
     ...feed.items[0],
-    groupId: group.id,
-    groupName: group.name,
+    shelfId: shelf.id,
+    shelfName: shelf.name,
     contentVersion: 'full',
     createdAt: new Date(500000000),
   };
   feed.items = [photo];
   device.statuses.one = 'in-server-trash';
-  device.moves.one = { mediaId: photo.id, groupId: group.id, contentVersion: photo.contentVersion };
+  device.moves.one = { mediaId: photo.id, shelfId: shelf.id, contentVersion: photo.contentVersion };
   const tiles = () => galleryTiles(grid);
   show();
   expect(tiles()).toMatchObject([
     {
       id: 'copy',
       deviceId: 'one',
-      groupName: 'Family',
+      shelfName: 'Family',
       badgeStatus: 'moved',
       personalStatus: 'in-server-trash',
       createdAt: new Date(1),
@@ -446,23 +446,23 @@ it('shows a verified move on the phone day with only current destination actions
   act(() => grid().onToggleItemSelection(tiles()[0]));
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(true);
   expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
-  group.access = 'edit';
+  shelf.access = 'edit';
   show();
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
   galleryAction(layout, 'collision.again').onPress();
   expect(startUploads).not.toHaveBeenCalled();
   act(() => openModal.mock.lastCall[0].props.onSelect({ serverId: 's' }));
   expect(startUploads).toHaveBeenCalledExactlyOnceWith([device.items[0]], { serverId: 's' });
-  group.excluded = true;
+  shelf.excluded = true;
   show();
   expect(tiles()).toMatchObject([{ type: 'device-photo', id: 'one', badgeStatus: 'in-server-trash' }]);
   expect(JSON.stringify(tiles())).not.toContain('Family');
-  group.excluded = false;
+  shelf.excluded = false;
   feed.items = [{ ...photo, contentVersion: 'different' }];
   show();
   expect(tiles().map(({ id }) => id)).toEqual(['copy', 'one']);
   feed.items = [photo];
-  groups.pop();
+  shelves.pop();
   show();
   expect(tiles()).toMatchObject([{ type: 'device-photo', id: 'one' }]);
   expect(JSON.stringify(tiles())).not.toContain('Family');
@@ -494,7 +494,7 @@ it('offers upload for selected phone photos and clears selection when the upload
   selection.actions.props.onPress();
   expect(startUploads).not.toHaveBeenCalled();
   startUploads.mockReturnValue(true);
-  const target = { serverId: 's', groupId: 'group' };
+  const target = { serverId: 's', shelfId: 'shelf' };
   act(() => openModal.mock.lastCall[0].props.onSelect(target));
   expect(startUploads).toHaveBeenCalledWith([tile.deviceItem], target);
   expect(layout().selection).toBeUndefined();
@@ -513,10 +513,10 @@ function galleryAction(layout, label) {
   return Children.toArray(menu.props.children).find((child) => child.props.label === label)?.props;
 }
 
-it('warns once for multiple groups on a server with automatic expiry', async () => {
-  const { feed, grid, groups, layout, openModal, server, show } = await setupGallery();
-  groups.push({ ...groups[0], id: 'shared', name: 'Shared' });
-  feed.items.push({ ...feed.items[0], groupId: 'shared', id: 'other' });
+it('warns once for multiple shelves on a server with automatic expiry', async () => {
+  const { feed, grid, shelves, layout, openModal, server, show } = await setupGallery();
+  shelves.push({ ...shelves[0], id: 'shared', name: 'Shared' });
+  feed.items.push({ ...feed.items[0], shelfId: 'shared', id: 'other' });
   server.client.trash.retention.mockResolvedValue({ days: 30 });
   const trashMany = vi.fn().mockResolvedValue({ count: 2 });
   server.client.photo = { trashMany };
@@ -532,11 +532,11 @@ it('warns once for multiple groups on a server with automatic expiry', async () 
 });
 
 it('keeps the warning for the available server when another expiry check fails', async () => {
-  const { feed, grid, groups, layout, openModal, server, servers, show } = await setupGallery();
+  const { feed, grid, shelves, layout, openModal, server, servers, show } = await setupGallery();
   server.client.trash.retention.mockResolvedValue({ days: 7 });
   const retention = vi.fn().mockRejectedValue(new Error('offline'));
   servers.push({ id: 's2', label: 'Work', client: { ...server.client, trash: { retention } } });
-  groups.push({ ...groups[0], serverId: 's2' });
+  shelves.push({ ...shelves[0], serverId: 's2' });
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
@@ -547,12 +547,12 @@ it('keeps the warning for the available server when another expiry check fails',
 });
 
 it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
-  const { feed, grid, groups, invalidateDeviceMediaMatches, invalidateQueries, layout, server, servers, show, toast } =
+  const { feed, grid, shelves, invalidateDeviceMediaMatches, invalidateQueries, layout, server, servers, show, toast } =
     await setupGallery();
   server.client.photo = { trashMany: vi.fn().mockResolvedValue({ count: 1 }) };
   const failed = vi.fn().mockRejectedValue(new Error('offline'));
   servers.push({ id: 's2', label: 'Work', client: { ...server.client, photo: { trashMany: failed } } });
-  groups.push({ ...groups[0], serverId: 's2' });
+  shelves.push({ ...shelves[0], serverId: 's2' });
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
@@ -608,7 +608,7 @@ async function setupTrash() {
 
 it('keeps Trash file names separate from their folders and leaves slashes in note titles', async () => {
   const { items, labels, show } = await setupTrash();
-  const entry = { serverId: 's', groupId: 'personal', deletedAt: new Date(2026, 11, 25, 16, 30) };
+  const entry = { serverId: 's', shelfId: 'personal', deletedAt: new Date(2026, 11, 25, 16, 30) };
   items.files.push(
     { ...entry, id: '1', kind: 'file', name: 'work/taxes/report.pdf', size: 1024 },
     { ...entry, id: '2', kind: 'file', name: 'archive', isDirectory: true }
@@ -631,7 +631,7 @@ it('keeps Trash file names separate from their folders and leaves slashes in not
 });
 
 it('previews files and notes, sweeps only editable rows and restores one item without clearing the others', async () => {
-  const { buttons, checks, groups, items, layout, openModal, rows, server, show, viewer } = await setupTrash();
+  const { buttons, checks, shelves, items, layout, openModal, rows, server, show, viewer } = await setupTrash();
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
   vi.stubGlobal('requestAnimationFrame', (tick) => setTimeout(() => tick(performance.now()), 16));
@@ -639,16 +639,16 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
   vi.stubGlobal('window', Object.assign(new EventTarget(), window));
   vi.stubGlobal('document', new EventTarget());
   server.client.trash.change = vi.fn(async () => ({ count: 1 }));
-  groups.push({ id: 'shared', serverId: 's', name: 'Shared', access: 'read' });
+  shelves.push({ id: 'shared', serverId: 's', name: 'Shared', access: 'read' });
   const file = {
     serverId: 's',
-    groupId: 'personal',
+    shelfId: 'personal',
     deletedAt: new Date(),
     kind: 'file',
     id: 'a',
     name: 'work/a.html',
   };
-  items.files.push(file, { ...file, id: 'b', groupId: 'shared' }, { ...file, id: 'c', isDirectory: true });
+  items.files.push(file, { ...file, id: 'b', shelfId: 'shared' }, { ...file, id: 'c', isDirectory: true });
   const note = { ...file, kind: 'note', name: 'Plans' };
   items.notes.push(note, { ...note, id: 'd', name: 'Shopping' });
   show();
@@ -696,7 +696,7 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
     action: 'restore',
     kind: 'note',
     ids: ['a'],
-    groupIds: ['personal'],
+    shelfIds: ['personal'],
   });
   expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, true]);
   await act(async () => restores()[0].onPress());
@@ -704,15 +704,15 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
     action: 'restore',
     kind: 'file',
     ids: ['a'],
-    groupIds: ['personal'],
+    shelfIds: ['personal'],
   });
   expect(checks.map((check) => check.checked)).toEqual([false, false, true, false, true]);
 });
 
 it('groups by deletion day and previews only photos, even with repeated IDs across servers and albums', async () => {
-  const { feed, grid, groups, items, server, servers, show, viewer } = await setupTrash();
+  const { feed, grid, shelves, items, server, servers, show, viewer } = await setupTrash();
   servers.push({ ...server, id: 'work' });
-  groups.push({ ...groups[0], serverId: 'work' });
+  shelves.push({ ...shelves[0], serverId: 'work' });
   const photo = feed.items[0];
   const album = { ...photo, type: 'album', name: 'Trips' };
   const work = { ...photo, serverId: 'work', capturedAt: new Date(2024, 4, 1) };
@@ -731,9 +731,9 @@ it('groups by deletion day and previews only photos, even with repeated IDs acro
   });
 });
 
-it('uses Gallery group labels and marks for the current page of Trash photos', async () => {
-  const { feed, grid, groups, items, labels, layout, show } = await setupTrash();
-  groups.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
+it('uses Gallery shelf labels and marks for the current page of Trash photos', async () => {
+  const { feed, grid, shelves, items, labels, layout, show } = await setupTrash();
+  shelves.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
   const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
   const addPhoto = (gallery) => {
     items.photos.push({ ...gallery, gallery, kind: 'photo', deletedAt: new Date(2) });
@@ -742,9 +742,9 @@ it('uses Gallery group labels and marks for the current page of Trash photos', a
   addPhoto(feed.items[0]);
   expect(grid().showSourceMarks).toBe(false);
   expect(sourceLabels()).toEqual(['HP', 'Home / Personal']);
-  addPhoto({ ...feed.items[0], id: 'other', groupId: 'family', groupName: 'Family' });
+  addPhoto({ ...feed.items[0], id: 'other', shelfId: 'family', shelfName: 'Family' });
   expect(grid().showSourceMarks).toBe(true);
-  expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', group: { color: '#123456' } });
+  expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', shelf: { color: '#123456' } });
   expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
   const [personal, family] = grid().galleryGroups[0].items;
   act(() => grid().onToggleItemSelection(personal));
@@ -756,11 +756,11 @@ it('uses Gallery group labels and marks for the current page of Trash photos', a
   expect(galleryAction(layout, 'trash.restoreSelected').disabled).toBe(false);
 });
 
-it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {
-  const { feed, grid, groups, layout, openModal, server, servers, show } = await setupGallery();
+it('distinguishes identical shelf IDs and initials across servers and keeps cross-shelf photo actions available', async () => {
+  const { feed, grid, shelves, layout, openModal, server, servers, show } = await setupGallery();
   server.baseUrl = 'https://one.test';
   servers.push({ ...server, id: 's2', baseUrl: 'https://two.test' });
-  groups.push({ ...groups[0], serverId: 's2' });
+  shelves.push({ ...shelves[0], serverId: 's2' });
   show();
   expect(grid().showSourceMarks).toBe(false);
   feed.items.push({ ...feed.items[0], serverId: 's2' });
@@ -776,7 +776,7 @@ it('distinguishes identical group IDs and initials across servers and keeps cros
   expect(galleryAction(layout, 'albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
   expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
-  groups[1].access = 'read';
+  shelves[1].access = 'read';
   show();
   expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({ disabled: true, hint: 'gallery.review.edit' });
   expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
@@ -829,27 +829,27 @@ it('identifies incomplete files and albums independently and narrows a selection
   expect(galleryTiles(grid)).toEqual(tiles);
 });
 
-it('drops cached server photos even during a touch when the group list confirms revoked access', async () => {
-  const { grid, groups, loadedGroupServers, show } = await setupGallery();
-  loadedGroupServers.add('s');
+it('drops cached server photos even during a touch when the shelf list confirms revoked access', async () => {
+  const { grid, shelves, loadedShelfServers, show } = await setupGallery();
+  loadedShelfServers.add('s');
   show();
   const tiles = () => grid().galleryGroups.flatMap((group) => group.items.map((item) => item.id));
   expect(tiles()).toContain('copy');
   act(() => grid().onTouchStart());
-  groups.length = 0;
+  shelves.length = 0;
   show();
   expect(tiles()).toEqual(['one']);
 });
 
-it('keeps the source visible while permissions load and restricts Trash for mixed groups with albums', async () => {
-  const { feed, grid, groups, layout, show } = await setupGallery();
+it('keeps the source visible while permissions load and restricts Trash for mixed shelves with albums', async () => {
+  const { feed, grid, shelves, layout, show } = await setupGallery();
   const family = {
     ...feed.items[0],
     id: 'album',
     type: 'album',
     name: 'Spring',
-    groupId: 'family',
-    groupName: 'Family',
+    shelfId: 'family',
+    shelfName: 'Family',
   };
   feed.items.push(family);
   show();
@@ -859,7 +859,7 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
     disabled: true,
     hint: 'gallery.review.oneSource · gallery.review.unknown',
   });
-  groups.push(
+  shelves.push(
     { serverId: 's', id: 'family', name: 'Family', access: 'edit' },
     { serverId: 's', id: 'friends', name: 'Friends', access: 'edit' }
   );

@@ -4,7 +4,7 @@ import type { Stats } from 'node:fs';
 import { Err } from './api-message';
 import { listingVersion } from './file-manifest';
 
-export const VIEWER_TOKEN_AUDIENCE = 'spacesilo-viewer';
+export const VIEWER_TOKEN_AUDIENCE = 'stowfinch-viewer';
 
 export type ViewerUser = TokenPayload & { viewerVersion?: string };
 
@@ -15,7 +15,7 @@ export function assertViewerVersion(user: ViewerUser, stats: Stats) {
 }
 
 type ViewerTokenResource =
-  | { kind: 'file'; groupId: string; fileUri: string; trashId?: string }
+  | { kind: 'file'; shelfId: string; fileUri: string; trashId?: string }
   | { kind: 'media'; mediaId: string; fileId?: string };
 
 export type ViewerTokenPayload = {

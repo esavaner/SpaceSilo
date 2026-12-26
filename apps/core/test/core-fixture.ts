@@ -74,11 +74,11 @@ export function changePhotos(
   url: string,
   token: string,
   action: 'trash' | 'restore' | 'purge',
-  groupId: string,
+  shelfId: string,
   ids: string[]
 ) {
   const trash = action === 'trash';
-  const body = trash ? { photoIds: ids } : { kind: 'photo', groupIds: [groupId], action, ids };
+  const body = trash ? { photoIds: ids } : { kind: 'photo', shelfIds: [shelfId], action, ids };
   return httpRequest(url + (trash ? '/gallery/photo/trash' : '/trash'), { token, method: 'PATCH', body });
 }
 
@@ -116,7 +116,7 @@ export async function setupAccounts(url: string, account: 'member' | 'admin') {
   const owner = await setupOwner(url);
   const credentials = { email: account + '@example.test', password: 'Test-password1' };
   const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
-  const body = { ...credentials, ...profile, groupId: 'personal-' + account };
+  const body = { ...credentials, ...profile, shelfId: 'personal-' + account };
   const { id: userId }: UserResponse = await expectJson(
     201,
     httpRequest(url + '/users', { token: owner, method: 'POST', body })
@@ -136,31 +136,31 @@ export async function setupDevice({ app, prisma }: CoreFixture) {
   } = await prisma.user.create({
     data: { email: 'device-user@example.test', password: 'unused', role: 'user', name: 'Device User' },
   });
-  const { id: personalGroupId } = await prisma.group.create({
+  const { id: personalShelfId } = await prisma.shelf.create({
     data: { name: 'Personal', ownerId: userId, personal: true },
   });
   const { id: sid } = await prisma.session.create({
     data: { userId, tokenHash: 'unused', expiresAt: new Date(Date.now() + 30 * 60_000) },
   });
   const token = app.get(JwtService).sign({ sub: userId, email, role, sid, typ: 'access' });
-  return { userId, personalGroupId, token };
+  return { userId, personalShelfId, token };
 }
 
-export async function setupTransferGroups({ apiUrl: url, prisma }: CoreFixture, groupIds: string[]) {
+export async function setupTransferShelves({ apiUrl: url, prisma }: CoreFixture, shelfIds: string[]) {
   const { owner, userId, token } = await setupAccounts(url, 'member');
   const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
-  for (const id of groupIds) {
-    await prisma.group.create({
+  for (const id of shelfIds) {
+    await prisma.shelf.create({
       data: { id, ownerId, name: id, members: { create: { userId, access: 'edit' } } },
     });
   }
-  const access = (groupId: string, value: 'read' | 'edit') =>
-    prisma.groupMember.update({ where: { groupId_userId: { groupId, userId } }, data: { access: value } });
+  const access = (shelfId: string, value: 'read' | 'edit') =>
+    prisma.shelfMember.update({ where: { shelfId_userId: { shelfId, userId } }, data: { access: value } });
   return { url, owner, userId, token, access };
 }
 
-export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'gallery', groups: string[]) {
-  const team = await setupTransferGroups(fixture, groups);
+export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'gallery', shelves: string[]) {
+  const team = await setupTransferShelves(fixture, shelves);
   const { url, token } = team;
   const request = (step: string, body: object, status = 201, kind = resource, actor = token) =>
     expectStatus(status, httpRequest(url + '/' + kind + '/transfer/' + step, { token: actor, method: 'POST', body }));
@@ -199,7 +199,7 @@ const cleanup = new AsyncDisposableStack();
 afterAll(() => cleanup.disposeAsync(), 60_000);
 
 export async function startCore(prepare?: (dir: string) => Promise<void>) {
-  const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'spacesilo-test-')));
+  const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'stowfinch-test-')));
   cleanup.defer(() => {
     vi.unstubAllEnvs();
   });
@@ -213,7 +213,7 @@ export async function startCore(prepare?: (dir: string) => Promise<void>) {
   const container = await new PostgreSqlContainer(
     'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
   )
-    .withDatabase('spacesilo_test')
+    .withDatabase('stowfinch_test')
     .withUsername('test')
     .withPassword('test')
     .start();

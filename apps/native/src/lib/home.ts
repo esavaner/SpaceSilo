@@ -8,7 +8,7 @@ import {
 import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 
-export const SETUP_COMPLETE_KEY = 'spacesilo-setup-complete';
+export const SETUP_COMPLETE_KEY = 'stowfinch-setup-complete';
 type BundledHome = { state: InstanceSetupState; baseUrl: string };
 
 function readBundledHome(): BundledHome | null {

@@ -25,7 +25,7 @@ type FileUploadStatus =
 
 type FileUploadTarget = {
   serverId: string;
-  groupId: string;
+  shelfId: string;
   kind: 'file' | 'gallery';
   path?: string;
   albumId?: string;
@@ -97,9 +97,9 @@ function useFileUploadQueue() {
 
   const uploadItem = async (item: FileUploadItem, signal: AbortSignal) => {
     const { id, source, name, target } = item;
-    const { groupId, albumId } = target;
+    const { shelfId, albumId } = target;
     const gallery = target.kind === 'gallery';
-    const check = { groupId, name, newPath: target.path ?? '' };
+    const check = { shelfId, name, newPath: target.path ?? '' };
     const options: UploadRequestOptions = {
       signal,
       onProgress: ({ loaded, total }) => {
@@ -123,7 +123,7 @@ function useFileUploadQueue() {
       updateItem(id, { status: 'uploading', progress: 0, error: undefined, warning: undefined });
       try {
         if (gallery) {
-          const photo = await client.photo.uploadFile(groupId, source, name, options, conflict);
+          const photo = await client.photo.uploadFile(shelfId, source, name, options, conflict);
           updateItem(id, { status: 'uploaded', progress: 100, pendingPhotoId: albumId ? photo.id : undefined });
         } else {
           const result = await client.files.createFile({ ...check, conflict }, source, name, options);

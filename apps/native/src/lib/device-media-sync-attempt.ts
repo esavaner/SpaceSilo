@@ -66,7 +66,7 @@ export async function executeSyncAttempt(options: Attempt) {
     await notify(waiting);
     return eligible ? 'waiting' : 'blocked';
   };
-  if (!client || client === 'offline' || client.account?.id !== profile.accountId || !profile.personalGroupId) {
+  if (!client || client === 'offline' || client.account?.id !== profile.accountId || !profile.personalShelfId) {
     if (profile.activeRunId && runtime.status === 'interrupted') {
       const progress = await openSyncProgress(profile, await getDeviceMediaInstallationId(), profile.activeRunId);
       if (store.profile !== profile || controller.signal.aborted || !store.current()) return 'stopped';

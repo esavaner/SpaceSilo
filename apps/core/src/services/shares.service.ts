@@ -36,16 +36,16 @@ import { environment } from '@/common/env.validation';
 import { listChildren } from '@/common/file-operations';
 import { fileIdentity, listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
-import { fileUri } from '@/common/group-path';
+import { fileUri } from '@/common/shelf-path';
 import { matchesThumbnail, requiresImageDerivative, verifiedMediaVersion } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { createStreamableFile } from '@/common/stream-file';
-import { GroupAccessService } from './group-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
 
 const unavailable = () => Err.NotFound('api.share.unavailable');
 const pageSize = 100;
-const audience = 'spacesilo-guest';
+const audience = 'stowfinch-guest';
 const live = () => ({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] });
 export const grantSeconds = 600;
 
@@ -64,7 +64,7 @@ function contentItems(item: string) {
 }
 
 type Link = ShareLink & { items: ShareLinkItem[] };
-type Target = ShareTargetRequest & { groupId: string; fileIdentity?: string | null };
+type Target = ShareTargetRequest & { shelfId: string; fileIdentity?: string | null };
 type SharedFile = { entry: FileEntry; name: string; gallery: boolean; thumbnailPath?: string | null };
 
 // Public item keys use the index in the original selection, never an arbitrary Files
@@ -101,15 +101,15 @@ async function linkSettings({ expiresAt, password }: ShareSettingsRequest) {
 }
 
 function fileEntry(scope: FileScope, link: Target, item: string) {
-  const { groupId, target, kind } = link;
+  const { shelfId, target, kind } = link;
   if (
     !target ||
-    fileUri(groupId, target) !== target ||
-    (item && (kind !== 'folder' || fileUri(groupId, item) !== item))
+    fileUri(shelfId, target) !== target ||
+    (item && (kind !== 'folder' || fileUri(shelfId, item) !== item))
   ) {
     throw unavailable();
   }
-  let entry = scope.entry(groupId, target);
+  let entry = scope.entry(shelfId, target);
   if (entry.stats.isDirectory() !== (kind === 'folder')) throw unavailable();
   if (link.version !== undefined && link.version !== listingVersion(entry.stats))
     throw Err.Conflict('api.share.changed');
@@ -127,7 +127,7 @@ function fileEntry(scope: FileScope, link: Target, item: string) {
 export class SharesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: GroupAccessService,
+    private readonly access: ShelfAccessService,
     private readonly settings: SettingsService,
     private readonly jwt: JwtService
   ) {}
@@ -136,7 +136,7 @@ export class SharesService {
     return {
       creatorId: user.sub,
       creator: { role: user.role, disabledAt: null, deletedAt: null },
-      group: this.access.accessibleGroupFilter(user, 'edit'),
+      shelf: this.access.accessibleShelfFilter(user, 'edit'),
     };
   }
 
@@ -145,7 +145,7 @@ export class SharesService {
       where: this.owned(user),
       orderBy: { createdAt: 'desc' },
       include: {
-        group: { select: { name: true } },
+        shelf: { select: { name: true } },
         items: { ...orderedItems, where: { position: { lt: sampleSize } }, select: { name: true, kind: true } },
         _count: { select: { items: true } },
       },
@@ -165,8 +165,8 @@ export class SharesService {
       itemCount: link._count.items,
       itemKinds: kinds.get(link.id) ?? [...new Set(link.items.map(({ kind }) => kind))],
       items: link.items,
-      groupId: link.groupId,
-      groupName: link.group.name,
+      shelfId: link.shelfId,
+      shelfName: link.shelf.name,
       passwordProtected: !!link.passwordHash,
       views: link.views,
       revision: link.revision,
@@ -177,15 +177,15 @@ export class SharesService {
   }
 
   async create(user: TokenPayload, dto: CreateShareRequest) {
-    const { groupId } = dto;
-    await this.access.assert(user, groupId, 'edit');
+    const { shelfId } = dto;
+    await this.access.assert(user, shelfId, 'edit');
     const settings = await linkSettings(dto);
     const selected: Omit<ShareLinkItem, 'linkId'>[] = [];
     const seen = new Set<string>();
     for (const { kind, target, version } of dto.items) {
       if (target.startsWith('/') || seen.has(kind + ':' + target)) throw Err.BadRequest('api.commonErrorBadRequest');
       seen.add(kind + ':' + target);
-      const source = await this.describe({ groupId, kind, target, version });
+      const source = await this.describe({ shelfId, kind, target, version });
       selected.push({
         position: selected.length,
         kind,
@@ -195,7 +195,7 @@ export class SharesService {
       });
     }
     const { id } = await this.prisma.shareLink.create({
-      data: { creatorId: user.sub, groupId, items: { createMany: { data: selected } }, ...settings },
+      data: { creatorId: user.sub, shelfId, items: { createMany: { data: selected } }, ...settings },
     });
     return linkUrl(id);
   }
@@ -240,14 +240,14 @@ export class SharesService {
       include: { creator: { select: { role: true } }, items: item === undefined ? orderedItems : contentItems(item) },
     });
     if (!link) throw unavailable();
-    const group = await this.prisma.group.findFirst({
+    const shelf = await this.prisma.shelf.findFirst({
       where: {
-        id: link.groupId,
-        ...this.access.accessibleGroupFilter({ sub: link.creatorId, role: link.creator.role }, 'edit'),
+        id: link.shelfId,
+        ...this.access.accessibleShelfFilter({ sub: link.creatorId, role: link.creator.role }, 'edit'),
       },
       select: { id: true },
     });
-    if (!group) throw unavailable();
+    if (!shelf) throw unavailable();
     return link;
   }
 
@@ -289,9 +289,9 @@ export class SharesService {
     }
   }
 
-  private async album({ target, groupId }: Target) {
+  private async album({ target, shelfId }: Target) {
     const album = await this.prisma.album.findFirst({
-      where: { id: target, groupId, deletedAt: null },
+      where: { id: target, shelfId, deletedAt: null },
       select: { name: true },
     });
     if (!album) throw unavailable();
@@ -300,16 +300,16 @@ export class SharesService {
 
   private async mediaEntry(
     scope: FileScope,
-    { target, groupId, kind, fileIdentity, version: selectedVersion }: Target,
+    { target, shelfId, kind, fileIdentity, version: selectedVersion }: Target,
     item: string
   ) {
     if ((kind === 'album') !== !!item) throw unavailable();
     const media = await this.prisma.media.findFirst({
       where: {
         id: item || target,
-        groupId,
+        shelfId,
         deletedAt: null,
-        ...(kind === 'album' && { albums: { some: { id: target, groupId, deletedAt: null } } }),
+        ...(kind === 'album' && { albums: { some: { id: target, shelfId, deletedAt: null } } }),
       },
       select: {
         path: true,
@@ -328,10 +328,10 @@ export class SharesService {
     }
     const main = media.files.find((file) => file.path === media.path && file.hash === media.hash);
     if (!main) throw unavailable();
-    const entry = scope.storedFile(groupId, media.path);
+    const entry = scope.storedFile(shelfId, media.path);
     const identity = kind === 'media' ? sharedIdentity(entry, fileIdentity) : null;
     if (!(await verifiedMediaVersion(entry.path, main))) throw unavailable();
-    if (media.thumbnailPath && !matchesThumbnail(groupId, media.hash, media.thumbnailPath)) throw unavailable();
+    if (media.thumbnailPath && !matchesThumbnail(shelfId, media.hash, media.thumbnailPath)) throw unavailable();
     return {
       entry,
       name: posix.basename(media.path),
@@ -352,7 +352,7 @@ export class SharesService {
     for (const source of link.items) {
       signal?.throwIfAborted();
       try {
-        const { name } = await this.describe({ ...source, groupId: link.groupId });
+        const { name } = await this.describe({ ...source, shelfId: link.shelfId });
         const folder = source.kind === 'folder' || source.kind === 'album';
         yield {
           name,
@@ -385,16 +385,16 @@ export class SharesService {
     if (selected.length > 1 && !item) return collect(null, this.selectedItems(link, archive));
     const { source, child, prefix } = resolveItem(selected, item);
     const { kind, target } = source;
-    const { groupId } = link;
-    const root = { ...source, groupId };
+    const { shelfId } = link;
+    const root = { ...source, shelfId };
     if (kind === 'album') {
       if (child) throw unavailable();
       const { name } = await this.album(root);
       const media = await this.prisma.media.findMany({
         where: {
-          groupId,
+          shelfId,
           deletedAt: null,
-          albums: { some: { id: target, groupId, deletedAt: null } },
+          albums: { some: { id: target, shelfId, deletedAt: null } },
           OR: guestMediaPaths,
           files: { some: { available: true, role: 'main' } },
         },
@@ -476,7 +476,7 @@ export class SharesService {
 
   private async withFile<T>(link: Link, item: string, read: (file: SharedFile) => Promise<T>) {
     const { source: selected, child } = resolveItem(link.items, item);
-    const root = { ...selected, groupId: link.groupId };
+    const root = { ...selected, shelfId: link.shelfId };
     const gallery = root.kind === 'media' || root.kind === 'album';
     using scope = new FileScope(gallery ? environment.storagePath : environment.filesPath);
     const source = gallery ? await this.mediaEntry(scope, root, child) : fileEntry(scope, root, child);

@@ -39,7 +39,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 
 type DeviceMediaSyncSettings = Pick<
   DeviceMediaSyncProfile,
-  'serverId' | 'accountId' | 'personalGroupId' | 'intervalMinutes' | 'wifiOnly' | 'chargingOnly' | 'collisionPolicy'
+  'serverId' | 'accountId' | 'personalShelfId' | 'intervalMinutes' | 'wifiOnly' | 'chargingOnly' | 'collisionPolicy'
 >;
 
 function useSyncState() {
@@ -224,7 +224,7 @@ function useSyncState() {
     const targetChanged =
       settings.serverId !== current.serverId ||
       settings.accountId !== current.accountId ||
-      settings.personalGroupId !== current.personalGroupId;
+      settings.personalShelfId !== current.personalShelfId;
     const changed = bumpSyncProfileRevision({
       ...current,
       ...settings,

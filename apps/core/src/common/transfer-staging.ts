@@ -6,7 +6,7 @@ import { Err } from './api-message';
 import { fileIdentity } from './file-manifest';
 import { purge } from './file-operations';
 import { childPath, FileScope, type FileEntry } from './file-scope';
-import { fileUri } from './group-path';
+import { fileUri } from './shelf-path';
 import { reserve } from './utils';
 
 type Target = (StartFileTransferRequest & { kind?: 'file' }) | (StartGalleryTransferRequest & { kind: 'gallery' });
@@ -16,8 +16,8 @@ const prefix = 'transfer-';
 const busy = new Set<string>();
 const lifetime = 24 * 60 * 60 * 1000;
 
-export function checkedPath(groupId: string, value: string) {
-  if (fileUri(groupId, value) !== value) throw Err.BadRequest('api.filesInvalidPath');
+export function checkedPath(shelfId: string, value: string) {
+  if (fileUri(shelfId, value) !== value) throw Err.BadRequest('api.filesInvalidPath');
   return value;
 }
 
@@ -90,9 +90,9 @@ export class TransferStaging {
     // inode is still here, we stopped before it could be published.
     const pending = staged && fs.lstatSync(staged, { throwIfNoEntry: false });
     if (pending && fileIdentity(pending) === intent.identity) return;
-    const { groupId, newPath } = this.fileTarget;
+    const { shelfId, newPath } = this.fileTarget;
     const filePath = path.posix.join(newPath, intent.name);
-    const entry = scope.entry(groupId, filePath);
+    const entry = scope.entry(shelfId, filePath);
     if (fileIdentity(entry.stats) !== intent.identity) throw Err.Conflict('api.file.verificationFailed');
     return { filePath, entry };
   }
@@ -110,7 +110,7 @@ export async function withStaging<T>(id: string, userId: string, work: (session:
   const folder = scope.child(scope.uploads(), name);
   const location = childPath(folder.path, 'target');
   const target: Destination = JSON.parse(await fs.promises.readFile(location, 'utf8'));
-  if (target.userId !== userId) throw Err.Forbidden('api.groupsAccessDenied');
+  if (target.userId !== userId) throw Err.Forbidden('api.shelvesAccessDenied');
   const now = new Date();
   await fs.promises.utimes(location, now, now);
   return await work(new TransferStaging(folder, target));

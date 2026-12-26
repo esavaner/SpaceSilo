@@ -117,7 +117,7 @@ export const acknowledgedPlacement = (keys: string[], mapping: { id: string; tar
 
 type StatusRecord = Pick<
   DeviceMediaStatusRow,
-  'status' | 'mediaId' | 'groupId' | 'contentVersion' | 'movedTo' | 'receiptId' | 'creationKey'
+  'status' | 'mediaId' | 'shelfId' | 'contentVersion' | 'movedTo' | 'receiptId' | 'creationKey'
 > & {
   installationId?: string;
   item: DeviceMediaItem;
@@ -162,7 +162,7 @@ export async function cacheCommittedUpload(
       status: 'on-server',
       item: transfer.hashed.item,
       mediaId: transfer.mediaId,
-      groupId: transfer.groupId,
+      shelfId: transfer.shelfId,
       contentVersion: transfer.contentVersion,
       receiptId: transfer.receiptId,
       creationKey: transfer.creationKey,

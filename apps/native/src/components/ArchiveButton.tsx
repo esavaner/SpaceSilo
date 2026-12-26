@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { archiveDownload, useDownload } from '../hooks/useDownload';
 import { useServerContext } from '@/providers/ServerProvider';
 
-type Props = { items: { serverId: string; groupId: string; uri: string }[] };
+type Props = { items: { serverId: string; shelfId: string; uri: string }[] };
 
 export function ArchiveButton(props: Props & Pick<DropdownState, 'closeAndRun'>) {
   const { t } = useTranslation();
@@ -13,9 +13,9 @@ export function ArchiveButton(props: Props & Pick<DropdownState, 'closeAndRun'>)
   const download = useDownload();
   const first = props.items[0];
   if (!first || Platform.isTV) return null;
-  const { serverId, groupId } = first;
+  const { serverId, shelfId } = first;
   const server = servers.find((item) => item.id === serverId);
-  const mixed = props.items.some((item) => item.serverId !== serverId || item.groupId !== groupId);
+  const mixed = props.items.some((item) => item.serverId !== serverId || item.shelfId !== shelfId);
   const { DownloadIcon } = download;
   return (
     <>
@@ -27,11 +27,11 @@ export function ArchiveButton(props: Props & Pick<DropdownState, 'closeAndRun'>)
           props.closeAndRun(() => {
             if (!server || mixed) return;
             const items = props.items.map((file) => file.uri);
-            download.mutate(archiveDownload(server.client, { groupId, source: 'files', items }));
+            download.mutate(archiveDownload(server.client, { shelfId, source: 'files', items }));
           })
         }
       />
-      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloads.oneGroup')}</Text.S>}
+      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloads.oneShelf')}</Text.S>}
     </>
   );
 }

@@ -82,8 +82,8 @@ export const DeviceMediaSyncAlbumModal = () => {
         <InputInfo error>{t('sync.album.signIn')}</InputInfo>
       ) : destination.albumsError ? (
         <InputInfo error>{t('phone.upload.loadFailed')}</InputInfo>
-      ) : !destination.isGroupsLoading && !destination.targetGroup ? (
-        <InputInfo error>{t('sync.settings.noGroup')}</InputInfo>
+      ) : !destination.isShelvesLoading && !destination.targetShelf ? (
+        <InputInfo error>{t('sync.settings.noShelf')}</InputInfo>
       ) : (
         <>
           {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}

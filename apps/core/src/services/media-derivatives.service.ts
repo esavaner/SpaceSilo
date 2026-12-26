@@ -176,21 +176,21 @@ export class MediaDerivativesService {
 
   // Permanent removal must also discard full-resolution copies kept as previews.
   async removeUnused({
-    groupId,
+    shelfId,
     hash,
     thumbnailPath,
   }: {
-    groupId: string;
+    shelfId: string;
     hash: string;
     thumbnailPath: string | null;
   }) {
-    if (!thumbnailPath?.startsWith('thumbnails/' + groupId + '/')) return;
+    if (!thumbnailPath?.startsWith('thumbnails/' + shelfId + '/')) return;
     const previewPath = previewForThumbnail(thumbnailPath);
     try {
       await locks.request('write:' + thumbnailPath, () =>
         locks.request(previewPath, async () => {
           const shared = await this.prisma.mediaFile.findFirst({
-            where: { hash, media: { groupId } },
+            where: { hash, media: { shelfId } },
             select: { id: true },
           });
           if (shared) return;

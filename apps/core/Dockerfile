@@ -43,11 +43,11 @@ RUN --network=none cd ffmpeg-*/ && ./configure --prefix=/usr --disable-autodetec
     --disable-filters --enable-filter=scale,thumbnail,format,transpose,hflip,vflip,rotate,trim,null \
     && make -j"$(nproc)" ffmpeg ffprobe \
     && install -D -t /tmp/pkg/usr/bin ffmpeg ffprobe \
-    && install -D -m644 debian/copyright /tmp/pkg/usr/share/doc/spacesilo-ffmpeg/copyright \
+    && install -D -m644 debian/copyright /tmp/pkg/usr/share/doc/stowfinch-ffmpeg/copyright \
     && mkdir /tmp/pkg/DEBIAN \
-    && printf '%s\n' 'Package: spacesilo-ffmpeg' 'Source: ffmpeg' "Version: $(dpkg-parsechangelog -SVersion)" \
-       "Architecture: $(dpkg --print-architecture)" 'Maintainer: SpaceSilo' 'Depends: libdav1d7, zlib1g' \
-       'Description: SpaceSilo video metadata and thumbnail tools' > /tmp/pkg/DEBIAN/control \
+    && printf '%s\n' 'Package: stowfinch-ffmpeg' 'Source: ffmpeg' "Version: $(dpkg-parsechangelog -SVersion)" \
+       "Architecture: $(dpkg --print-architecture)" 'Maintainer: Stowfinch' 'Depends: libdav1d7, zlib1g' \
+       'Description: Stowfinch video metadata and thumbnail tools' > /tmp/pkg/DEBIAN/control \
     && dpkg-deb --root-owner-group --build /tmp/pkg /tmp/media.deb
 
 FROM debian AS runtime

@@ -20,7 +20,7 @@ enum BackupDirection {
   incoming
 }
 
-enum GroupInviteStatus {
+enum ShelfInviteStatus {
   pending
   accepted
   declined
@@ -74,10 +74,10 @@ model User {
   deviceMediaReceipts        DeviceMediaReceipt[]
   deviceMediaDeletionMarkers DeviceMediaDeletionMarker[]
   deviceMediaUploadSessions  DeviceMediaUploadSession[]
-  ownerOf   Group[]
-  memberOf  GroupMember[]
-  sentGroupInvites     GroupInvite[] @relation("GroupInviter")
-  receivedGroupInvites GroupInvite[] @relation("GroupInvitee")
+  ownerOf   Shelf[]
+  memberOf  ShelfMember[]
+  sentShelfInvites     ShelfInvite[] @relation("ShelfInviter")
+  receivedShelfInvites ShelfInvite[] @relation("ShelfInvitee")
 }
 
 model Notification {
@@ -177,7 +177,7 @@ model Media {
   derivativeDueAt DateTime?
   derivativeAttempts Int @default(0)
   hash      String
-  // Directory + lowercased name stem relative to the group root; used to attach late-arriving sidecars.
+  // Directory + lowercased name stem relative to the shelf root; used to attach late-arriving sidecars.
   stemKey   String
   metadata  Json?
   capturedAt DateTime @default(now())
@@ -187,21 +187,21 @@ model Media {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
-  groupId   String
-  group     Group    @relation(fields: [groupId], references: [id])
+  shelfId   String
+  shelf     Shelf    @relation(fields: [shelfId], references: [id])
   albums    Album[]
   files     MediaFile[]
   cleanupProtections DeviceMediaCleanupProtection[]
 
-  @@unique([groupId, stemKey])
+  @@unique([shelfId, stemKey])
   // The initial migration also indexes the last segment of stemKey for undated uploads.
-  @@index([groupId, deletedAt, id], where: { deletedAt: { not: null } })
+  @@index([shelfId, deletedAt, id], where: { deletedAt: { not: null } })
   @@index([deletedAt, id], where: { deletedAt: { not: null } })
   @@index([derivativeDueAt], where: { derivativeDueAt: { not: null }, deletedAt: null })
   // The initial migration applies C collation to id in both Gallery cursor indexes.
-  @@index([groupId, capturedAt, id], map: "Media_gallery_idx", where: { deletedAt: null })
-  @@index([groupId, capturedAt, id], map: "Media_gallery_trash_idx", where: { deletedAt: { not: null } })
-  @@index([groupId, capturedAt, createdAt])
+  @@index([shelfId, capturedAt, id], map: "Media_gallery_idx", where: { deletedAt: null })
+  @@index([shelfId, capturedAt, id], map: "Media_gallery_trash_idx", where: { deletedAt: { not: null } })
+  @@index([shelfId, capturedAt, createdAt])
 }
 
 model MediaFile {
@@ -240,7 +240,7 @@ model DeviceMediaCleanupProtection {
 model GalleryPurge {
   id        String   @id @default(cuid())
   mediaId   String   @unique
-  groupId   String
+  shelfId   String
   paths     String[]
   committed Boolean  @default(false)
 }
@@ -256,7 +256,7 @@ model DeviceMediaReceipt {
   mediaId        String
   // Only a verified move can bind a separate Gallery destination.
   movedToId      String?
-  movedToGroupId String?
+  movedToShelfId String?
   movedToVersion String?
   creationKey    String?
   state          DeviceMediaReceiptState @default(active)
@@ -288,7 +288,7 @@ model DeviceMediaUploadSession {
   manifestKey      String
   capturedAt       DateTime?
   albumId          String?
-  personalGroupId  String
+  personalShelfId  String
   // Set together before touching storage. Session status selects rollback or cleanup.
   replacementStemKey   String?
   replacementOriginals String[] @default([])
@@ -307,7 +307,7 @@ model DeviceMediaUploadSession {
   components DeviceMediaUploadComponent[]
 
   @@unique([userId, clientUploadId])
-  @@unique([personalGroupId, replacementStemKey], map: "DeviceMediaUploadSession_replacement_key", where: { replacementStemKey: { not: null } })
+  @@unique([personalShelfId, replacementStemKey], map: "DeviceMediaUploadSession_replacement_key", where: { replacementStemKey: { not: null } })
   @@index([userId, manifestKey], where: { completedAt: null })
   @@index([expiresAt], where: { completedAt: null })
 }
@@ -339,21 +339,21 @@ model Album {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
-  groupId   String
-  group     Group    @relation(fields: [groupId], references: [id])
+  shelfId   String
+  shelf     Shelf    @relation(fields: [shelfId], references: [id])
   parentId  String?
   parent    Album?   @relation("Subalbums", fields: [parentId], references: [id])
   subalbums Album[]  @relation("Subalbums")
   media     Media[]
 
   // The Gallery cursor index on COALESCE(capturedAt, createdAt) lives in the initial migration.
-  @@index([groupId, deletedAt, id], where: { deletedAt: { not: null } })
-  @@index([groupId, capturedAt, createdAt])
+  @@index([shelfId, deletedAt, id], where: { deletedAt: { not: null } })
+  @@index([shelfId, capturedAt, createdAt])
   @@index([parentId, capturedAt, createdAt])
 }
 
 
-model Group {
+model Shelf {
   id        String   @id @default(cuid())
   name      String
   createdAt DateTime @default(now())
@@ -364,8 +364,8 @@ model Group {
   owner     User     @relation(fields: [ownerId], references: [id])
   personal  Boolean   @default(false)
   color     String?
-  members   GroupMember[]
-  invites   GroupInvite[]
+  members   ShelfMember[]
+  invites   ShelfInvite[]
   albums    Album[]
   media     Media[]
   notes     Note[]
@@ -384,8 +384,8 @@ model ShareLink {
   id           String          @id @default(uuid())
   creatorId    String
   creator      User            @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  groupId      String
-  group        Group           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  shelfId      String
+  shelf        Shelf           @relation(fields: [shelfId], references: [id], onDelete: Cascade)
   items        ShareLinkItem[]
   passwordHash String?
   createdAt    DateTime        @default(now())
@@ -395,7 +395,7 @@ model ShareLink {
   revision     Int             @default(0)
 
   @@index([creatorId, createdAt])
-  @@index([groupId])
+  @@index([shelfId])
 }
 
 model ShareLinkItem {
@@ -412,14 +412,14 @@ model ShareLinkItem {
 
 model TrashedFile {
   id           String   @id
-  groupId      String
-  group        Group    @relation(fields: [groupId], references: [id])
+  shelfId      String
+  shelf        Shelf    @relation(fields: [shelfId], references: [id])
   originalPath String
   isDirectory  Boolean
   deletedBy    String
   deletedAt    DateTime @default(now())
 
-  @@index([groupId, deletedAt, id])
+  @@index([shelfId, deletedAt, id])
 }
 
 model Note {
@@ -434,45 +434,45 @@ model Note {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
-  groupId   String
-  group     Group    @relation(fields: [groupId], references: [id])
+  shelfId   String
+  shelf     Shelf    @relation(fields: [shelfId], references: [id])
 
-  @@index([groupId, deletedAt, id])
+  @@index([shelfId, deletedAt, id])
   @@index([pinned, updatedAt, createdAt, id], where: { deletedAt: null })
 }
 
-enum GroupAccessLevel {
+enum ShelfAccessLevel {
   admin
   edit
   read
 }
 
-model GroupMember {
-  groupId   String
-  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+model ShelfMember {
+  shelfId   String
+  shelf     Shelf    @relation(fields: [shelfId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  access    GroupAccessLevel @default(read)
+  access    ShelfAccessLevel @default(read)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@id([groupId, userId])
+  @@id([shelfId, userId])
 }
 
-model GroupInvite {
+model ShelfInvite {
   id        String            @id @default(cuid())
-  groupId   String
-  group     Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  shelfId   String
+  shelf     Shelf             @relation(fields: [shelfId], references: [id], onDelete: Cascade)
   inviteeId String
-  invitee   User              @relation("GroupInvitee", fields: [inviteeId], references: [id])
+  invitee   User              @relation("ShelfInvitee", fields: [inviteeId], references: [id])
   inviterId String
-  inviter   User              @relation("GroupInviter", fields: [inviterId], references: [id])
-  access    GroupAccessLevel  @default(read)
-  status    GroupInviteStatus @default(pending)
+  inviter   User              @relation("ShelfInviter", fields: [inviterId], references: [id])
+  access    ShelfAccessLevel  @default(read)
+  status    ShelfInviteStatus @default(pending)
   read      Boolean           @default(false)
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 
-  @@unique([groupId, inviteeId])
+  @@unique([shelfId, inviteeId])
   @@index([inviteeId, status])
 }

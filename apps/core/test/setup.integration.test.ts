@@ -15,7 +15,7 @@ const request = (path: string, options: RequestOptions = {}) =>
 
 const htmlHeaders = { Accept: 'text/html' };
 const credentials = (email: string) => ({ email, password: 'Test-password1' });
-const groupDirectories = async () => (await readdir(join(tempDir, 'files'))).filter((name) => name !== '_uploads');
+const shelfDirectories = async () => (await readdir(join(tempDir, 'files'))).filter((name) => name !== '_uploads');
 const setup = (email: string, serverName: string, origin = baseUrl) =>
   request('/api/setup', {
     method: 'POST',
@@ -25,7 +25,7 @@ const setup = (email: string, serverName: string, origin = baseUrl) =>
 
 async function prepareWeb(dir: string) {
   const webDist = join(dir, 'web');
-  for (const folder of ['_expo/static', 'connections', 'group']) {
+  for (const folder of ['_expo/static', 'connections', 'shelf']) {
     await mkdir(join(webDist, folder), { recursive: true });
   }
   await Promise.all([
@@ -37,7 +37,7 @@ async function prepareWeb(dir: string) {
     writeFile(join(webDist, 'login.html'), '<html><head><title>Login</title></head><body>login</body></html>'),
     writeFile(join(webDist, 'connections/index.html'), '<html><head></head><body>connections</body></html>'),
     writeFile(join(webDist, 'connections/[serverId].html'), '<html><head></head><body>server</body></html>'),
-    writeFile(join(webDist, 'group/[groupId].html'), '<html><head></head><body>group</body></html>'),
+    writeFile(join(webDist, 'shelf/[shelfId].html'), '<html><head></head><body>shelf</body></html>'),
     writeFile(join(webDist, '+not-found.html'), '<html><head></head><body>missing</body></html>'),
     writeFile(join(webDist, '_expo/static/app.js'), 'console.log("asset")'),
     writeFile(join(webDist, '_expo/static/app.js.map'), '{}'),
@@ -80,7 +80,7 @@ describe('first-run setup', () => {
       )
     ).toMatchObject({ message: 'api.usersPasswordWeak' });
     expect(await prisma.user.count()).toBe(0);
-    expect(await groupDirectories()).toEqual([]);
+    expect(await shelfDirectories()).toEqual([]);
   });
 
   it('uses the nearest forwarded address for rate limits behind the configured proxy', async () => {
@@ -96,7 +96,7 @@ describe('first-run setup', () => {
   });
 
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {
-    for (const path of ['/', '/connections/saved', '/group/family']) {
+    for (const path of ['/', '/connections/saved', '/shelf/family']) {
       const page = await expectStatus(302, request(path, { headers: htmlHeaders }));
       expect(page.headers.get('location')).toBe('/setup');
     }
@@ -110,7 +110,7 @@ describe('first-run setup', () => {
     await expectStatus(404, request('/setup.html'));
     expect(setup.headers.get('referrer-policy')).toBe('no-referrer');
     expect(setup.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(await setup.text()).toContain('<meta name="spacesilo-home" content="unconfigured">');
+    expect(await setup.text()).toContain('<meta name="stowfinch-home" content="unconfigured">');
 
     await expectStatus(404, request('/api/setup/status'));
     await expectStatus(404, request('/_expo/static/app.js.map'));
@@ -134,17 +134,17 @@ describe('first-run setup', () => {
       404,
       request('/api/auth/register', {
         method: 'POST',
-        body: { ...credentials('other@example.test'), groupId: 'other' },
+        body: { ...credentials('other@example.test'), shelfId: 'other' },
       })
     );
 
     await expectStatus(400, setup('owner@example.test', '   '));
     expect(
-      await expectJson(403, setup('owner@example.test', 'Family SpaceSilo', 'https://evil.example'))
+      await expectJson(403, setup('owner@example.test', 'Family Stowfinch', 'https://evil.example'))
     ).toMatchObject({ message: 'setup.originNotAllowed' });
   });
 
-  it('rolls back a failed setup transaction and cleans its group directory', async () => {
+  it('rolls back a failed setup transaction and cleans its shelf directory', async () => {
     await prisma.user.create({
       data: {
         email: 'duplicate@example.test',
@@ -153,13 +153,13 @@ describe('first-run setup', () => {
       },
     });
 
-    expect(await expectJson(409, setup('duplicate@example.test', 'Family SpaceSilo'))).toMatchObject({
+    expect(await expectJson(409, setup('duplicate@example.test', 'Family Stowfinch'))).toMatchObject({
       message: 'api.authUserAlreadyExists',
     });
     expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
     expect(await prisma.session.count()).toBe(0);
-    expect(await prisma.group.count()).toBe(0);
-    expect(await groupDirectories()).toEqual([]);
+    expect(await prisma.shelf.count()).toBe(0);
+    expect(await shelfDirectories()).toEqual([]);
   });
 
   it('refuses to seed a development owner into a populated database', async () => {
@@ -174,7 +174,7 @@ describe('first-run setup', () => {
 
   it('allows exactly one concurrent owner setup and returns a usable session', async () => {
     const emails = ['owner@example.test', 'racer@example.test'];
-    const responses = await Promise.all(emails.map((email) => setup(email, '  Family SpaceSilo  ')));
+    const responses = await Promise.all(emails.map((email) => setup(email, '  Family Stowfinch  ')));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const winner = responses.findIndex((response) => response.status === 201);
     ownerEmail = emails[winner];
@@ -194,15 +194,18 @@ describe('first-run setup', () => {
       })
     );
     expect(await prisma.user.count({ where: { role: 'owner' } })).toBe(1);
-    expect(await prisma.group.count()).toBe(1);
+    expect(await prisma.shelf.count()).toBe(1);
     expect(await prisma.session.count()).toBe(1);
-    expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.serverName).toBe('Family SpaceSilo');
-    const group = await prisma.group.findFirstOrThrow({ where: { ownerId: auth.user.id, personal: true } });
-    expect(await groupDirectories()).toEqual([group.id]);
+    expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.serverName).toBe('Family Stowfinch');
+    const shelf = await prisma.shelf.findFirstOrThrow({ where: { ownerId: auth.user.id, personal: true } });
+    expect(await shelfDirectories()).toEqual([shelf.id]);
+    expect(await expectJson(200, request('/api/shelves', { token: auth.accessToken }))).toMatchObject([
+      { id: shelf.id, ownerId: auth.user.id, personal: true, access: 'owner', memberCount: 0 },
+    ]);
 
     expect(await expectJson(200, request('/api/server/state'))).toEqual({
       disabled: false,
-      serverName: 'Family SpaceSilo',
+      serverName: 'Family Stowfinch',
     });
   });
 
@@ -229,14 +232,14 @@ describe('first-run setup', () => {
     const initial = await expectJson(200, settings());
     expect(initial).toEqual({
       maxUploadSize: 10737418240,
-      serverName: 'Family SpaceSilo',
+      serverName: 'Family Stowfinch',
       previewsEnabled: true,
       thumbnailMaxSize: 300,
       previewMaxSize: 1920,
     });
     const changes = {
       maxUploadSize: 1048576,
-      serverName: 'Shared Silo',
+      serverName: 'Shared Stowfinch',
       previewsEnabled: false,
       thumbnailMaxSize: 180,
       previewMaxSize: 1440,
@@ -253,7 +256,7 @@ describe('first-run setup', () => {
       expectStatus(200, request('/api/server/state', { method: 'PATCH', token, body: { disabled } }));
     await setDisabled(true);
     expect(await (await settings()).json()).toEqual(initial);
-    expect(await expectJson(200, settings({ ...changes, serverName: '  Shared Silo  ' }))).toEqual(changes);
+    expect(await expectJson(200, settings({ ...changes, serverName: '  Shared Stowfinch  ' }))).toEqual(changes);
     expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
       ...changes,
       disabled: true,
@@ -292,7 +295,7 @@ describe('first-run setup', () => {
   });
 
   it('rejects later setup and serves configured pages and assets safely', async () => {
-    expect(await expectJson(409, setup('later@example.test', 'Another SpaceSilo'))).toMatchObject({
+    expect(await expectJson(409, setup('later@example.test', 'Another Stowfinch'))).toMatchObject({
       message: 'setup.alreadyConfigured',
     });
 
@@ -300,7 +303,7 @@ describe('first-run setup', () => {
     expect(setupPage.headers.get('location')).toBe('/');
     const home = await expectStatus(200, request('/', { headers: htmlHeaders }));
     expect(home.headers.get('cache-control')).toBe('no-cache');
-    expect(await home.text()).toContain('<meta name="spacesilo-home" content="configured">');
+    expect(await home.text()).toContain('<meta name="stowfinch-home" content="configured">');
 
     const asset = await request('/_expo/static/app.js');
     expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
@@ -315,12 +318,12 @@ describe('first-run setup', () => {
 
   it.each([
     ['/connections/saved-1', 'server'],
-    ['/group/family%20photos/?serverId=saved-1', 'group'],
+    ['/shelf/family%20photos/?serverId=saved-1', 'shelf'],
   ])('serves the exported detail page for GET and HEAD %s', async (path, page) => {
     const get = await expectStatus(200, request(path, { headers: htmlHeaders }));
     expect(get.headers.get('cache-control')).toBe('no-cache');
     const html = await get.text();
-    expect(html).toContain('<meta name="spacesilo-home" content="configured">');
+    expect(html).toContain('<meta name="stowfinch-home" content="configured">');
     expect(html).toContain(`<body>${page}</body>`);
 
     const head = await expectStatus(200, request(path, { method: 'HEAD' }));
@@ -336,24 +339,24 @@ describe('first-run setup', () => {
 
     for (const path of [
       '/unknown/id',
-      '/group',
-      '/group/a/b',
+      '/shelf',
+      '/shelf/a/b',
       '/connections/a%2Fb',
-      '/group/%2Ehidden',
-      '/group/bad%ZZ',
+      '/shelf/%2Ehidden',
+      '/shelf/bad%ZZ',
       '/connections/missing%2Ejs',
     ]) {
       const missing = await expectStatus(404, request(path, { headers: htmlHeaders }));
       expect(await missing.text()).toContain('<body>missing</body>');
     }
     const asset = await expectStatus(404, request('/connections/missing.js', { headers: htmlHeaders }));
-    expect(await asset.text()).not.toContain('spacesilo-home');
-    await expectStatus(404, request('/group/family', { headers: { Accept: 'application/json' } }));
-    await expectStatus(401, request('/api/groups/family', { headers: htmlHeaders }));
+    expect(await asset.text()).not.toContain('stowfinch-home');
+    await expectStatus(404, request('/shelf/family', { headers: { Accept: 'application/json' } }));
+    await expectStatus(401, request('/api/shelves/family', { headers: htmlHeaders }));
   });
 
   it('rate limits setup writes', async () => {
-    const attempt = () => setup('limited@example.test', 'Limited SpaceSilo');
+    const attempt = () => setup('limited@example.test', 'Limited Stowfinch');
 
     for (let index = 0; index < 4; index += 1) await expectStatus(409, attempt());
     expect(await expectJson(429, attempt())).toMatchObject({ message: 'api.commonTooManyRequests' });

@@ -289,7 +289,7 @@ it('honors a moving pinch center, ignores the lifted finger and limits magnifica
   const files = ['first', 'second'].map((name) => ({
     kind: 'file',
     serverId: 's',
-    groupId: 'g',
+    shelfId: 'g',
     fileUri: name + '.jpg',
   }));
   viewer.render(files, 0);
@@ -706,7 +706,7 @@ it.each([
   ['ios', 'downloads.saveShare'],
 ])('shows the %s viewer action for a single file or photo', async (os, label) => {
   const viewer = await mountViewer({ os, isTV: false });
-  for (const item of [photos[0], { kind: 'file', serverId: 's', groupId: 'g', fileUri: 'photo.jpg' }]) {
+  for (const item of [photos[0], { kind: 'file', serverId: 's', shelfId: 'g', fileUri: 'photo.jpg' }]) {
     viewer.render([item], 0);
     expect(viewer.buttons.has(label)).toBe(true);
   }
@@ -849,7 +849,7 @@ it('keeps the TV interval when Gallery refreshes the same photo', async () => {
 it('toggles TV controls on a file image and leaves focused buttons in charge of Select', async () => {
   const viewer = await mountViewer({ presentation: 'screen' });
   viewer.render(
-    photos.map(({ mediaId }) => ({ kind: 'file', serverId: 's', groupId: 'g', fileUri: mediaId })),
+    photos.map(({ mediaId }) => ({ kind: 'file', serverId: 's', shelfId: 'g', fileUri: mediaId })),
     1
   );
   expect(viewer.buttons.has('viewer.next')).toBe(true);

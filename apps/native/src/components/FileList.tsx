@@ -22,12 +22,12 @@ import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFile
 import type { RowSelection, useFileSelection } from '@/hooks/useFileSelection';
 import { fileParentPath } from '@/utils/file-pages';
 import { trashKey, type TrashEntry } from '@/utils/trash';
-import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditShelf, type ShelfListItem } from '@/hooks/useShelfList';
 import { useTranslation } from 'react-i18next';
 import { memo, useMemo, useState, type ReactElement } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileName.modal';
-import { GroupBadge } from './GroupBadge';
+import { ShelfBadge } from './ShelfBadge';
 import { WrappingRow } from './layout';
 
 const EmptyActions = styled.View`
@@ -95,10 +95,10 @@ type FileItemDetailsProps = {
   item: Pick<FileListItem, 'name' | 'isDirectory'> | TrashEntry;
   metadata: string;
   source?: string;
-  group?: GroupListItem;
+  shelf?: ShelfListItem;
 };
 
-export function FileItemDetails({ item, metadata, source, group }: FileItemDetailsProps) {
+export function FileItemDetails({ item, metadata, source, shelf }: FileItemDetailsProps) {
   const colors = useThemeColors();
   const note = 'kind' in item && item.kind === 'note';
   const folder = 'kind' in item && item.kind === 'file' ? '/' + fileParentPath(item.name) : undefined;
@@ -119,7 +119,7 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
           {name}
         </Text.M>
         <WrappingRow>
-          {source && <GroupBadge group={group} label={source} />}
+          {source && <ShelfBadge shelf={shelf} label={source} />}
           {folder && (
             <Text.S style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
               {folder}
@@ -137,7 +137,7 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
 type FileRowProps = {
   item: FileListItem | TrashEntry;
   index: number;
-  group?: GroupListItem;
+  shelf?: ShelfListItem;
   source?: string;
   dateFormatter: Intl.DateTimeFormat;
   selection: RowSelection;
@@ -150,7 +150,7 @@ type FileRowProps = {
 export const FileRow = memo(function FileRow({
   item,
   index,
-  group,
+  shelf,
   source,
   dateFormatter,
   selection,
@@ -191,7 +191,7 @@ export const FileRow = memo(function FileRow({
         item={item}
         metadata={item.isDirectory || item.size === undefined ? date : `${fileSize(item.size)} · ${date}`}
         source={source}
-        group={group}
+        shelf={shelf}
       />
       {onRestore && (
         <Button
@@ -205,7 +205,7 @@ export const FileRow = memo(function FileRow({
           <Icon.Undo2 size={18} aria-hidden />
         </Button>
       )}
-      {!trash && onOpen && <FileOptionsDropdown file={item} canEdit={canEditGroup(group)} onOpenChange={setMenuOpen} />}
+      {!trash && onOpen && <FileOptionsDropdown file={item} canEdit={canEditShelf(shelf)} onOpenChange={setMenuOpen} />}
     </FileEntry>
   );
 });
@@ -232,7 +232,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
     folder,
     sourceLabel,
     unavailable,
-    findGroup,
+    findShelf,
     items,
     openItem,
     hasSelectedItems,
@@ -289,7 +289,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
         <FileRow
           item={item}
           index={index}
-          group={findGroup(item)}
+          shelf={findShelf(item)}
           source={sourceLabel(item)}
           dateFormatter={dateFormatter}
           selection={selection}

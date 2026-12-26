@@ -5,7 +5,7 @@ import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '.
 const byName = { sort: 'name', order: 1 } as const;
 const file = (serverId: string, name: string): FileListItem => ({
   serverId,
-  groupId: 'group',
+  shelfId: 'shelf',
   name,
   uri: name,
   isDirectory: false,
@@ -67,15 +67,15 @@ it('keeps healthy results and earlier pages visible when another server is slow 
   expect(result.items).toHaveLength(FILE_PAGE_SIZE * 2);
 });
 
-it('deduplicates shifted offsets, stops on a shorter refresh, and preserves distinct group and server ties', () => {
+it('deduplicates shifted offsets, stops on a shorter refresh, and preserves distinct shelf and server ties', () => {
   const page = rows('a');
   const last = page[FILE_PAGE_SIZE - 1];
   const a = { serverId: 'a', pages: [page, [last, page[FILE_PAGE_SIZE]]], isError: false };
   expect(mergeFilePages([a], byName).items).toEqual(page);
-  a.pages[0] = [last, { ...last, groupId: 'other' }];
+  a.pages[0] = [{ ...last, shelfId: 'other' }, last];
   const b = { serverId: 'b', pages: [[{ ...last, serverId: 'b' }]], isError: false };
   const result = mergeFilePages([b, a], byName);
-  expect(result.items.map(getFileKey)).toEqual([`a:group:${last.uri}`, `b:group:${last.uri}`, `a:other:${last.uri}`]);
+  expect(result.items.map(getFileKey)).toEqual([`a:other:${last.uri}`, `a:shelf:${last.uri}`, `b:shelf:${last.uri}`]);
   expect(result.next).toBeUndefined();
 });
 

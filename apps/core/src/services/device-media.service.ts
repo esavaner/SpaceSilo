@@ -20,7 +20,7 @@ import {
 import { Err } from '@/common/api-message';
 import { mediaContentVersion, resolveStoredMediaPath, verifiedMediaVersion } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
-import { GroupAccessService } from './group-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 
 type Manifest = { role: string; sha256: string }[];
 
@@ -28,7 +28,7 @@ const componentKey = ({ role, sha256 }: DeviceMediaManifestComponent) => `${role
 
 const candidateSelect = {
   id: true,
-  groupId: true,
+  shelfId: true,
   ownerId: true,
   deletedAt: true,
   files: { select: { id: true, role: true, hash: true, available: true, path: true, size: true, fileVersion: true } },
@@ -45,11 +45,11 @@ type CandidateVerification = {
 
 const match = (media: CandidateMedia) => ({
   mediaId: media.id,
-  groupId: media.groupId,
+  shelfId: media.shelfId,
   contentVersion: mediaContentVersion(media.files),
 });
 
-const clearMove = { movedToId: null, movedToGroupId: null, movedToVersion: null };
+const clearMove = { movedToId: null, movedToShelfId: null, movedToVersion: null };
 
 type ReceiptSource = Pick<DeviceMediaReceipt, 'userId' | 'installationId' | 'sourceId' | 'assetId'> & {
   allowDeletionOverride?: boolean;
@@ -123,7 +123,7 @@ const resultFor = (
   verifiedComponents = 0,
   ids: Pick<
     DeviceMediaHashCheckResult,
-    'receiptId' | 'mediaId' | 'creationKey' | 'groupId' | 'contentVersion' | 'movedTo'
+    'receiptId' | 'mediaId' | 'creationKey' | 'shelfId' | 'contentVersion' | 'movedTo'
   > = {}
 ): DeviceMediaHashCheckResult => ({
   sourceId: asset.sourceId,
@@ -138,7 +138,7 @@ const resultFor = (
 export class DeviceMediaService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groupAccess: GroupAccessService
+    private readonly shelfAccess: ShelfAccessService
   ) {}
 
   private async verifyCandidate(
@@ -165,7 +165,7 @@ export class DeviceMediaService {
       try {
         let check = fileChecks?.get(file.id);
         if (!check) {
-          const path = resolveStoredMediaPath(media.groupId, file.path);
+          const path = resolveStoredMediaPath(media.shelfId, file.path);
           check = verifiedMediaVersion(path, file, strict ? 'rehash' : 'stored').then(Boolean);
           fileChecks?.set(file.id, check);
         }
@@ -203,13 +203,13 @@ export class DeviceMediaService {
         },
       });
       if (count && receipt.state === 'trashed' && !media.deletedAt) {
-        // Only reset reconciliation can restore Trash, and only in the receipt owner's personal group.
+        // Only reset reconciliation can restore Trash, and only in the receipt owner's personal shelf.
         await tx.media.update({
           where: {
             id: media.id,
             ownerId: receipt.userId,
-            groupId: media.groupId,
-            group: { ownerId: receipt.userId, personal: true, deletedAt: null },
+            shelfId: media.shelfId,
+            shelf: { ownerId: receipt.userId, personal: true, deletedAt: null },
           },
           data: { deletedAt: new Date() },
         });
@@ -235,24 +235,24 @@ export class DeviceMediaService {
 
   async recordMove(tx: Prisma.TransactionClient, userId: string, source: CandidateMedia, copy: CandidateMedia) {
     if (copy.ownerId !== userId) return;
-    const personal = await tx.group.findFirst({
+    const personal = await tx.shelf.findFirst({
       where: { ownerId: userId, personal: true, deletedAt: null },
       select: { id: true },
     });
-    if (!personal || personal.id === copy.groupId) return;
+    if (!personal || personal.id === copy.shelfId) return;
     // A second move must start at the exact destination of the first.
     const origin =
-      source.groupId === personal.id
+      source.shelfId === personal.id
         ? { mediaId: source.id, state: 'trashed' as const }
-        : { movedToId: source.id, movedToGroupId: source.groupId, movedToVersion: mediaContentVersion(source.files) };
+        : { movedToId: source.id, movedToShelfId: source.shelfId, movedToVersion: mediaContentVersion(source.files) };
     await tx.deviceMediaReceipt.updateMany({
       where: { userId, ...origin },
-      data: { movedToId: copy.id, movedToGroupId: copy.groupId, movedToVersion: mediaContentVersion(copy.files) },
+      data: { movedToId: copy.id, movedToShelfId: copy.shelfId, movedToVersion: mediaContentVersion(copy.files) },
     });
   }
 
   private async verifyMove(
-    receipt: Pick<DeviceMediaReceipt, 'movedToGroupId' | 'movedToVersion'>,
+    receipt: Pick<DeviceMediaReceipt, 'movedToShelfId' | 'movedToVersion'>,
     destination: CandidateMedia | undefined,
     manifest: Manifest,
     checks: Map<string, Promise<boolean>>
@@ -260,7 +260,7 @@ export class DeviceMediaService {
     if (
       !destination ||
       destination.deletedAt ||
-      destination.groupId !== receipt.movedToGroupId ||
+      destination.shelfId !== receipt.movedToShelfId ||
       mediaContentVersion(destination.files) !== receipt.movedToVersion
     )
       return;
@@ -276,7 +276,7 @@ export class DeviceMediaService {
     user: TokenPayload,
     strict = false
   ): Promise<DeviceMediaHashCheckResponse> {
-    const personalGroupId = await this.groupAccess.resolveGroupId(user);
+    const personalShelfId = await this.shelfAccess.resolveShelfId(user);
     const seenObservations = new Set<string>();
     const assets = dto.assets.map((asset) => {
       const observation = deviceMediaObservationKey(asset);
@@ -301,7 +301,7 @@ export class DeviceMediaService {
       }),
       this.prisma.media.findMany({
         where: {
-          group: this.groupAccess.accessibleGroupFilter(user),
+          shelf: this.shelfAccess.accessibleShelfFilter(user),
           files: { some: { hash: { in: index.hashes } } },
         },
         select: candidateSelect,
@@ -339,7 +339,7 @@ export class DeviceMediaService {
         const bound = new Set(matchingReceipts.map((row) => row.mediaId));
         const relevant = index
           .get(key)
-          .filter((candidate) => candidate.groupId === personalGroupId || bound.has(candidate.id));
+          .filter((candidate) => candidate.shelfId === personalShelfId || bound.has(candidate.id));
         verifications = await Promise.all(
           relevant.map((candidate) => {
             const rehash = strict || (!!receipt && !bound.has(candidate.id));
@@ -415,7 +415,7 @@ export class DeviceMediaService {
       results.push(resultFor(asset, receipt || uncertain ? 'unknown' : 'local-only', manifest.length));
     }
 
-    return { personalGroupId, results };
+    return { personalShelfId, results };
   }
 
   async assertBackupAllowed(
@@ -502,7 +502,7 @@ export class DeviceMediaService {
 
   // The caller holds the receipt owner and media locks through the permanent deletion.
   async markPurged(
-    item: { id: string; ownerId: string; group: { personal: boolean }; files: StoredComponent[] },
+    item: { id: string; ownerId: string; shelf: { personal: boolean }; files: StoredComponent[] },
     tx: Prisma.TransactionClient
   ) {
     const mediaId = item.id;
@@ -512,7 +512,7 @@ export class DeviceMediaService {
       select,
       distinct: ['userId', 'manifestKey'],
     });
-    const personal = item.group.personal && deletionMarker(item.ownerId, item.files);
+    const personal = item.shelf.personal && deletionMarker(item.ownerId, item.files);
     if (personal) markers.push(personal);
 
     // Emptying Trash later must not suppress a new Personal backup of the same bytes.
@@ -549,13 +549,13 @@ export class DeviceMediaService {
     const index = indexManifests(pending);
     const media = await this.prisma.media.findMany({
       where: {
-        group: { personal: true, deletedAt: null },
+        shelf: { personal: true, deletedAt: null },
         files: { some: { hash: { in: index.hashes } } },
       },
-      select: { ...candidateSelect, group: { select: { ownerId: true } } },
+      select: { ...candidateSelect, shelf: { select: { ownerId: true } } },
     });
     for (const item of media) {
-      if (item.group.ownerId === item.ownerId) index.add(item);
+      if (item.shelf.ownerId === item.ownerId) index.add(item);
     }
     for (const { key, receipt, manifest } of pending) {
       const candidates = index.get(key).filter((candidate) => candidate.ownerId === receipt.userId);

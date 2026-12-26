@@ -26,7 +26,7 @@ import { toast } from '@/lib/toast';
 import {
   canManageAccount,
   hasServerWideAccess,
-  type PersonalGroupDeleteAction,
+  type PersonalShelfDeleteAction,
   type UpdateUserRequest,
   type UserResponse,
 } from '@repo/shared/common';
@@ -139,9 +139,9 @@ const DeleteUserModal = ({
 }) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
-  const [personalGroupAction, setPersonalGroupAction] = useState<PersonalGroupDeleteAction>('transfer');
+  const [personalShelfAction, setPersonalShelfAction] = useState<PersonalShelfDeleteAction>('transfer');
   const { mutate: remove, isPending } = useMutation({
-    mutationFn: () => server.client.users.remove(user.id, { personalGroupAction }),
+    mutationFn: () => server.client.users.remove(user.id, { personalShelfAction }),
     onSuccess: () => {
       closeModal();
       toast.success('userDeleted', t('users.deleted'));
@@ -167,13 +167,13 @@ const DeleteUserModal = ({
       <CompactStack>
         <Select
           label={t('users.data')}
-          value={personalGroupAction}
+          value={personalShelfAction}
           options={actionOptions}
-          onValueChange={(value) => setPersonalGroupAction(value as PersonalGroupDeleteAction)}
+          onValueChange={(value) => setPersonalShelfAction(value as PersonalShelfDeleteAction)}
           closeLabel={t('close')}
         />
         <SecondaryText>
-          {t(personalGroupAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
+          {t(personalShelfAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
         </SecondaryText>
       </CompactStack>
     </FormModal>

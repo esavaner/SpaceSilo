@@ -9,8 +9,8 @@ async function setupQueue() {
   const client = {
     account: { id: 'alice' },
     files: { checkUpload: async () => ({ collision: false }), createFile },
-    photo: { uploadFile: vi.fn(async (_groupId, file) => ({ id: file.name })) },
-    album: { addPhotos: vi.fn(async (id, { photoIds }) => ({ id, groupId: 'private', photoIds })) },
+    photo: { uploadFile: vi.fn(async (_shelfId, file) => ({ id: file.name })) },
+    album: { addPhotos: vi.fn(async (id, { photoIds }) => ({ id, shelfId: 'private', photoIds })) },
     notifications: { upload },
   };
   const server = { id: 'a', label: 'Home', client };
@@ -31,7 +31,7 @@ async function setupQueue() {
     return null;
   }
   await act(async () => root.render(createElement(FileUploadProvider, null, createElement(Read))));
-  const target = { serverId: server.id, groupId: 'private', path: 'private', kind: 'file' };
+  const target = { serverId: server.id, shelfId: 'private', path: 'private', kind: 'file' };
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }
 
@@ -59,7 +59,7 @@ it('places completed chunks before the rest of a long upload finishes', async ()
   const { client, queue, target, upload } = await setupQueue();
   const last = Promise.withResolvers();
   const files = Array.from({ length: 101 }, (_, i) => ({ name: String(i) }));
-  client.photo.uploadFile.mockImplementation(async (_groupId, file) =>
+  client.photo.uploadFile.mockImplementation(async (_shelfId, file) =>
     file.name === '100' ? last.promise : { id: file.name }
   );
   await act(async () => queue().startUploads(files, { ...target, kind: 'gallery', albumId: 'album' }));
@@ -77,7 +77,7 @@ it('places already uploaded photos after cancellation and waits for placement be
   const { client, queue, target, upload } = await setupQueue();
   const placement = Promise.withResolvers();
   client.album.addPhotos.mockImplementationOnce(() => placement.promise);
-  client.photo.uploadFile.mockImplementation(async (_groupId, file, _name, { signal }) => {
+  client.photo.uploadFile.mockImplementation(async (_shelfId, file, _name, { signal }) => {
     if (file.name === 'last') {
       await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
     }
@@ -89,7 +89,7 @@ it('places already uploaded photos after cancellation and waits for placement be
   await act(async () => queue().cancelRemaining());
   expect(upload).not.toHaveBeenCalled();
   expect(client.album.addPhotos).toHaveBeenCalledExactlyOnceWith('album', { photoIds: ['first', 'second'] });
-  await act(async () => placement.resolve({ id: 'album', groupId: 'private', photoIds: ['first'] }));
+  await act(async () => placement.resolve({ id: 'album', shelfId: 'private', photoIds: ['first'] }));
   expect(queue().items.map((item) => Boolean(item.warning))).toEqual([false, true, false, false]);
   expect(upload).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ uploaded: 2, canceled: 2, albumWarning: true })

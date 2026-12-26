@@ -19,8 +19,8 @@ export type MediaViewerSource =
       backup?: { serverId: string; accountId: string; mediaId: string };
     };
 
-export const fileLookup = ({ groupId, fileUri, trashId }: FileLookupRequest): FileLookupRequest => ({
-  groupId,
+export const fileLookup = ({ shelfId, fileUri, trashId }: FileLookupRequest): FileLookupRequest => ({
+  shelfId,
   fileUri,
   trashId,
 });
@@ -46,7 +46,7 @@ export function viewerPage(source?: MediaViewerSource, files?: Extract<MediaView
 
 export const mediaViewerSourceKey = (source: MediaViewerSource) =>
   source.kind === 'file'
-    ? JSON.stringify(['file', source.serverId, source.groupId, source.fileUri, source.trashId])
+    ? JSON.stringify(['file', source.serverId, source.shelfId, source.fileUri, source.trashId])
     : source.kind === 'media'
       ? source.gallery?.deviceId && !source.fileId
         ? `device:${source.gallery.deviceId}`

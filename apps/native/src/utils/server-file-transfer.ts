@@ -7,7 +7,7 @@ import { alreadyHere, isFileCollision, type MoveTarget } from './file-transfers'
 import { checkTransfer, TransferRelay, type UpdateTransfer } from './transfer-relay';
 
 type Endpoint = CoreApiClient['fileTransfer'];
-type Source = Pick<FileListItem, 'name' | 'serverId' | 'groupId' | 'uri' | 'version' | 'isDirectory'>;
+type Source = Pick<FileListItem, 'name' | 'serverId' | 'shelfId' | 'uri' | 'version' | 'isDirectory'>;
 type CheckCollision = (request: CheckFileRequest) => Promise<'rename' | 'skip' | 'cancel' | undefined>;
 
 // One closure per selected item, retained only for this client session.
@@ -26,7 +26,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
   ) => {
     if (action === 'move' && alreadyHere(item, target)) return update({ status: 'skipped', progress: 100 });
     checkTransfer(signal);
-    const location = { groupId: target.groupId, name: item.name, newPath: target.path };
+    const location = { shelfId: target.shelfId, name: item.name, newPath: target.path };
     const resolveName = async () => {
       const choice = await checkCollision({ ...location, isDirectory: item.isDirectory });
       checkTransfer(signal);
@@ -60,7 +60,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
       return result;
     };
     const { id, publicKey, maxBytes } = session;
-    const origin = { groupId: item.groupId, fileUri: item.uri, version: item.version };
+    const origin = { shelfId: item.shelfId, fileUri: item.uri, version: item.version };
     checkTransfer(signal);
     if (item.serverId === target.serverId) {
       const result = await publish('local', () => destination.local({ id, ...origin, conflict }, signal));
@@ -87,7 +87,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
       read: (path, offset) =>
         source.read(
           {
-            groupId: item.groupId,
+            shelfId: item.shelfId,
             action,
             fileUri: path ? item.uri + '/' + path : item.uri,
             offset,

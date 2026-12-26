@@ -20,7 +20,7 @@ import {
   isIgnoredFile,
   resolveStoredMediaPath,
 } from './media-assets';
-import { resolveStorageGroupPath } from './group-path';
+import { resolveStorageShelfPath } from './shelf-path';
 
 type Item = Media & { files: MediaFile[] };
 type Manifest = Pick<CommitGalleryTransferRequest, 'mediaId' | 'capturedAt' | 'captureDateEdited' | 'entries'>;
@@ -46,7 +46,7 @@ export function describeMedia(item: Item) {
   const locations: string[] = [];
   const versions: string[] = [];
   const entries = files.map((file) => {
-    const location = resolveStoredMediaPath(item.groupId, file.path);
+    const location = resolveStoredMediaPath(item.shelfId, file.path);
     const stats = fs.lstatSync(location, { throwIfNoEntry: false });
     if (!file.available || !stats?.isFile() || stats.nlink !== 1 || BigInt(stats.size) !== file.size)
       throw incomplete();
@@ -87,7 +87,7 @@ export async function verifyMedia(item: Item, dto: Manifest, signal: AbortSignal
 // Copy into ignored files on the destination volume. Only publish complete, verified
 // components and roll back just this item's exclusive creations if indexing fails.
 export async function publishMedia(
-  groupId: string,
+  shelfId: string,
   dto: Manifest,
   sources: string[],
   signal: AbortSignal,
@@ -103,7 +103,7 @@ export async function publishMedia(
   const suffixes = componentSuffixes(originals, incomplete);
   const stem = getMediaFileStem(originals[0]);
   const date = new Date(dto.capturedAt);
-  const directory = getUploadDirectory(groupId, date);
+  const directory = getUploadDirectory(shelfId, date);
   await fs.promises.mkdir(directory, { recursive: true });
   const created: string[] = [];
   rollback.defer(async () => {
@@ -114,7 +114,7 @@ export async function publishMedia(
     const entry = dto.entries[i];
     const stats = fs.lstatSync(source, { throwIfNoEntry: false });
     if (!stats?.isFile() || stats.size !== entry.size) throw invalidCopy();
-    const temp = childPath(getUploadDirectory(groupId, date), '.spacesilo-transfer-' + randomUUID());
+    const temp = childPath(getUploadDirectory(shelfId, date), '.stowfinch-transfer-' + randomUUID());
     await fs.promises.copyFile(source, temp, fs.constants.COPYFILE_EXCL);
     created.push(temp);
     if ((await fs.promises.stat(temp)).size !== entry.size || (await hashFile(temp, 'sha256', signal)) !== entry.sha256)
@@ -127,8 +127,8 @@ export async function publishMedia(
     const base = numberedFilename(stem, number, true);
     if (taken.has(base.toLowerCase())) continue;
     const names = suffixes.map((suffix) => base + suffix);
-    const paths = names.map((name) => childPath(getUploadDirectory(groupId, date), name));
-    const key = getStemKeyForStoredFile(paths[0], resolveStorageGroupPath(groupId));
+    const paths = names.map((name) => childPath(getUploadDirectory(shelfId, date), name));
+    const key = getStemKeyForStoredFile(paths[0], resolveStorageShelfPath(shelfId));
     if (await occupied(key)) continue;
     signal.throwIfAborted();
     return paths.map((filePath, i) => {

@@ -10,12 +10,12 @@ const file = {
   createdAt: new Date(),
   uri: 'photo.jpg',
   md5: 'md5',
-  group: { id: 'g', name: 'Trip', access: 'owner', owner: { name: 'Hidden owner' } },
+  shelf: { id: 'g', name: 'Trip', access: 'owner', owner: { name: 'Hidden owner' } },
 };
 const media = {
   id: 'p',
-  groupId: 'g',
-  groupName: 'Trip',
+  shelfId: 'g',
+  shelfName: 'Trip',
   access: 'read',
   files: [
     {
@@ -101,7 +101,7 @@ function mountDrawer() {
       root.render(
         createElement(MediaViewerInfo, {
           key: kind,
-          source: { kind, serverId: 's', mediaId: 'p', groupId: 'g', fileUri: file.uri, gallery },
+          source: { kind, serverId: 's', mediaId: 'p', shelfId: 'g', fileUri: file.uri, gallery },
           onSelectComponent,
         })
       )
@@ -126,7 +126,7 @@ it('keeps downloads for single files and photos without showing Select', async (
     expect(view.actions.media.name).toBe(file.name);
     await view.actions.media.download();
   }
-  expect(server.client.files.download).toHaveBeenCalledWith({ groupId: 'g', fileUri: file.uri });
+  expect(server.client.files.download).toHaveBeenCalledWith({ shelfId: 'g', fileUri: file.uri });
   expect(server.client.photo.download).toHaveBeenCalledWith('p', 'main');
 });
 

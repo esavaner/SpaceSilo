@@ -11,7 +11,7 @@ import { webDrawerNavigation } from '@/utils/drawer-navigation';
 export const unstable_settings = { anchor: routes.gallery };
 
 // Expo Router 58 renders only explicitly declared tabs, including routes reached outside the drawer.
-const tabScreens = [...Object.values(routes), 'index', 'group/[groupId]', 'connections/[serverId]'].map((name) => (
+const tabScreens = [...Object.values(routes), 'index', 'shelf/[shelfId]', 'connections/[serverId]'].map((name) => (
   <Tabs.Screen key={name} name={name} />
 ));
 

@@ -40,7 +40,7 @@ type MediaHashModule = {
 function mediaHashModule() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requireNativeModule } = require('expo') as typeof import('expo');
-  return requireNativeModule<MediaHashModule>('SpaceSiloMediaHash');
+  return requireNativeModule<MediaHashModule>('StowfinchMediaHash');
 }
 
 let nextHashId = 0;
@@ -564,7 +564,7 @@ async function normalizeDeviceMediaAsset(
 const isAndroidCameraAsset = (asset: Pick<LibraryAsset, 'uri'>) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
 
-const cameraRollModuleName = () => (Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+const cameraRollModuleName = () => (Platform.OS === 'ios' ? 'StowfinchCameraRoll' : 'StowfinchMediaSync');
 
 function optionalCameraRollModule() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -636,7 +636,7 @@ async function fetchDeviceMediaPage(
     const { requireNativeModule } = require('expo') as typeof import('expo');
     const native = requireNativeModule<{
       getAssets(limit: number, cursor: string | null, albumId: string | null): Promise<LibraryPage>;
-    }>('SpaceSiloCameraRoll');
+    }>('StowfinchCameraRoll');
     return native.getAssets(limit, cursor, scope === 'camera-roll' ? null : scope.albumId);
   }
   const query: AssetsOptions = {

@@ -12,10 +12,10 @@ import { fileLists, invalidateServerQueries } from '@/utils/list-state';
 import { toast } from '@/lib/toast';
 import { tApiErr } from '@/i18n/translate';
 import { FormModal } from './Confirm.modal';
-import { useGroupDestination } from '@/hooks/useGroupDestination';
-import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
+import { useShelfDestination } from '@/hooks/useShelfDestination';
+import { canEditShelf, useShelfList } from '@/hooks/useShelfList';
 import type { FileFolder, FileListItem } from '@/hooks/useFileList';
-import { FolderDestination, GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
+import { FolderDestination, ShelfDestinationFields, ShelfDestinationStatus } from '../ShelfDestinationFields';
 
 function useFileNameForm(name: string, requiredMessage: string) {
   const { t } = useTranslation();
@@ -51,15 +51,15 @@ function useFileNameForm(name: string, requiredMessage: string) {
 
 export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
   const { t } = useTranslation();
-  const destination = useGroupDestination({ folder });
-  const { targetGroup, isGroupsLoading } = destination;
+  const destination = useShelfDestination({ folder });
+  const { targetShelf, isShelvesLoading } = destination;
   const { form, save, isPending } = useFileNameForm(t('files.newFolder'), t('files.folderRequired'));
   const submit = formSubmit(
     form.handleSubmit,
     ({ name }) => {
-      if (!targetGroup || isGroupsLoading) return;
+      if (!targetShelf || isShelvesLoading) return;
 
-      save({ newPath: folder?.path ?? '', name, groupId: targetGroup.id, serverId: targetGroup.serverId });
+      save({ newPath: folder?.path ?? '', name, shelfId: targetShelf.id, serverId: targetShelf.serverId });
     },
     isPending
   );
@@ -70,14 +70,14 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
       message={folder ? undefined : t('files.folderHelp')}
       confirmLabel={t('create')}
       loading={isPending}
-      confirmDisabled={!!folder && !targetGroup}
+      confirmDisabled={!!folder && !targetShelf}
       onConfirm={submit}
     >
-      {folder ? <FolderDestination folder={folder} /> : <GroupDestinationFields destination={destination} />}
-      <GroupDestinationStatus
+      {folder ? <FolderDestination folder={folder} /> : <ShelfDestinationFields destination={destination} />}
+      <ShelfDestinationStatus
         destination={destination}
         submitted={form.formState.isSubmitted}
-        groupRequired={t('groups.noWritable')}
+        shelfRequired={t('shelves.noWritable')}
       />
       <FormInput control={form.control} name="name" label={t('files.folderName')} {...formInputActions(submit)} />
     </FormModal>
@@ -86,8 +86,8 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
 
 export function FileRenameModal({ file }: { file: FileListItem }) {
   const { t } = useTranslation();
-  const { findGroup } = useGroupList({ serverId: file.serverId });
-  const canRename = canEditGroup(findGroup(file));
+  const { findShelf } = useShelfList({ serverId: file.serverId });
+  const canRename = canEditShelf(findShelf(file));
   const { form, save, isPending } = useFileNameForm(file.name, t('files.nameRequired'));
   const submit = formSubmit(
     form.handleSubmit,
@@ -97,7 +97,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
         fileUri: file.uri,
         newPath: fileParentPath(file.uri),
         name,
-        groupId: file.groupId,
+        shelfId: file.shelfId,
         serverId: file.serverId,
       });
     },

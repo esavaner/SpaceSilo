@@ -69,7 +69,7 @@ export const writeDeviceMediaChunk = (
     return { file: new File(component.uri), temporary: false, length: remaining, direct };
   }
   const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, remaining);
-  const directory = new Directory(Paths.cache, 'SpaceSilo', 'device-upload-chunks');
+  const directory = new Directory(Paths.cache, 'Stowfinch', 'device-upload-chunks');
   const identity = component.identity.replace(/[^a-z0-9_-]/gi, '_');
   const file = new File(directory, `${uploadId}-${identity}.chunk`);
   const handle = new File(component.uri).open(FileMode.ReadOnly);

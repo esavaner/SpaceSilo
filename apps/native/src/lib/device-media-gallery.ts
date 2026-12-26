@@ -40,7 +40,7 @@ const isPairCandidate = (row: DeviceMediaStatusRow, item: DeviceMediaItem, insta
 export type GalleryReservation = {
   assetId: string;
   lastVerifiedAt: number;
-  movedGroupId?: string;
+  movedShelfId?: string;
   movedVersion?: string;
 };
 
@@ -96,8 +96,8 @@ export async function findGalleryReservations(
       reservations.set(mediaId, {
         assetId,
         lastVerifiedAt,
-        ...(row.movedGroupId && row.movedVersion
-          ? { movedGroupId: row.movedGroupId, movedVersion: row.movedVersion }
+        ...(row.movedShelfId && row.movedVersion
+          ? { movedShelfId: row.movedShelfId, movedVersion: row.movedVersion }
           : {}),
       });
   }

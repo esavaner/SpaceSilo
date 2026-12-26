@@ -154,7 +154,7 @@ export class MediaJobsService implements OnModuleDestroy {
           path: true,
           hash: true,
           capturedAt: true,
-          groupId: true,
+          shelfId: true,
           thumbnailPath: true,
           updatedAt: true,
           files: {
@@ -167,18 +167,18 @@ export class MediaJobsService implements OnModuleDestroy {
         yield async () => {
           const main = files.find((file) => file.path === item.path && file.hash === item.hash);
           using scope = new FileScope(environment.storagePath);
-          const entry = scope.storedFile(item.groupId, item.path);
+          const entry = scope.storedFile(item.shelfId, item.path);
           const version = main && (await verifiedMediaVersion(entry.path, main));
           if (!version) throw new Error('Unavailable or changed original');
           const thumbnailPath = item.thumbnailPath ?? getStoredThumbnailPathForMedia(item);
-          if (!matchesThumbnail(item.groupId, item.hash, thumbnailPath)) throw new Error('Invalid thumbnail path');
+          if (!matchesThumbnail(item.shelfId, item.hash, thumbnailPath)) throw new Error('Invalid thumbnail path');
           const published = await this.assets.generate({
             mediaPath: entry.path,
             mediaName: item.path,
             thumbnailPath,
             only,
             claim: async (tx) => {
-              const after = await lstat(resolveStoredMediaPath(item.groupId, item.path), { bigint: true });
+              const after = await lstat(resolveStoredMediaPath(item.shelfId, item.path), { bigint: true });
               if (mediaFileVersion(after) !== version) return false;
               if (item.thumbnailPath || only === 'previews') {
                 return !!(await tx.media.findUnique({ where: item, select: { id: true } }));

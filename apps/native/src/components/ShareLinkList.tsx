@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useServerContext } from '@/providers/ServerProvider';
 import { tApiErr } from '@/i18n/translate';
 import { shareUrl } from '@/lib/share-url';
-import { serverLabel } from '@/utils/group-transfers';
+import { serverLabel } from '@/utils/shelf-transfers';
 import { ItemDetails, Panel, Row, Section, SecondaryText, FormActions } from './layout';
 import { CopyLinkModal, copyShareUrl, shareItemNames, ShareLinkModal } from './modals/ShareLink.modal';
 import { ConfirmModal } from './modals/Confirm.modal';
@@ -80,7 +80,7 @@ function ShareCard({ link }: { link: Link }) {
             {name}
           </Text>
           <SecondaryText>
-            {serverLabel(server, servers)} · {link.groupName}
+            {serverLabel(server, servers)} · {link.shelfName}
           </SecondaryText>
         </ItemDetails>
         <Badge>{`${link.views} ${t('count.view', { count: link.views })}`}</Badge>

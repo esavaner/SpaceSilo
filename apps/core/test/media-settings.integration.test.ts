@@ -90,15 +90,15 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   const stats = () => expectJson(200, httpRequest(url + '/gallery/stats', { token }));
   const derivatives = { thumbnails: { count: 1, bytes: old.length }, previews: { count: 1, bytes: original.length } };
   expect(await stats()).toMatchObject({
-    groups: [{ groupId: photo.groupId, files: { count: 1, bytes: original.length }, trash: { count: 0, bytes: 0 } }],
+    shelves: [{ shelfId: photo.shelfId, files: { count: 1, bytes: original.length }, trash: { count: 0, bytes: 0 } }],
     derivatives,
   });
-  await expectStatus(200, changePhotos(url, token, 'trash', photo.groupId, [photo.id]));
+  await expectStatus(200, changePhotos(url, token, 'trash', photo.shelfId, [photo.id]));
   expect(await stats()).toMatchObject({
-    groups: [{ groupId: photo.groupId, files: { count: 0, bytes: 0 }, trash: { count: 1, bytes: original.length } }],
+    shelves: [{ shelfId: photo.shelfId, files: { count: 0, bytes: 0 }, trash: { count: 1, bytes: original.length } }],
     derivatives,
   });
-  await expectStatus(200, changePhotos(url, token, 'restore', photo.groupId, [photo.id]));
+  await expectStatus(200, changePhotos(url, token, 'restore', photo.shelfId, [photo.id]));
   const updated = { ...settings, previewsEnabled: true, thumbnailMaxSize: 120, previewMaxSize: 240 };
   await save(updated);
   await expectStatus(201, start('previews'));
@@ -184,35 +184,35 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect(await read(photo.id, 'thumbnail')).toEqual(next);
   expect(await sharp(await read(other.id, 'thumbnail')).metadata()).toMatchObject({ height: 300 });
   const ids = [photo.id, other.id];
-  await expectStatus(200, changePhotos(url, token, 'trash', photo.groupId, ids));
+  await expectStatus(200, changePhotos(url, token, 'trash', photo.shelfId, ids));
   expect((await storage()).previews.count).toBe(2);
-  await expectStatus(200, changePhotos(url, token, 'purge', photo.groupId, ids));
+  await expectStatus(200, changePhotos(url, token, 'purge', photo.shelfId, ids));
   for (const total of Object.values(await storage())) expect(total).toEqual({ count: 0, bytes: 0 });
 }, 30_000);
 
 it('shares cached file totals and moves nested content between Files and Trash', async () => {
-  const { id: groupId } = await fixture.prisma.group.findFirstOrThrow({ where: { personal: true } });
-  const root = join(fixture.tempDir, 'files', groupId);
+  const { id: shelfId } = await fixture.prisma.shelf.findFirstOrThrow({ where: { personal: true } });
+  const root = join(fixture.tempDir, 'files', shelfId);
   await mkdir(join(root, 'nested'), { recursive: true });
   await writeFile(join(root, 'nested', 'a.txt'), 'abc');
   const usage = async (method = 'GET') => {
     return (await expectJson(method === 'POST' ? 201 : 200, httpRequest(url + '/files/storage', { token, method })))
-      .groups?.[0];
+      .shelves?.[0];
   };
   const empty = { count: 0, bytes: 0 };
   expect(await usage()).toBeUndefined();
   const first = await usage('POST');
-  expect(first).toEqual({ groupId, files: { count: 1, bytes: 3 }, trash: empty, measuredAt: expect.any(Number) });
+  expect(first).toEqual({ shelfId, files: { count: 1, bytes: 3 }, trash: empty, measuredAt: expect.any(Number) });
   expect(await usage()).toEqual(first);
   await writeFile(join(root, 'external.txt'), '1234');
   // A normal request reuses the first measurement even after an out-of-band write.
   expect((await usage()).files).toEqual({ count: 1, bytes: 3 });
   const change = (path: string, method: string, body: object) =>
     expectStatus(method === 'POST' ? 201 : 200, httpRequest(url + path, { token, method, body }));
-  const replace = { groupId, newPath: 'nested', conflict: 'replace' };
+  const replace = { shelfId, newPath: 'nested', conflict: 'replace' };
   const upload = uploadForm('a.txt', 'abcde', { ...replace, name: 'a.txt' });
   await change('/files', 'POST', upload);
-  await change('/files/copy', 'POST', { groupId, fileUri: 'nested/a.txt', newPath: 'nested', name: 'b.txt' });
+  await change('/files/copy', 'POST', { shelfId, fileUri: 'nested/a.txt', newPath: 'nested', name: 'b.txt' });
   expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
   upload.set('name', 'c.txt');
   upload.set('file', new Blob(['abc']), 'c.txt');
@@ -222,9 +222,9 @@ it('shares cached file totals and moves nested content between Files and Trash',
   expect((await usage()).files).toEqual({ count: 3, bytes: 15 });
   await change('/files', 'PATCH', { ...replace, fileUri: 'nested/c.txt', name: 'b.txt' });
   expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
-  const trash = (fileUri: string) => change('/files', 'DELETE', { groupId, fileUri });
+  const trash = (fileUri: string) => change('/files', 'DELETE', { shelfId, fileUri });
   const action = (action: string) =>
-    change('/trash', 'PATCH', { groupIds: [groupId], kind: 'file', ids: 'all', action });
+    change('/trash', 'PATCH', { shelfIds: [shelfId], kind: 'file', ids: 'all', action });
   await trash('nested/a.txt');
   expect(await usage()).toMatchObject({ files: { count: 1, bytes: 5 }, trash: { count: 1, bytes: 5 } });
   await action('restore');
@@ -236,7 +236,7 @@ it('shares cached file totals and moves nested content between Files and Trash',
     const unlink = fs.promises.unlink;
     using remove = vi.spyOn(fs.promises, 'unlink');
     remove.mockImplementationOnce(unlink).mockRejectedValueOnce(new Error('Interrupted purge'));
-    const body = { groupIds: [groupId], kind: 'file', ids: 'all', action: 'purge' };
+    const body = { shelfIds: [shelfId], kind: 'file', ids: 'all', action: 'purge' };
     await expectStatus(500, httpRequest(url + '/trash', { token, method: 'PATCH', body }));
     expect(await usage()).toBeUndefined();
     expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 1, bytes: 5 } });
@@ -246,40 +246,40 @@ it('shares cached file totals and moves nested content between Files and Trash',
   expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: empty });
 });
 
-it('drops cached totals when a group is removed and its ID is reused', async () => {
-  const group = { id: 'measured-group', name: 'Measured' };
-  const create = () => expectStatus(201, httpRequest(url + '/groups', { token, method: 'POST', body: group }));
-  const remove = () => expectStatus(200, httpRequest(url + '/groups/' + group.id, { token, method: 'DELETE' }));
+it('drops cached totals when a shelf is removed and its ID is reused', async () => {
+  const shelf = { id: 'measured-shelf', name: 'Measured' };
+  const create = () => expectStatus(201, httpRequest(url + '/shelves', { token, method: 'POST', body: shelf }));
+  const remove = () => expectStatus(200, httpRequest(url + '/shelves/' + shelf.id, { token, method: 'DELETE' }));
   await create();
   await expectStatus(201, httpRequest(url + '/files/storage', { token, method: 'POST' }));
   await remove();
   await create();
-  expect(await expectJson(200, httpRequest(url + '/files/storage', { token }))).toEqual({ groups: null });
+  expect(await expectJson(200, httpRequest(url + '/files/storage', { token }))).toEqual({ shelves: null });
   await remove();
 });
 
 it('shares in-flight measurements, discards them after writes and reconciles external edits on demand', async () => {
   const { FileStorageService } = await importBuilt('services/file-storage.service');
   const usage = new FileStorageService();
-  const group = 'file-cache';
-  const root = join(fixture.tempDir, 'files', group);
+  const shelf = 'file-cache';
+  const root = join(fixture.tempDir, 'files', shelf);
   await mkdir(root, { recursive: true });
-  const first = usage.refresh([group]);
-  usage.change(group);
-  const second = usage.refresh([group]);
-  expect(await Promise.all([first, second])).toEqual([{ groups: null }, { groups: null }]);
+  const first = usage.refresh([shelf]);
+  usage.change(shelf);
+  const second = usage.refresh([shelf]);
+  expect(await Promise.all([first, second])).toEqual([{ shelves: null }, { shelves: null }]);
   expect(usage.hasSnapshot()).toBe(false);
 
   const file = join(root, 'test.txt');
   await writeFile(file, 'a');
-  const [a, b] = await Promise.all([usage.refresh([group]), usage.refresh([group])]);
-  expect(a.groups![0]).toBe(b.groups![0]);
-  expect(a.groups![0].files.bytes).toBe(1);
-  expect(usage.cached([group, 'unmeasured'])).toEqual({ groups: null });
+  const [a, b] = await Promise.all([usage.refresh([shelf]), usage.refresh([shelf])]);
+  expect(a.shelves![0]).toBe(b.shelves![0]);
+  expect(a.shelves![0].files.bytes).toBe(1);
+  expect(usage.cached([shelf, 'unmeasured'])).toEqual({ shelves: null });
   await writeFile(file, 'abc');
   using _clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
-  expect(usage.cached([group])).toEqual(a);
-  expect((await usage.refresh([group])).groups![0].files.bytes).toBe(3);
+  expect(usage.cached([shelf])).toEqual(a);
+  expect((await usage.refresh([shelf])).shelves![0].files.bytes).toBe(3);
 });
 
 it('clears multiple pages without skipping records and keeps a failed deletion available for retry', async () => {

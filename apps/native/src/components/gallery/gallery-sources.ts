@@ -1,7 +1,7 @@
-import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditShelf, getShelfKey, type ShelfListItem } from '@/hooks/useShelfList';
 import type { ServerConnection } from '@/providers/ServerProvider';
 import { appendToGroup } from '@repo/shared/common';
-import { groupLabel, serverLabel } from '@/utils/group-transfers';
+import { shelfLabel, serverLabel } from '@/utils/shelf-transfers';
 import type { GalleryAlbumItem, GalleryItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 
 type ServerItem = GalleryPhotoItem | GalleryAlbumItem;
@@ -10,7 +10,7 @@ export type GallerySource = {
   key: string;
   mark: string;
   label: string;
-  group?: GroupListItem;
+  shelf?: ShelfListItem;
 };
 
 // Home and Hillside become Ho and Hi. Identical names still need a numeric suffix.
@@ -32,38 +32,38 @@ function prefixes(names: string[]) {
   return result;
 }
 
-export function gallerySources(servers: ServerConnection[], groups: GroupListItem[], items: GalleryItem[]) {
+export function gallerySources(servers: ServerConnection[], shelves: ShelfListItem[], items: GalleryItem[]) {
   const serverMarks = prefixes(servers.map((server) => server.label));
-  const serverGroups = new Map<string, GroupListItem[]>();
-  for (const group of groups) appendToGroup(serverGroups, group.serverId, group);
+  const serverShelves = new Map<string, ShelfListItem[]>();
+  for (const shelf of shelves) appendToGroup(serverShelves, shelf.serverId, shelf);
   const sources = new Map<string, GallerySource>();
   const marks = new Set<string>();
-  const add = (key: string, initials: string, label: string, group?: GroupListItem) => {
+  const add = (key: string, initials: string, label: string, shelf?: ShelfListItem) => {
     let mark = initials;
     for (let n = 2; marks.has(mark); n++) mark = initials + n;
     marks.add(mark);
-    sources.set(key, { key, mark, label, group });
+    sources.set(key, { key, mark, label, shelf });
   };
   // Assign initials before filtering or paging so the same source keeps its mark.
   for (const server of servers) {
-    const peers = serverGroups.get(server.id) ?? [];
-    const groupMarks = prefixes(peers.map((group) => group.name));
+    const peers = serverShelves.get(server.id) ?? [];
+    const shelfMarks = prefixes(peers.map((shelf) => shelf.name));
     const name = serverLabel(server, servers);
-    for (const group of peers) {
-      const initials = serverMarks.get(server.label)! + groupMarks.get(group.name)!;
-      add(getGroupKey(group), initials, `${name} / ${groupLabel(group, peers)}`, group);
+    for (const shelf of peers) {
+      const initials = serverMarks.get(server.label)! + shelfMarks.get(shelf.name)!;
+      add(getShelfKey(shelf), initials, `${name} / ${shelfLabel(shelf, peers)}`, shelf);
     }
   }
   const visibleKeys = new Set<string>();
   for (const item of items) {
     if (item.type === 'device-photo') continue;
-    const key = getGroupKey(item);
+    const key = getShelfKey(item);
     visibleKeys.add(key);
-    // The feed can arrive before group permissions, or while that request is failing.
+    // The feed can arrive before shelf permissions, or while that request is failing.
     if (!sources.has(key)) {
       const name = serverLabel({ id: item.serverId, label: item.label, baseUrl: item.baseUrl }, servers);
-      const initials = (serverMarks.get(item.label) ?? '') + (Array.from(item.groupName)[0]?.toUpperCase() ?? '');
-      add(key, initials, `${name} / ${item.groupName}`);
+      const initials = (serverMarks.get(item.label) ?? '') + (Array.from(item.shelfName)[0]?.toUpperCase() ?? '');
+      add(key, initials, `${name} / ${item.shelfName}`);
     }
   }
   const visible = [...sources.values()].filter((source) => visibleKeys.has(source.key));
@@ -86,11 +86,11 @@ export function gallerySelection(items: GalleryItem[], sources: Map<string, Gall
   const bySource = new Map<string, SelectedSource>();
   for (const item of items) {
     if (item.type === 'device-photo') continue;
-    const key = getGroupKey(item);
+    const key = getShelfKey(item);
     let source = bySource.get(key);
     if (!source) {
       // Selected items can outlive a page refresh.
-      const location = sources.get(key) ?? { key, mark: '', label: `${item.label} / ${item.groupName}` };
+      const location = sources.get(key) ?? { key, mark: '', label: `${item.label} / ${item.shelfName}` };
       source = { ...location, items: [], photos: [], albums: [], incomplete: [] };
       bySource.set(key, source);
     }
@@ -100,14 +100,14 @@ export function gallerySelection(items: GalleryItem[], sources: Map<string, Gall
     else source.photos.push(item);
   }
   const selected = [...bySource.values()];
-  const group = selected.length === 1 ? selected[0].group : undefined;
+  const shelf = selected.length === 1 ? selected[0].shelf : undefined;
   const mixed = selected.length > 1;
   const hasAlbums = selected.some((source) => source.albums.length);
   const incomplete = selected.some((source) => source.incomplete.length);
-  const editable = selected.length > 0 && selected.every((source) => canEditGroup(source.group));
+  const editable = selected.length > 0 && selected.every((source) => canEditShelf(source.shelf));
   return {
     selected,
-    group,
+    shelf,
     editable,
     mixed,
     hasAlbums,

@@ -9,7 +9,7 @@ import type {
   GalleryScanRequest,
   GalleryScanResponse,
   GalleryStatsResponse,
-  GroupInviteResponse,
+  ShelfInviteResponse,
   MediaInfoResponse,
   Prisma,
   SessionResponse,
@@ -39,15 +39,15 @@ let serverAdmin: Account;
 let owner: Account;
 let editor: Account;
 let reader: Account;
-let groupAdmin: Account;
+let shelfAdmin: Account;
 let outsider: Account;
 let noteId: string;
 let noteUpdatedAt: string;
 let linkedAlbumId: string;
 let linkedMediaId: string;
 
-const findPersonalGroup = ({ user }: Account) =>
-  prisma.group.findFirstOrThrow({ where: { ownerId: user.id, personal: true }, select: { id: true } });
+const findPersonalShelf = ({ user }: Account) =>
+  prisma.shelf.findFirstOrThrow({ where: { ownerId: user.id, personal: true }, select: { id: true } });
 
 function request(
   path: string,
@@ -66,13 +66,13 @@ function expectRequest(status: number, ...args: Parameters<typeof request>) {
 const requestJson = (status: number, ...args: Parameters<typeof request>) => expectJson(status, request(...args));
 
 const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
-  prisma.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
+  prisma.album.create({ data: { name, ownerId: owner.user.id, shelfId: 'shared-shelf', ...fields } });
 
 const albumWithPhotos = (id: string) =>
   prisma.album.findUniqueOrThrow({ where: { id }, include: { media: { select: { id: true } } } });
 
-const createEditableGroup = (id: string) =>
-  prisma.group.create({
+const createEditableShelf = (id: string) =>
+  prisma.shelf.create({
     data: { id, name: id, ownerId: owner.user.id, members: { create: { userId: editor.user.id, access: 'edit' } } },
   });
 
@@ -83,30 +83,30 @@ async function removeAlbums(ids: string[]) {
 }
 
 function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheckedCreateInput> = {}) {
-  const groupId = fields.groupId ?? 'shared-group';
+  const shelfId = fields.shelfId ?? 'shared-shelf';
   return prisma.media.create({
     data: {
-      path: `${groupId}/${stemKey}.jpg`,
+      path: `${shelfId}/${stemKey}.jpg`,
       hash: `${stemKey}-hash`,
       stemKey,
       ownerId: owner.user.id,
       ...fields,
-      groupId,
+      shelfId,
     },
     include: { files: { select: { id: true } } },
   });
 }
 
-async function groupInvite(account: Account, groupId: string) {
-  const invites: GroupInviteResponse[] = await requestJson(200, '/groups/invites', account);
-  const invite = invites.find((item) => item.groupId === groupId);
+async function shelfInvite(account: Account, shelfId: string) {
+  const invites: ShelfInviteResponse[] = await requestJson(200, '/shelves/invites', account);
+  const invite = invites.find((item) => item.shelfId === shelfId);
   expect(invite).toBeDefined();
   return invite!;
 }
 
-async function acceptGroupInvite(account: Account, groupId: string) {
-  const invite = await groupInvite(account, groupId);
-  await expectRequest(200, `/groups/invites/${invite.id}/accept`, account, 'POST');
+async function acceptShelfInvite(account: Account, shelfId: string) {
+  const invite = await shelfInvite(account, shelfId);
+  await expectRequest(200, `/shelves/invites/${invite.id}/accept`, account, 'POST');
 }
 
 async function scanGallery(options?: GalleryScanRequest) {
@@ -124,7 +124,7 @@ function uploadGalleryFile(
   actor: Account,
   fileName: string,
   content: string | Uint8Array,
-  fields: { groupId?: string; capturedAt?: string } = {}
+  fields: { shelfId?: string; capturedAt?: string } = {}
 ): Promise<GalleryImageResponse> {
   return requestJson(201, '/gallery/photo', actor, 'POST', uploadForm(fileName, content, fields));
 }
@@ -133,9 +133,9 @@ function uploadFile(actor: Account, fields: Record<string, string>, fileName: st
   return request('/files', actor, 'POST', uploadForm(fileName, content, fields, 'text/plain'));
 }
 
-async function fileViewerQuery(groupId: string, fileUri: string) {
-  const { token } = await requestJson(201, '/files/viewer-token', reader, 'POST', { groupId, fileUri });
-  return new URLSearchParams({ groupId, fileUri, viewerToken: token });
+async function fileViewerQuery(shelfId: string, fileUri: string) {
+  const { token } = await requestJson(201, '/files/viewer-token', reader, 'POST', { shelfId, fileUri });
+  return new URLSearchParams({ shelfId, fileUri, viewerToken: token });
 }
 
 async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Account> {
@@ -143,7 +143,7 @@ async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Ac
     email: `${name}@example.test`,
     password: 'Test-password1',
     name,
-    groupId: `personal-${name}`,
+    shelfId: `personal-${name}`,
     role,
   });
   const account = await authService.login({ email: created.email, password: 'Test-password1' });
@@ -166,29 +166,29 @@ beforeAll(async () => {
     email: 'server-owner@example.test',
     password: 'Test-password1',
     name: 'Server owner',
-    serverName: 'Test SpaceSilo',
+    serverName: 'Test Stowfinch',
   });
 
   serverAdmin = await createAuthorizedAccount('server-admin', 'admin');
   owner = await createAuthorizedAccount('owner');
   editor = await createAuthorizedAccount('editor');
   reader = await createAuthorizedAccount('reader');
-  groupAdmin = await createAuthorizedAccount('group-admin');
+  shelfAdmin = await createAuthorizedAccount('shelf-admin');
   outsider = await createAuthorizedAccount('outsider');
 
-  await expectRequest(201, '/groups', owner, 'POST', {
-    id: 'shared-group',
+  await expectRequest(201, '/shelves', owner, 'POST', {
+    id: 'shared-shelf',
     name: 'Shared',
     members: [
       { userId: editor.user.id, access: 'edit' },
       { userId: reader.user.id, access: 'read' },
-      { userId: groupAdmin.user.id, access: 'admin' },
+      { userId: shelfAdmin.user.id, access: 'admin' },
     ],
   });
-  for (const member of [editor, reader, groupAdmin]) await acceptGroupInvite(member, 'shared-group');
-  expect((await lstat(join(tempDir, 'storage', 'shared-group'))).isDirectory()).toBe(true);
+  for (const member of [editor, reader, shelfAdmin]) await acceptShelfInvite(member, 'shared-shelf');
+  expect((await lstat(join(tempDir, 'storage', 'shared-shelf'))).isDirectory()).toBe(true);
   const ownerNote: NoteVersion = await requestJson(201, '/notes', owner, 'POST', {
-    groupId: 'shared-group',
+    shelfId: 'shared-shelf',
     content: 'Owner note',
   });
   noteId = ownerNote.id;
@@ -221,52 +221,52 @@ describe('backend permissions', () => {
     await expectRequest(200, '/users', serverOwner);
   });
 
-  it('allows group members to read but rejects non-members', async () => {
-    await expectRequest(200, '/groups/shared-group', reader);
-    await expectRequest(200, '/groups/shared-group', editor);
-    await expectRequest(401, '/groups/shared-group', outsider);
+  it('allows shelf members to read but rejects non-members', async () => {
+    await expectRequest(200, '/shelves/shared-shelf', reader);
+    await expectRequest(200, '/shelves/shared-shelf', editor);
+    await expectRequest(401, '/shelves/shared-shelf', outsider);
   });
 
-  it('lists group access and counts without exposing member profiles until opening the group', async () => {
-    const shared = async (account: Account, path = '/groups') => {
-      const groups = await requestJson(200, path, account);
-      return groups.find(({ id }: { id: string }) => id === 'shared-group');
+  it('lists shelf access and counts without exposing member profiles until opening the shelf', async () => {
+    const shared = async (account: Account, path = '/shelves') => {
+      const shelves = await requestJson(200, path, account);
+      return shelves.find(({ id }: { id: string }) => id === 'shared-shelf');
     };
     for (const [actor, access] of [
       [reader, 'read'],
       [editor, 'edit'],
-      [groupAdmin, 'admin'],
+      [shelfAdmin, 'admin'],
       [owner, 'owner'],
     ] as const) {
-      const group = await shared(actor);
-      expect(group).toMatchObject({ name: 'Shared', ownerId: owner.user.id, access, memberCount: 3 });
-      expect(group).not.toHaveProperty('members');
+      const shelf = await shared(actor);
+      expect(shelf).toMatchObject({ name: 'Shared', ownerId: owner.user.id, access, memberCount: 3 });
+      expect(shelf).not.toHaveProperty('members');
     }
     expect(await shared(outsider)).toBeUndefined();
-    const all = await shared(serverAdmin, '/groups/all');
+    const all = await shared(serverAdmin, '/shelves/all');
     expect(all).toMatchObject({ access: 'owner', memberCount: 3 });
     expect(all).not.toHaveProperty('members');
 
-    const detail = await requestJson(200, '/groups/shared-group', owner);
+    const detail = await requestJson(200, '/shelves/shared-shelf', owner);
     expect(detail.members).toHaveLength(3);
     const member = detail.members.find(({ userId }: { userId: string }) => userId === editor.user.id);
     expect(member.user).toMatchObject({ id: editor.user.id, email: editor.user.email });
     expect(member.user).not.toHaveProperty('settings');
   });
 
-  it('rejects group changes by a non-owner member', async () => {
-    await expectRequest(403, '/groups/shared-group', editor, 'PATCH', { name: 'Changed' });
+  it('rejects shelf changes by a non-owner member', async () => {
+    await expectRequest(403, '/shelves/shared-shelf', editor, 'PATCH', { name: 'Changed' });
   });
 
   it('only lets the server owner set retention and exposes just the period to signed-in users', async () => {
     const url = '/trash/retention';
     await expectRequest(401, url);
     expect(await requestJson(200, url, reader)).toEqual({ days: null });
-    for (const actor of [reader, editor, outsider, owner, groupAdmin, serverAdmin]) {
+    for (const actor of [reader, editor, outsider, owner, shelfAdmin, serverAdmin]) {
       await expectRequest(403, url, actor, 'PATCH', { days: 7 });
     }
-    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { galleryTrashRetentionDays: 7 });
-    await expectRequest(400, url, serverOwner, 'PATCH', { days: 7, groupId: 'shared-group' });
+    await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { galleryTrashRetentionDays: 7 });
+    await expectRequest(400, url, serverOwner, 'PATCH', { days: 7, shelfId: 'shared-shelf' });
     for (const invalid of [0, -1, 0.5, 3651, true, '7']) {
       await expectRequest(400, url, serverOwner, 'PATCH', { days: invalid });
     }
@@ -275,172 +275,172 @@ describe('backend permissions', () => {
     await expectRequest(403, url, serverAdmin, 'PATCH', { days: null });
     expect(await requestJson(200, url, reader)).toEqual({ days: 14 });
     await expectRequest(200, url, serverOwner, 'PATCH', { days: null });
-    expect(await requestJson(200, url, groupAdmin)).toEqual({ days: null });
+    expect(await requestJson(200, url, shelfAdmin)).toEqual({ days: null });
   });
 
-  it('validates group members during group creation', async () => {
-    await expectRequest(400, '/groups', owner, 'POST', {
+  it('validates shelf members during shelf creation', async () => {
+    await expectRequest(400, '/shelves', owner, 'POST', {
       id: 'invalid-members',
       name: 'Invalid members',
       members: [{ userId: 'missing-user', access: 'edit' }],
     });
-    expect(await prisma.group.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
+    expect(await prisma.shelf.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
 
-    await expectRequest(400, '/groups', owner, 'POST', {
+    await expectRequest(400, '/shelves', owner, 'POST', {
       id: 'invalid-member-access',
       name: 'Invalid access',
       members: [{ userId: outsider.user.id, access: 'owner' }],
     });
-    expect(await prisma.group.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
+    expect(await prisma.shelf.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
   });
 
   it('creates invites without granting membership until acceptance and supports declining', async () => {
     const membership = (account: Account) =>
-      prisma.groupMember.findUnique({
-        where: { groupId_userId: { groupId: 'shared-group', userId: account.user.id } },
+      prisma.shelfMember.findUnique({
+        where: { shelfId_userId: { shelfId: 'shared-shelf', userId: account.user.id } },
       });
     const invitee = await createAuthorizedAccount('invite-accept');
     const decliningInvitee = await createAuthorizedAccount('invite-decline');
 
-    await expectRequest(200, '/groups/shared-group/add_member', owner, 'PATCH', {
+    await expectRequest(200, '/shelves/shared-shelf/add_member', owner, 'PATCH', {
       userId: invitee.user.id,
       access: 'edit',
     });
     expect(await membership(invitee)).toBeNull();
 
-    const pendingInvite = await groupInvite(invitee, 'shared-group');
-    expect(pendingInvite).toMatchObject({ groupId: 'shared-group', status: 'pending' });
-    await expectRequest(404, `/groups/invites/${pendingInvite.id}/accept`, outsider, 'POST');
+    const pendingInvite = await shelfInvite(invitee, 'shared-shelf');
+    expect(pendingInvite).toMatchObject({ shelfId: 'shared-shelf', status: 'pending' });
+    await expectRequest(404, `/shelves/invites/${pendingInvite.id}/accept`, outsider, 'POST');
 
-    await expectRequest(200, `/groups/invites/${pendingInvite.id}/accept`, invitee, 'POST');
+    await expectRequest(200, `/shelves/invites/${pendingInvite.id}/accept`, invitee, 'POST');
     expect(await membership(invitee)).toMatchObject({ access: 'edit' });
-    await expectRequest(404, `/groups/invites/${pendingInvite.id}/accept`, invitee, 'POST');
+    await expectRequest(404, `/shelves/invites/${pendingInvite.id}/accept`, invitee, 'POST');
 
-    await expectRequest(200, '/groups/shared-group/add_member', groupAdmin, 'PATCH', {
+    await expectRequest(200, '/shelves/shared-shelf/add_member', shelfAdmin, 'PATCH', {
       userId: decliningInvitee.user.id,
       access: 'read',
     });
-    const declineInvite = await groupInvite(decliningInvitee, 'shared-group');
-    await expectRequest(200, `/groups/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
+    const declineInvite = await shelfInvite(decliningInvitee, 'shared-shelf');
+    await expectRequest(200, `/shelves/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
     expect(await membership(decliningInvitee)).toBeNull();
-    expect(await requestJson(200, '/groups/invites', decliningInvitee)).toEqual([]);
+    expect(await requestJson(200, '/shelves/invites', decliningInvitee)).toEqual([]);
   });
 
-  it('rejects ambiguous personal group flags instead of hiding invitations', async () => {
-    await expectRequest(400, '/groups', owner, 'POST', { name: 'Invalid', personal: null });
-    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { personal: 'false' });
+  it('rejects ambiguous personal shelf flags instead of hiding invitations', async () => {
+    await expectRequest(400, '/shelves', owner, 'POST', { name: 'Invalid', personal: null });
+    await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { personal: 'false' });
   });
 
-  it('does not allow other members or pending invites in personal groups', async () => {
-    const personal = await findPersonalGroup(owner);
+  it('does not allow other members or pending invites in personal shelves', async () => {
+    const personal = await findPersonalShelf(owner);
 
-    await expectRequest(403, `/groups/${personal.id}/add_member`, owner, 'PATCH', {
+    await expectRequest(403, `/shelves/${personal.id}/add_member`, owner, 'PATCH', {
       userId: outsider.user.id,
       access: 'read',
     });
     expect(
-      await prisma.groupInvite.findUnique({
-        where: { groupId_inviteeId: { groupId: personal.id, inviteeId: outsider.user.id } },
+      await prisma.shelfInvite.findUnique({
+        where: { shelfId_inviteeId: { shelfId: personal.id, inviteeId: outsider.user.id } },
       })
     ).toBeNull();
 
-    await expectRequest(400, '/groups', owner, 'POST', {
+    await expectRequest(400, '/shelves', owner, 'POST', {
       id: 'personal-with-member',
       name: 'Not personal',
       personal: true,
       members: [{ userId: outsider.user.id, access: 'read' }],
     });
-    expect(await prisma.group.findUnique({ where: { id: 'personal-with-member' } })).toBeNull();
+    expect(await prisma.shelf.findUnique({ where: { id: 'personal-with-member' } })).toBeNull();
 
-    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { personal: true });
+    await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { personal: true });
   });
 
   it('allows members to leave and transfers ownership to an existing member', async () => {
     const leavingMember = await createAuthorizedAccount('leaving-member');
-    await request('/groups/shared-group/add_member', owner, 'PATCH', {
+    await request('/shelves/shared-shelf/add_member', owner, 'PATCH', {
       userId: leavingMember.user.id,
       access: 'read',
     });
-    await acceptGroupInvite(leavingMember, 'shared-group');
+    await acceptShelfInvite(leavingMember, 'shared-shelf');
 
-    await expectRequest(200, '/groups/shared-group/leave', leavingMember, 'POST');
-    await expectRequest(401, '/groups/shared-group', leavingMember);
-    await expectRequest(403, '/groups/shared-group/leave', owner, 'POST');
+    await expectRequest(200, '/shelves/shared-shelf/leave', leavingMember, 'POST');
+    await expectRequest(401, '/shelves/shared-shelf', leavingMember);
+    await expectRequest(403, '/shelves/shared-shelf/leave', owner, 'POST');
 
     const nextOwner = await createAuthorizedAccount('next-owner');
-    await expectRequest(201, '/groups', owner, 'POST', {
-      id: 'transfer-ownership-group',
+    await expectRequest(201, '/shelves', owner, 'POST', {
+      id: 'transfer-ownership-shelf',
       name: 'Transfer ownership',
     });
-    await expectRequest(200, '/groups/transfer-ownership-group/add_member', owner, 'PATCH', {
+    await expectRequest(200, '/shelves/transfer-ownership-shelf/add_member', owner, 'PATCH', {
       userId: nextOwner.user.id,
       access: 'admin',
     });
-    await acceptGroupInvite(nextOwner, 'transfer-ownership-group');
+    await acceptShelfInvite(nextOwner, 'transfer-ownership-shelf');
 
-    await expectRequest(200, '/groups/transfer-ownership-group/transfer_ownership', owner, 'POST', {
+    await expectRequest(200, '/shelves/transfer-ownership-shelf/transfer_ownership', owner, 'POST', {
       userId: nextOwner.user.id,
     });
-    expect(await prisma.group.findUniqueOrThrow({ where: { id: 'transfer-ownership-group' } })).toMatchObject({
+    expect(await prisma.shelf.findUniqueOrThrow({ where: { id: 'transfer-ownership-shelf' } })).toMatchObject({
       ownerId: nextOwner.user.id,
     });
     expect(
-      await prisma.groupMember.findUniqueOrThrow({
-        where: { groupId_userId: { groupId: 'transfer-ownership-group', userId: owner.user.id } },
+      await prisma.shelfMember.findUniqueOrThrow({
+        where: { shelfId_userId: { shelfId: 'transfer-ownership-shelf', userId: owner.user.id } },
       })
     ).toMatchObject({ access: 'admin' });
-    await expectRequest(200, '/groups/transfer-ownership-group/leave', owner, 'POST');
-    await expectRequest(403, '/groups/transfer-ownership-group/leave', nextOwner, 'POST');
+    await expectRequest(200, '/shelves/transfer-ownership-shelf/leave', owner, 'POST');
+    await expectRequest(403, '/shelves/transfer-ownership-shelf/leave', nextOwner, 'POST');
   });
 
-  it('allows server owners and admins to list all groups', async () => {
-    await expectRequest(200, '/groups/all', serverOwner);
-    await expectRequest(200, '/groups/all', serverAdmin);
-    await expectRequest(403, '/groups/all', owner);
+  it('allows server owners and admins to list all shelves', async () => {
+    await expectRequest(200, '/shelves/all', serverOwner);
+    await expectRequest(200, '/shelves/all', serverAdmin);
+    await expectRequest(403, '/shelves/all', owner);
   });
 
-  it('scopes file search to selected readable groups before limiting results', async () => {
-    const groups = ['personal-owner', 'shared-group'];
+  it('scopes file search to selected readable shelves before limiting results', async () => {
+    const shelves = ['personal-owner', 'shared-shelf'];
     const uri = 'pane-match';
-    for (const groupId of groups) await mkdir(join(tempDir, 'files', groupId, uri), { recursive: true });
+    for (const shelfId of shelves) await mkdir(join(tempDir, 'files', shelfId, uri), { recursive: true });
     const search = async (actor: Account, scope: string) =>
       requestJson(200, '/files/search?query=pane-match&' + scope, actor);
-    for (const groupId of groups) {
-      expect(await search(owner, 'limit=1&groupIds=' + groupId)).toEqual([
-        expect.objectContaining({ groupId, uri, isDirectory: true }),
+    for (const shelfId of shelves) {
+      expect(await search(owner, 'limit=1&shelfIds=' + shelfId)).toEqual([
+        expect.objectContaining({ shelfId, uri, isDirectory: true }),
       ]);
     }
-    const both = 'groupIds=personal-owner&groupIds=shared-group';
+    const both = 'shelfIds=personal-owner&shelfIds=shared-shelf';
     expect(await search(owner, both)).toHaveLength(2);
-    expect(await search(reader, both)).toEqual([expect.objectContaining({ groupId: 'shared-group' })]);
-    expect(await search(reader, 'groupIds=personal-owner')).toEqual([]);
-    await writeFile(join(tempDir, 'files', 'shared-group', uri, 'Report.txt'), 'hello');
-    expect(await requestJson(200, '/files/search?query=MATCH%2Frep&groupIds=shared-group', reader)).toEqual([
+    expect(await search(reader, both)).toEqual([expect.objectContaining({ shelfId: 'shared-shelf' })]);
+    expect(await search(reader, 'shelfIds=personal-owner')).toEqual([]);
+    await writeFile(join(tempDir, 'files', 'shared-shelf', uri, 'Report.txt'), 'hello');
+    expect(await requestJson(200, '/files/search?query=MATCH%2Frep&shelfIds=shared-shelf', reader)).toEqual([
       expect.objectContaining({ uri: 'pane-match/Report.txt', isDirectory: false }),
     ]);
     await expectRequest(404, '/files/all', owner, 'POST', {
-      items: [{ groupId: 'shared-group', path: 'missing-pane-folder' }],
+      items: [{ shelfId: 'shared-shelf', path: 'missing-pane-folder' }],
     });
   });
 
-  it('enforces read-only file access and allows group admins and owners to write', async () => {
-    const groupId = 'shared-group';
+  it('enforces read-only file access and allows shelf admins and owners to write', async () => {
+    const shelfId = 'shared-shelf';
     const sourceUri = 'permission-source.txt';
-    await writeFile(join(tempDir, 'files', groupId, sourceUri), 'readable data');
+    await writeFile(join(tempDir, 'files', shelfId, sourceUri), 'readable data');
 
-    await expectRequest(201, '/files/all', reader, 'POST', { items: [{ groupId, path: '' }] });
-    await expectRequest(401, '/files/all', reader, 'POST', { items: [{ groupId }, { groupId: 'personal-owner' }] });
-    await expectRequest(404, '/files/all', reader, 'POST', { items: [{ groupId }, { groupId: 'missing-group' }] });
+    await expectRequest(201, '/files/all', reader, 'POST', { items: [{ shelfId, path: '' }] });
+    await expectRequest(401, '/files/all', reader, 'POST', { items: [{ shelfId }, { shelfId: 'personal-owner' }] });
+    await expectRequest(404, '/files/all', reader, 'POST', { items: [{ shelfId }, { shelfId: 'missing-shelf' }] });
     expect(await requestJson(200, '/files/search?query=permission-source.txt', reader)).toContainEqual(
-      expect.objectContaining({ groupId, uri: sourceUri })
+      expect.objectContaining({ shelfId, uri: sourceUri })
     );
-    const query = new URLSearchParams({ groupId, fileUri: sourceUri });
+    const query = new URLSearchParams({ shelfId, fileUri: sourceUri });
     await expectRequest(200, `/files/info?${query}`, reader);
     const download = await expectRequest(200, `/files/download?${query}`, reader);
     expect(await download.text()).toBe('readable data');
     await expectRequest(200, `/files?${query}`, reader);
 
-    const target = { groupId, newPath: '', name: 'reader-target' };
+    const target = { shelfId, newPath: '', name: 'reader-target' };
     const transfer = { ...target, fileUri: sourceUri };
     const forbiddenWrites = await Promise.all([
       request('/files/folder', reader, 'POST', target),
@@ -449,30 +449,30 @@ describe('backend permissions', () => {
       request('/files', reader, 'PATCH', { ...transfer, newPath: 'reader-folder' }),
       request('/files', reader, 'PATCH', transfer),
       request('/files/copy', reader, 'POST', transfer),
-      request('/files', reader, 'DELETE', { groupId, fileUri: sourceUri }),
+      request('/files', reader, 'DELETE', { shelfId, fileUri: sourceUri }),
       request('/files/folder', outsider, 'POST', target),
     ]);
     for (const response of forbiddenWrites) {
       expect(response.status, response.url).toBe(403);
-      expect(await response.json()).toMatchObject({ message: 'api.groupsAccessDenied' });
+      expect(await response.json()).toMatchObject({ message: 'api.shelvesAccessDenied' });
     }
 
     for (const [actor, folder] of [
-      [groupAdmin, 'admin-folder'],
+      [shelfAdmin, 'admin-folder'],
       [owner, 'owner-folder'],
     ] as const) {
-      await expectRequest(201, '/files/folder', actor, 'POST', { groupId, newPath: '', name: folder });
-      await expectRequest(200, '/files', actor, 'DELETE', { groupId, fileUri: folder });
+      await expectRequest(201, '/files/folder', actor, 'POST', { shelfId, newPath: '', name: folder });
+      await expectRequest(200, '/files', actor, 'DELETE', { shelfId, fileUri: folder });
     }
   });
 
   it('keeps uploaded documents inert on both authenticated and viewer URLs', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     for (const extension of ['html', 'svg', 'js', 'xml', 'jpg#1.html']) {
       const fileUri = 'viewer-document.' + extension;
-      await writeFile(join(tempDir, 'files', groupId, fileUri), 'document');
-      const query = new URLSearchParams({ groupId, fileUri });
-      const viewer = await fileViewerQuery(groupId, fileUri);
+      await writeFile(join(tempDir, 'files', shelfId, fileUri), 'document');
+      const query = new URLSearchParams({ shelfId, fileUri });
+      const viewer = await fileViewerQuery(shelfId, fileUri);
       for (const response of [
         await expectRequest(200, `/files/download?${query}`, reader),
         await expectRequest(200, `/files/download?${viewer}`),
@@ -488,11 +488,11 @@ describe('backend permissions', () => {
   });
 
   it('streams file previews with MIME types and byte ranges', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const fileUri = 'viewer-sample.txt';
-    await writeFile(join(tempDir, 'files', groupId, fileUri), '0123456789');
+    await writeFile(join(tempDir, 'files', shelfId, fileUri), '0123456789');
 
-    const query = new URLSearchParams({ groupId, fileUri });
+    const query = new URLSearchParams({ shelfId, fileUri });
     expect(await requestJson(200, `/files/info?${query}`, reader)).toMatchObject({
       mimeType: 'text/plain',
       name: fileUri,
@@ -508,7 +508,7 @@ describe('backend permissions', () => {
     expect(full.headers.get('vary')).toContain('Origin');
     expect(full.headers.get('vary')).toContain('Authorization');
 
-    const viewerQuery = await fileViewerQuery(groupId, fileUri);
+    const viewerQuery = await fileViewerQuery(shelfId, fileUri);
     // Viewer fallback is restricted to download routes and never overrides a valid bearer.
     await expectRequest(200, `/files/download?${viewerQuery}`, { accessToken: 'invalid' });
     await expectRequest(401, `/files/download?${viewerQuery}`, outsider);
@@ -530,11 +530,11 @@ describe('backend permissions', () => {
     wrongFile.set('fileUri', 'other.txt');
     await expectRequest(401, `/files/download?${wrongFile}`);
 
-    await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
+    await writeFile(join(tempDir, 'storage', shelfId, 'linked-media.jpg'), 'media content');
     const main = await prisma.mediaFile.create({
       data: {
         mediaId: linkedMediaId,
-        path: groupId + '/linked-media.jpg',
+        path: shelfId + '/linked-media.jpg',
         originalName: 'linked-media.jpg',
         hash: 'linked-media-hash',
         size: 13,
@@ -552,39 +552,39 @@ describe('backend permissions', () => {
     const media = await expectRequest(200, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
     expect(media.headers.get('cache-control')).toContain('no-store');
     expect(await media.text()).toBe('media content');
-    await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'replacement');
+    await writeFile(join(tempDir, 'storage', shelfId, 'linked-media.jpg'), 'replacement');
     await expectRequest(404, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
     await prisma.mediaFile.delete({ where: { id: main.id } });
     await expectRequest(404, `/gallery/photo/${linkedMediaId}/file`, owner);
-    await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
+    await rm(join(tempDir, 'storage', shelfId, 'linked-media.jpg'), { force: true });
   });
 
   it('binds a viewer URL to the file that was opened', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const fileUri = 'viewer-replaced.txt';
-    const file = join(tempDir, 'files', groupId, fileUri);
+    const file = join(tempDir, 'files', shelfId, fileUri);
     await writeFile(file, 'old');
-    const query = await fileViewerQuery(groupId, fileUri);
+    const query = await fileViewerQuery(shelfId, fileUri);
     await rename(file, file + '.old');
     await writeFile(file, 'new');
     await expectRequest(404, `/files/download?${query}`);
-    const fresh = await fileViewerQuery(groupId, fileUri);
+    const fresh = await fileViewerQuery(shelfId, fileUri);
     expect(await (await expectRequest(200, `/files/download?${fresh}`)).text()).toBe('new');
   });
 
   it('lets only the owner control availability while preserving owner recovery access', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const fileUri = 'availability-sample.txt';
-    await writeFile(join(tempDir, 'files', groupId, fileUri), 'available content');
+    await writeFile(join(tempDir, 'files', shelfId, fileUri), 'available content');
 
-    const viewerQuery = await fileViewerQuery(groupId, fileUri);
+    const viewerQuery = await fileViewerQuery(shelfId, fileUri);
 
-    expect(await requestJson(200, '/server/state')).toEqual({ disabled: false, serverName: 'Test SpaceSilo' });
+    expect(await requestJson(200, '/server/state')).toEqual({ disabled: false, serverName: 'Test Stowfinch' });
 
     const counts = async () => ({
       users: await prisma.user.count(),
       sessions: await prisma.session.count(),
-      groups: await prisma.group.count(),
+      shelves: await prisma.shelf.count(),
     });
     const countsBefore = await counts();
     const settingsBefore = await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
@@ -600,11 +600,11 @@ describe('backend permissions', () => {
 
     expect(await requestJson(200, '/server/state', serverOwner, 'PATCH', { disabled: true })).toEqual({
       disabled: true,
-      serverName: 'Test SpaceSilo',
+      serverName: 'Test Stowfinch',
     });
 
     try {
-      expect(await requestJson(200, '/server/state')).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
+      expect(await requestJson(200, '/server/state')).toEqual({ disabled: true, serverName: 'Test Stowfinch' });
 
       for (const path of ['/users/me', '/auth/sessions']) {
         for (const account of [serverAdmin, reader]) {
@@ -618,7 +618,7 @@ describe('backend permissions', () => {
       expect((await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).maxUploadSize).toBe(
         settingsBefore.maxUploadSize
       );
-      expect(await readFile(join(tempDir, 'files', groupId, fileUri), 'utf8')).toBe('available content');
+      expect(await readFile(join(tempDir, 'files', shelfId, fileUri), 'utf8')).toBe('available content');
 
       for (const account of [serverAdmin, reader]) {
         await expect(
@@ -641,7 +641,7 @@ describe('backend permissions', () => {
     } finally {
       expect(await requestJson(200, '/server/state', serverOwner, 'PATCH', { disabled: false })).toEqual({
         disabled: false,
-        serverName: 'Test SpaceSilo',
+        serverName: 'Test Stowfinch',
       });
     }
 
@@ -652,29 +652,29 @@ describe('backend permissions', () => {
     }
     const viewer = await expectRequest(200, `/files/download?${viewerQuery}`);
     expect(await viewer.text()).toBe('available content');
-    await rm(join(tempDir, 'files', groupId, fileUri), { force: true });
+    await rm(join(tempDir, 'files', shelfId, fileUri), { force: true });
   });
 
   it('keeps files and folders private in Trash and restores collisions without overwriting', async () => {
-    const groupId = 'shared-group';
-    const root = join(tempDir, 'files', groupId);
+    const shelfId = 'shared-shelf';
+    const root = join(tempDir, 'files', shelfId);
     const fileUri = 'recover-me.txt';
     await writeFile(join(root, fileUri), 'original');
-    await expectRequest(400, '/files', editor, 'DELETE', { groupId, fileUri: '.' });
-    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri });
-    const file = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: fileUri } });
+    await expectRequest(400, '/files', editor, 'DELETE', { shelfId, fileUri: '.' });
+    await expectRequest(200, '/files', editor, 'DELETE', { shelfId, fileUri });
+    const file = await prisma.trashedFile.findFirstOrThrow({ where: { shelfId, originalPath: fileUri } });
     expect(file).toMatchObject({ deletedBy: editor.user.id, deletedAt: expect.any(Date), isDirectory: false });
     expect(await requestJson(200, '/files/search?query=recover-me', editor)).toEqual([]);
-    expect(await requestJson(201, '/files/all', editor, 'POST', { items: [{ groupId, path: '' }] })).not.toContainEqual(
+    expect(await requestJson(201, '/files/all', editor, 'POST', { items: [{ shelfId, path: '' }] })).not.toContainEqual(
       expect.objectContaining({ name: fileUri })
     );
-    const scope = { groupIds: [groupId], section: 'files', skip: 0 };
+    const scope = { shelfIds: [shelfId], section: 'files', skip: 0 };
     expect(await requestJson(201, '/trash/page', outsider, 'POST', scope)).toEqual({ counts: [], items: [] });
     expect((await requestJson(201, '/trash/page', reader, 'POST', scope)).items).toContainEqual(
       expect.objectContaining({ id: file.id, name: fileUri, size: 8 })
     );
     await writeFile(join(root, fileUri), 'replacement');
-    const restore = { groupIds: [groupId], ids: [file.id], kind: 'file', action: 'restore' };
+    const restore = { shelfIds: [shelfId], ids: [file.id], kind: 'file', action: 'restore' };
     await expectRequest(403, '/trash', reader, 'PATCH', restore);
     expect(await requestJson(200, '/trash', editor, 'PATCH', restore)).toMatchObject({ count: 1, renamed: 1 });
     expect(await readFile(join(root, fileUri), 'utf8')).toBe('replacement');
@@ -682,13 +682,13 @@ describe('backend permissions', () => {
 
     await mkdir(join(root, 'folder-trash'));
     await writeFile(join(root, 'folder-trash', 'nested.txt'), 'nested');
-    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri: 'folder-trash' });
-    const folder = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: 'folder-trash' } });
-    const stored = join(tempDir, 'files', '_trash', groupId, folder.id);
+    await expectRequest(200, '/files', editor, 'DELETE', { shelfId, fileUri: 'folder-trash' });
+    const folder = await prisma.trashedFile.findFirstOrThrow({ where: { shelfId, originalPath: 'folder-trash' } });
+    const stored = join(tempDir, 'files', '_trash', shelfId, folder.id);
     expect(await readFile(join(stored, 'nested.txt'), 'utf8')).toBe('nested');
     await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: [], action: 'purge' });
     await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: undefined, action: 'purge' });
-    await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: 'all', groupIds: [], action: 'purge' });
+    await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: 'all', shelfIds: [], action: 'purge' });
     await expectRequest(403, '/trash', reader, 'PATCH', { ...restore, ids: 'all', action: 'purge' });
     expect(await readFile(join(stored, 'nested.txt'), 'utf8')).toBe('nested');
     await expectRequest(200, '/trash', editor, 'PATCH', { ...restore, ids: [folder.id], action: 'purge' });
@@ -697,14 +697,14 @@ describe('backend permissions', () => {
   });
 
   it('previews a specific trashed file even after its original path is reused', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const fileUri = 'trashed-preview.txt';
-    const livePath = join(tempDir, 'files', groupId, fileUri);
+    const livePath = join(tempDir, 'files', shelfId, fileUri);
     await writeFile(livePath, 'original');
-    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri });
+    await expectRequest(200, '/files', editor, 'DELETE', { shelfId, fileUri });
     await writeFile(livePath, 'replacement');
-    const entry = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: fileUri } });
-    const target = { groupId, fileUri, trashId: entry.id };
+    const entry = await prisma.trashedFile.findFirstOrThrow({ where: { shelfId, originalPath: fileUri } });
+    const target = { shelfId, fileUri, trashId: entry.id };
     const query = new URLSearchParams(target);
     expect(await requestJson(200, '/files/info?' + query, reader)).toMatchObject({
       name: fileUri,
@@ -730,14 +730,14 @@ describe('backend permissions', () => {
       Range: 'bytes=1-3',
     });
     expect(await partial.text()).toBe('rig');
-    const liveQuery = await fileViewerQuery(groupId, fileUri);
+    const liveQuery = await fileViewerQuery(shelfId, fileUri);
     liveQuery.set('trashId', entry.id);
     await expectRequest(401, '/files/download?' + liveQuery);
     const wrongTarget = new URLSearchParams(query);
     wrongTarget.delete('trashId');
     await expectRequest(401, '/files/download?' + wrongTarget);
     await expectRequest(200, '/trash', editor, 'PATCH', {
-      groupIds: [groupId],
+      shelfIds: [shelfId],
       kind: 'file',
       action: 'restore',
       ids: [entry.id],
@@ -750,9 +750,9 @@ describe('backend permissions', () => {
     const deletedAt = new Date();
     const album = await createAlbum('mixed-trash', { deletedAt });
     const photo = await createGalleryMedia('mixed-trash', { id: album.id, deletedAt });
-    const groupIds = ['shared-group'];
+    const shelfIds = ['shared-shelf'];
     const page = (skip: number, take = 1) =>
-      requestJson(201, '/trash/page', reader, 'POST', { section: 'photos', groupIds, skip, take });
+      requestJson(201, '/trash/page', reader, 'POST', { section: 'photos', shelfIds, skip, take });
     expect((await page(0, 2)).items).toMatchObject([
       { kind: 'album', id: album.id, gallery: { type: 'album', name: album.name } },
       {
@@ -762,20 +762,20 @@ describe('backend permissions', () => {
       },
     ]);
     expect((await page(1)).items).toMatchObject([{ kind: 'photo', id: photo.id }]);
-    const purge = { kind: 'album', action: 'purge', ids: [album.id], groupIds };
+    const purge = { kind: 'album', action: 'purge', ids: [album.id], shelfIds };
     await expectRequest(403, '/trash', editor, 'PATCH', purge);
-    await expectRequest(200, '/trash', groupAdmin, 'PATCH', purge);
+    await expectRequest(200, '/trash', shelfAdmin, 'PATCH', purge);
     expect((await page(0)).items).toMatchObject([{ kind: 'photo', id: photo.id }]);
-    await expectRequest(200, '/trash', groupAdmin, 'PATCH', { ...purge, kind: 'photo', ids: 'all' });
+    await expectRequest(200, '/trash', shelfAdmin, 'PATCH', { ...purge, kind: 'photo', ids: 'all' });
     expect((await page(0)).items).toEqual([]);
   });
 
   it.each(['all', 'selected'])(
-    'restores %s albums to their nearest surviving parent within one group',
+    'restores %s albums to their nearest surviving parent within one shelf',
     async (scope) => {
       const deletedAt = new Date();
-      const { id: groupId } = await createEditableGroup('restore-albums');
-      const trash = { groupId, deletedAt };
+      const { id: shelfId } = await createEditableShelf('restore-albums');
+      const trash = { shelfId, deletedAt };
       const child = await createAlbum('leaf', trash);
       const root = await createAlbum('root', trash);
       const middle = await createAlbum('middle', { ...trash, parentId: root.id });
@@ -783,7 +783,7 @@ describe('backend permissions', () => {
       const other = await createAlbum('other', { deletedAt });
       const all = scope === 'all';
       const ids = all ? 'all' : [child.id, root.id];
-      const action = { groupIds: [groupId], kind: 'album', ids, action: 'restore' };
+      const action = { shelfIds: [shelfId], kind: 'album', ids, action: 'restore' };
       try {
         expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: all ? 3 : 2 });
         const album = (id: string) => prisma.album.findUniqueOrThrow({ where: { id } });
@@ -792,17 +792,17 @@ describe('backend permissions', () => {
         expect((await album(other.id)).deletedAt).toEqual(deletedAt);
       } finally {
         await removeAlbums([child.id, middle.id, root.id, other.id]);
-        await prisma.group.delete({ where: { id: groupId } });
+        await prisma.shelf.delete({ where: { id: shelfId } });
       }
     }
   );
 
   it('searches and pages active notes and purges beyond the first Trash page', async () => {
-    const groupId = 'shared-group';
-    const data = { groupId, ownerId: owner.user.id };
+    const shelfId = 'shared-shelf';
+    const data = { shelfId, ownerId: owner.user.id };
     const first = await prisma.note.create({ data: { ...data, title: 'Find-Here', content: 'first', pinned: true } });
     const second = await prisma.note.create({ data: { ...data, content: 'find-here too' } });
-    const url = '/notes?groupIds=shared-group&query=FIND-HERE&take=1';
+    const url = '/notes?shelfIds=shared-shelf&query=FIND-HERE&take=1';
     expect(await requestJson(200, url, reader)).toMatchObject([{ id: first.id }]);
     expect(await requestJson(200, url + '&skip=1', reader)).toMatchObject([{ id: second.id }]);
     await prisma.note.createMany({
@@ -810,17 +810,17 @@ describe('backend permissions', () => {
     });
     expect(await requestJson(200, url + '&skip=2', reader)).toEqual([]);
     const unrelated = await prisma.note.create({
-      data: { ...data, groupId: 'personal-editor', content: 'separate', deletedAt: new Date() },
+      data: { ...data, shelfId: 'personal-editor', content: 'separate', deletedAt: new Date() },
     });
-    const page = { section: 'notes', groupIds: [groupId], skip: 1000, take: 10 };
+    const page = { section: 'notes', shelfIds: [shelfId], skip: 1000, take: 10 };
     expect((await requestJson(201, '/trash/page', reader, 'POST', page)).items).toHaveLength(1);
-    await expectRequest(200, '/trash', groupAdmin, 'PATCH', {
+    await expectRequest(200, '/trash', shelfAdmin, 'PATCH', {
       kind: 'note',
       action: 'purge',
-      groupIds: [groupId],
+      shelfIds: [shelfId],
       ids: 'all',
     });
-    expect(await prisma.note.count({ where: { groupId, deletedAt: { not: null } } })).toBe(0);
+    expect(await prisma.note.count({ where: { shelfId, deletedAt: { not: null } } })).toBe(0);
     expect(await prisma.note.findUnique({ where: { id: unrelated.id } })).not.toBeNull();
     await prisma.note.delete({ where: { id: unrelated.id } });
     await expectRequest(200, '/notes/' + first.id, reader);
@@ -829,7 +829,7 @@ describe('backend permissions', () => {
 
   it('applies read, edit, admin, and owner levels to notes', async () => {
     const createNote = (account: Account, content: string) =>
-      request('/notes', account, 'POST', { groupId: 'shared-group', content });
+      request('/notes', account, 'POST', { shelfId: 'shared-shelf', content });
     const updateNote = (account: Account, id: string, updatedAt: string) =>
       request(`/notes/${id}`, account, 'PATCH', { content: 'Updated', updatedAt });
 
@@ -856,22 +856,22 @@ describe('backend permissions', () => {
       content: 'Updated',
       deletedAt: expect.any(String),
     });
-    const action = { groupIds: ['shared-group'], kind: 'note', ids: [id], action: 'restore' };
+    const action = { shelfIds: ['shared-shelf'], kind: 'note', ids: [id], action: 'restore' };
     await expectRequest(403, '/trash', reader, 'PATCH', action);
     await expectRequest(403, '/trash', editor, 'PATCH', { ...action, action: 'purge' });
     await expectRequest(200, '/trash', editor, 'PATCH', action);
     await expectRequest(200, '/notes/' + id, reader);
     await expectRequest(404, preview, reader);
-    await expectRequest(200, `/notes/${id}`, groupAdmin, 'DELETE');
-    await expectRequest(200, '/trash', groupAdmin, 'PATCH', { ...action, action: 'purge' });
+    await expectRequest(200, `/notes/${id}`, shelfAdmin, 'DELETE');
+    await expectRequest(200, '/trash', shelfAdmin, 'PATCH', { ...action, action: 'purge' });
     expect(await prisma.note.findUnique({ where: { id } })).toBeNull();
-    await expectStatus(201, createNote(groupAdmin, 'Admin matrix note'));
+    await expectStatus(201, createNote(shelfAdmin, 'Admin matrix note'));
     await expectStatus(201, createNote(owner, 'Owner matrix note'));
   });
 
   it('stores note pins and colors and rejects stale writes', async () => {
     const note: NoteVersion = await requestJson(201, '/notes', editor, 'POST', {
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       content: 'Pinned checklist',
       color: '#123456',
       pinned: true,
@@ -896,13 +896,13 @@ describe('backend permissions', () => {
     expect(((await requestJson(200, '/notes', editor)) as Array<{ id: string }>)[0]?.id).toBe(note.id);
 
     await expectRequest(400, '/notes', editor, 'POST', {
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       content: 'Invalid color',
       color: 'not-a-color',
     });
   });
 
-  it('uses group access for linked albums and media', async () => {
+  it('uses shelf access for linked albums and media', async () => {
     await expectRequest(200, `/gallery?parentAlbumId=${linkedAlbumId}`, reader);
     await expectRequest(200, `/gallery/photo/${linkedMediaId}`, reader);
     await expectRequest(401, `/gallery/photo/${linkedMediaId}`, outsider);
@@ -911,19 +911,19 @@ describe('backend permissions', () => {
     await expectRequest(403, '/gallery/photo/trash', reader, 'PATCH', { photoIds: [linkedMediaId] });
     await expectRequest(200, '/gallery/photo/trash', editor, 'PATCH', { photoIds: [linkedMediaId] });
     await expectRequest(400, '/gallery/photo/trash', owner, 'PATCH', { photoIds: 'all' });
-    await expectRequest(200, '/trash', groupAdmin, 'PATCH', {
+    await expectRequest(200, '/trash', shelfAdmin, 'PATCH', {
       kind: 'photo',
       action: 'restore',
-      groupIds: ['shared-group'],
+      shelfIds: ['shared-shelf'],
       ids: [linkedMediaId],
     });
   });
 
-  it('rejects the entire photo selection if one group is unavailable for editing', async () => {
+  it('rejects the entire photo selection if one shelf is unavailable for editing', async () => {
     const photos = await Promise.all([
       createGalleryMedia('bulk-first'),
       createGalleryMedia('bulk-second'),
-      createGalleryMedia('bulk-private', { groupId: 'personal-owner' }),
+      createGalleryMedia('bulk-private', { shelfId: 'personal-owner' }),
     ]);
     const photoIds = photos.map(({ id }) => id);
     try {
@@ -951,15 +951,15 @@ describe('backend permissions', () => {
       await expectRequest(403, path, reader, 'POST', body);
       expect(await requestJson(201, path, editor, 'POST', body)).toEqual({
         id: album.id,
-        groupId: album.groupId,
+        shelfId: album.shelfId,
         deletedAt: null,
         photoIds: [added.id],
       });
-      const summaries: { id: string }[] = await requestJson(200, '/gallery/album?groupId=shared-group', reader);
+      const summaries: { id: string }[] = await requestJson(200, '/gallery/album?shelfId=shared-shelf', reader);
       expect(summaries.find(({ id }) => id === album.id)).toEqual({
         id: album.id,
         name: album.name,
-        groupId: album.groupId,
+        shelfId: album.shelfId,
         parentId: null,
         createdAt: album.createdAt.toISOString(),
         capturedAt: expect.any(String),
@@ -1027,7 +1027,7 @@ describe('backend permissions', () => {
         [recursiveRoot, recursiveGrandparent],
       ]) {
         await expectRequest(200, '/trash', editor, 'PATCH', {
-          groupIds: ['shared-group'],
+          shelfIds: ['shared-shelf'],
           kind: 'album',
           ids: [album.id],
           action: 'restore',
@@ -1043,26 +1043,26 @@ describe('backend permissions', () => {
     }
   });
 
-  it('stores gallery uploads in the selected group reserved date path', async () => {
-    const fields = { groupId: 'shared-group', capturedAt: '2024-05-06T12:00:00.000Z' };
+  it('stores gallery uploads in the selected shelf reserved date path', async () => {
+    const fields = { shelfId: 'shared-shelf', capturedAt: '2024-05-06T12:00:00.000Z' };
     await expectRequest(403, '/gallery/photo', reader, 'POST', uploadForm('reader.jpg', 'reader data', fields));
-    const result = await uploadGalleryFile(editor, 'holiday.cr2', 'group upload data', fields);
-    const sidecar = await uploadGalleryFile(editor, 'holiday.cr2.xmp', 'group sidecar data', {
-      groupId: fields.groupId,
+    const result = await uploadGalleryFile(editor, 'holiday.cr2', 'shelf upload data', fields);
+    const sidecar = await uploadGalleryFile(editor, 'holiday.cr2.xmp', 'shelf sidecar data', {
+      shelfId: fields.shelfId,
     });
     expect(sidecar.id).toBe(result.id);
 
     const media = await prisma.media.findUniqueOrThrow({ where: { id: result.id }, include: { files: true } });
-    expect(result.groupId).toBe('shared-group');
-    expect(media.groupId).toBe('shared-group');
-    expect(media.path).toBe('shared-group/_media/2024/05/holiday.cr2');
+    expect(result.shelfId).toBe('shared-shelf');
+    expect(media.shelfId).toBe('shared-shelf');
+    expect(media.path).toBe('shared-shelf/_media/2024/05/holiday.cr2');
     expect(media.files.map((file) => file.path)).toEqual([
-      'shared-group/_media/2024/05/holiday.cr2',
-      'shared-group/_media/2024/05/holiday.cr2.xmp',
+      'shared-shelf/_media/2024/05/holiday.cr2',
+      'shared-shelf/_media/2024/05/holiday.cr2.xmp',
     ]);
     expect(
-      await readFile(join(tempDir, 'storage', 'shared-group', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
-    ).toBe('group upload data');
+      await readFile(join(tempDir, 'storage', 'shared-shelf', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
+    ).toBe('shelf upload data');
 
     const derivativeImage = await sharp({
       create: { width: 1921, height: 1081, channels: 3, background: { r: 20, g: 40, b: 60 } },
@@ -1070,7 +1070,7 @@ describe('backend permissions', () => {
       .jpeg()
       .toBuffer();
     const { id } = await uploadGalleryFile(editor, 'derivative-layout.jpg', derivativeImage, {
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       capturedAt: '2024-05-07T12:00:00.000Z',
     });
     const derivativeMedia = await prisma.media.findUniqueOrThrow({
@@ -1078,31 +1078,31 @@ describe('backend permissions', () => {
       select: { hash: true, thumbnailPath: true },
     });
     const derivativeName = `${derivativeMedia.hash.slice(0, 16)}.jpg`;
-    expect(derivativeMedia.thumbnailPath).toBe(`thumbnails/shared-group/2024/05/${derivativeName}`);
+    expect(derivativeMedia.thumbnailPath).toBe(`thumbnails/shared-shelf/2024/05/${derivativeName}`);
     expect(
-      (await lstat(join(tempDir, 'appdata', 'thumbnails', 'shared-group', '2024', '05', derivativeName))).isFile()
+      (await lstat(join(tempDir, 'appdata', 'thumbnails', 'shared-shelf', '2024', '05', derivativeName))).isFile()
     ).toBe(true);
     expect(
       (
         await lstat(
-          join(tempDir, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName.replace('.jpg', '.preview'))
+          join(tempDir, 'appdata', 'previews', 'shared-shelf', '2024', '05', derivativeName.replace('.jpg', '.preview'))
         )
       ).isFile()
     ).toBe(true);
 
     const infoBody: MediaInfoResponse = await requestJson(200, `/gallery/photo/${result.id}/info`, reader);
-    expect(infoBody).toMatchObject({ groupId: 'shared-group', groupName: 'Shared' });
+    expect(infoBody).toMatchObject({ shelfId: 'shared-shelf', shelfName: 'Shared' });
     expect(infoBody.files[0]?.path).toBe(media.path);
   });
 
-  it('defaults uploads to the personal group and scopes exact deduplication by group', async () => {
-    const personalGroup = await findPersonalGroup(owner);
-    const content = 'same content in two groups';
+  it('defaults uploads to the personal shelf and scopes exact deduplication by shelf', async () => {
+    const personalShelf = await findPersonalShelf(owner);
+    const content = 'same content in two shelves';
     const capturedAt = '2024-06-01T00:00:00.000Z';
-    const shared = await uploadGalleryFile(owner, 'shared-copy.bin', content, { groupId: 'shared-group', capturedAt });
+    const shared = await uploadGalleryFile(owner, 'shared-copy.bin', content, { shelfId: 'shared-shelf', capturedAt });
     const personal = await uploadGalleryFile(owner, 'personal-copy.bin', content, { capturedAt });
-    expect(shared.groupId).toBe('shared-group');
-    expect(personal.groupId).toBe(personalGroup.id);
+    expect(shared.shelfId).toBe('shared-shelf');
+    expect(personal.shelfId).toBe(personalShelf.id);
     expect(shared.id).not.toBe(personal.id);
     expect(
       await prisma.mediaFile.count({
@@ -1111,44 +1111,44 @@ describe('backend permissions', () => {
     ).toBe(2);
   });
 
-  it('keeps albums and their media in one group', async ({ onTestFinished }) => {
-    const personalPhoto = await createGalleryMedia('private-album-photo', { groupId: 'personal-owner' });
+  it('keeps albums and their media in one shelf', async ({ onTestFinished }) => {
+    const personalPhoto = await createGalleryMedia('private-album-photo', { shelfId: 'personal-owner' });
     onTestFinished(async () => {
       await prisma.media.delete({ where: { id: personalPhoto.id } });
     });
 
     await expectRequest(403, '/gallery/album', reader, 'POST', {
       name: 'Reader album',
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
     });
 
     const album: AlbumResponse = await requestJson(201, '/gallery/album', editor, 'POST', {
       name: 'Editor album',
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       photoIds: [linkedMediaId],
     });
-    expect(album).toEqual({ id: expect.any(String), name: 'Editor album', groupId: 'shared-group', parentId: null });
+    expect(album).toEqual({ id: expect.any(String), name: 'Editor album', shelfId: 'shared-shelf', parentId: null });
     expect(await albumWithPhotos(album.id)).toMatchObject({ media: [{ id: linkedMediaId }] });
 
     await expectRequest(400, '/gallery/album', owner, 'POST', {
       name: 'Mixed album',
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       photoIds: [personalPhoto.id],
     });
   });
 
-  it('supports same-group album parent moves and rejects unsafe moves', async () => {
-    const crossGroup = await createEditableGroup('spa91-cross-group');
+  it('supports same-shelf album parent moves and rejects unsafe moves', async () => {
+    const crossShelf = await createEditableShelf('spa91-cross-shelf');
     const firstParent = await createAlbum('SPA-91 first parent');
     const secondParent = await createAlbum('SPA-91 second parent');
     const targetAlbum = await createAlbum('SPA-91 target');
     const descendant = await createAlbum('SPA-91 descendant', { parentId: targetAlbum.id });
-    const crossGroupParent = await createAlbum('SPA-91 cross parent', { groupId: crossGroup.id });
+    const crossShelfParent = await createAlbum('SPA-91 cross parent', { shelfId: crossShelf.id });
     const preservedMedia = await createGalleryMedia('spa91-preserved', {
       capturedAt: '2025-01-15T12:00:00.000Z',
       albums: { connect: { id: targetAlbum.id } },
     });
-    const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossGroupParent.id];
+    const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossShelfParent.id];
     const moveAlbum = (parentId: string, account = editor) =>
       request(`/gallery/album/${targetAlbum.id}`, account, 'PATCH', { parentId });
     const getTarget = () => prisma.album.findUniqueOrThrow({ where: { id: targetAlbum.id } });
@@ -1158,7 +1158,7 @@ describe('backend permissions', () => {
       await expectStatus(200, moveAlbum(firstParent.id));
       const beforeMove = await getTarget();
       expect(beforeMove.parentId).toBe(firstParent.id);
-      for (const unsafeParent of [targetAlbum, descendant, crossGroupParent]) {
+      for (const unsafeParent of [targetAlbum, descendant, crossShelfParent]) {
         await expectStatus(400, moveAlbum(unsafeParent.id));
       }
       await expectStatus(200, moveAlbum(secondParent.id));
@@ -1177,57 +1177,57 @@ describe('backend permissions', () => {
     } finally {
       await removeAlbums(albumIds);
       await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
-      await prisma.group.delete({ where: { id: crossGroup.id } });
+      await prisma.shelf.delete({ where: { id: crossShelf.id } });
     }
   });
 
-  it('permanently removes only trashed albums in admin-accessible groups', async () => {
-    const group = await createEditableGroup('spa91-purge-group');
-    const activeAlbum = await createAlbum('SPA-91 active album', { groupId: group.id });
-    const trash = { groupId: group.id, deletedAt: '2025-01-02T00:00:00.000Z' };
+  it('permanently removes only trashed albums in admin-accessible shelves', async () => {
+    const shelf = await createEditableShelf('spa91-purge-shelf');
+    const activeAlbum = await createAlbum('SPA-91 active album', { shelfId: shelf.id });
+    const trash = { shelfId: shelf.id, deletedAt: '2025-01-02T00:00:00.000Z' };
     const trashedParent = await createAlbum('SPA-91 trashed parent', trash);
     const trashedChild = await createAlbum('SPA-91 trashed child', { ...trash, parentId: trashedParent.id });
     const preservedMedia = await createGalleryMedia('spa91-purge-preserved', {
-      groupId: group.id,
+      shelfId: shelf.id,
       albums: { connect: { id: trashedChild.id } },
     });
 
     try {
       const purge = (actor: Account, status = 200) =>
         expectRequest(status, '/trash', actor, 'PATCH', {
-          groupIds: [group.id],
+          shelfIds: [shelf.id],
           kind: 'album',
           action: 'purge',
           ids: 'all',
         });
       await purge(editor, 403);
-      const where = { id: group.id };
-      await prisma.group.update({ where, data: { deletedAt: new Date() } });
-      expect(await requestJson(200, '/gallery/album?groupId=' + group.id, owner)).toEqual([]);
+      const where = { id: shelf.id };
+      await prisma.shelf.update({ where, data: { deletedAt: new Date() } });
+      expect(await requestJson(200, '/gallery/album?shelfId=' + shelf.id, owner)).toEqual([]);
       await purge(owner, 403);
-      await prisma.group.update({ where, data: { deletedAt: null } });
+      await prisma.shelf.update({ where, data: { deletedAt: null } });
       expect(await (await purge(owner)).json()).toEqual({ count: 2 });
       expect(await prisma.album.count({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).toBe(0);
       expect(await prisma.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
       expect(await prisma.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
     } finally {
-      await prisma.album.deleteMany({ where: { groupId: group.id } });
+      await prisma.album.deleteMany({ where: { shelfId: shelf.id } });
       await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
-      await prisma.group.delete({ where: { id: group.id } });
+      await prisma.shelf.delete({ where: { id: shelf.id } });
     }
   });
 
   it('removes only requested album membership and refreshes album metadata', async () => {
-    const personalGroup = await findPersonalGroup(owner);
+    const personalShelf = await findPersonalShelf(owner);
     const newestDate = new Date('2025-05-10T12:00:00.000Z');
     const olderDate = new Date('2024-02-10T12:00:00.000Z');
     const removedPhoto = await createGalleryMedia('spa89-newest', {
-      thumbnailPath: 'shared-group/spa89-newest.jpg',
+      thumbnailPath: 'shared-shelf/spa89-newest.jpg',
       capturedAt: newestDate,
       files: {
         create: ['jpg', 'xmp'].map((extension) => ({
           originalName: 'spa89-newest.' + extension,
-          path: 'shared-group/spa89-newest.' + extension,
+          path: 'shared-shelf/spa89-newest.' + extension,
           hash: 'spa89-newest-' + extension,
           size: 1,
           displayable: extension === 'jpg',
@@ -1235,12 +1235,12 @@ describe('backend permissions', () => {
       },
     });
     const retainedPhoto = await createGalleryMedia('spa89-retained', {
-      thumbnailPath: 'shared-group/spa89-retained.jpg',
+      thumbnailPath: 'shared-shelf/spa89-retained.jpg',
       capturedAt: olderDate,
     });
     const personalPhoto = await createGalleryMedia('spa89-private', {
       capturedAt: olderDate,
-      groupId: personalGroup.id,
+      shelfId: personalShelf.id,
     });
     const parentAlbum = await createAlbum('SPA-89 parent', { capturedAt: newestDate });
     const targetAlbum = await createAlbum('SPA-89 target', {
@@ -1313,25 +1313,25 @@ describe('backend permissions', () => {
     }
   });
 
-  it('scans only known group roots and reports reserved or unknown roots', async () => {
-    const groupRoot = join(tempDir, 'storage', 'shared-group', 'collection', 'nested');
+  it('scans only known shelf roots and reports reserved or unknown roots', async () => {
+    const shelfRoot = join(tempDir, 'storage', 'shared-shelf', 'collection', 'nested');
     const backupRoot = join(tempDir, 'storage', '_backups', 'source', 'photos');
     const unknownRoot = join(tempDir, 'storage', 'unknown-root');
     await Promise.all([
-      mkdir(groupRoot, { recursive: true }),
+      mkdir(shelfRoot, { recursive: true }),
       mkdir(backupRoot, { recursive: true }),
       mkdir(unknownRoot, { recursive: true }),
     ]);
     await Promise.all([
-      writeFile(join(groupRoot, 'scan-photo.bin'), 'scanned group data'),
-      writeFile(join(groupRoot, 'first-copy.bin'), 'new duplicate in one scan'),
-      writeFile(join(groupRoot, 'second-copy.bin'), 'new duplicate in one scan'),
-      writeFile(join(groupRoot, 'sidecar-photo.jpg'), 'image data'),
-      writeFile(join(groupRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
+      writeFile(join(shelfRoot, 'scan-photo.bin'), 'scanned shelf data'),
+      writeFile(join(shelfRoot, 'first-copy.bin'), 'new duplicate in one scan'),
+      writeFile(join(shelfRoot, 'second-copy.bin'), 'new duplicate in one scan'),
+      writeFile(join(shelfRoot, 'sidecar-photo.jpg'), 'image data'),
+      writeFile(join(shelfRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
       writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
       writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
     ]);
-    await link(join(backupRoot, 'private-backup.bin'), join(groupRoot, 'linked-backup.bin'));
+    await link(join(backupRoot, 'private-backup.bin'), join(shelfRoot, 'linked-backup.bin'));
 
     await expectRequest(403, '/gallery/scan', editor, 'POST');
     await expectRequest(403, '/gallery/scan/status', editor);
@@ -1350,11 +1350,11 @@ describe('backend permissions', () => {
     ).toBe(1);
 
     const indexed = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/collection/nested/scan-photo.bin' },
+      where: { path: 'shared-shelf/collection/nested/scan-photo.bin' },
       include: { media: true },
     });
     const scannedMediaId = indexed.media.id;
-    expect(indexed.media.groupId).toBe('shared-group');
+    expect(indexed.media.shelfId).toBe('shared-shelf');
     expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
     expect(
       await prisma.mediaFile.findFirst({
@@ -1366,13 +1366,13 @@ describe('backend permissions', () => {
       where: { id: linkedAlbumId },
       data: { media: { connect: { id: scannedMediaId } } },
     });
-    const movedPath = join(tempDir, 'storage', 'shared-group', 'collection', 'scan-photo.bin');
-    await rename(join(groupRoot, 'scan-photo.bin'), movedPath);
+    const movedPath = join(tempDir, 'storage', 'shared-shelf', 'collection', 'scan-photo.bin');
+    await rename(join(shelfRoot, 'scan-photo.bin'), movedPath);
 
     const movedReport = await scanGallery();
     expect(movedReport.movedFiles).toBeGreaterThan(0);
     const moved = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/collection/scan-photo.bin' },
+      where: { path: 'shared-shelf/collection/scan-photo.bin' },
     });
     expect(moved.mediaId).toBe(scannedMediaId);
     const preservedAlbum = await prisma.album.findUniqueOrThrow({
@@ -1385,22 +1385,22 @@ describe('backend permissions', () => {
     const rebuiltReport = await scanGallery();
     expect(rebuiltReport.movedFiles).toBeGreaterThan(0);
     const rebuilt = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/collection/scan-photo.bin' },
+      where: { path: 'shared-shelf/collection/scan-photo.bin' },
     });
     expect(rebuilt.mediaId).toBe(scannedMediaId);
 
     const incrementalReport = await scanGallery();
     expect(incrementalReport.skippedFiles).toBeGreaterThan(0);
 
-    await writeFile(movedPath, 'changed scanned group data with a different size');
+    await writeFile(movedPath, 'changed scanned shelf data with a different size');
     const changedReport = await scanGallery();
     expect(changedReport.indexedFiles).toBeGreaterThan(0);
     const changed = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/collection/scan-photo.bin' },
+      where: { path: 'shared-shelf/collection/scan-photo.bin' },
     });
     expect(changed.mediaId).toBe(scannedMediaId);
     expect(changed.hash).toBe(
-      createHash('sha256').update('changed scanned group data with a different size').digest('hex')
+      createHash('sha256').update('changed scanned shelf data with a different size').digest('hex')
     );
 
     await rm(movedPath, { force: true });
@@ -1411,7 +1411,7 @@ describe('backend permissions', () => {
   }, 120_000);
 
   it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
-    const spa84StorageRoot = join(tempDir, 'storage', 'shared-group');
+    const spa84StorageRoot = join(tempDir, 'storage', 'shared-shelf');
     const indexSource = join(spa84StorageRoot, 'spa84-index');
     const collisionOneSource = join(spa84StorageRoot, 'spa84-collision-a');
     const collisionTwoSource = join(spa84StorageRoot, 'spa84-collision-b');
@@ -1448,7 +1448,7 @@ describe('backend permissions', () => {
     expect(await readFile(join(failureSource, 'spa84-failure.jpg'), 'utf8')).toBe('spa84 failure main');
 
     const sidecarMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/spa84-index/spa84-sidecar.jpg' },
+      where: { path: 'shared-shelf/spa84-index/spa84-sidecar.jpg' },
       include: { media: { include: { files: true } } },
     });
     const sidecarMediaId = sidecarMain.media.id;
@@ -1457,11 +1457,11 @@ describe('backend permissions', () => {
     const collisionFiles = await prisma.mediaFile.findMany({
       where: {
         originalName: 'spa84-collision.bin',
-        media: { groupId: 'shared-group' },
+        media: { shelfId: 'shared-shelf' },
         path: {
           in: [
-            'shared-group/spa84-collision-a/spa84-collision.bin',
-            'shared-group/spa84-collision-b/spa84-collision.bin',
+            'shared-shelf/spa84-collision-a/spa84-collision.bin',
+            'shared-shelf/spa84-collision-b/spa84-collision.bin',
           ],
         },
       },
@@ -1474,7 +1474,7 @@ describe('backend permissions', () => {
     }));
 
     const failureMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/spa84-failure/spa84-failure.jpg' },
+      where: { path: 'shared-shelf/spa84-failure/spa84-failure.jpg' },
       include: { media: { include: { files: true } } },
     });
     const failureMediaId = failureMain.media.id;
@@ -1489,7 +1489,7 @@ describe('backend permissions', () => {
     });
 
     const partialMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-group/spa84-partial/spa84-partial.bin' },
+      where: { path: 'shared-shelf/spa84-partial/spa84-partial.bin' },
       include: { media: true },
     });
     const partialMediaId = partialMain.media.id;
@@ -1510,7 +1510,7 @@ describe('backend permissions', () => {
       }),
     ]);
 
-    const partialTargetStored = 'shared-group/_media/2023/04/spa84-partial.bin';
+    const partialTargetStored = 'shared-shelf/_media/2023/04/spa84-partial.bin';
     const partialTarget = join(spa84StorageRoot, '_media', '2023', '04', 'spa84-partial.bin');
     await mkdir(dirname(partialTarget), { recursive: true });
     await rename(join(partialSource, 'spa84-partial.bin'), partialTarget);
@@ -1541,7 +1541,7 @@ describe('backend permissions', () => {
         expect(file.fileVersion).toBe(mediaFileVersion(stats));
       }
     };
-    await expectPair(sidecarMediaId, sidecarFileIds, 'shared-group/_media/2023/04/spa84-sidecar.jpg');
+    await expectPair(sidecarMediaId, sidecarFileIds, 'shared-shelf/_media/2023/04/spa84-sidecar.jpg');
 
     const albumWithSidecar = await prisma.album.findUniqueOrThrow({
       where: { id: linkedAlbumId },
@@ -1558,8 +1558,8 @@ describe('backend permissions', () => {
     expect(collisionPaths).toHaveLength(2);
     expect(collisionPaths).toEqual(
       expect.arrayContaining([
-        'shared-group/_media/2023/04/spa84-collision.bin',
-        'shared-group/_media/2023/04/spa84-collision (1).bin',
+        'shared-shelf/_media/2023/04/spa84-collision.bin',
+        'shared-shelf/_media/2023/04/spa84-collision (1).bin',
       ])
     );
     expect(organizedCollisions.flatMap((media) => media.files.map((file) => file.id)).sort()).toEqual(
@@ -1571,7 +1571,7 @@ describe('backend permissions', () => {
       expect((await lstat(storedAbsolute(media.path))).isFile()).toBe(true);
     }
 
-    await expectPair(failureMediaId, failureFileIds, 'shared-group/spa84-failure/spa84-failure.jpg');
+    await expectPair(failureMediaId, failureFileIds, 'shared-shelf/spa84-failure/spa84-failure.jpg');
 
     const reconciledPartial = await prisma.media.findUniqueOrThrow({
       where: { id: partialMediaId },
@@ -1597,7 +1597,7 @@ describe('backend permissions', () => {
     expect(retryReport.failures.length).toBe(0);
     expect(retryReport.movedItems).toBeGreaterThan(0);
 
-    await expectPair(failureMediaId, failureFileIds, 'shared-group/_media/2023/04/spa84-failure.jpg');
+    await expectPair(failureMediaId, failureFileIds, 'shared-shelf/_media/2023/04/spa84-failure.jpg');
 
     const resetSource = join(spa84StorageRoot, 'spa84-reset');
     await mkdir(resetSource, { recursive: true });
@@ -1620,7 +1620,7 @@ describe('backend permissions', () => {
     expect(await prisma.album.count()).toBe(0);
     expect(
       await prisma.mediaFile.findFirst({
-        where: { path: 'shared-group/spa84-reset/spa84-reset.jpg' },
+        where: { path: 'shared-shelf/spa84-reset/spa84-reset.jpg' },
       })
     ).not.toBeNull();
     expect((await lstat(join(resetSource, 'spa84-reset.jpg'))).isFile()).toBe(true);
@@ -1640,11 +1640,11 @@ describe('backend permissions', () => {
     const resetOrganizedMain = await prisma.mediaFile.findFirstOrThrow({
       where: {
         originalName: 'spa84-reset.jpg',
-        media: { groupId: 'shared-group' },
+        media: { shelfId: 'shared-shelf' },
       },
       include: { media: { include: { files: true } } },
     });
-    expect(resetOrganizedMain.path.startsWith('shared-group/_media/')).toBe(true);
+    expect(resetOrganizedMain.path.startsWith('shared-shelf/_media/')).toBe(true);
     expect(resetOrganizedMain.media.files.map((file) => file.path).sort()).toEqual([
       resetOrganizedMain.path,
       `${resetOrganizedMain.path}.xmp`,
@@ -1656,22 +1656,22 @@ describe('backend permissions', () => {
     await expect(lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).rejects.toMatchObject({ code: 'ENOENT' });
   }, 120_000);
 
-  it('returns gallery stats and lists only from groups the caller can read', async () => {
+  it('returns gallery stats and lists only from shelves the caller can read', async () => {
     const stats: GalleryStatsResponse = await requestJson(200, '/gallery/stats', reader);
     expect(stats).not.toHaveProperty('derivatives');
     const storage = await requestJson(201, '/files/storage', reader, 'POST');
     expect(await requestJson(200, '/files/storage', reader)).toEqual(storage);
-    expect(storage.groups.map((group: { groupId: string }) => group.groupId).sort()).toEqual(
-      stats.groups.map((group) => group.groupId).sort()
+    expect(storage.shelves.map((shelf: { shelfId: string }) => shelf.shelfId).sort()).toEqual(
+      stats.shelves.map((shelf) => shelf.shelfId).sort()
     );
-    expect(stats.groups.map((group) => group.groupId)).toEqual(
-      expect.arrayContaining(['shared-group', 'personal-reader'])
+    expect(stats.shelves.map((shelf) => shelf.shelfId)).toEqual(
+      expect.arrayContaining(['shared-shelf', 'personal-reader'])
     );
-    expect(stats.groups.map((group) => group.groupId)).not.toContain('personal-owner');
+    expect(stats.shelves.map((shelf) => shelf.shelfId)).not.toContain('personal-owner');
 
-    const gallery: GalleryImagePageResponse = await requestJson(200, '/gallery?groupIds=shared-group', reader);
+    const gallery: GalleryImagePageResponse = await requestJson(200, '/gallery?shelfIds=shared-shelf', reader);
     expect(gallery.items.length).toBeGreaterThan(0);
-    expect(gallery.items.every((item) => item.groupId === 'shared-group')).toBe(true);
+    expect(gallery.items.every((item) => item.shelfId === 'shared-shelf')).toBe(true);
   });
 
   it('only accepts private, pending HTTPS backup pairs and never exposes their keys or paths', async () => {
@@ -1714,11 +1714,11 @@ describe('backend permissions', () => {
       mode: 'index',
       reset: 'yes',
     });
-    await expectRequest(400, '/notes', editor, 'POST', { groupId: 'shared-group' });
+    await expectRequest(400, '/notes', editor, 'POST', { shelfId: 'shared-shelf' });
     await expectRequest(400, '/gallery?condensed=true', editor);
     await expectRequest(404, '/gallery/reset-and-scan', serverOwner, 'POST', { mode: 'index' });
     await expectRequest(400, '/notes', editor, 'POST', {
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       content: 'Valid content',
       unexpectedField: true,
     });
@@ -1754,7 +1754,7 @@ describe('backend permissions', () => {
     Logger.overrideLogger(logger);
     try {
       await expectRequest(201, '/notes?sensitiveQuery=secret-query', editor, 'POST', {
-        groupId: 'shared-group',
+        shelfId: 'shared-shelf',
         content: 'secret-note-body-content',
       });
       await expectRequest(200, '/users/search/private@example.test', editor);
@@ -1818,12 +1818,12 @@ describe('backend permissions', () => {
     await expectRequest(200, '/notes', editor);
   });
 
-  it('rejects traversal, absolute paths, and invalid group IDs across file operations', async () => {
-    const groupId = 'shared-group';
-    await writeFile(join(tempDir, 'files', groupId, 'source.txt'), 'group data');
-    const query = (fileUri: string, id = groupId) => new URLSearchParams({ groupId: id, fileUri });
-    const body = { groupId, fileUri: 'source.txt', newPath: '', name: 'target.txt' };
-    const upload = uploadForm('file.txt', 'data', { groupId, newPath: '..\\outside', name: 'upload' });
+  it('rejects traversal, absolute paths, and invalid shelf IDs across file operations', async () => {
+    const shelfId = 'shared-shelf';
+    await writeFile(join(tempDir, 'files', shelfId, 'source.txt'), 'shelf data');
+    const query = (fileUri: string, id = shelfId) => new URLSearchParams({ shelfId: id, fileUri });
+    const body = { shelfId, fileUri: 'source.txt', newPath: '', name: 'target.txt' };
+    const upload = uploadForm('file.txt', 'data', { shelfId, newPath: '..\\outside', name: 'upload' });
 
     const responses = await Promise.all([
       request(`/files?${query('../sentinel.txt')}`, owner),
@@ -1833,8 +1833,8 @@ describe('backend permissions', () => {
       request(`/files/download?${query('C:\\Windows\\file.txt')}`, owner),
       request(`/files/download?${query('%252e%252e%252fsentinel.txt')}`, owner),
       request(`/files?${query('source.txt', '../other')}`, owner),
-      request('/files/all', owner, 'POST', { items: [{ groupId, path: '../other' }] }),
-      request('/files/folder', owner, 'POST', { groupId, newPath: '', name: '../other' }),
+      request('/files/all', owner, 'POST', { items: [{ shelfId, path: '../other' }] }),
+      request('/files/folder', owner, 'POST', { shelfId, newPath: '', name: '../other' }),
       request('/files', owner, 'POST', upload),
       request('/files', owner, 'PATCH', { ...body, fileUri: '../sentinel.txt' }),
       request('/files', owner, 'PATCH', { ...body, newPath: '../other' }),
@@ -1842,7 +1842,7 @@ describe('backend permissions', () => {
       request('/files/copy', owner, 'POST', { ...body, fileUri: '../sentinel.txt' }),
       request('/files/copy', owner, 'POST', { ...body, newPath: '..\\other' }),
       request('/files/copy', owner, 'POST', { ...body, fileUri: 'missing.txt', newPath: '..\\other' }),
-      request('/files', owner, 'DELETE', { groupId, fileUri: '../sentinel.txt' }),
+      request('/files', owner, 'DELETE', { shelfId, fileUri: '../sentinel.txt' }),
     ]);
 
     for (const response of responses) {
@@ -1850,7 +1850,7 @@ describe('backend permissions', () => {
       expect(await response.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     }
     expect(await readFile(join(tempDir, 'sentinel.txt'), 'utf8')).toBe('private test data');
-    await expectRequest(404, `/files?${query('source.txt', 'missing-group')}`, owner);
+    await expectRequest(404, `/files?${query('source.txt', 'missing-shelf')}`, owner);
   });
 
   it('reserves adoption of existing data directories for server administrators', async () => {
@@ -1860,35 +1860,35 @@ describe('backend permissions', () => {
       await mkdir(directory);
       await writeFile(join(directory, 'saved.txt'), 'saved');
       const dto = { id, name: 'Recovered' };
-      await expectRequest(403, '/groups', outsider, 'POST', dto);
-      expect(await prisma.group.findUnique({ where: { id } })).toBeNull();
-      await expectRequest(201, '/groups', serverAdmin, 'POST', dto);
+      await expectRequest(403, '/shelves', outsider, 'POST', dto);
+      expect(await prisma.shelf.findUnique({ where: { id } })).toBeNull();
+      await expectRequest(201, '/shelves', serverAdmin, 'POST', dto);
       expect(await readFile(join(directory, 'saved.txt'), 'utf8')).toBe('saved');
     }
   });
 
-  it('rejects unsafe group IDs before creating groups or users', async () => {
-    expect(await requestJson(400, '/groups', owner, 'POST', { id: '../outside', name: 'Unsafe' })).toMatchObject({
+  it('rejects unsafe shelf IDs before creating shelves or users', async () => {
+    expect(await requestJson(400, '/shelves', owner, 'POST', { id: '../outside', name: 'Unsafe' })).toMatchObject({
       message: 'api.filesInvalidPath',
     });
-    expect(await prisma.group.findUnique({ where: { id: '../outside' } })).toBeNull();
+    expect(await prisma.shelf.findUnique({ where: { id: '../outside' } })).toBeNull();
 
     expect(
       await requestJson(400, '/users', serverOwner, 'POST', {
-        email: 'unsafe-group@example.test',
+        email: 'unsafe-shelf@example.test',
         password: 'Test-password1',
-        groupId: '..\\outside',
+        shelfId: '..\\outside',
       })
     ).toMatchObject({ message: 'api.filesInvalidPath' });
-    expect(await prisma.user.findUnique({ where: { email: 'unsafe-group@example.test' } })).toBeNull();
+    expect(await prisma.user.findUnique({ where: { email: 'unsafe-shelf@example.test' } })).toBeNull();
   });
 
   it.skipIf(process.platform !== 'win32')(
-    'rejects a differently cased ID for an existing group directory',
+    'rejects a differently cased ID for an existing shelf directory',
     async () => {
       expect(
-        await requestJson(400, '/groups', owner, 'POST', {
-          id: 'SHARED-GROUP',
+        await requestJson(400, '/shelves', owner, 'POST', {
+          id: 'SHARED-SHELF',
           name: 'Unsafe alias',
         })
       ).toMatchObject({ message: 'api.filesInvalidPath' });
@@ -1896,9 +1896,9 @@ describe('backend permissions', () => {
   );
 
   it('validates uploads and handles rename, replace, and skip collisions without leaking paths', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const pathPrefix = 'safe-uploads';
-    const destination = { groupId, newPath: pathPrefix };
+    const destination = { shelfId, newPath: pathPrefix };
     const uploadReport = (content: string, conflict?: string) =>
       uploadFile(owner, { ...destination, name: 'report.txt', ...(conflict && { conflict }) }, 'report.txt', content);
     const checkUpload = (name: string) =>
@@ -1908,7 +1908,7 @@ describe('backend permissions', () => {
     expect(firstBody).toMatchObject({
       filePath: 'safe-uploads/report.txt',
       skipped: false,
-      file: { uri: 'safe-uploads/report.txt', groupId, name: 'report.txt', size: 5 },
+      file: { uri: 'safe-uploads/report.txt', shelfId, name: 'report.txt', size: 5 },
     });
     expect(firstBody.file).not.toHaveProperty('md5');
     expect(JSON.stringify(firstBody)).not.toContain(tempDir.replace(/\\/g, '\\\\'));
@@ -1927,7 +1927,7 @@ describe('backend permissions', () => {
       canReplace: true,
     });
 
-    await mkdir(join(tempDir, 'files', groupId, pathPrefix, 'folder-name'), { recursive: true });
+    await mkdir(join(tempDir, 'files', shelfId, pathPrefix, 'folder-name'), { recursive: true });
     expect(await checkUpload('folder-name')).toMatchObject({
       collision: true,
       suggestedName: 'folder-name (1)',
@@ -1939,13 +1939,13 @@ describe('backend permissions', () => {
       skipped: false,
       file: { uri: 'safe-uploads/report (1).txt' },
     });
-    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report (1).txt'), 'utf8')).toBe('second');
+    expect(await readFile(join(tempDir, 'files', shelfId, pathPrefix, 'report (1).txt'), 'utf8')).toBe('second');
 
     expect(await expectJson(201, uploadReport('replacement', 'replace'))).toMatchObject({
       filePath: 'safe-uploads/report.txt',
       skipped: false,
     });
-    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
+    expect(await readFile(join(tempDir, 'files', shelfId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
 
     const skipped = await expectJson(201, uploadReport('ignored', 'skip'));
     expect(skipped).toMatchObject({
@@ -1955,10 +1955,10 @@ describe('backend permissions', () => {
       skipped: true,
     });
     expect(skipped.file).not.toHaveProperty('md5');
-    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
+    expect(await readFile(join(tempDir, 'files', shelfId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
 
     const missing = new FormData();
-    missing.append('groupId', groupId);
+    missing.append('shelfId', shelfId);
     missing.append('newPath', pathPrefix);
     missing.append('name', 'missing.txt');
     expect(await requestJson(400, '/files', owner, 'POST', missing)).toMatchObject({
@@ -1971,7 +1971,7 @@ describe('backend permissions', () => {
       expect(
         await expectJson(
           413,
-          uploadFile(owner, { groupId, newPath: pathPrefix, name: 'too-large.txt' }, 'too-large.txt', 'x'.repeat(129))
+          uploadFile(owner, { shelfId, newPath: pathPrefix, name: 'too-large.txt' }, 'too-large.txt', 'x'.repeat(129))
         )
       ).toMatchObject({ message: 'api.filesUploadTooLarge', params: { maxBytes: 128 } });
       expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
@@ -1981,7 +1981,7 @@ describe('backend permissions', () => {
   });
 
   it('removes staged files when validation rejects the upload before the controller runs', async () => {
-    const fields = { groupId: 'shared-group', newPath: '', unexpected: 'invalid' };
+    const fields = { shelfId: 'shared-shelf', newPath: '', unexpected: 'invalid' };
     await expectStatus(400, uploadFile(owner, fields, 'invalid.txt', 'private'));
     await expectStatus(
       400,
@@ -1991,24 +1991,24 @@ describe('backend permissions', () => {
   });
 
   it('lets an editor create, read, move, copy and remove files using relative paths', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     expect(
-      await requestJson(201, '/files/folder', editor, 'POST', { groupId, newPath: '', name: 'work' })
+      await requestJson(201, '/files/folder', editor, 'POST', { shelfId, newPath: '', name: 'work' })
     ).toMatchObject({ folderDir: 'work' });
-    const rootQuery = new URLSearchParams({ groupId, fileUri: '' });
+    const rootQuery = new URLSearchParams({ shelfId, fileUri: '' });
     expect(await requestJson(200, `/files/info?${rootQuery}`, owner)).toMatchObject({ uri: '', isDirectory: true });
 
-    const upload = uploadForm('..\\safe.txt', 'uploaded data', { groupId, newPath: 'work', name: 'safe.txt' });
+    const upload = uploadForm('..\\safe.txt', 'uploaded data', { shelfId, newPath: 'work', name: 'safe.txt' });
     expect(await requestJson(201, '/files', editor, 'POST', upload)).toMatchObject({ filePath: 'work/safe.txt' });
 
     await expectStatus(
       201,
-      uploadFile(owner, { groupId, newPath: 'work', name: 'direct.txt' }, 'C:\\elsewhere\\direct.txt', 'direct')
+      uploadFile(owner, { shelfId, newPath: 'work', name: 'direct.txt' }, 'C:\\elsewhere\\direct.txt', 'direct')
     );
 
     expect(
       await requestJson(201, '/files/all', editor, 'POST', {
-        items: [{ groupId, path: 'work' }],
+        items: [{ shelfId, path: 'work' }],
       })
     ).toEqual(
       expect.arrayContaining([
@@ -2016,38 +2016,38 @@ describe('backend permissions', () => {
         expect.objectContaining({ name: 'direct.txt', uri: 'work/direct.txt' }),
       ])
     );
-    const query = new URLSearchParams({ groupId, fileUri: 'work/safe.txt' });
+    const query = new URLSearchParams({ shelfId, fileUri: 'work/safe.txt' });
     expect(await requestJson(200, `/files/info?${query}`, owner)).toMatchObject({ uri: 'work/safe.txt' });
     const download = await expectRequest(200, `/files/download?${query}`, owner);
     expect(await download.text()).toBe('uploaded data');
     expect(await requestJson(200, '/files/search?query=safe.txt', owner)).toContainEqual(
-      expect.objectContaining({ groupId, uri: 'work/safe.txt' })
+      expect.objectContaining({ shelfId, uri: 'work/safe.txt' })
     );
 
     await expectRequest(200, '/files', editor, 'PATCH', {
-      groupId,
+      shelfId,
       fileUri: 'work/safe.txt',
       newPath: 'work',
       name: 'moved.txt',
     });
     await expectRequest(201, '/files/copy', editor, 'POST', {
-      groupId,
+      shelfId,
       fileUri: 'work/moved.txt',
       newPath: '',
       name: 'copied.txt',
     });
-    expect(await readFile(join(tempDir, 'files', groupId, 'copied.txt'), 'utf8')).toBe('uploaded data');
-    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri: 'copied.txt' });
+    expect(await readFile(join(tempDir, 'files', shelfId, 'copied.txt'), 'utf8')).toBe('uploaded data');
+    await expectRequest(200, '/files', editor, 'DELETE', { shelfId, fileUri: 'copied.txt' });
   });
 
-  it('pages folders first across groups with deterministic ties and metadata-only listings', async () => {
-    const items = ['shared-group', 'personal-owner'].map((groupId) => ({ groupId, path: 'paged' }));
-    for (const { groupId } of items) {
-      const directory = join(tempDir, 'files', groupId, 'paged');
+  it('pages folders first across shelves with deterministic ties and metadata-only listings', async () => {
+    const items = ['shared-shelf', 'personal-owner'].map((shelfId) => ({ shelfId, path: 'paged' }));
+    for (const { shelfId } of items) {
+      const directory = join(tempDir, 'files', shelfId, 'paged');
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, 'same.txt'), 'abc');
     }
-    const directory = join(tempDir, 'files', 'shared-group', 'paged');
+    const directory = join(tempDir, 'files', 'shared-shelf', 'paged');
     await mkdir(join(directory, 'z-folder'));
     await writeFile(join(directory, 'first.zip'), 'longest');
     await writeFile(join(directory, 'last.csv'), 'x');
@@ -2064,14 +2064,14 @@ describe('backend permissions', () => {
       'same.txt',
       'last.csv',
     ]);
-    expect(pages[1].map((entry) => entry.groupId)).toEqual(['personal-owner', 'shared-group']);
+    expect(pages[1].map((entry) => entry.shelfId)).toEqual(['personal-owner', 'shared-shelf']);
     expect(await list({ items: [...items].reverse(), skip: 2, take: 2, sort: 'size', order: -1 })).toEqual(pages[1]);
     expect(pages[0][1]).toMatchObject({ uri: 'paged/first.zip', size: 7 });
     expect(pages[0][1]).not.toHaveProperty('md5');
     expect(pages[0][1]).not.toHaveProperty('filePath');
     expect(pages[0][1]).not.toHaveProperty('stats');
     expect(pages[0][1].version).toMatch(/^[a-f0-9]{64}$/);
-    const info = await request('/files/info?groupId=shared-group&fileUri=paged/same.txt', owner);
+    const info = await request('/files/info?shelfId=shared-shelf&fileUri=paged/same.txt', owner);
     expect(await info.json()).toMatchObject({ md5: createHash('md5').update('abc').digest('hex') });
     expect(await list({ directoriesOnly: true })).toEqual([pages[0][0]]);
     for (const sort of ['date', 'type']) {
@@ -2099,10 +2099,10 @@ describe('backend permissions', () => {
   });
 
   it('streams a read-only selection as one ZIP and rejects invalid entries before streaming', async () => {
-    const groupId = 'shared-group';
-    const dir = join(tempDir, 'files', groupId, 'archive');
+    const shelfId = 'shared-shelf';
+    const dir = join(tempDir, 'files', shelfId, 'archive');
     const download = (status: number, items: string[], user = reader) =>
-      expectRequest(status, '/files/archive', user, 'POST', { groupId, source: 'files', items });
+      expectRequest(status, '/files/archive', user, 'POST', { shelfId, source: 'files', items });
     await mkdir(join(dir, 'empty'), { recursive: true });
     try {
       await writeFile(join(dir, 'żółć.txt'), 'text');
@@ -2133,80 +2133,80 @@ describe('backend permissions', () => {
   });
 
   it('skips all symlinks in listings and search, and rejects reading or writing through them', async () => {
-    const groupId = 'shared-group';
-    const groupRoot = join(tempDir, 'files', groupId);
+    const shelfId = 'shared-shelf';
+    const shelfRoot = join(tempDir, 'files', shelfId);
     const outside = join(tempDir, 'outside');
-    const inside = join(groupRoot, 'inside-target');
+    const inside = join(shelfRoot, 'inside-target');
     await mkdir(outside);
     await mkdir(inside);
     await writeFile(join(outside, 'outside-secret.txt'), 'outside data');
     await writeFile(join(inside, 'inside.txt'), 'inside data');
     const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-    await symlink(outside, join(groupRoot, 'outside-link'), linkType);
-    await symlink(inside, join(groupRoot, 'inside-link'), linkType);
+    await symlink(outside, join(shelfRoot, 'outside-link'), linkType);
+    await symlink(inside, join(shelfRoot, 'inside-link'), linkType);
 
     const entries: FileEntryResponse[] = await requestJson(201, '/files/all', owner, 'POST', {
-      items: [{ groupId, path: '' }],
+      items: [{ shelfId, path: '' }],
     });
     expect(entries).not.toContainEqual(expect.objectContaining({ name: 'inside-link' }));
     expect(entries).not.toContainEqual(expect.objectContaining({ name: 'outside-link' }));
-    const insideQuery = new URLSearchParams({ groupId, fileUri: 'inside-link/inside.txt' });
+    const insideQuery = new URLSearchParams({ shelfId, fileUri: 'inside-link/inside.txt' });
     await expectRequest(400, `/files/download?${insideQuery}`, owner);
 
-    const outsideQuery = new URLSearchParams({ groupId, fileUri: 'outside-link/outside-secret.txt' });
+    const outsideQuery = new URLSearchParams({ shelfId, fileUri: 'outside-link/outside-secret.txt' });
     await expectRequest(400, `/files/download?${outsideQuery}`, owner);
     await expectRequest(400, '/files/folder', owner, 'POST', {
-      groupId,
+      shelfId,
       newPath: 'outside-link',
       name: 'forbidden',
     });
     for (const endpoint of ['/files', '/files/copy']) {
       await expectRequest(400, endpoint, owner, endpoint === '/files' ? 'PATCH' : 'POST', {
-        groupId,
+        shelfId,
         fileUri: 'source.txt',
         newPath: 'outside-link',
         name: 'forbidden.txt',
       });
     }
     const search = await request('/files/search?query=outside-secret', owner);
-    expect(await search.json()).not.toContainEqual(expect.objectContaining({ groupId }));
+    expect(await search.json()).not.toContainEqual(expect.objectContaining({ shelfId }));
     expect(await readFile(join(outside, 'outside-secret.txt'), 'utf8')).toBe('outside data');
 
     await symlink(outside, join(inside, 'outside-child'), linkType);
-    await expectRequest(400, '/files/archive', reader, 'POST', { groupId, source: 'files', items: ['inside-target'] });
+    await expectRequest(400, '/files/archive', reader, 'POST', { shelfId, source: 'files', items: ['inside-target'] });
     await expectRequest(201, '/files/copy', owner, 'POST', {
-      groupId,
+      shelfId,
       fileUri: 'inside-target',
       newPath: '',
       name: 'inside-copy',
     });
-    await expect(lstat(join(groupRoot, 'inside-copy', 'outside-child'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(join(shelfRoot, 'inside-copy', 'outside-child'))).rejects.toMatchObject({ code: 'ENOENT' });
     const copied = await request('/files/all', owner, 'POST', {
-      items: [{ groupId, path: 'inside-copy' }],
+      items: [{ shelfId, path: 'inside-copy' }],
     });
     expect(await copied.json()).toEqual([expect.objectContaining({ name: 'inside.txt' })]);
   });
 
-  it('copies and moves between groups without merging or replacing, updating both cached totals', async () => {
-    const groupId = 'personal-editor';
-    const destinationGroupId = 'shared-group';
-    const source = join(tempDir, 'files', groupId, 'transfer');
-    const target = join(tempDir, 'files', destinationGroupId, 'transfer');
+  it('copies and moves between shelves without merging or replacing, updating both cached totals', async () => {
+    const shelfId = 'personal-editor';
+    const destinationShelfId = 'shared-shelf';
+    const source = join(tempDir, 'files', shelfId, 'transfer');
+    const target = join(tempDir, 'files', destinationShelfId, 'transfer');
     await mkdir(join(source, 'empty'), { recursive: true });
     await mkdir(join(target, 'transfer'), { recursive: true });
     await writeFile(join(source, 'file.txt'), 'abc');
     await writeFile(join(target, 'file.txt'), 'existing');
     const usage = async (refresh = false) => {
-      const { groups } = await requestJson(refresh ? 201 : 200, '/files/storage', editor, refresh ? 'POST' : 'GET');
-      return [groupId, destinationGroupId].map(
-        (id) => groups.find((group: { groupId: string }) => group.groupId === id).files
+      const { shelves } = await requestJson(refresh ? 201 : 200, '/files/storage', editor, refresh ? 'POST' : 'GET');
+      return [shelfId, destinationShelfId].map(
+        (id) => shelves.find((shelf: { shelfId: string }) => shelf.shelfId === id).files
       );
     };
     const [before, other] = await usage(true);
-    const dto = { groupId, destinationGroupId, newPath: 'transfer', name: 'file.txt', fileUri: 'transfer/file.txt' };
+    const dto = { shelfId, destinationShelfId, newPath: 'transfer', name: 'file.txt', fileUri: 'transfer/file.txt' };
     expect(await requestJson(201, '/files/copy', editor, 'POST', { ...dto, conflict: 'replace' })).toMatchObject({
-      groupId,
-      destinationGroupId,
+      shelfId,
+      destinationShelfId,
       fileUri: dto.fileUri,
       filePath: 'transfer/file (1).txt',
     });
@@ -2223,8 +2223,8 @@ describe('backend permissions', () => {
         fileUri: 'transfer',
       })
     ).toMatchObject({
-      groupId,
-      destinationGroupId,
+      shelfId,
+      destinationShelfId,
       fileUri: 'transfer',
       filePath: 'transfer/transfer (1)',
     });
@@ -2236,7 +2236,7 @@ describe('backend permissions', () => {
       { count: before.count - 1, bytes: before.bytes - 3 },
       { count: other.count + 2, bytes: other.bytes + 6 },
     ]);
-    const reverse = { groupId: destinationGroupId, destinationGroupId: groupId, newPath: '', name: 'transfer' };
+    const reverse = { shelfId: destinationShelfId, destinationShelfId: shelfId, newPath: '', name: 'transfer' };
     await expectRequest(201, '/files/copy', editor, 'POST', { ...reverse, fileUri: 'transfer/transfer (1)' });
     expect(await readdir(join(source, 'empty'))).toEqual([]);
     expect(await readFile(join(source, 'file.txt'), 'utf8')).toBe('abc');
@@ -2254,11 +2254,11 @@ describe('backend permissions', () => {
     expect(await usage()).toEqual(await usage(true));
   });
 
-  it('requires edit access at both ends and preserves the whole source on an unsafe group transfer', async () => {
-    const groupId = 'shared-group';
-    const destinationGroupId = 'personal-editor';
-    const source = join(tempDir, 'files', groupId, 'unsafe-tree');
-    const target = join(tempDir, 'files', destinationGroupId);
+  it('requires edit access at both ends and preserves the whole source on an unsafe shelf transfer', async () => {
+    const shelfId = 'shared-shelf';
+    const destinationShelfId = 'personal-editor';
+    const source = join(tempDir, 'files', shelfId, 'unsafe-tree');
+    const target = join(tempDir, 'files', destinationShelfId);
     await mkdir(source);
     await mkdir(target, { recursive: true });
     await writeFile(join(source, 'file.txt'), 'keep');
@@ -2270,15 +2270,15 @@ describe('backend permissions', () => {
         ['/files', 'PATCH'],
         ['/files/copy', 'POST'],
       ]) {
-        const dto = { groupId, destinationGroupId, fileUri: 'unsafe-tree', name: 'unsafe-tree', newPath: '' };
-        await expectRequest(403, endpoint, reader, method, { ...dto, destinationGroupId: 'personal-reader' });
+        const dto = { shelfId, destinationShelfId, fileUri: 'unsafe-tree', name: 'unsafe-tree', newPath: '' };
+        await expectRequest(403, endpoint, reader, method, { ...dto, destinationShelfId: 'personal-reader' });
         await expectRequest(403, endpoint, reader, method, {
           ...dto,
-          groupId: 'personal-reader',
-          destinationGroupId: groupId,
+          shelfId: 'personal-reader',
+          destinationShelfId: shelfId,
         });
-        await expectRequest(400, endpoint, editor, method, { ...dto, destinationGroupId: '../other' });
-        await expectRequest(400, endpoint, editor, method, { ...dto, destinationGroupId: null });
+        await expectRequest(400, endpoint, editor, method, { ...dto, destinationShelfId: '../other' });
+        await expectRequest(400, endpoint, editor, method, { ...dto, destinationShelfId: null });
         await expectRequest(400, endpoint, editor, method, { ...dto, newPath: '../other' });
         await expectRequest(400, endpoint, editor, method, {
           ...dto,
@@ -2297,13 +2297,13 @@ describe('backend permissions', () => {
   });
 
   it('requires a collision choice and only replaces distinct regular files', async () => {
-    const groupId = 'shared-group';
-    const root = join(tempDir, 'files', groupId, 'choices');
+    const shelfId = 'shared-shelf';
+    const root = join(tempDir, 'files', shelfId, 'choices');
     await mkdir(join(root, 'folder.ext'), { recursive: true });
     await mkdir(join(root, 'folder.ext (1)'));
     await writeFile(join(root, 'original.txt'), 'original');
     await writeFile(join(root, 'incoming.txt'), 'incoming');
-    const dto = { groupId, fileUri: 'choices/incoming.txt', newPath: 'choices', name: 'original.txt' };
+    const dto = { shelfId, fileUri: 'choices/incoming.txt', newPath: 'choices', name: 'original.txt' };
     for (const [endpoint, method] of [
       ['/files', 'PATCH'],
       ['/files/copy', 'POST'],
@@ -2323,7 +2323,7 @@ describe('backend permissions', () => {
     expect(await readdir(root)).toHaveLength(4);
     expect(
       await requestJson(201, '/files/upload-check', editor, 'POST', {
-        groupId,
+        shelfId,
         newPath: 'choices',
         name: 'folder.ext',
         isDirectory: true,
@@ -2346,11 +2346,11 @@ describe('backend permissions', () => {
   });
 
   it('serves browsing and uploads while a folder copy is in progress and keeps a late collision', async () => {
-    const groupId = 'shared-group';
-    const root = join(tempDir, 'files', groupId, 'slow-copy');
+    const shelfId = 'shared-shelf';
+    const root = join(tempDir, 'files', shelfId, 'slow-copy');
     await mkdir(join(root, 'source', 'nested'), { recursive: true });
     await writeFile(join(root, 'source', 'nested', 'file'), 'original');
-    const dto = { groupId, fileUri: 'slow-copy/source', newPath: 'slow-copy', name: 'result', conflict: 'rename' };
+    const dto = { shelfId, fileUri: 'slow-copy/source', newPath: 'slow-copy', name: 'result', conflict: 'rename' };
     const started = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
     const copyFile = fs.promises.copyFile;
@@ -2365,10 +2365,10 @@ describe('backend permissions', () => {
       expect(await Promise.race([started.promise, pending])).toBeUndefined();
       expect(
         await requestJson(201, '/files/all', reader, 'POST', {
-          items: [{ groupId, path: dto.newPath }],
+          items: [{ shelfId, path: dto.newPath }],
         })
       ).toMatchObject([{ name: 'source' }]);
-      await expectStatus(201, uploadFile(owner, { groupId, newPath: dto.newPath, name: dto.name }, 'result', 'new'));
+      await expectStatus(201, uploadFile(owner, { shelfId, newPath: dto.newPath, name: dto.name }, 'result', 'new'));
     } finally {
       resume.resolve();
       await pending;
@@ -2379,8 +2379,8 @@ describe('backend permissions', () => {
   });
 
   it('discards a partially staged folder after a copy error without changing either side', async () => {
-    const groupId = 'shared-group';
-    const root = join(tempDir, 'files', groupId, 'failed-copy');
+    const shelfId = 'shared-shelf';
+    const root = join(tempDir, 'files', shelfId, 'failed-copy');
     await mkdir(join(root, 'source'), { recursive: true });
     await writeFile(join(root, 'source', 'a'), 'first');
     await writeFile(join(root, 'source', 'b'), 'second');
@@ -2389,7 +2389,7 @@ describe('backend permissions', () => {
     using copy = vi.spyOn(fs.promises, 'copyFile');
     copy.mockImplementationOnce(copyFile).mockRejectedValueOnce(new Error('Interrupted copy'));
     await expectRequest(500, '/files/copy', editor, 'POST', {
-      groupId,
+      shelfId,
       fileUri: 'failed-copy/source',
       newPath: 'failed-copy',
       name: 'result',
@@ -2404,13 +2404,13 @@ describe('backend permissions', () => {
   });
 
   it('refuses to replace a different file that arrived while copying', async () => {
-    const groupId = 'shared-group';
+    const shelfId = 'shared-shelf';
     const newPath = 'replace-race';
-    const root = join(tempDir, 'files', groupId, newPath);
+    const root = join(tempDir, 'files', shelfId, newPath);
     await mkdir(root);
     await writeFile(join(root, 'source'), 'incoming');
     await writeFile(join(root, 'target'), 'original');
-    const destination = { groupId, newPath, name: 'target', conflict: 'replace' };
+    const destination = { shelfId, newPath, name: 'target', conflict: 'replace' };
     const copyFile = fs.promises.copyFile;
     using copy = vi.spyOn(fs.promises, 'copyFile');
     copy.mockImplementationOnce(async (...args) => {
@@ -2424,44 +2424,44 @@ describe('backend permissions', () => {
   });
 
   it('protects the moving folder and rechecks edit access after scanning it', async () => {
-    const groupId = 'shared-group';
-    const destinationGroupId = 'personal-editor';
+    const shelfId = 'shared-shelf';
+    const destinationShelfId = 'personal-editor';
     const fileUri = 'move-race';
-    const root = join(tempDir, 'files', groupId, fileUri);
+    const root = join(tempDir, 'files', shelfId, fileUri);
     await mkdir(root);
     await writeFile(join(root, 'source'), 'original');
-    const where = { groupId_userId: { groupId, userId: editor.user.id } };
+    const where = { shelfId_userId: { shelfId, userId: editor.user.id } };
     const opendir = fs.promises.opendir;
     using scan = vi.spyOn(fs.promises, 'opendir');
     scan.mockImplementationOnce(async (...args) => {
-      await expectRequest(409, '/files/folder', owner, 'POST', { groupId, newPath: fileUri, name: 'late' });
-      await prisma.groupMember.update({ where, data: { access: 'read' } });
+      await expectRequest(409, '/files/folder', owner, 'POST', { shelfId, newPath: fileUri, name: 'late' });
+      await prisma.shelfMember.update({ where, data: { access: 'read' } });
       return opendir(...args);
     });
     try {
       await expectRequest(403, '/files', editor, 'PATCH', {
-        groupId,
-        destinationGroupId,
+        shelfId,
+        destinationShelfId,
         fileUri,
         newPath: '',
         name: fileUri,
       });
     } finally {
-      await prisma.groupMember.update({ where, data: { access: 'edit' } });
+      await prisma.shelfMember.update({ where, data: { access: 'edit' } });
     }
     expect(await readFile(join(root, 'source'), 'utf8')).toBe('original');
-    await expect(lstat(join(tempDir, 'files', destinationGroupId, fileUri))).rejects.toMatchObject({ code: 'ENOENT' });
-    await expectRequest(201, '/files/folder', editor, 'POST', { groupId, newPath: fileUri, name: 'retry' });
+    await expect(lstat(join(tempDir, 'files', destinationShelfId, fileUri))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expectRequest(201, '/files/folder', editor, 'POST', { shelfId, newPath: fileUri, name: 'retry' });
   });
 
   it('returns actual paths for competing copies and moves alongside a failed item', async () => {
-    const groupId = 'shared-group';
-    const root = join(tempDir, 'files', groupId, 'bulk');
+    const shelfId = 'shared-shelf';
+    const root = join(tempDir, 'files', shelfId, 'bulk');
     await mkdir(root);
     for (const name of ['report.txt', 'report (1).txt', 'a', 'b']) await writeFile(join(root, name), name);
     const transfer = (source: string, method: string, status: number) =>
       expectRequest(status, method === 'POST' ? '/files/copy' : '/files', editor, method, {
-        groupId,
+        shelfId,
         fileUri: 'bulk/' + source,
         newPath: 'bulk',
         name: 'report.txt',
@@ -2484,13 +2484,13 @@ describe('backend permissions', () => {
   });
 
   it('rejects root, self and descendant destinations before creating directories', async () => {
-    const groupId = 'shared-group';
-    const folder = join(tempDir, 'files', groupId, 'self');
+    const shelfId = 'shared-shelf';
+    const folder = join(tempDir, 'files', shelfId, 'self');
     await mkdir(folder);
     for (const endpoint of ['/files', '/files/copy']) {
       const transfer = (fileUri: string, newPath: string, name = 'item') =>
         expectRequest(400, endpoint, editor, endpoint === '/files' ? 'PATCH' : 'POST', {
-          groupId,
+          shelfId,
           fileUri,
           newPath,
           name,
@@ -2504,17 +2504,17 @@ describe('backend permissions', () => {
   });
 
   it('refuses hard-linked files in downloads, metadata, copies and searches', async () => {
-    const groupId = 'shared-group';
-    const fileUri = 'another-group-link.txt';
+    const shelfId = 'shared-shelf';
+    const fileUri = 'another-shelf-link.txt';
     const other = join(tempDir, 'other-private.txt');
-    const alias = join(tempDir, 'files', groupId, fileUri);
+    const alias = join(tempDir, 'files', shelfId, fileUri);
     await writeFile(other, 'private');
     await link(other, alias);
     try {
-      const query = new URLSearchParams({ groupId, fileUri });
+      const query = new URLSearchParams({ shelfId, fileUri });
       await expectRequest(400, '/files/download?' + query, editor);
       await expectRequest(400, '/files/info?' + query, editor);
-      await expectRequest(400, '/files/copy', editor, 'POST', { groupId, fileUri, newPath: '', name: 'new' });
+      await expectRequest(400, '/files/copy', editor, 'POST', { shelfId, fileUri, newPath: '', name: 'new' });
       expect(await requestJson(200, '/files/search?query=' + fileUri, editor)).toEqual([]);
     } finally {
       await rm(alias);
@@ -2522,45 +2522,45 @@ describe('backend permissions', () => {
   });
 
   it('does not merge a copied folder into an existing suffix containing an outside symlink', async () => {
-    const groupId = 'shared-group';
-    const groupRoot = join(tempDir, 'files', groupId);
+    const shelfId = 'shared-shelf';
+    const shelfRoot = join(tempDir, 'files', shelfId);
     const outside = join(tempDir, 'copy-outside');
-    await mkdir(join(groupRoot, 'copy-source', 'nested'), { recursive: true });
-    await mkdir(join(groupRoot, 'collision'));
-    await mkdir(join(groupRoot, 'collision (1)'));
+    await mkdir(join(shelfRoot, 'copy-source', 'nested'), { recursive: true });
+    await mkdir(join(shelfRoot, 'collision'));
+    await mkdir(join(shelfRoot, 'collision (1)'));
     await mkdir(outside);
-    await writeFile(join(groupRoot, 'copy-source', 'nested', 'file.txt'), 'group data');
+    await writeFile(join(shelfRoot, 'copy-source', 'nested', 'file.txt'), 'shelf data');
     await writeFile(join(outside, 'file.txt'), 'outside data');
     await symlink(
       outside,
-      join(groupRoot, 'collision (1)', 'nested'),
+      join(shelfRoot, 'collision (1)', 'nested'),
       process.platform === 'win32' ? 'junction' : 'dir'
     );
 
     await expectRequest(201, '/files/copy', owner, 'POST', {
-      groupId,
+      shelfId,
       fileUri: 'copy-source',
       newPath: '',
       name: 'collision',
       conflict: 'rename',
     });
-    expect(await readFile(join(groupRoot, 'collision (2)', 'nested', 'file.txt'), 'utf8')).toBe('group data');
+    expect(await readFile(join(shelfRoot, 'collision (2)', 'nested', 'file.txt'), 'utf8')).toBe('shelf data');
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
   });
 
-  it('rejects edits and deletes of an owned note after group access is removed', async () => {
+  it('rejects edits and deletes of an owned note after shelf access is removed', async () => {
     const formerEditor = await createAuthorizedAccount('former-editor');
-    await expectRequest(200, '/groups/shared-group/add_member', owner, 'PATCH', {
+    await expectRequest(200, '/shelves/shared-shelf/add_member', owner, 'PATCH', {
       userId: formerEditor.user.id,
       access: 'edit',
     });
-    await acceptGroupInvite(formerEditor, 'shared-group');
+    await acceptShelfInvite(formerEditor, 'shared-shelf');
     const body: NoteVersion = await requestJson(201, '/notes', formerEditor, 'POST', {
-      groupId: 'shared-group',
+      shelfId: 'shared-shelf',
       content: 'Former editor note',
     });
     const id = body.id;
-    await expectRequest(200, '/groups/shared-group/remove_member', owner, 'PATCH', {
+    await expectRequest(200, '/shelves/shared-shelf/remove_member', owner, 'PATCH', {
       userId: formerEditor.user.id,
     });
     await expectRequest(403, `/notes/${id}`, formerEditor, 'PATCH', {
@@ -2580,7 +2580,7 @@ describe('backend permissions', () => {
     await expectRequest(403, '/users', reader, 'POST', {
       email: 'unexpected@example.test',
       password: 'Test-password1',
-      groupId: 'unexpected',
+      shelfId: 'unexpected',
     });
 
     const adminCreated: UserResponse = await requestJson(201, '/users', serverAdmin, 'POST', {
@@ -2595,7 +2595,7 @@ describe('backend permissions', () => {
     const storedAdminCreated = await prisma.user.findUniqueOrThrow({ where: { id: adminCreated.id } });
     expect(await compare('Admin-created-password1', storedAdminCreated.password)).toBe(true);
     expect(
-      await prisma.group.findFirst({
+      await prisma.shelf.findFirst({
         where: { ownerId: adminCreated.id, personal: true, deletedAt: null },
       })
     ).not.toBeNull();
@@ -2615,7 +2615,7 @@ describe('backend permissions', () => {
       email: 'second-owner@example.test',
       password: 'Owner-created-password1',
       role: 'owner',
-      groupId: 'personal-second-owner',
+      shelfId: 'personal-second-owner',
     });
   });
 
@@ -2782,40 +2782,40 @@ describe('backend permissions', () => {
       [serverAdmin, targetAdmin.id],
       [serverOwner, serverOwner.user.id],
     ] as const) {
-      await expectRequest(403, `/users/${targetId}`, actor, 'DELETE', { personalGroupAction: 'transfer' });
+      await expectRequest(403, `/users/${targetId}`, actor, 'DELETE', { personalShelfAction: 'transfer' });
     }
 
     for (const [actor, id] of [
       [serverAdmin, targetUser.id],
       [serverOwner, targetAdmin.id],
     ] as const) {
-      const deleted = await requestJson(200, `/users/${id}`, actor, 'DELETE', { personalGroupAction: 'transfer' });
+      const deleted = await requestJson(200, `/users/${id}`, actor, 'DELETE', { personalShelfAction: 'transfer' });
       expect(deleted).not.toHaveProperty('password');
       expect((await prisma.user.findUniqueOrThrow({ where: { id } })).deletedAt).toBeInstanceOf(Date);
     }
   });
 
-  it('transfers a deleted user personal group and content to the managing account', async () => {
+  it('transfers a deleted user personal shelf and content to the managing account', async () => {
     const account = await createAuthorizedAccount('transfer-target');
-    const personalGroup = await findPersonalGroup(account);
+    const personalShelf = await findPersonalShelf(account);
     const note = await prisma.note.create({
       data: {
         content: 'Transfer this note',
         ownerId: account.user.id,
-        groupId: personalGroup.id,
+        shelfId: personalShelf.id,
       },
     });
 
     expect(
       await requestJson(200, `/users/${account.user.id}`, serverAdmin, 'DELETE', {
-        personalGroupAction: 'transfer',
+        personalShelfAction: 'transfer',
       })
     ).toMatchObject({
       id: account.user.id,
       disabledAt: expect.any(String),
       deletedAt: expect.any(String),
     });
-    expect(await prisma.group.findUniqueOrThrow({ where: { id: personalGroup.id } })).toMatchObject({
+    expect(await prisma.shelf.findUniqueOrThrow({ where: { id: personalShelf.id } })).toMatchObject({
       ownerId: serverAdmin.user.id,
       personal: false,
       deletedAt: null,
@@ -2828,39 +2828,39 @@ describe('backend permissions', () => {
     });
   });
 
-  it('deletes a user personal group data and keeps the account as a soft-deleted record', async () => {
+  it('deletes a user personal shelf data and keeps the account as a soft-deleted record', async () => {
     const account = await createAuthorizedAccount('delete-data-target');
-    const personalGroup = await findPersonalGroup(account);
-    const fileGroupPath = join(tempDir, 'files', personalGroup.id);
-    const storageGroupPath = join(tempDir, 'storage', personalGroup.id);
-    await writeFile(join(fileGroupPath, 'keep.txt'), 'personal data');
-    await writeFile(join(storageGroupPath, 'keep.jpg'), 'gallery data');
+    const personalShelf = await findPersonalShelf(account);
+    const fileShelfPath = join(tempDir, 'files', personalShelf.id);
+    const storageShelfPath = join(tempDir, 'storage', personalShelf.id);
+    await writeFile(join(fileShelfPath, 'keep.txt'), 'personal data');
+    await writeFile(join(storageShelfPath, 'keep.jpg'), 'gallery data');
     const note = await prisma.note.create({
       data: {
         content: 'Delete this note',
         ownerId: account.user.id,
-        groupId: personalGroup.id,
+        shelfId: personalShelf.id,
       },
     });
     const media = await prisma.media.create({
       data: {
-        path: `${personalGroup.id}/keep.jpg`,
+        path: `${personalShelf.id}/keep.jpg`,
         hash: 'delete-data-hash',
         stemKey: 'keep',
         ownerId: account.user.id,
-        groupId: personalGroup.id,
+        shelfId: personalShelf.id,
       },
     });
 
     await expectRequest(200, `/users/${account.user.id}`, serverOwner, 'DELETE', {
-      personalGroupAction: 'delete',
+      personalShelfAction: 'delete',
     });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: account.user.id } })).deletedAt).toBeInstanceOf(Date);
-    expect((await prisma.group.findUniqueOrThrow({ where: { id: personalGroup.id } })).deletedAt).toBeInstanceOf(Date);
+    expect((await prisma.shelf.findUniqueOrThrow({ where: { id: personalShelf.id } })).deletedAt).toBeInstanceOf(Date);
     expect(await prisma.note.findUnique({ where: { id: note.id } })).toBeNull();
     expect(await prisma.media.findUnique({ where: { id: media.id } })).toBeNull();
-    await expect(lstat(fileGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(lstat(storageGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(fileShelfPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(storageShelfPath)).rejects.toMatchObject({ code: 'ENOENT' });
     const listed: UserResponse[] = await requestJson(200, '/users', serverOwner);
     expect(listed.some((user) => user.id === account.user.id)).toBe(false);
   });
@@ -2895,7 +2895,7 @@ describe('session security', () => {
     await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'session-family@example.test',
       password: 'Test-password1',
-      groupId: 'session-family',
+      shelfId: 'session-family',
     });
     const first = await authService.login(
       { email: 'session-family@example.test', password: 'Test-password1' },

@@ -62,7 +62,7 @@ export class DeviceMediaHashCheckRequest {
 
 interface DeviceMediaMatch {
   mediaId?: string;
-  groupId?: string;
+  shelfId?: string;
   contentVersion?: string;
 }
 
@@ -77,7 +77,7 @@ export interface DeviceMediaHashCheckResult extends DeviceMediaAssetId, DeviceMe
 }
 
 export interface DeviceMediaHashCheckResponse {
-  personalGroupId: string;
+  personalShelfId: string;
   results: DeviceMediaHashCheckResult[];
 }
 

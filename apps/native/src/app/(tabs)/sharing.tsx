@@ -8,30 +8,30 @@ import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, Icon, LoadingState, Tabs, theme, useModal } from '@repo/shared/native';
 import { ShareLinkList } from '@/components/ShareLinkList';
 import { useServerQueries } from '@/hooks/useServerQueries';
-import { GroupFormModal } from '@/components/modals/GroupForm.modal';
-import { GroupList } from '@/components/GroupList';
+import { ShelfFormModal } from '@/components/modals/ShelfForm.modal';
+import { ShelfList } from '@/components/ShelfList';
 import { ServerErrors } from '@/components/ServerErrors';
-import { compareGroups, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { compareShelves, useShelfList, type ShelfListItem } from '@/hooks/useShelfList';
 import { OptionSection, PageOptionsDropdown, type LabelledOption } from '@/components/dropdowns/PageOptions.dropdown';
 import { BaseLayout } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
-import { PendingGroupInvites } from '@/components/PendingGroupInvites';
+import { PendingShelfInvites } from '@/components/PendingShelfInvites';
 import { getListState } from '@/utils/list-state';
 
 const Content = styled.View`
   gap: ${theme.spacing[600]};
 `;
 
-type GroupFilter = 'all' | 'owned' | 'personal' | 'shared' | 'with-members';
+type ShelfFilter = 'all' | 'owned' | 'personal' | 'shared' | 'with-members';
 
 export default function SharingPage() {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const { servers, filteredServers } = useServerContext();
   const focused = useIsFocused();
-  const [tab, setTab] = useState('groups');
+  const [tab, setTab] = useState('shelves');
   const showingLinks = tab === 'links';
-  const { groups, groupErrors, isGroupsFetching } = useGroupList({ enabled: focused && !showingLinks });
+  const { shelves, shelfErrors, isShelvesFetching } = useShelfList({ enabled: focused && !showingLinks });
   const links = useServerQueries({
     resource: 'shares',
     servers: filteredServers,
@@ -40,24 +40,24 @@ export default function SharingPage() {
     enabled: focused && showingLinks,
   });
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<GroupFilter>('all');
+  const [filter, setFilter] = useState<ShelfFilter>('all');
 
-  const filters: LabelledOption<GroupFilter>[] = [
-    { label: t('groups.filter.all'), value: 'all' },
-    { label: t('groups.filter.owned'), value: 'owned' },
+  const filters: LabelledOption<ShelfFilter>[] = [
+    { label: t('shelves.filter.all'), value: 'all' },
+    { label: t('shelves.filter.owned'), value: 'owned' },
     { label: t('personal'), value: 'personal' },
     { label: t('shared'), value: 'shared' },
-    { label: t('groups.filter.members'), value: 'with-members' },
+    { label: t('shelves.filter.members'), value: 'with-members' },
   ];
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  const matchesFilters = (group: GroupListItem) => {
+  const matchesFilters = (shelf: ShelfListItem) => {
     const matchesSearch =
       normalizedQuery.length === 0 ||
-      group.name.toLowerCase().includes(normalizedQuery) ||
-      group.id.toLowerCase().includes(normalizedQuery) ||
-      (group.color?.toLowerCase().includes(normalizedQuery) ?? false);
+      shelf.name.toLowerCase().includes(normalizedQuery) ||
+      shelf.id.toLowerCase().includes(normalizedQuery) ||
+      (shelf.color?.toLowerCase().includes(normalizedQuery) ?? false);
 
     if (!matchesSearch) {
       return false;
@@ -65,36 +65,36 @@ export default function SharingPage() {
 
     switch (filter) {
       case 'owned':
-        return servers.find(({ id }) => id === group.serverId)?.client.account?.id === group.ownerId;
+        return servers.find(({ id }) => id === shelf.serverId)?.client.account?.id === shelf.ownerId;
       case 'personal':
-        return Boolean(group.personal);
+        return Boolean(shelf.personal);
       case 'shared':
-        return !group.personal;
+        return !shelf.personal;
       case 'with-members':
-        return group.memberCount > 0;
+        return shelf.memberCount > 0;
       default:
         return true;
     }
   };
 
-  const visibleGroups = groups.filter(matchesFilters).sort(compareGroups);
-  const listState = getListState(visibleGroups.length, isGroupsFetching);
+  const visibleShelves = shelves.filter(matchesFilters).sort(compareShelves);
+  const listState = getListState(visibleShelves.length, isShelvesFetching);
 
   const filtered = Boolean(normalizedQuery || filter !== 'all');
-  const create = () => openModal(<GroupFormModal />);
+  const create = () => openModal(<ShelfFormModal />);
 
   return (
     <BaseLayout
       title={t('nav.sharing')}
-      refresh={{ page: showingLinks ? 'shares' : 'groups' }}
+      refresh={{ page: showingLinks ? 'shares' : 'shelves' }}
       refreshing={showingLinks ? links.isFetching && !links.isLoading : listState === 'refreshing'}
-      search={showingLinks ? undefined : { label: t('groups.search'), value: query, onChangeText: setQuery }}
+      search={showingLinks ? undefined : { label: t('shelves.search'), value: query, onChangeText: setQuery }}
       options={
         !showingLinks && (
           <PageOptionsDropdown label={t('nav.filters')} active={filter !== 'all'}>
             {({ close }) => (
               <OptionSection
-                label={t('groups.filter.show')}
+                label={t('shelves.filter.show')}
                 options={filters}
                 value={filter}
                 onChange={setFilter}
@@ -104,13 +104,13 @@ export default function SharingPage() {
           </PageOptionsDropdown>
         )
       }
-      action={!showingLinks && <AddButton label={t('groups.create')} onPress={create} disabled={!servers.length} />}
+      action={!showingLinks && <AddButton label={t('shelves.create')} onPress={create} disabled={!servers.length} />}
     >
       <Content>
         <Tabs
           accessibilityLabel={t('nav.sharing')}
           items={[
-            { value: 'groups', label: t('nav.groups') },
+            { value: 'shelves', label: t('nav.shelves') },
             { value: 'links', label: t('sharing.links') },
           ]}
           value={tab}
@@ -143,15 +143,15 @@ export default function SharingPage() {
                 <Icon.X size={16} aria-hidden />
               </Button>
             )}
-            <PendingGroupInvites />
+            <PendingShelfInvites />
             <ServerErrors
               disconnected="visible"
-              errors={groupErrors}
+              errors={shelfErrors}
               fallback={
                 listState === 'empty' && (
                   <EmptyState
                     illustration={filtered ? searchIllustration : sharingIllustration}
-                    title={t(filtered ? 'groups.empty' : 'groups.none')}
+                    title={t(filtered ? 'shelves.empty' : 'shelves.none')}
                     action={
                       filtered ? (
                         <Button
@@ -164,14 +164,14 @@ export default function SharingPage() {
                           {t('reset')}
                         </Button>
                       ) : servers.length ? (
-                        <Button onPress={create}>{t('groups.create')}</Button>
+                        <Button onPress={create}>{t('shelves.create')}</Button>
                       ) : undefined
                     }
                   />
                 )
               }
             />
-            {visibleGroups.length > 0 && <GroupList groups={visibleGroups} />}
+            {visibleShelves.length > 0 && <ShelfList shelves={visibleShelves} />}
             {listState === 'loading' && <LoadingState label={t('loading')} />}
           </>
         )}

@@ -8,7 +8,7 @@ import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal'
 import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
 import { transferItems, type MoveTarget } from '@/utils/file-transfers';
-import { getGroupKey } from './useGroupList';
+import { getShelfKey } from './useShelfList';
 import type { FileListItem } from './useFileList';
 import { useServerClient } from './useServerQueries';
 import { useUploadCollision } from './useUploadCollision';
@@ -30,7 +30,7 @@ function summary(
   const moveKey = items.some((item) => item.isDirectory) ? 'files.moveSummary' : 'files.moveFilesSummary';
   const completed = t(action === 'move' ? moveKey : 'files.copySummary', {
     count: result.succeeded,
-    path: [labels?.get(getGroupKey(target)), '/' + target.path].filter(Boolean).join(' '),
+    path: [labels?.get(getShelfKey(target)), '/' + target.path].filter(Boolean).join(' '),
   });
   return [
     completed,
@@ -50,8 +50,8 @@ export function useFileTransfer() {
     mutationFn: ({ action, target, items }: Transfer) => {
       const { files } = getServerClient(target.serverId);
       const { path } = target;
-      return transferItems(items, target, action, files[action], async ({ name, groupId, isDirectory, uri }) => {
-        const check = await files.checkUpload({ groupId, name, newPath: path, isDirectory });
+      return transferItems(items, target, action, files[action], async ({ name, shelfId, isDirectory, uri }) => {
+        const check = await files.checkUpload({ shelfId, name, newPath: path, isDirectory });
         if (!check.collision) return;
         return requestCollision({
           ...check,

@@ -20,7 +20,7 @@ it('pins the Gradle distribution once and rejects changed or ambiguous wrapper i
 });
 
 it('rejects an unknown wrapper JAR during Expo prebuild', async () => {
-  const android = mkdtempSync(join(tmpdir(), 'spacesilo-gradle-'));
+  const android = mkdtempSync(join(tmpdir(), 'stowfinch-gradle-'));
   onTestFinished(() => rmSync(android, { recursive: true, force: true }));
   const wrapper = join(android, 'gradle/wrapper');
   mkdirSync(wrapper, { recursive: true });

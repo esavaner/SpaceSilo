@@ -76,16 +76,16 @@ it('deduplicates uploads per account, preserves reads on replay and updates chan
   expect(await list(owner)).toMatchObject([{ read: false, event: { uploaded: 2, failed: 1 } }]);
 });
 
-it('keeps pending invitations live across read changes, replies, reissues and group removal', async () => {
+it('keeps pending invitations live across read changes, replies, reissues and shelf removal', async () => {
   const members = [{ userId, access: 'edit' }];
   await upload(member, batch);
-  const { id } = await (await request(owner, 'POST', '/groups', { name: 'Trips', members }, 201)).json();
-  const reissue = () => request(owner, 'PATCH', `/groups/${id}/add_members`, { members });
+  const { id } = await (await request(owner, 'POST', '/shelves', { name: 'Trips', members }, 201)).json();
+  const reissue = () => request(owner, 'PATCH', `/shelves/${id}/add_members`, { members });
   const invites = async () => (await list(member)).filter((row) => row.event.kind === 'invite');
   const [entry] = await invites();
   expect(entry).toMatchObject({
     read: false,
-    event: { invite: { access: 'edit', group: { name: 'Trips' }, inviter: { name: 'Owner' } } },
+    event: { invite: { access: 'edit', shelf: { name: 'Trips' }, inviter: { name: 'Owner' } } },
   });
   expect((await list(owner)).some((row) => row.event.kind === 'invite')).toBe(false);
   await setRead(owner, true, entry.id);
@@ -98,26 +98,26 @@ it('keeps pending invitations live across read changes, replies, reissues and gr
   await reissue();
   expect(await invites()).toMatchObject([{ read: false }]);
   if (entry.event.kind !== 'invite') throw new Error('Expected invitation');
-  const path = `/groups/invites/${entry.event.invite.id}`;
+  const path = `/shelves/invites/${entry.event.invite.id}`;
   await request(member, 'POST', path + '/decline');
   expect(await invites()).toEqual([]);
   await reissue();
   await request(member, 'POST', path + '/accept');
   expect(await invites()).toEqual([]);
-  await request(owner, 'PATCH', `/groups/${id}/remove_member`, { userId });
+  await request(owner, 'PATCH', `/shelves/${id}/remove_member`, { userId });
   await reissue();
-  await fixture.prisma.group.update({ where: { id }, data: { personal: true } });
+  await fixture.prisma.shelf.update({ where: { id }, data: { personal: true } });
   expect(await invites()).toEqual([]);
-  await fixture.prisma.group.update({ where: { id }, data: { personal: false } });
+  await fixture.prisma.shelf.update({ where: { id }, data: { personal: false } });
   expect(await invites()).toHaveLength(1);
-  await request(owner, 'DELETE', `/groups/${id}`);
+  await request(owner, 'DELETE', `/shelves/${id}`);
   expect(await invites()).toEqual([]);
 });
 
 it('bounds history per account without evicting unanswered invitations', async () => {
   const { prisma } = fixture;
   await upload(owner, batch);
-  await request(owner, 'POST', '/groups', { name: 'Family', members: [{ userId }] }, 201);
+  await request(owner, 'POST', '/shelves', { name: 'Family', members: [{ userId }] }, 201);
   await prisma.notification.createMany({
     data: Array.from({ length: 55 }, (_, i) => ({
       userId,

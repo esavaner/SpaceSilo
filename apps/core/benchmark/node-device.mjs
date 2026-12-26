@@ -140,7 +140,7 @@ export function mountDevice(dir, assets) {
   });
   stubModule('expo', {
     requireOptionalNativeModule(name) {
-      if (name !== 'SpaceSiloMediaSync') return null;
+      if (name !== 'StowfinchMediaSync') return null;
       return {
         async cameraRollMembers(ids) {
           return ids.map((id) => {
@@ -152,7 +152,7 @@ export function mountDevice(dir, assets) {
       };
     },
     requireNativeModule(name) {
-      if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected benchmark module');
+      if (name !== 'StowfinchMediaHash') throw new Error('Unexpected benchmark module');
       return { hash };
     },
   });

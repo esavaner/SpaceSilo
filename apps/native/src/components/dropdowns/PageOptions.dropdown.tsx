@@ -1,7 +1,7 @@
-import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { getShelfKey, type ShelfListItem } from '@/hooks/useShelfList';
 import { appendToGroup } from '@repo/shared/common';
-import { groupLabel } from '@/utils/group-transfers';
-import { groupOption } from '../GroupBadge';
+import { shelfLabel } from '@/utils/shelf-transfers';
+import { shelfOption } from '../ShelfBadge';
 import { Fragment, type ReactNode } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -21,17 +21,17 @@ import {
 
 export type LabelledOption<T extends string> = { label: string; value: T };
 
-export type PageOptionsGroupFilter = {
-  groups: GroupListItem[];
+export type PageOptionsShelfFilter = {
+  shelves: ShelfListItem[];
   servers: { id: string; label: string }[];
-  isGroupIncluded: (group: GroupListItem) => boolean;
-  handleToggleIncludedGroup: (group: GroupListItem) => void;
+  isShelfIncluded: (shelf: ShelfListItem) => boolean;
+  handleToggleIncludedShelf: (shelf: ShelfListItem) => void;
 };
 
 type Props = {
   children?: ReactNode | ((state: DropdownState) => ReactNode);
   disabled?: boolean;
-  groupFilter?: PageOptionsGroupFilter;
+  shelfFilter?: PageOptionsShelfFilter;
   label?: string;
   kind?: 'filter' | 'add' | 'actions' | 'overflow';
   active?: boolean;
@@ -101,33 +101,33 @@ export function OptionSection<T extends string>({
   );
 }
 
-const GroupFilterSection = ({
-  groups,
+const ShelfFilterSection = ({
+  shelves,
   servers,
-  isGroupIncluded,
-  handleToggleIncludedGroup,
-}: PageOptionsGroupFilter) => {
+  isShelfIncluded,
+  handleToggleIncludedShelf,
+}: PageOptionsShelfFilter) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const serverGroups = new Map<string, GroupListItem[]>();
-  for (const group of groups) appendToGroup(serverGroups, group.serverId, group);
+  const serverShelves = new Map<string, ShelfListItem[]>();
+  for (const shelf of shelves) appendToGroup(serverShelves, shelf.serverId, shelf);
 
   return (
     <PageOptionsSection>
-      <PageOptionsLabel>{t('groups.included')}</PageOptionsLabel>
-      {[...serverGroups].map(([serverId, items]) => (
+      <PageOptionsLabel>{t('shelves.included')}</PageOptionsLabel>
+      {[...serverShelves].map(([serverId, items]) => (
         <Fragment key={serverId}>
           <ServerLabel color={colors.text.secondary}>
             {servers.find((server) => server.id === serverId)?.label ?? t('connections.current')}
           </ServerLabel>
-          {items.map((group) => {
-            const { value, label, content } = groupOption(group, getGroupKey(group), groupLabel(group, items));
+          {items.map((shelf) => {
+            const { value, label, content } = shelfOption(shelf, getShelfKey(shelf), shelfLabel(shelf, items));
             return (
               <SwitchWrapper key={value}>
                 <Switch
                   label={label}
-                  checked={isGroupIncluded(group)}
-                  onValueChange={() => handleToggleIncludedGroup(group)}
+                  checked={isShelfIncluded(shelf)}
+                  onValueChange={() => handleToggleIncludedShelf(shelf)}
                   reverse
                 >
                   {content}
@@ -137,7 +137,7 @@ const GroupFilterSection = ({
           })}
         </Fragment>
       ))}
-      {!groups.length && <Text color={colors.text.secondary}>{t('groups.none')}</Text>}
+      {!shelves.length && <Text color={colors.text.secondary}>{t('shelves.none')}</Text>}
     </PageOptionsSection>
   );
 };
@@ -178,7 +178,7 @@ export function MenuAction({
 export const PageOptionsDropdown = ({
   children,
   disabled,
-  groupFilter,
+  shelfFilter,
   label,
   kind = 'filter',
   active,
@@ -188,7 +188,7 @@ export const PageOptionsDropdown = ({
   const menuLabel = label ?? t('options');
   const small = useWindowDimensions().width < theme.breakpointNumbers.sm || compact;
   const showLabel = kind === 'actions' || ((kind === 'add' || kind === 'filter') && !small) || Platform.isTV;
-  const filtered = active || groupFilter?.groups.some((group) => !groupFilter.isGroupIncluded(group));
+  const filtered = active || shelfFilter?.shelves.some((shelf) => !shelfFilter.isShelfIncluded(shelf));
   const TriggerIcon = kind === 'add' ? Icon.Plus : kind === 'filter' ? Icon.Filter : Icon.Ellipsis;
 
   return (
@@ -216,10 +216,10 @@ export const PageOptionsDropdown = ({
         return (
           <PageOptionsContent>
             <Fragment key="options">{content}</Fragment>
-            {groupFilter ? (
-              <Fragment key="groups">
+            {shelfFilter ? (
+              <Fragment key="shelves">
                 {content && <PageOptionsSeparator />}
-                <GroupFilterSection {...groupFilter} />
+                <ShelfFilterSection {...shelfFilter} />
               </Fragment>
             ) : null}
           </PageOptionsContent>

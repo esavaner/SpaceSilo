@@ -1,4 +1,4 @@
-export * from './group.dto';
+export * from './shelf.dto';
 export * from './share.dto';
 export * from './user.dto';
 export * from './album.dto';

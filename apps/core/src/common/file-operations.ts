@@ -71,7 +71,7 @@ async function copyFile(source: string, target: string) {
 export async function prepareTransfer(
   source: FileEntry,
   usage: StorageUsage,
-  { copyTo, acrossGroups }: { copyTo?: string; acrossGroups: boolean }
+  { copyTo, acrossShelves }: { copyTo?: string; acrossShelves: boolean }
 ) {
   if (source.stats.isFile()) {
     if (copyTo) await copyFile(source.path, copyTo);
@@ -83,8 +83,8 @@ export async function prepareTransfer(
   else reserveDirectoryForMove(source);
   for await (const { name } of await fs.promises.opendir(source.path)) {
     await using handles = new AsyncDisposableStack();
-    const child = await holdChild(handles, source, name, { required: acrossGroups });
-    if (child) await prepareTransfer(child, usage, { copyTo: copyTo && childPath(copyTo, name), acrossGroups });
+    const child = await holdChild(handles, source, name, { required: acrossShelves });
+    if (child) await prepareTransfer(child, usage, { copyTo: copyTo && childPath(copyTo, name), acrossShelves });
   }
 }
 
@@ -97,14 +97,14 @@ type ListOptions = {
 
 // Keep the directory open until its iterator closes, including on early return.
 export async function* listEntries(
-  groupId: string,
+  shelfId: string,
   uri: string,
   { trash = false, required = false, ...options }: ListOptions & { trash?: boolean; required?: boolean } = {}
 ) {
   using scope = new FileScope();
   let directory: FileEntry;
   try {
-    directory = scope.directory(groupId, uri, false, trash);
+    directory = scope.directory(shelfId, uri, false, trash);
   } catch (error) {
     if (!required && error instanceof NotFoundException) return;
     throw error;
@@ -177,10 +177,10 @@ export async function purge(parent: FileEntry, name: string) {
   }
 }
 
-export function checkFileGroup(groupId: string, trash = false) {
+export function checkFileShelf(shelfId: string, trash = false) {
   using scope = new FileScope();
   try {
-    scope.directory(groupId, '', false, trash);
+    scope.directory(shelfId, '', false, trash);
     return true;
   } catch (error) {
     if (!(error instanceof NotFoundException)) throw error;
@@ -188,17 +188,17 @@ export function checkFileGroup(groupId: string, trash = false) {
   }
 }
 
-export function createFileGroup(groupId: string) {
+export function createFileShelf(shelfId: string) {
   using scope = new FileScope();
-  scope.directory(groupId, '', true);
+  scope.directory(shelfId, '', true);
 }
 
-export async function purgeFileGroup(groupId: string) {
+export async function purgeFileShelf(shelfId: string) {
   for (const trash of [false, true]) {
     using scope = new FileScope();
     try {
-      checkFileGroup(groupId, trash);
-      await purge(trash ? scope.trash() : scope.root(), groupId);
+      checkFileShelf(shelfId, trash);
+      await purge(trash ? scope.trash() : scope.root(), shelfId);
     } catch (error) {
       if (!(error instanceof NotFoundException)) throw error;
     }

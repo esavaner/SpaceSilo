@@ -28,7 +28,7 @@ To run the app, start [PostgreSQL](compose.dev.yml) and configure the same shell
 
 ```powershell
 pnpm.cmd db:up
-$data = Join-Path $HOME 'SpaceSilo-dev'
+$data = Join-Path $HOME 'Stowfinch-dev'
 $env:DATABASE_URL = 'postgresql://postgres:pass123@127.0.0.1:5432/db?schema=public'
 $env:FILES_PATH = Join-Path $data 'files'
 $env:STORAGE_PATH = Join-Path $data 'storage'

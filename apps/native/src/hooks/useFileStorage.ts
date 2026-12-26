@@ -19,10 +19,10 @@ export function useFileStorage(server: ServerConnectionWithClient | undefined, v
     },
   });
   return {
-    groups: cached.data?.groups,
+    shelves: cached.data?.shelves,
     loading: cached.isPending,
     measuring: measurement.isPending,
-    failed: cached.isError || measurement.isError || (measurement.data?.groups === null && !cached.data?.groups),
+    failed: cached.isError || measurement.isError || (measurement.data?.shelves === null && !cached.data?.shelves),
     calculate: async () => {
       if (!server || measurement.isPending) return;
       // Both the page refresh and the button report errors inline.

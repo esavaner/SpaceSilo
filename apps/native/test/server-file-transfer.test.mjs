@@ -14,8 +14,8 @@ vi.mock('react-i18next');
 
 const available = async () => undefined;
 
-const item = { serverId: 'from', groupId: 'same', name: 'folder', uri: 'folder', isDirectory: true };
-const target = { serverId: 'to', groupId: 'same', path: '', writable: true };
+const item = { serverId: 'from', shelfId: 'same', name: 'folder', uri: 'folder', isDirectory: true };
+const target = { serverId: 'to', shelfId: 'same', path: '', writable: true };
 const receipt = { filePath: 'folder (1)', digest: 'digest', signature: 'proof' };
 
 function endpoints() {
@@ -78,7 +78,7 @@ it.each(['files', 'gallery'])(
         case 'prepare':
           return Response.json({ offset: 0 });
         case 'read':
-          if (kind === 'gallery') expect(body).toEqual({ groupId: 'same', mediaId: 'photo', fileId: path, offset: 0 });
+          if (kind === 'gallery') expect(body).toEqual({ shelfId: 'same', mediaId: 'photo', fileId: path, offset: 0 });
           return new Response(data);
         case 'commit':
           return Response.json(receipt);
@@ -265,7 +265,7 @@ function expectTransferRefresh(invalidate, section, resources) {
   invalidate.mockClear();
 }
 
-it('queues Gallery moves across servers and groups, verifies again on cleanup retry and leaves duplicates alone', async () => {
+it('queues Gallery moves across servers and shelves, verifies again on cleanup retry and leaves duplicates alone', async () => {
   const state = await setupQueue();
   const { source, destination, servers, invalidate } = state;
   const entries = [
@@ -287,9 +287,9 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
     mediaId === 'duplicate' ? { duplicate: true, filePath: 'photo.jpg' } : { ...receipt, duplicate: false }
   );
   source.complete.mockRejectedValueOnce(new Error('offline'));
-  const photo = { serverId: 'from', groupId: 'same', mediaId: 'remote', name: 'photo.jpg', version: '2021-11-11' };
-  const local = { ...photo, serverId: 'to', groupId: 'elsewhere', mediaId: 'local' };
-  const items = [photo, local, { ...local, mediaId: 'duplicate' }, { ...local, groupId: 'same' }];
+  const photo = { serverId: 'from', shelfId: 'same', mediaId: 'remote', name: 'photo.jpg', version: '2021-11-11' };
+  const local = { ...photo, serverId: 'to', shelfId: 'elsewhere', mediaId: 'local' };
+  const items = [photo, local, { ...local, mediaId: 'duplicate' }, { ...local, shelfId: 'same' }];
   await act(async () => state.queue.enqueue({ kind: 'gallery', action: 'move', target, labels: new Map(), items }));
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['failed', 'moved', 'skipped', 'skipped']);
   expectTransferRefresh(invalidate, 'photos', ['gallery', 'albums']);
@@ -299,7 +299,7 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
   expect(destination.prepare.mock.calls.map(([request]) => request)).toEqual(
     entries.map(({ path, size, sha256 }) => ({ id: 'one', path, size, sha256 }))
   );
-  expect(destination.commit.mock.calls.map(([request]) => request.localGroupId)).toEqual([
+  expect(destination.commit.mock.calls.map(([request]) => request.localShelfId)).toEqual([
     undefined,
     'elsewhere',
     'elsewhere',
@@ -384,7 +384,7 @@ it('waits for the existing collision prompt before reading, offers no replace an
   };
   await act(async () => state.queue.enqueue(batch));
   expect(check).toHaveBeenCalledWith(
-    { groupId: 'same', name: 'folder', newPath: '', isDirectory: true },
+    { shelfId: 'same', name: 'folder', newPath: '', isDirectory: true },
     expect.any(AbortSignal)
   );
   expect(state.queue.collision).toMatchObject({

@@ -22,7 +22,7 @@ import { AppState, I18nManager, Platform, View, type ViewInstance, type ScrollVi
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
-import { getGroupKey } from '@/hooks/useGroupList';
+import { getShelfKey } from '@/hooks/useShelfList';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
@@ -452,7 +452,7 @@ function GalleryTileContent({
   const { t } = useTranslation();
   const colors = useThemeColors();
   const photoLabel = isDevicePhoto ? item.deviceItem.filename : item.name;
-  const origin = isDevicePhoto ? item.label : (sourceLabel ?? [item.label, item.groupName].join(' / '));
+  const origin = isDevicePhoto ? item.label : (sourceLabel ?? [item.label, item.shelfName].join(' / '));
   const showOrigin = sourceMark && (hovered || (focused && (Platform.isTV || supportsHoverSelection)));
   const mark = sourceMark && <SourceMark mark={sourceMark} color={sourceColor} />;
   const badgeLabel =
@@ -1381,7 +1381,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                     </View>
                   );
                 const itemKey = galleryTileKey(item);
-                const source = item.type !== 'device-photo' ? sources?.get(getGroupKey(item)) : undefined;
+                const source = item.type !== 'device-photo' ? sources?.get(getShelfKey(item)) : undefined;
                 return (
                   <GalleryTile
                     key={itemKey}
@@ -1390,7 +1390,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                     supportsHoverSelection={supportsHoverSelection}
                     sourceLabel={source?.label}
                     sourceMark={showSourceMarks ? source?.mark : undefined}
-                    sourceColor={source?.group?.personal ? undefined : source?.group?.color}
+                    sourceColor={source?.shelf?.personal ? undefined : source?.shelf?.color}
                     columnCount={columnCount}
                     pinned={
                       pinned && itemKey === dragKey

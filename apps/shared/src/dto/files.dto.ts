@@ -1,5 +1,5 @@
 import type { UserSearchResponse } from './user.dto';
-import type { GroupAccessRequirement } from '../constants/common';
+import type { ShelfAccessRequirement } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
 import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import {
@@ -18,10 +18,10 @@ import {
 import { fileSortFields, type FileSort } from '../constants/files';
 
 export type StorageUsage = { count: number; bytes: number };
-export type GroupStorage = { groupId: string; files: StorageUsage; trash: StorageUsage };
-export type FileStorageStats = GroupStorage & { measuredAt: number };
+export type ShelfStorage = { shelfId: string; files: StorageUsage; trash: StorageUsage };
+export type FileStorageStats = ShelfStorage & { measuredAt: number };
 // Missing measurements must not be presented as zero bytes or partial totals.
-export type FileStorageResponse = { groups: FileStorageStats[] | null };
+export type FileStorageResponse = { shelves: FileStorageStats[] | null };
 
 export type { UploadConflict };
 
@@ -33,7 +33,7 @@ export class CreateEntryRequest {
   name!: string;
 
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 }
 
 export class UploadFileRequest extends CreateEntryRequest {
@@ -50,10 +50,10 @@ export class MoveOrCopyFileRequest extends CreateEntryRequest {
   @NonEmptyString()
   fileUri!: string;
 
-  // groupId identifies the source. Omitting the destination stays in that group.
+  // The destination defaults to the source shelf identified by shelfId.
   @IfProvided()
   @NonEmptyString()
-  destinationGroupId?: string;
+  destinationShelfId?: string;
 
   @IsOptional()
   @IsIn(['rename', 'replace'])
@@ -65,7 +65,7 @@ export class FilePathRequest {
   fileUri!: string;
 
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 }
 
 export class FileLookupRequest extends FilePathRequest {
@@ -81,9 +81,9 @@ export class ViewerDownloadFileRequest extends FileLookupRequest {
 
 export class ArchiveSelectionRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
-  // Group-relative paths in Files or media IDs in Gallery.
+  // Shelf-relative paths in Files or media IDs in Gallery.
   @ArrayNotEmpty()
   @IsString({ each: true })
   items!: string[];
@@ -105,7 +105,7 @@ export type GalleryArchiveEntry = {
 
 class FindAllFilesItemRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @OptionalString()
   path?: string;
@@ -121,7 +121,7 @@ export class FindAllFilesRequest {
   @NestedArray(() => FindAllFilesItemRequest)
   items!: FindAllFilesItemRequest[];
 
-  // Applied across all requested groups after any per-folder limits.
+  // Applied across all requested shelves after any per-folder limits.
   @OptionalCount()
   skip?: number;
 
@@ -145,7 +145,7 @@ export class SearchFilesRequest {
   query!: string;
 
   @QueryStrings()
-  groupIds?: string[];
+  shelfIds?: string[];
 
   @SearchLimit()
   limit?: number;
@@ -155,7 +155,7 @@ export interface FileSearchResponse {
   name: string;
   uri: string;
   isDirectory: boolean;
-  groupId: string;
+  shelfId: string;
   type?: string;
 }
 
@@ -171,18 +171,18 @@ export interface FileViewerResponse extends FileEntryResponse {
   token?: string;
 }
 
-interface FileInfoGroupResponse {
+interface FileInfoShelfResponse {
   id: string;
   name: string;
   personal: boolean;
   owner: UserSearchResponse;
-  access: GroupAccessRequirement;
+  access: ShelfAccessRequirement;
 }
 
 export interface FileInfoResponse extends FileEntryResponse {
   md5: string;
   createdAt: Date;
-  group: FileInfoGroupResponse;
+  shelf: FileInfoShelfResponse;
 }
 
 export interface FileActionResponse {
@@ -191,9 +191,9 @@ export interface FileActionResponse {
 }
 
 export type FileTransferResponse = {
-  groupId: string;
+  shelfId: string;
   fileUri: string;
-  destinationGroupId: string;
+  destinationShelfId: string;
   filePath: string;
   message: 'api.filesCopySuccess' | 'api.filesMoveSuccess';
 };

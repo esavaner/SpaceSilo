@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { Err } from './api-message';
 import { environment } from './env.validation';
-import { assertValidGroupId, fileUri, isWithin } from './group-path';
+import { assertValidShelfId, fileUri, isWithin } from './shelf-path';
 
 const invalid = () => Err.BadRequest('api.filesInvalidPath');
 const missing = () => Err.NotFound('api.filesFileErrorNotFound');
@@ -68,7 +68,7 @@ export function checkStorageRoots({
 
   // Some Docker mounts accept ordinary writes but cannot safely publish files without overwriting.
   for (const [key, root] of Object.entries(data)) {
-    using probe = fs.mkdtempDisposableSync(path.join(root, '_spacesilo-check-'));
+    using probe = fs.mkdtempDisposableSync(path.join(root, '_stowfinch-check-'));
     const source = path.join(probe.path, 'source');
     const target = path.join(probe.path, 'target');
     fs.writeFileSync(source, '');
@@ -96,7 +96,7 @@ export function assertSameEntry(before: fs.Stats, current: fs.Stats) {
   if (before.dev !== current.dev || before.ino !== current.ino) throw Err.Conflict('api.commonConflict');
 }
 
-// An open directory must not follow a move into another group. Keep new
+// An open directory must not follow a move into another shelf. Keep new
 // requests out of the source tree while its asynchronous checks are in flight.
 const heldDirectories = new Map<number, { count: number; moving: boolean }>();
 
@@ -252,26 +252,26 @@ export class FileScope {
     return this.subdirectory(this.root(create), '_trash', create);
   }
 
-  directory(groupId: string, uri = '', create = false, trash = false) {
-    assertValidGroupId(groupId);
+  directory(shelfId: string, uri = '', create = false, trash = false) {
+    assertValidShelfId(shelfId);
     let parent = trash ? this.trash(create) : this.root(create);
-    for (const name of [groupId, ...fileUri(groupId, uri).split('/').filter(Boolean)]) {
+    for (const name of [shelfId, ...fileUri(shelfId, uri).split('/').filter(Boolean)]) {
       parent = this.subdirectory(parent, name, create);
     }
     return parent;
   }
 
-  entry(groupId: string, uri: string, trash = false) {
-    const { dir, base } = path.posix.parse(fileUri(groupId, uri));
-    const parent = this.directory(groupId, dir, false, trash);
+  entry(shelfId: string, uri: string, trash = false) {
+    const { dir, base } = path.posix.parse(fileUri(shelfId, uri));
+    const parent = this.directory(shelfId, dir, false, trash);
     return base ? this.child(parent, base) : parent;
   }
 
-  // Gallery paths in the index include the group. Never let a stored path select its own group.
-  storedFile(groupId: string, storedPath: string) {
-    const uri = storedPath.slice(groupId.length + 1);
-    if (!storedPath.startsWith(groupId + '/') || !uri || fileUri(groupId, uri) !== uri) throw invalid();
-    const entry = this.entry(groupId, uri);
+  // Gallery paths in the index include the shelf. Never let a stored path select its own shelf.
+  storedFile(shelfId: string, storedPath: string) {
+    const uri = storedPath.slice(shelfId.length + 1);
+    if (!storedPath.startsWith(shelfId + '/') || !uri || fileUri(shelfId, uri) !== uri) throw invalid();
+    const entry = this.entry(shelfId, uri);
     if (!entry.stats.isFile()) throw invalid();
     return entry;
   }

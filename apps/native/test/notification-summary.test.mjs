@@ -18,7 +18,7 @@ it('preserves server ordering, separates identical IDs and labels and leaves hid
 });
 
 it('shows the shelf, access level and who sent the invitation', () => {
-  const invite = { group: { name: 'Ski trip' }, access: 'read', inviter: { email: 'alex@example.org' } };
+  const invite = { shelf: { name: 'Ski trip' }, access: 'read', inviter: { email: 'alex@example.org' } };
   expect(notificationSummary(t, { kind: 'invite', invite })).toMatchObject({
     title: 'alex@example.org invited you to Ski trip',
     details: 'Read only',

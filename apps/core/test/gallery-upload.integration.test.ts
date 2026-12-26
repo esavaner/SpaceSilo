@@ -95,7 +95,7 @@ it('archives only the selected Gallery originals and rejects missing or deleted 
     httpRequest(baseUrl + '/files/archive', {
       token,
       method: 'POST',
-      body: { groupId: first.groupId, source: 'gallery', items },
+      body: { shelfId: first.shelfId, source: 'gallery', items },
     });
   const response = await expectStatus(200, archive([first.id, second.id, first.id]));
   const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
@@ -175,7 +175,7 @@ it('rejects hard-linked Gallery originals for metadata, viewing, viewer tickets 
       httpRequest(baseUrl + '/files/archive', {
         token,
         method: 'POST',
-        body: { groupId: photo.groupId, source: 'gallery', items: [photo.id] },
+        body: { shelfId: photo.shelfId, source: 'gallery', items: [photo.id] },
       })
     );
     await expectStatus(
@@ -183,7 +183,7 @@ it('rejects hard-linked Gallery originals for metadata, viewing, viewer tickets 
       httpRequest(baseUrl + '/files/archive/read', {
         token,
         method: 'POST',
-        body: { groupId: photo.groupId, mediaId: photo.id, fileId, offset: 0 },
+        body: { shelfId: photo.shelfId, mediaId: photo.id, fileId, offset: 0 },
       })
     );
   } finally {
@@ -203,14 +203,14 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
   const hash = createHash('sha256').update(photo).digest('hex');
   const files = await prisma.mediaFile.findMany({ where: { hash } });
   expect(files).toHaveLength(1);
-  expect(files[0].path).toBe(`${first.groupId}/_media/2021/02/winter.jpg`);
+  expect(files[0].path).toBe(`${first.shelfId}/_media/2021/02/winter.jpg`);
   expect(await expectJson(201, upload('winter.jpg.xmp', 'metadata'))).toMatchObject({ id: first.id, sidecarCount: 1 });
   const conflict = await expectStatus(409, upload('winter.jpg', 'other'));
   expect(await conflict.json()).toMatchObject({ message: 'api.photosUploadCollision' });
   await expectStatus(409, upload('winter.jpg', 'other', { conflict: 'replace' }));
   await expectStatus(201, upload('winter.jpg', 'other', { conflict: 'rename' }));
   expect(await readFile(join(storage, files[0].path))).toEqual(photo);
-  expect(await readFile(join(storage, first.groupId, '_media/2021/02/winter (1).jpg'), 'utf8')).toBe('other');
+  expect(await readFile(join(storage, first.shelfId, '_media/2021/02/winter (1).jpg'), 'utf8')).toBe('other');
   expect(await readdir(staging)).toEqual(['unrelated']);
 });
 
@@ -242,7 +242,7 @@ it('edits the index only and restricts a component stream and viewer token to th
   expect(info.capturedAt).toBe(capturedAt);
   expect(info.files).toHaveLength(2);
   const [main, sidecar] = info.files;
-  expect(main.path).toBe(`${photo.groupId}/_media/2023/01/spring.jpg`);
+  expect(main.path).toBe(`${photo.shelfId}/_media/2023/01/spring.jpg`);
   expect(sidecar.originalName).toBe('spring.jpg.xmp');
   expect(await readFile(join(storage, main.path), 'utf8')).toBe(original);
   expect(await readFile(join(storage, sidecar.path), 'utf8')).toBe('spring metadata');
@@ -291,9 +291,9 @@ it('reports a full staging disk without exposing paths or leaving partial files'
 });
 
 it('cleans up after an original cannot be written', async () => {
-  const group = await prisma.group.findFirstOrThrow({ where: { personal: true } });
-  const blocked = join(storage, group.id, '_media', '2005');
-  await mkdir(join(storage, group.id, '_media'), { recursive: true });
+  const shelf = await prisma.shelf.findFirstOrThrow({ where: { personal: true } });
+  const blocked = join(storage, shelf.id, '_media', '2005');
+  await mkdir(join(storage, shelf.id, '_media'), { recursive: true });
   await writeFile(blocked, 'keep');
   expect(await expectJson(500, upload('failed.bin', 'failed', { capturedAt: '2005-01-01' }))).toMatchObject({
     message: 'api.upload.writeFailed',

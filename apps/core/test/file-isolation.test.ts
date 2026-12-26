@@ -26,9 +26,9 @@ beforeEach(({ onTestFinished }) => {
 });
 
 it('distinguishes content, empty folders and source identity across full transfer trees', async () => {
-  const read = async (group = 'one', path = 'folder') => {
+  const read = async (shelf = 'one', path = 'folder') => {
     using scope = new FileScope();
-    return await fileManifest(scope.entry(group, path));
+    return await fileManifest(scope.entry(shelf, path));
   };
   fs.mkdirSync(join(folder, 'empty'));
   fs.writeFileSync(join(folder, 'zero'), '');
@@ -58,7 +58,7 @@ function replace(location: string, target: string) {
   }
 }
 
-it.each(['folder', 'group'])('keeps reads and mutations on the held %s during replacement', async (part) => {
+it.each(['folder', 'shelf'])('keeps reads and mutations on the held %s during replacement', async (part) => {
   using scope = new FileScope();
   const parent = scope.directory('one', 'folder');
   if (part === 'folder') replace(folder, other);
@@ -67,7 +67,7 @@ it.each(['folder', 'group'])('keeps reads and mutations on the held %s during re
   const own = scope.child(parent, 'data');
   expect(fs.readFileSync(own.path, 'utf8')).toBe('own');
   const staged = join(root, 'staged');
-  await prepareTransfer(own, { count: 0, bytes: 0 }, { copyTo: staged, acrossGroups: false });
+  await prepareTransfer(own, { count: 0, bytes: 0 }, { copyTo: staged, acrossShelves: false });
   expect(publish(staged, parent, 'data', false)).toBe('data (1)');
   expect(publish(childPath(parent.path, 'data (1)'), parent, 'renamed', false)).toBe('renamed');
   expect(fs.readFileSync(childPath(parent.path, 'renamed'), 'utf8')).toBe('own');
@@ -132,7 +132,7 @@ it('bounds concurrent file copies and releases a slot after failure', async () =
     await copyFile(...args);
   });
   const pending = ['folder/data', 'second', 'third'].map((name) =>
-    prepareTransfer(file, { count: 0, bytes: 0 }, { copyTo: join(root, 'one', name), acrossGroups: false })
+    prepareTransfer(file, { count: 0, bytes: 0 }, { copyTo: join(root, 'one', name), acrossShelves: false })
   );
   const started = copy.mock.calls.length;
   resume.resolve();
@@ -142,11 +142,11 @@ it('bounds concurrent file copies and releases a slot after failure', async () =
   expect(fs.readFileSync(join(root, 'one', 'third'), 'utf8')).toBe('own');
 });
 
-it('refuses to move a tree with a held descendant across groups', async () => {
+it('refuses to move a tree with a held descendant across shelves', async () => {
   fs.mkdirSync(join(folder, 'nested'));
   using scope = new FileScope();
   const tree = scope.entry('one', 'folder');
-  const prepare = () => prepareTransfer(tree, { count: 0, bytes: 0 }, { acrossGroups: true });
+  const prepare = () => prepareTransfer(tree, { count: 0, bytes: 0 }, { acrossShelves: true });
   {
     using reader = new FileScope();
     reader.directory('one', 'folder/nested');
@@ -193,7 +193,7 @@ it('copies and purges multiple directory batches while skipping unsafe aliases',
   fs.linkSync(join(other, 'data'), join(folder, 'alias'));
   fs.symlinkSync(other, join(folder, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   const usage = { count: 0, bytes: 0 };
-  await prepareTransfer(source, usage, { copyTo: join(root, 'one', 'copy'), acrossGroups: false });
+  await prepareTransfer(source, usage, { copyTo: join(root, 'one', 'copy'), acrossShelves: false });
   expect(usage).toEqual({ count: 81, bytes: 83 });
   expect(fs.readdirSync(join(root, 'one', 'copy'))).toHaveLength(81);
   await purge(parent, 'copy');

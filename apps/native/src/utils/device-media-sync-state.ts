@@ -57,7 +57,7 @@ const profile = z
     version: z.literal(1),
     serverId: z.string(),
     accountId: z.string(),
-    personalGroupId: z
+    personalShelfId: z
       .string()
       .nullish()
       .transform((value) => value ?? undefined),
@@ -112,13 +112,13 @@ export const createSyncMapping = (
 export const createDefaultSyncProfile = (bindings?: {
   serverId: string;
   accountId: string;
-  personalGroupId?: string | null;
+  personalShelfId?: string | null;
 }): DeviceMediaSyncProfile =>
   profile.parse({
     version: 1,
     serverId: bindings?.serverId ?? '',
     accountId: bindings?.accountId ?? '',
-    personalGroupId: bindings?.personalGroupId,
+    personalShelfId: bindings?.personalShelfId,
     enabled: false,
     mappings: [],
   });
@@ -134,7 +134,7 @@ export function parsePersistedSyncProfile(value: unknown): DeviceMediaSyncProfil
 export const serializeSyncProfile = (value: DeviceMediaSyncProfile) => JSON.stringify(profile.parse(value));
 
 export const canEnableDeviceMediaSync = (profile: DeviceMediaSyncProfile) =>
-  Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
+  Boolean(profile.serverId && profile.accountId && profile.personalShelfId);
 
 export const getNextSyncDeadline = (now: number, intervalMinutes: number, due: number | null = null) => {
   const intervalMs = positiveInteger(intervalMinutes, DEFAULT_SYNC_INTERVAL_MINUTES) * 60_000;

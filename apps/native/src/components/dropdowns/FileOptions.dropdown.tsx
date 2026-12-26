@@ -45,11 +45,11 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       icon: <DownloadIcon size={18} />,
       onPress: () => {
         if (download.isPending) return;
-        const { groupId, uri } = file;
+        const { shelfId, uri } = file;
         download.mutate(
           file.isDirectory
-            ? archiveDownload(server.client, { groupId, source: 'files', items: [uri] }, file.name)
-            : fileDownload(server.client, { groupId, fileUri: uri }, file)
+            ? archiveDownload(server.client, { shelfId, source: 'files', items: [uri] }, file.name)
+            : fileDownload(server.client, { shelfId, fileUri: uri }, file)
         );
       },
     });

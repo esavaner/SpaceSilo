@@ -10,11 +10,11 @@ import { childPath, moveExclusive } from '@/common/file-scope';
 import { hashFile, mediaFileVersion, resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { DeviceMediaService } from './device-media.service';
-import { GroupAccessService } from './group-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 import { MediaDerivativesService } from './media-derivatives.service';
 
 const PAGE = 100;
-type Target = Pick<Media, 'id' | 'groupId' | 'deletedAt'>;
+type Target = Pick<Media, 'id' | 'shelfId' | 'deletedAt'>;
 type Request = { user: TokenPayload } | { retentionDays: number };
 
 export async function trashRetention(db: Prisma.TransactionClient): Promise<TrashRetention> {
@@ -32,8 +32,8 @@ function inspect(path: string) {
 }
 
 // Hash changed filesystem identities outside the transaction. Never expire a replacement at a stale path.
-async function verify(groupId: string, file: MediaFile, automatic: boolean) {
-  const path = resolveStoredMediaPath(groupId, file.path);
+async function verify(shelfId: string, file: MediaFile, automatic: boolean) {
+  const path = resolveStoredMediaPath(shelfId, file.path);
   const version = inspect(path);
   // An admin can explicitly remove an already broken or missing original. Still pin its
   // current filesystem identity so a change during the request aborts the whole item.
@@ -45,8 +45,8 @@ async function verify(groupId: string, file: MediaFile, automatic: boolean) {
 }
 
 function locations(job: GalleryPurge, index: number) {
-  const original = resolveStoredMediaPath(job.groupId, job.paths[index]);
-  const staged = childPath(dirname(original), `.spacesilo-purge-${job.id}-${index}`);
+  const original = resolveStoredMediaPath(job.shelfId, job.paths[index]);
+  const staged = childPath(dirname(original), `.stowfinch-purge-${job.id}-${index}`);
   return { original, staged };
 }
 
@@ -59,7 +59,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: GroupAccessService,
+    private readonly access: ShelfAccessService,
     private readonly deviceMedia: DeviceMediaService,
     private readonly assets: MediaDerivativesService
   ) {}
@@ -94,14 +94,14 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
       // Advance past failed items too, even when an entire page shares a Trash timestamp.
       const page: Target[] = await this.prisma.media.findMany({
         where: {
-          group: { deletedAt: null },
+          shelf: { deletedAt: null },
           deletedAt: { lte: cutoff },
           cleanupProtections: { none: {} },
           ...(after?.deletedAt && {
             OR: [{ deletedAt: { gt: after.deletedAt } }, { deletedAt: after.deletedAt, id: { gt: after.id } }],
           }),
         },
-        select: { id: true, groupId: true, deletedAt: true },
+        select: { id: true, shelfId: true, deletedAt: true },
         orderBy: [{ deletedAt: 'asc' }, { id: 'asc' }],
         take: PAGE,
       });
@@ -118,17 +118,17 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
     }
   }
 
-  private withStorage<T>(groupId: string, operation: () => Promise<T>) {
+  private withStorage<T>(shelfId: string, operation: () => Promise<T>) {
     return locks.request('gallery-scan', { mode: 'shared' }, () =>
-      locks.request(`gallery-upload:${groupId}`, operation)
+      locks.request(`gallery-upload:${shelfId}`, operation)
     );
   }
 
   private async recover() {
-    const jobs = await this.prisma.galleryPurge.findMany({ select: { id: true, groupId: true } });
+    const jobs = await this.prisma.galleryPurge.findMany({ select: { id: true, shelfId: true } });
     for (const job of jobs) {
       try {
-        await this.withStorage(job.groupId, () => this.finish(job.id));
+        await this.withStorage(job.shelfId, () => this.finish(job.id));
       } catch {
         this.logger.warn(`Could not recover Gallery purge ${job.id}. Will retry on the next pass.`);
       }
@@ -151,29 +151,29 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
     await this.prisma.galleryPurge.delete({ where: { id } });
   }
 
-  async purge({ id, groupId, deletedAt }: Target, request: Request) {
+  async purge({ id, shelfId, deletedAt }: Target, request: Request) {
     if (!deletedAt) return false;
     const automatic = 'retentionDays' in request;
-    const group = automatic ? { deletedAt: null } : this.access.accessibleGroupFilter(request.user, 'admin');
-    const where = { id, groupId, deletedAt, group };
+    const shelf = automatic ? { deletedAt: null } : this.access.accessibleShelfFilter(request.user, 'admin');
+    const where = { id, shelfId, deletedAt, shelf };
     const candidate = await this.prisma.media.findFirst({
       where,
       select: { files: { orderBy: { id: 'asc' } } },
     });
     if (!candidate) return false;
-    const versions = await Promise.all(candidate.files.map((file) => verify(groupId, file, automatic)));
-    return this.withStorage(groupId, async () => {
+    const versions = await Promise.all(candidate.files.map((file) => verify(shelfId, file, automatic)));
+    return this.withStorage(shelfId, async () => {
       const job = await this.prisma.galleryPurge.create({
-        data: { mediaId: id, groupId, paths: candidate.files.map((file) => file.path) },
+        data: { mediaId: id, shelfId, paths: candidate.files.map((file) => file.path) },
       });
       try {
         const removed = await this.prisma.$transaction(async (tx) => {
           await this.deviceMedia.lockReceiptOwners([id], tx);
           await tx.$queryRaw`SELECT id FROM "Media" WHERE id = ${id} FOR UPDATE`;
           await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" = ${id} ORDER BY id FOR UPDATE`;
-          const [lockedGroup] = await tx.$queryRaw<{ personal: boolean }[]>`
-            SELECT personal FROM "Group" WHERE id = ${groupId} FOR SHARE`;
-          if (!lockedGroup) return;
+          const [lockedShelf] = await tx.$queryRaw<{ personal: boolean }[]>`
+            SELECT personal FROM "Shelf" WHERE id = ${shelfId} FOR SHARE`;
+          if (!lockedShelf) return;
           const item = await tx.media.findFirst({
             where,
             select: {
@@ -204,7 +204,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
           }
 
           await tx.galleryPurge.update({ where: { id: job.id }, data: { committed: true } });
-          await this.deviceMedia.markPurged({ ...item, group: lockedGroup }, tx);
+          await this.deviceMedia.markPurged({ ...item, shelf: lockedShelf }, tx);
           await tx.media.delete({ where });
           // Move every component out of view before committing. A rollback restores the original names.
           for (const [index, version] of versions.entries()) {
@@ -213,7 +213,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
               throw Err.Conflict('api.photo.purgeChanged');
             }
           }
-          return { groupId, hash: item.hash, thumbnailPath: item.thumbnailPath };
+          return { shelfId, hash: item.hash, thumbnailPath: item.thumbnailPath };
         });
         if (removed) await this.assets.removeUnused(removed);
         return !!removed;

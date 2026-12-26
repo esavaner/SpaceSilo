@@ -17,7 +17,7 @@ import { fileTransferTask } from '../utils/server-file-transfer';
 import type { TransferProgress } from '../utils/transfer-relay';
 import { galleryTransferTask, type GalleryTransferItem } from '../utils/gallery-transfer';
 import { createId } from '../utils/common';
-import type { GroupLocation } from '../utils/group-transfers';
+import type { ShelfLocation } from '../utils/shelf-transfers';
 
 type Location = { serverId: string; accountId: string; label: string };
 export type TransferJob = TransferProgress & {
@@ -37,7 +37,7 @@ type Batch = {
   labels: Map<string, string>;
 } & (
   | { kind?: 'files'; items: FileListItem[]; target: MoveTarget }
-  | { kind: 'gallery'; items: GalleryTransferItem[]; target: GroupLocation }
+  | { kind: 'gallery'; items: GalleryTransferItem[]; target: ShelfLocation }
 );
 
 function active(job: TransferJob) {
@@ -161,14 +161,14 @@ function useTransferQueue() {
 
   const enqueue = (request: Batch) => {
     const { items, target, action, labels } = request;
-    const locate = ({ serverId, groupId }: GroupLocation) => ({
+    const locate = ({ serverId, shelfId }: ShelfLocation) => ({
       serverId,
       accountId: servers.find((server) => server.id === serverId)!.client.account!.id,
-      label: labels.get(serverId + ':' + groupId) ?? groupId,
+      label: labels.get(serverId + ':' + shelfId) ?? shelfId,
     });
     const destination = locate(target);
     const batchId = createId();
-    const base = (item: GroupLocation & { name: string }) => ({
+    const base = (item: ShelfLocation & { name: string }) => ({
       id: createId(),
       batchId,
       name: item.name,

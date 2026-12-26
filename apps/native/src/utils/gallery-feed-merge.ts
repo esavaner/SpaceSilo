@@ -112,7 +112,7 @@ export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshe
   const items = page.items.flatMap<GalleryImageResponse>((item) => {
     if (!item.thumbnailPending) return item;
     const next = byId.get(galleryRowKey(item.type, item.id));
-    if (!next || next.groupId !== item.groupId) return [];
+    if (!next || next.shelfId !== item.shelfId) return [];
     if (item.contentVersion !== next.contentVersion) return next;
     if (next.thumbnailPending) return item;
     return {

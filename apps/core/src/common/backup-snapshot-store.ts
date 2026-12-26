@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { Err } from './api-message';
 import { childPath } from './file-scope';
-import { resolveStorageNamespacePath } from './group-path';
+import { resolveStorageNamespacePath } from './shelf-path';
 import { ignoreMissing } from './utils';
 
 export type SnapshotEntry = {

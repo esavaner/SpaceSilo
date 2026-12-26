@@ -1,7 +1,7 @@
 import { IsBoolean, IsIn, Matches, MaxLength, ValidateIf } from 'class-validator';
 import type { ApiMessageKey } from '../constants/api';
 import type { GalleryScanMode } from '../constants/gallery';
-import type { GroupInviteResponse } from './group.dto';
+import type { ShelfInviteResponse } from './shelf.dto';
 import { NonEmptyString, NonNegativeInt } from './validation';
 
 export class UploadNotificationRequest {
@@ -42,7 +42,7 @@ export class SetNotificationReadRequest {
 }
 
 export type NotificationEvent =
-  | { kind: 'invite'; invite: GroupInviteResponse }
+  | { kind: 'invite'; invite: ShelfInviteResponse }
   | ({ kind: 'upload' } & Omit<UploadNotificationRequest, 'batchId'>)
   | {
       kind: 'scan';

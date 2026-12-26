@@ -1,0 +1,116 @@
+import type { ShelfAccessLevel, ShelfAccessRequirement, UserSearchResponse } from '@repo/shared/common';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Dropdown,
+  DropdownOption,
+  Icon,
+  Text,
+  theme,
+  useThemeColors,
+} from '@repo/shared/native';
+import { View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import styled from 'styled-components/native';
+import { shelfAccessOptions } from '@/hooks/useShelfList';
+import { ItemDetails, Row, SecondaryText, WrappingRow } from './layout';
+
+const Member = styled(WrappingRow)`
+  width: 100%;
+  row-gap: ${theme.spacing[100]};
+  padding-top: ${theme.spacing[300]};
+  justify-content: space-between;
+`;
+
+const Person = styled(Row)`
+  flex-grow: 1;
+  flex-basis: 224px;
+  max-width: 100%;
+  min-width: 0;
+`;
+
+type Props = {
+  user: Pick<UserSearchResponse, 'name' | 'email'>;
+  access: ShelfAccessRequirement;
+  disabled?: boolean;
+  onChange?: (access: ShelfAccessLevel) => void;
+  onRemove?: () => void;
+  inviting?: boolean;
+};
+
+export function ShelfMember({ user, access, disabled, onChange, onRemove, inviting }: Props) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const name = user.name || user.email;
+  const label = access === 'owner' ? t('owner') : t(`files.access.${access}`);
+  const accessLabel = t('shelves.memberAccess', { name });
+  return (
+    <Member>
+      <Person>
+        <Avatar alt={name} size="sm" accessible={false} />
+        <ItemDetails>
+          <Text weight={700}>{name}</Text>
+          {user.name && user.email ? <SecondaryText>{user.email}</SecondaryText> : null}
+        </ItemDetails>
+      </Person>
+      {onChange && access !== 'owner' ? (
+        <Row style={{ marginLeft: 'auto' }}>
+          <Dropdown
+            label={accessLabel}
+            closeLabel={t('close')}
+            disabled={disabled}
+            trigger={(props) => (
+              <Button
+                {...props}
+                variant="tertiary"
+                accessibilityLabel={`${accessLabel}, ${label}`}
+                accessibilityState={{ expanded: props['aria-expanded'] }}
+              >
+                {label}
+                <Icon.ChevronDown size={16} aria-hidden />
+              </Button>
+            )}
+          >
+            {({ close }) => (
+              <View style={{ minWidth: 180 }}>
+                {shelfAccessOptions(t).map((option) => (
+                  <DropdownOption
+                    key={option.value}
+                    selected={access === option.value}
+                    onPress={() => {
+                      close();
+                      if (option.value !== access) onChange(option.value);
+                    }}
+                  >
+                    <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
+                    {access === option.value && <Icon.Check size={18} aria-hidden />}
+                  </DropdownOption>
+                ))}
+              </View>
+            )}
+          </Dropdown>
+          {onRemove && (
+            <Button
+              isIcon
+              variant="tertiary"
+              disabled={disabled}
+              accessibilityLabel={t('removeNamed', { name })}
+              onPress={onRemove}
+            >
+              {inviting ? (
+                <Icon.X size={18} aria-hidden />
+              ) : (
+                <Icon.Trash size={18} color={colors.error.default} aria-hidden />
+              )}
+            </Button>
+          )}
+        </Row>
+      ) : (
+        <Badge style={{ alignSelf: 'center', marginLeft: 'auto' }} variant={access === 'owner' ? 'info' : 'neutral'}>
+          {label}
+        </Badge>
+      )}
+    </Member>
+  );
+}

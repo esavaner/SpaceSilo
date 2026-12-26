@@ -38,9 +38,9 @@ import { environment } from '@/common/env.validation';
 import { ignoreMissing } from '@/common/utils';
 import { getStemKey, getUploadDirectory, hashFile, mediaContentVersion } from '@/common/media-assets';
 import { extractCapturedAt } from '@/common/captured-at';
-import { resolveStorageGroupPath } from '@/common/group-path';
+import { resolveStorageShelfPath } from '@/common/shelf-path';
 import { PrismaService } from '@/common/prisma.service';
-import { GroupAccessService } from './group-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
 import { deletionMarker, DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
 import { AlbumService } from './album.service';
@@ -68,8 +68,8 @@ type UploadAsset = DeviceMediaAssetCheckRequest & {
 
 const isExpired = (session: DeviceMediaUploadSession) => !session.completedAt && session.expiresAt <= new Date();
 
-const targetAlbum = (db: Prisma.TransactionClient, id: string, groupId: string) =>
-  db.album.findFirst({ where: { id, groupId, deletedAt: null }, select: { id: true } });
+const targetAlbum = (db: Prisma.TransactionClient, id: string, shelfId: string) =>
+  db.album.findFirst({ where: { id, shelfId, deletedAt: null }, select: { id: true } });
 
 const blockedUpload = (errorKey: ApiMessageKey) => ({ outcome: 'blocked', errorKey }) as const;
 
@@ -80,7 +80,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groupAccess: GroupAccessService,
+    private readonly shelfAccess: ShelfAccessService,
     private readonly settings: SettingsService,
     private readonly deviceMedia: DeviceMediaService,
     private readonly album: AlbumService,
@@ -129,7 +129,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       return true;
     } catch (error) {
       this.logger.error(
-        `Unresolved device media replacement for session ${id}. Keep .spacesilo-replace-${id}-* files for retry.`,
+        `Unresolved device media replacement for session ${id}. Keep .stowfinch-replace-${id}-* files for retry.`,
         error
       );
       return false;
@@ -226,7 +226,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       throw Err.Conflict('api.deviceMediaBackupAgainRequired');
     }
     if (
-      checked.personalGroupId !== session.personalGroupId ||
+      checked.personalShelfId !== session.personalShelfId ||
       result?.status !== 'on-server' ||
       result.mediaId !== session.mediaId
     ) {
@@ -243,7 +243,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return {
       outcome: 'committed' as const,
       mediaId: session.mediaId ?? undefined,
-      groupId: result.groupId,
+      shelfId: result.shelfId,
       contentVersion: result.contentVersion,
       receiptId: session.receiptId ?? undefined,
       creationKey: receipt.creationKey,
@@ -294,14 +294,14 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
   private async placeMedia(
     mediaId: string,
-    personalGroupId: string,
-    mediaGroupId: string,
+    personalShelfId: string,
+    mediaShelfId: string,
     albumId?: string | null
   ): Promise<DeviceMediaPlacementStatus> {
     if (!albumId) return 'not-requested';
-    if (mediaGroupId !== personalGroupId) return 'not-in-target-album';
+    if (mediaShelfId !== personalShelfId) return 'not-in-target-album';
 
-    const album = await targetAlbum(this.prisma, albumId, personalGroupId);
+    const album = await targetAlbum(this.prisma, albumId, personalShelfId);
     if (!album) return 'not-in-target-album';
 
     await this.prisma.album.update({
@@ -312,9 +312,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return 'placed';
   }
 
-  private async commitExistingMatch(dto: UploadAsset, user: TokenPayload, personalGroupId: string) {
+  private async commitExistingMatch(dto: UploadAsset, user: TokenPayload, personalShelfId: string) {
     const check = await this.checkAsset(dto, user);
-    if (check.personalGroupId !== personalGroupId) throw Err.Forbidden('api.groupsAccessDenied');
+    if (check.personalShelfId !== personalShelfId) throw Err.Forbidden('api.shelvesAccessDenied');
     const result = check.results[0];
     if (result?.status === 'unknown') {
       return blockedUpload('api.deviceMediaBackupUnverifiable');
@@ -329,7 +329,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
     const candidate = await this.prisma.media.findUnique({
       where: { id: result.mediaId },
-      select: { id: true, groupId: true },
+      select: { id: true, shelfId: true },
     });
     if (!candidate) return blockedUpload('api.deviceMediaBackupUnverifiable');
     const receipt = await this.deviceMedia.commitReceipt({
@@ -342,11 +342,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       creationKey: result.creationKey,
       allowDeletionOverride: dto.allowDeletionOverride,
     });
-    const placement = await this.placeMedia(candidate.id, personalGroupId, candidate.groupId, dto.albumId);
+    const placement = await this.placeMedia(candidate.id, personalShelfId, candidate.shelfId, dto.albumId);
     return {
       outcome: 'committed' as const,
       mediaId: candidate.id,
-      groupId: candidate.groupId,
+      shelfId: candidate.shelfId,
       contentVersion: result.contentVersion,
       receiptId: receipt.id,
       creationKey: receipt.creationKey,
@@ -365,7 +365,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getMaxUploadSize()) {
       throw Err.BadRequest('api.deviceMediaUploadLimit');
     }
-    const personalGroupId = await this.groupAccess.resolveGroupId(user);
+    const personalShelfId = await this.shelfAccess.resolveShelfId(user);
 
     const key = manifestKey(normalizeManifest(dto.components));
     const identity = {
@@ -383,7 +383,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       include: { components: true },
     });
     if (session) {
-      if (session.personalGroupId !== personalGroupId) throw Err.Forbidden('api.groupsAccessDenied');
+      if (session.personalShelfId !== personalShelfId) throw Err.Forbidden('api.shelvesAccessDenied');
       if (!isExpired(session)) {
         this.assertSameSession(session, dto, key);
         return this.terminalResponse(session, user);
@@ -417,11 +417,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       if (resumed) return this.terminalResponse(resumed, user);
     }
 
-    if (dto.albumId && !(await targetAlbum(this.prisma, dto.albumId, personalGroupId))) {
+    if (dto.albumId && !(await targetAlbum(this.prisma, dto.albumId, personalShelfId))) {
       throw Err.NotFound('api.albumsErrorNotFound');
     }
 
-    const existing = await this.commitExistingMatch(dto, user, personalGroupId);
+    const existing = await this.commitExistingMatch(dto, user, personalShelfId);
     if (existing) return existing;
 
     const created = await this.prisma.deviceMediaUploadSession.create({
@@ -431,7 +431,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         ...identity,
         capturedAt: dto.capturedAt,
         albumId: dto.albumId,
-        personalGroupId,
+        personalShelfId,
         expiresAt: this.sessionExpiry(),
         components: {
           create: dto.components.map((component, position) => ({
@@ -455,11 +455,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       include: { components: true },
     });
     if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
-    const destination = await this.prisma.group.findUnique({
-      where: { id: session.personalGroupId, ownerId: user.sub, personal: true, deletedAt: null },
+    const destination = await this.prisma.shelf.findUnique({
+      where: { id: session.personalShelfId, ownerId: user.sub, personal: true, deletedAt: null },
       select: { id: true },
     });
-    if (!destination) throw Err.Forbidden('api.groupsAccessDenied');
+    if (!destination) throw Err.Forbidden('api.shelvesAccessDenied');
     if (session.replacementStemKey && session.status !== 'committed') {
       throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
     }
@@ -589,18 +589,18 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     capturedAt: Date,
     main: SessionWithComponents['components'][number]
   ) {
-    const directory = getUploadDirectory(session.personalGroupId, capturedAt);
-    const relativeDirectory = path.relative(resolveStorageGroupPath(session.personalGroupId), directory);
+    const directory = getUploadDirectory(session.personalShelfId, capturedAt);
+    const relativeDirectory = path.relative(resolveStorageShelfPath(session.personalShelfId), directory);
     const originalStem = path.parse(main.filename).name;
     const originalStemKey = getStemKey(relativeDirectory, main.filename);
-    const groupId = session.personalGroupId;
+    const shelfId = session.personalShelfId;
     const occupied = await this.prisma.media.findUnique({
-      where: { groupId_stemKey: { groupId, stemKey: originalStemKey } },
+      where: { shelfId_stemKey: { shelfId, stemKey: originalStemKey } },
       select: {
         id: true,
         deletedAt: true,
         stemKey: true,
-        groupId: true,
+        shelfId: true,
         hash: true,
         thumbnailPath: true,
         updatedAt: true,
@@ -620,7 +620,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         if (onDisk(name)) continue;
         const stemKey = getStemKey(relativeDirectory, this.renamedFilename(main.filename, name));
         const taken = await this.prisma.media.findUnique({
-          where: { groupId_stemKey: { groupId, stemKey } },
+          where: { shelfId_stemKey: { shelfId, stemKey } },
           select: { id: true },
         });
         if (!taken) return name;
@@ -661,8 +661,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return this.withSession(sessionId, async () => {
       const session = await this.getOpenSession(sessionId, user);
       // Separate phones can stage the same original under different names. Only
-      // one matching manifest may check and publish in this group at a time.
-      const key = `device-media:${session.personalGroupId}:${session.manifestKey}`;
+      // one matching manifest may check and publish in this shelf at a time.
+      const key = `device-media:${session.personalShelfId}:${session.manifestKey}`;
       return locks.request(key, () => this.finalizeSession(session, dto, user));
     });
   }
@@ -695,7 +695,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (session.status === 'skipped') return { outcome: 'skipped' };
     if (session.status !== 'collision' || dto.conflict !== 'skip') {
       await this.verifyComponents(session);
-      const existingMatch = await this.commitExistingMatch(session, user, session.personalGroupId);
+      const existingMatch = await this.commitExistingMatch(session, user, session.personalShelfId);
       if (existingMatch?.outcome === 'blocked') throw Err.Conflict(existingMatch.errorKey);
       if (existingMatch) {
         await this.prisma.deviceMediaUploadSession.update({
@@ -795,7 +795,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       }
 
       const prepared = await this.media.prepareMediaManifest({
-        groupId: session.personalGroupId,
+        shelfId: session.personalShelfId,
         capturedAt,
         files: finalFiles.map(({ component, filename, filePath }) => ({
           filePath,
@@ -809,13 +809,13 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
       committed = await this.commitUpload(async (tx) => {
         // A collision choice can arrive long after the manifest check. Lock the owner
-        // as before and confirm this session still targets their active personal group.
+        // as before and confirm this session still targets their active personal shelf.
         const owners = await tx.$queryRaw<{ id: string }[]>`
-          SELECT u."id" FROM "User" u JOIN "Group" g ON g."ownerId" = u."id"
+          SELECT u."id" FROM "User" u JOIN "Shelf" s ON s."ownerId" = u."id"
           WHERE u."id" = ${user.sub} AND u."disabledAt" IS NULL AND u."deletedAt" IS NULL
-            AND g."id" = ${session.personalGroupId} AND g."personal" AND g."deletedAt" IS NULL
+            AND s."id" = ${session.personalShelfId} AND s."personal" AND s."deletedAt" IS NULL
           FOR UPDATE OF u`;
-        if (!owners.length) throw Err.Forbidden('api.groupsAccessDenied');
+        if (!owners.length) throw Err.Forbidden('api.shelvesAccessDenied');
         const key = session.manifestKey;
         await this.deviceMedia.assertBackupAllowed(tx, user.sub, key, session.allowDeletionOverride);
 
@@ -837,7 +837,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
         }
 
-        const activeAlbum = session.albumId ? await targetAlbum(tx, session.albumId, session.personalGroupId) : null;
+        const activeAlbum = session.albumId ? await targetAlbum(tx, session.albumId, session.personalShelfId) : null;
         const connectedAlbums = uniqueIds([
           ...(replacement?.albums.map((album) => album.id) ?? []),
           ...(activeAlbum ? [activeAlbum.id] : []),
@@ -857,7 +857,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           data: {
             ...prepared,
             ownerId: user.sub,
-            groupId: session.personalGroupId,
+            shelfId: session.personalShelfId,
             files: { create: prepared.files },
             albums: connectedAlbums.length ? { connect: connectedAlbums.map((id) => ({ id })) } : undefined,
           },
@@ -888,7 +888,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         return {
           outcome: 'committed' as const,
           mediaId: created.id,
-          groupId: session.personalGroupId,
+          shelfId: session.personalShelfId,
           contentVersion: mediaContentVersion(prepared.files),
           receiptId: receipt.id,
           creationKey: receipt.creationKey,

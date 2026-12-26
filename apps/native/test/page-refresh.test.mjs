@@ -33,24 +33,24 @@ function observe(queryKey, enabled = true) {
   return queryFn;
 }
 
-it('refreshes visible Gallery pages, server state, groups and search without touching other features', async () => {
+it('refreshes visible Gallery pages, server state, shelves and search without touching other features', async () => {
   const home = server('home');
   const hidden = server('hidden', true);
   const refreshDeviceMedia = vi.fn(async () => {});
-  const groups = observe(['groups', 'home']);
+  const shelves = observe(['shelves', 'home']);
   const search = observe(['album-search', 'home', 'holiday']);
   const pages = [0, 1].map((page) => observe(['gallery', 'home', 'user', {}, page]));
   const untouched = [
-    observe(['files', 'home', '', ['group']]),
+    observe(['files', 'home', '', ['shelf']]),
     observe(['notes', 'home']),
-    observe(['groups', 'home', 'detail', 'group']),
+    observe(['shelves', 'home', 'detail', 'shelf']),
     observe(['trash', 'home', 'photos', 0]),
     observe(['gallery', 'hidden', 'user', {}, 0]),
     observe(['gallery', 'home', 'user', { parentAlbumId: 'old' }, 0], false),
     observe(['server-gallery-stats', 'home']),
   ];
   await refreshPage(client, [home, hidden], { page: 'gallery', refreshDeviceMedia }, vi.fn());
-  for (const load of [home.client.serverState.get, groups, search, ...pages, refreshDeviceMedia]) {
+  for (const load of [home.client.serverState.get, shelves, search, ...pages, refreshDeviceMedia]) {
     expect(load).toHaveBeenCalledTimes(1);
   }
   for (const load of [...untouched, hidden.client.serverState.get]) expect(load).not.toHaveBeenCalled();
@@ -69,13 +69,13 @@ it('refreshes only the requesting Files pane and its server', async () => {
 });
 
 it.each([
-  [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
-  [{ page: 'notes' }, ['groups', 'notes']],
-  [{ page: 'groups' }, ['groups', 'invites']],
+  [{ page: 'trash' }, ['shelves', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
+  [{ page: 'notes' }, ['shelves', 'notes']],
+  [{ page: 'shelves' }, ['shelves', 'invites']],
   [{ page: 'shares' }, ['shares']],
   [{ page: 'notifications' }, ['notifications']],
-  [{ page: 'group', serverId: 'a', groupId: 'x' }, ['detail']],
-  [{ page: 'sync', serverId: 'a' }, ['groups']],
+  [{ page: 'shelf', serverId: 'a', shelfId: 'x' }, ['detail']],
+  [{ page: 'sync', serverId: 'a' }, ['shelves']],
   [{ page: 'backups', serverIds: ['a'] }, ['backups']],
   [{ page: 'server', serverId: 'a' }, ['sessions', 'users']],
   [{ page: 'connections' }, []],
@@ -83,13 +83,13 @@ it.each([
   const a = server('a');
   const b = server('b', true);
   const requests = {
-    groups: observe(['groups', 'a']),
-    invites: observe(['groupInvites', 'a']),
+    shelves: observe(['shelves', 'a']),
+    invites: observe(['shelfInvites', 'a']),
     shares: observe(['shares', 'a', 'user']),
     notifications: observe(['notifications', 'a', 'user']),
     hiddenNotifications: observe(['notifications', 'b', 'user']),
-    detail: observe(['groups', 'a', 'detail', 'x']),
-    otherDetail: observe(['groups', 'a', 'detail', 'y']),
+    detail: observe(['shelves', 'a', 'detail', 'x']),
+    otherDetail: observe(['shelves', 'a', 'detail', 'y']),
     photos: observe(['gallery', 'a', 'user', {}, 0]),
     trashedPhotos: observe(['trash', 'a', 'photos', 0]),
     trashedFiles: observe(['trash', 'a', 'files', 1]),
@@ -114,8 +114,8 @@ it.each([
 
 it('only measures Files on Calculate or Overview refresh, without a second cache read', async () => {
   const home = server('home');
-  const storage = vi.fn(async () => ({ groups: null }));
-  const refreshStorage = vi.fn(async () => ({ groups: [{ groupId: 'mine' }] }));
+  const storage = vi.fn(async () => ({ shelves: null }));
+  const refreshStorage = vi.fn(async () => ({ shelves: [{ shelfId: 'mine' }] }));
   home.client.files = { storage, refreshStorage };
   const root = createTestRoot();
   let files;
@@ -140,7 +140,7 @@ it('only measures Files on Calculate or Overview refresh, without a second cache
 
   await act(async () => files.calculate());
   await render(true);
-  expect(files.groups).toEqual([{ groupId: 'mine' }]);
+  expect(files.shelves).toEqual([{ shelfId: 'mine' }]);
   expect(refreshStorage).toHaveBeenCalledTimes(1);
   await act(async () => refreshPage(client, [home], { ...target, refreshFileStorage: files.calculate }, vi.fn()));
   expect(refreshStorage).toHaveBeenCalledTimes(2);
@@ -157,9 +157,9 @@ it('only measures Files on Calculate or Overview refresh, without a second cache
 it('refreshes only the configured sync target even when it is hidden from merged views', async () => {
   const visible = server('visible');
   const hidden = server('hidden', true);
-  const groups = observe(['groups', 'hidden']);
+  const shelves = observe(['shelves', 'hidden']);
   await refreshPage(client, [visible, hidden], { page: 'sync', serverId: hidden.id }, vi.fn());
-  expect(groups).toHaveBeenCalledTimes(1);
+  expect(shelves).toHaveBeenCalledTimes(1);
   expect(hidden.client.serverState.get).toHaveBeenCalledTimes(1);
   expect(visible.client.serverState.get).not.toHaveBeenCalled();
 });

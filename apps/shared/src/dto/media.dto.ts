@@ -1,11 +1,11 @@
 import { ArrayNotEmpty, IsDateString, IsInt, IsOptional, Matches } from 'class-validator';
 import { IfProvided, OptionalConflict, OptionalNonEmptyString, StringArray } from './validation';
 import type { UploadConflict } from './files.dto';
-import type { GroupAccessRequirement } from '../constants/common';
+import type { ShelfAccessRequirement } from '../constants/common';
 
 export class UploadMediaRequest {
   @OptionalNonEmptyString()
-  groupId?: string;
+  shelfId?: string;
 
   @IsOptional()
   @IsDateString()
@@ -66,9 +66,9 @@ export interface MediaFileInfoResponse {
 export interface MediaInfoResponse {
   previewRevision?: number;
   id: string;
-  groupId: string;
-  groupName: string;
-  access: GroupAccessRequirement;
+  shelfId: string;
+  shelfName: string;
+  access: ShelfAccessRequirement;
   capturedAt?: Date | null;
   createdAt: Date;
   deletedAt?: Date | null;

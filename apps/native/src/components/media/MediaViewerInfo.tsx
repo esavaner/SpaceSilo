@@ -12,7 +12,7 @@ import {
   DEFAULT_MIME_TYPE,
   getFileMimeType,
   getViewerFileKind,
-  hasGroupAccess,
+  hasShelfAccess,
   type MediaFileInfoResponse,
   type ViewerFileKind,
 } from '@repo/shared/common';
@@ -228,7 +228,7 @@ export function MediaViewerInfo({
   const lookup = source.kind === 'file' ? fileLookup(source) : undefined;
   const serverId = local ? '' : source.serverId;
   const fileQuery = useQuery({
-    queryKey: ['file-info', serverId, server?.client.account?.id, lookup?.groupId, lookup?.fileUri, lookup?.trashId],
+    queryKey: ['file-info', serverId, server?.client.account?.id, lookup?.shelfId, lookup?.fileUri, lookup?.trashId],
     queryFn: () => server!.client.files.info(lookup!),
     enabled: Boolean(server && lookup),
   });
@@ -253,11 +253,11 @@ export function MediaViewerInfo({
   if (local) {
     download = currentFile;
   } else if (server && lookup && file) {
-    const { groupId, fileUri, trashId } = lookup;
+    const { shelfId, fileUri, trashId } = lookup;
     if (!file.isDirectory) {
       download = fileDownload(server.client, lookup, file);
     } else if (!trashId) {
-      download = archiveDownload(server.client, { groupId, source: 'files', items: [fileUri] }, file.name);
+      download = archiveDownload(server.client, { shelfId, source: 'files', items: [fileUri] }, file.name);
     }
   } else if (server && media && selectedFile?.available) {
     download = {
@@ -274,10 +274,10 @@ export function MediaViewerInfo({
         createdAt: source.createdAt,
       }
     : (file ?? selectedFile);
-  const access = file?.group.access ?? media?.access;
+  const access = file?.shelf.access ?? media?.access;
   const path = selectedFile?.path ?? file?.uri;
   const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile ?? {};
-  const editable = media && !media.deletedAt && !Platform.isTV && hasGroupAccess(media.access, 'edit');
+  const editable = media && !media.deletedAt && !Platform.isTV && hasShelfAccess(media.access, 'edit');
   const updateDate = useMutation({
     mutationFn: (change: CaptureDateChange) =>
       server!.client.photo.changeCaptureDate({ photoIds: [media!.id], ...change }),
@@ -405,7 +405,7 @@ export function MediaViewerInfo({
                 rows={[
                   [t('path'), path && `/${path}`, 'stacked'],
                   [t('server'), server?.label],
-                  [t('group'), file?.group.name ?? media?.groupName],
+                  [t('shelf'), file?.shelf.name ?? media?.shelfName],
                   [t('phone.origin'), personalStatus && t('phone.status.moved')],
                   [t('phone.personalBackup'), personalStatus && t(`phone.status.${personalStatus}`)],
                   [t('files.info.access'), access && t(`files.access.${access}`)],
@@ -415,7 +415,7 @@ export function MediaViewerInfo({
                 title={t('files.info.identifiers')}
                 icon={Icon.Fingerprint}
                 rows={[
-                  [t('groupId'), file?.group.id ?? media?.groupId, 'code'],
+                  [t('shelfId'), file?.shelf.id ?? media?.shelfId, 'code'],
                   [
                     file ? t('files.info.checksum') : t('gallery.info.checksum'),
                     file?.md5 ?? selectedFile?.hash,

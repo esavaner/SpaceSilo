@@ -3,8 +3,8 @@ import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState }
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { Err, requireText } from '@/common/api-message';
-import { createFileGroup, purgeFileGroup } from '@/common/file-operations';
-import { resolveStorageGroupPath } from '@/common/group-path';
+import { createFileShelf, purgeFileShelf } from '@/common/file-operations';
+import { resolveStorageShelfPath } from '@/common/shelf-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
@@ -36,12 +36,12 @@ export class SetupService {
       throw Err.Conflict('setup.alreadyConfigured');
     }
 
-    const groupId = `personal-${randomUUID()}`;
-    const storageGroupPath = resolveStorageGroupPath(groupId);
+    const shelfId = `personal-${randomUUID()}`;
+    const storageShelfPath = resolveStorageShelfPath(shelfId);
     const serverName = requireText(dto.serverName, 'api.setupServerNameRequired');
     const password = await this.usersService.hashPassword(dto.password);
-    createFileGroup(groupId);
-    await mkdir(storageGroupPath, { recursive: true });
+    createFileShelf(shelfId);
+    await mkdir(storageShelfPath, { recursive: true });
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
@@ -61,9 +61,9 @@ export class SetupService {
             role: 'owner',
           },
         });
-        await tx.group.create({
+        await tx.shelf.create({
           data: {
-            id: groupId,
+            id: shelfId,
             name: 'Personal',
             ownerId: user.id,
             personal: true,
@@ -74,7 +74,7 @@ export class SetupService {
       this.settingsService.completeSetup(serverName);
       return result;
     } catch (error) {
-      await Promise.all([purgeFileGroup(groupId), rm(storageGroupPath, { recursive: true, force: true })]);
+      await Promise.all([purgeFileShelf(shelfId), rm(storageShelfPath, { recursive: true, force: true })]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
       if (persisted) this.settingsService.setupState = persisted.state;
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

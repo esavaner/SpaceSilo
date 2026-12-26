@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useGroupAlbums } from '@/hooks/useGroupAlbums';
-import { useGroupDestination, type DestinationOptions } from './useGroupDestination';
+import { useShelfAlbums } from '@/hooks/useShelfAlbums';
+import { useShelfDestination, type DestinationOptions } from './useShelfDestination';
 
 type Options = DestinationOptions & { initialAlbumId?: string; includeAlbums: boolean };
 
 export function useUploadDestination({ initialAlbumId, includeAlbums, ...options }: Options) {
-  const destination = useGroupDestination(options);
-  const { selectedServer, targetGroup } = destination;
+  const destination = useShelfDestination(options);
+  const { selectedServer, targetShelf } = destination;
   const [requestedAlbumId, setRequestedAlbumId] = useState(initialAlbumId ?? '');
-  const { albums, albumsError, isAlbumsPending } = useGroupAlbums(selectedServer, targetGroup?.id, includeAlbums);
+  const { albums, albumsError, isAlbumsPending } = useShelfAlbums(selectedServer, targetShelf?.id, includeAlbums);
 
   useEffect(() => {
     if (requestedAlbumId && !isAlbumsPending && !albums.some((album) => album.id === requestedAlbumId)) {
@@ -26,14 +26,14 @@ export function useUploadDestination({ initialAlbumId, includeAlbums, ...options
     requestedAlbumId,
     selectServer(serverId: string) {
       destination.selectServer(serverId);
-      destination.selectGroup('');
+      destination.selectShelf('');
       setRequestedAlbumId('');
     },
-    selectGroup(groupKey: string) {
-      destination.selectGroup(groupKey);
+    selectShelf(shelfKey: string) {
+      destination.selectShelf(shelfKey);
       setRequestedAlbumId('');
     },
     setRequestedAlbumId,
-    showGroupSelect: !options.deviceMedia && !options.folder,
+    showShelfSelect: !options.deviceMedia && !options.folder,
   };
 }

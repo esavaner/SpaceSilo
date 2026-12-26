@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { runHeadlessDeviceMediaSync } from './device-media-sync-background';
 
-const BACKGROUND_TASK = 'spacesilo-device-media-sync';
+const BACKGROUND_TASK = 'stowfinch-device-media-sync';
 let mountedRunner: (() => Promise<boolean>) | undefined;
 
 export function attachSyncRunner(run: () => Promise<boolean>) {

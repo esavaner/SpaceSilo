@@ -182,7 +182,7 @@ it('pairs two cores, resumes a failed HTTPS run, restores retained data and unli
   await writeFile(photo, 'original photo');
   await writeFile(photo + '.xmp', 'sidecar');
   const note = await prisma.note.create({
-    data: { groupId: 'personal-admin', ownerId: source.id, content: 'original note' },
+    data: { shelfId: 'personal-admin', ownerId: source.id, content: 'original note' },
   });
   const read = () => prisma.backup.findUniqueOrThrow({ where: { id: outgoing.id } });
   const wait = async () =>

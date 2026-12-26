@@ -9,7 +9,7 @@ it('maps detail pages to their parent and limits platform-specific destinations'
   const { activeRoute, managementRoutes, isTvRoute, routes } = await import('../src/constants/routes');
   const { i18n } = await import('./i18n');
   for (const route of Object.values(routes)) expect(i18n.exists(`nav.${route}`), route).toBe(true);
-  expect(activeRoute('/group/abc')).toBe('sharing');
+  expect(activeRoute('/shelf/abc')).toBe('sharing');
   expect(activeRoute('/connections/abc')).toBe('connections');
   expect(activeRoute('/sharing-extra')).toBeUndefined();
   expect(managementRoutes(false)).not.toContain('sync');

@@ -11,7 +11,7 @@ const CONCURRENCY = 2;
 const RETRY_MS = [2_000, 10_000];
 const select = {
   id: true,
-  groupId: true,
+  shelfId: true,
   path: true,
   hash: true,
   capturedAt: true,
@@ -89,7 +89,7 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
     const where = { ...version, deletedAt: null };
     const retry = RETRY_MS[job.derivativeAttempts];
     try {
-      const source = resolveStoredMediaPath(job.groupId, job.path);
+      const source = resolveStoredMediaPath(job.shelfId, job.path);
       const before = await lstat(source);
       if (!before.isFile()) throw new Error('Unavailable original');
       const video = isSupportedVideo(source)

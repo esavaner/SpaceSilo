@@ -1,23 +1,23 @@
 import type { MoveOrCopyFileRequest, TransferAction, UploadConflict } from '@repo/shared/common';
 import { ApiError } from '../api/_client';
 import { fileParentPath, type FileListItem } from './file-pages';
-import { crossesGroups, sameGroup, type GroupLocation } from './group-transfers';
+import { crossesShelves, sameShelf, type ShelfLocation } from './shelf-transfers';
 
-type Item = Pick<FileListItem, 'name' | 'uri' | 'isDirectory' | 'serverId' | 'groupId'>;
+type Item = Pick<FileListItem, 'name' | 'uri' | 'isDirectory' | 'serverId' | 'shelfId'>;
 
-type Destination = GroupLocation & { path: string };
+type Destination = ShelfLocation & { path: string };
 
 export function insideSelection(items: Item[], target: Destination) {
   return items.some(
     (item) =>
       item.isDirectory &&
-      sameGroup(item, target) &&
+      sameShelf(item, target) &&
       (target.path === item.uri || target.path.startsWith(item.uri + '/'))
   );
 }
 
-export function alreadyHere(item: GroupLocation & { uri: string }, target: Destination) {
-  return sameGroup(item, target) && fileParentPath(item.uri) === target.path;
+export function alreadyHere(item: ShelfLocation & { uri: string }, target: Destination) {
+  return sameShelf(item, target) && fileParentPath(item.uri) === target.path;
 }
 
 export type MoveTarget = Destination & {
@@ -45,30 +45,30 @@ export async function transferItems(
   send: (request: MoveOrCopyFileRequest) => Promise<unknown>,
   resolve: (item: Item) => Promise<UploadConflict | 'cancel' | undefined>
 ) {
-  const acrossGroups = crossesGroups(items, target);
+  const acrossShelves = crossesShelves(items, target);
   let succeeded = 0;
   let skipped = 0;
   let failed = 0;
   let firstError: unknown;
   for (const item of items) {
-    const { uri: fileUri, name, groupId } = item;
+    const { uri: fileUri, name, shelfId } = item;
     if (action === 'move' && alreadyHere(item, target)) {
       skipped++;
       continue;
     }
     const request: MoveOrCopyFileRequest = {
-      groupId,
+      shelfId,
       fileUri,
       name,
       newPath: target.path,
-      destinationGroupId: target.groupId,
-      conflict: acrossGroups ? 'rename' : undefined,
+      destinationShelfId: target.shelfId,
+      conflict: acrossShelves ? 'rename' : undefined,
     };
     try {
       try {
         await send(request);
       } catch (error) {
-        if (acrossGroups || !isFileCollision(error)) throw error;
+        if (acrossShelves || !isFileCollision(error)) throw error;
         const conflict = await resolve(item);
         if (conflict === 'cancel') break;
         if (conflict === 'skip') {

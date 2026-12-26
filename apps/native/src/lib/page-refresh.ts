@@ -5,11 +5,11 @@ import type { ServerConnectionWithClient } from '../providers/ServerProvider';
 export type PageRefresh =
   | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void>; onRefreshStart?: () => void }
   | { page: 'files'; serverId?: string; refetch: () => Promise<unknown> }
-  | { page: 'group'; groupId: string; serverId: string | undefined }
+  | { page: 'shelf'; shelfId: string; serverId: string | undefined }
   | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }
   | { page: 'sync'; serverId: string }
   | { page: 'backups'; serverIds: string[] }
-  | { page: 'trash' | 'notes' | 'groups' | 'shares' | 'connections' | 'notifications' };
+  | { page: 'trash' | 'notes' | 'shelves' | 'shares' | 'connections' | 'notifications' };
 
 const serverResources = new Set([
   'profile',
@@ -26,23 +26,23 @@ const serverResources = new Set([
 // Several tabs can remain mounted. Only refetch active queries belonging to this view.
 function matchesPage(target: PageRefresh, key: QueryKey) {
   const [resource, , param, request] = key;
-  const groupList = resource === 'groups' && key.length === 2;
+  const shelfList = resource === 'shelves' && key.length === 2;
   switch (target.page) {
     case 'gallery':
-      return groupList || resource === 'gallery' || resource === 'album-search';
+      return shelfList || resource === 'gallery' || resource === 'album-search';
     case 'trash':
     case 'notes':
-      return groupList || resource === target.page;
-    case 'groups':
-      return groupList || resource === 'groupInvites';
+      return shelfList || resource === target.page;
+    case 'shelves':
+      return shelfList || resource === 'shelfInvites';
     case 'shares':
     case 'notifications':
     case 'backups':
       return resource === target.page;
-    case 'group':
-      return resource === 'groups' && param === 'detail' && request === target.groupId;
+    case 'shelf':
+      return resource === 'shelves' && param === 'detail' && request === target.shelfId;
     case 'sync':
-      return groupList;
+      return shelfList;
     case 'server':
       return (
         typeof resource === 'string' && serverResources.has(resource) && (resource !== 'users' || key.length === 2)
@@ -73,7 +73,7 @@ export async function refreshPage(
           type: 'active',
           predicate: ({ queryKey }) => {
             const id = queryKey[1];
-            const inScope = id === null ? target.page === 'group' : typeof id === 'string' && ids.has(id);
+            const inScope = id === null ? target.page === 'shelf' : typeof id === 'string' && ids.has(id);
             return inScope && matchesPage(target, queryKey);
           },
         }),

@@ -4,12 +4,12 @@ import styled from 'styled-components/native';
 import { Button, Icon, ListRow, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileFolder, type FileListItem, useFileList } from '@/hooks/useFileList';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
-import { canEditGroup, compareGroups, getGroupKey, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditShelf, compareShelves, getShelfKey, useShelfList, type ShelfListItem } from '@/hooks/useShelfList';
 import { useTransfers } from '@/providers/TransferProvider';
 import { fileParentPath } from '@/utils/file-pages';
 import { alreadyHere, insideSelection, moveProblem, type MoveTarget } from '@/utils/file-transfers';
-import { crossesServers } from '@/utils/group-transfers';
-import { GroupTransferModal } from '../GroupTransfer';
+import { crossesServers } from '@/utils/shelf-transfers';
+import { ShelfTransferModal } from '../ShelfTransfer';
 import { Breadcrumb } from '../breadcrumb';
 import { ServerErrors } from '../ServerErrors';
 
@@ -38,32 +38,32 @@ const Folders = styled.ScrollView`
 function initialFolder(
   items: FileListItem[],
   path: string,
-  groups: GroupListItem[],
+  shelves: ShelfListItem[],
   targets?: MoveTarget[]
 ): FileFolder | undefined {
   if (targets)
     return targets.find((target) => !moveProblem(items, target)) ?? targets.find((target) => target.writable);
   // A read-only source can only be copied to another server.
-  const readOnly = new Set(groups.filter((group) => !canEditGroup(group)).map(getGroupKey));
-  const excluded = new Set(items.filter((item) => readOnly.has(getGroupKey(item))).map((item) => item.serverId));
+  const readOnly = new Set(shelves.filter((shelf) => !canEditShelf(shelf)).map(getShelfKey));
+  const excluded = new Set(items.filter((item) => readOnly.has(getShelfKey(item))).map((item) => item.serverId));
   const source = items.find((item) => !excluded.has(item.serverId));
-  if (source) return { serverId: source.serverId, groupId: source.groupId, path };
-  const alternative = groups
-    .filter((group) => !excluded.has(group.serverId) && canEditGroup(group))
-    .sort(compareGroups)[0];
-  if (alternative) return { serverId: alternative.serverId, groupId: alternative.id, path: '' };
+  if (source) return { serverId: source.serverId, shelfId: source.shelfId, path };
+  const alternative = shelves
+    .filter((shelf) => !excluded.has(shelf.serverId) && canEditShelf(shelf))
+    .sort(compareShelves)[0];
+  if (alternative) return { serverId: alternative.serverId, shelfId: alternative.id, path: '' };
 }
 
 export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
-  const groupList = useGroupList();
+  const shelfList = useShelfList();
   const { enqueue } = useTransfers();
   const { transfer, prompt } = useFileTransfer();
   const [failure, setFailure] = useState<string>();
   const sourcePath = fileParentPath(selectedItems[0].uri);
-  const [initial] = useState(() => initialFolder(selectedItems, sourcePath, groupList.groups, dropTargets));
+  const [initial] = useState(() => initialFolder(selectedItems, sourcePath, shelfList.shelves, dropTargets));
   const {
     folder,
     currentPath,
@@ -80,30 +80,30 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
     directoriesOnly: true,
     initial: { folder: initial },
   });
-  // A folder view may only have cached its own server's groups when the picker opens.
+  // A folder view may only have cached its own server's shelves when the picker opens.
   const waitingForDestination = useRef(!initial);
   useEffect(() => {
     if (!waitingForDestination.current) return;
-    const destination = initialFolder(selectedItems, sourcePath, groupList.groups, dropTargets);
+    const destination = initialFolder(selectedItems, sourcePath, shelfList.shelves, dropTargets);
     if (!destination) return;
     waitingForDestination.current = false;
     setFolder(destination);
-  }, [selectedItems, sourcePath, groupList.groups, dropTargets, setFolder]);
+  }, [selectedItems, sourcePath, shelfList.shelves, dropTargets, setFolder]);
   const folders = items.filter((entry) => !insideSelection(selectedItems, { ...entry, path: entry.uri }));
   if (prompt) return prompt;
   return (
-    <GroupTransferModal
+    <ShelfTransferModal
       items={selectedItems}
-      groupList={groupList}
+      shelfList={shelfList}
       target={folder}
       onSelect={(target) => {
         waitingForDestination.current = false;
         setFailure(undefined);
         setFolder(target && { ...target, path: '' });
       }}
-      onSubmit={async (action, group, labels) => {
+      onSubmit={async (action, shelf, labels) => {
         setFailure(undefined);
-        const target = { serverId: group.serverId, groupId: group.groupId, path: currentPath, writable: true };
+        const target = { serverId: shelf.serverId, shelfId: shelf.shelfId, path: currentPath, writable: true };
         if (crossesServers(selectedItems, target)) {
           enqueue({ items: selectedItems, action, target, labels });
           onSuccess?.();
@@ -190,6 +190,6 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
           ) : null}
         </Folders>
       </FolderPicker>
-    </GroupTransferModal>
+    </ShelfTransferModal>
   );
 };

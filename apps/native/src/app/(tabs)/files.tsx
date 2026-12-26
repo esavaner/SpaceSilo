@@ -2,7 +2,7 @@ import { Row, TitleDetails } from '@/components/layout';
 import searchIllustration from '@/assets/images/search.png';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileItemDetails, FileList } from '@/components/FileList';
-import { GroupBadge } from '@/components/GroupBadge';
+import { ShelfBadge } from '@/components/ShelfBadge';
 import { FileDragOverlay } from '@/components/FileDragOverlay';
 import { FilePaneUpload } from '@/components/FilePaneUpload';
 import { createFileDrag, createPaneTargets, type FileDrag, type PaneTargets } from '@/hooks/file-drag';
@@ -19,10 +19,10 @@ import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { FileShareModal } from '@/components/modals/ShareLink.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Checkbox, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
-import { canEditGroup } from '@/hooks/useGroupList';
+import { canEditShelf } from '@/hooks/useShelfList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
-import { crossesGroups } from '@/utils/group-transfers';
+import { crossesShelves } from '@/utils/shelf-transfers';
 import { useServerContext } from '@/providers/ServerProvider';
 import { UploadDropdown } from '@/components/dropdowns/Upload.dropdown';
 import { MenuAction, OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
@@ -129,8 +129,8 @@ type PaneProps = {
   toggleSplit: (view: FileView) => void;
 };
 
-function openFile(fileUri: string, groupId: string, serverId: string) {
-  router.push({ pathname: '/view', params: { fileUri, groupId, serverId } });
+function openFile(fileUri: string, shelfId: string, serverId: string) {
+  router.push({ pathname: '/view', params: { fileUri, shelfId, serverId } });
 }
 
 function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: PaneProps) {
@@ -138,7 +138,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
   const focused = useIsFocused();
   const { openModal, currentModal } = useModal();
   const list = useFileList({ enabled: focused, initial, onFileSelect: openFile });
-  const search = useFileSearch(list.groupIdsByServer);
+  const search = useFileSearch(list.shelfIdsByServer);
   const searching = Boolean(search.query.trim()) && !list.unavailable;
   const selection = useFileSelection(list, drag, pane, searching);
   const { servers } = useServerContext();
@@ -147,16 +147,16 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
     canAdd,
     comparator,
     currentPath,
-    findGroup,
-    groups,
-    handleToggleIncludedGroup,
+    findShelf,
+    shelves,
+    handleToggleIncludedShelf,
     handleSort,
     handlePathClick,
     handleClearSelection,
     handleSelectAll,
     hasSelectedAll,
     hasSelectedItems,
-    isGroupIncluded,
+    isShelfIncluded,
     listState,
     items,
     selectedItems,
@@ -167,16 +167,16 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
   const folderSource = folder && sourceBadge(folder);
   const Direction = comparator.order === 1 ? Icon.ChevronUp : Icon.ChevronDown;
   const SplitIcon = !split && splitDirection() === 'row' ? Icon.Columns2 : Icon.Rows2;
-  const mixedGroups = selectedItems.length > 1 && crossesGroups(selectedItems, selectedItems[0]);
-  const canEditSelection = selectedItems.length > 0 && selectedItems.every((item) => canEditGroup(findGroup(item)));
+  const mixedShelves = selectedItems.length > 1 && crossesShelves(selectedItems, selectedItems[0]);
+  const canEditSelection = selectedItems.length > 0 && selectedItems.every((item) => canEditShelf(findShelf(item)));
   const canTransferSelection =
     canEditSelection ||
     servers.some(
       (server) =>
         !server.hidden &&
         selectedItems.every((item) => {
-          const group = findGroup(item);
-          return group && (item.serverId !== server.id || canEditGroup(group));
+          const shelf = findShelf(item);
+          return shelf && (item.serverId !== server.id || canEditShelf(shelf));
         })
     );
 
@@ -208,7 +208,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
       <FileItemDetails
         item={file}
         metadata={'/' + fileParentPath(file.uri)}
-        group={findGroup(file)}
+        shelf={findShelf(file)}
         source={folder ? undefined : sourceBadge(file)}
       />
     </SearchResult>
@@ -277,7 +277,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
         <PageOptionsDropdown
           label={t(folder ? 'files.sort' : 'files.sortFilter')}
           compact={split}
-          groupFilter={folder ? undefined : { groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
+          shelfFilter={folder ? undefined : { shelves, servers, isShelfIncluded, handleToggleIncludedShelf }}
         >
           {({ close }) => (
             <OptionSection
@@ -306,8 +306,8 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                         <MenuAction
                           icon={Icon.Share}
                           label={t('sharing.create')}
-                          disabled={mixedGroups}
-                          hint={mixedGroups ? t('sharing.oneGroup') : undefined}
+                          disabled={mixedShelves}
+                          hint={mixedShelves ? t('sharing.oneShelf') : undefined}
                           onPress={() => closeAndRun(() => openModal(<FileShareModal files={selectedItems} />))}
                         />
                       )}
@@ -348,7 +348,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
           <TitleDetails>
             {folderSource && (
               <Row>
-                <GroupBadge group={findGroup(folder)} label={folderSource} />
+                <ShelfBadge shelf={findShelf(folder)} label={folderSource} />
               </Row>
             )}
             <View ref={pane.trail} collapsable={false}>

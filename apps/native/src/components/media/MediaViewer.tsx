@@ -293,7 +293,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
       source.kind === 'device-media'
         ? ['viewer-device', source.deviceItem.id, source.deviceItem.uri]
         : source.kind === 'file'
-          ? ['viewer-file', source.serverId, server?.client.account?.id, source.groupId, source.fileUri, source.trashId]
+          ? ['viewer-file', source.serverId, server?.client.account?.id, source.shelfId, source.fileUri, source.trashId]
           : [
               'viewer-media',
               source.serverId,
@@ -1317,11 +1317,11 @@ const MediaViewerShell = forwardRef<
 
   useEffect(() => {
     if (Platform.OS === 'web' || !slideshowActive) return;
-    void activateKeepAwakeAsync('SpaceSiloSlideshow').catch((error) =>
+    void activateKeepAwakeAsync('StowfinchSlideshow').catch((error) =>
       console.error('Failed to keep the screen awake during slideshow', error)
     );
     return () => {
-      void deactivateKeepAwake('SpaceSiloSlideshow').catch((error) =>
+      void deactivateKeepAwake('StowfinchSlideshow').catch((error) =>
         console.error('Failed to release the slideshow keep-awake lock', error)
       );
     };

@@ -30,20 +30,20 @@ export default function ViewPage() {
   const { servers } = useServerContext();
   const params = useLocalSearchParams<{
     serverId?: string | string[];
-    groupId?: string | string[];
+    shelfId?: string | string[];
     fileUri?: string | string[];
     mediaId?: string | string[];
   }>();
   const serverId = first(params.serverId);
-  const groupId = first(params.groupId);
+  const shelfId = first(params.shelfId);
   const fileUri = first(params.fileUri);
   const mediaId = first(params.mediaId);
   let source: MediaViewerSource | undefined;
 
   if (serverId && mediaId) {
     source = { kind: 'media', serverId, mediaId };
-  } else if (serverId && groupId && fileUri) {
-    source = { kind: 'file', serverId, groupId, fileUri };
+  } else if (serverId && shelfId && fileUri) {
+    source = { kind: 'file', serverId, shelfId, fileUri };
   }
 
   const fileSource = source?.kind === 'file' ? source : undefined;
@@ -54,16 +54,16 @@ export default function ViewPage() {
       'viewer-file-siblings',
       fileSource?.serverId,
       server?.client.account?.id,
-      fileSource?.groupId,
+      fileSource?.shelfId,
       directory,
     ],
     queryFn: async () => {
-      const { groupId, serverId } = fileSource!;
-      const entries = await server!.client.files.findAll({ items: [{ groupId, path: directory }] });
+      const { shelfId, serverId } = fileSource!;
+      const entries = await server!.client.files.findAll({ items: [{ shelfId, path: directory }] });
       return entries
         .filter((item) => !item.isDirectory)
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map(({ uri }) => ({ kind: 'file' as const, serverId, groupId, fileUri: uri }));
+        .map(({ uri }) => ({ kind: 'file' as const, serverId, shelfId, fileUri: uri }));
     },
     enabled: Boolean(server) && Boolean(fileSource),
   });
@@ -75,7 +75,7 @@ export default function ViewPage() {
   const handleIndexChange = (index: number) => {
     const next = items[index];
     if (next?.kind !== 'file') return;
-    router.setParams({ serverId: next.serverId, groupId: next.groupId, fileUri: next.fileUri, mediaId: undefined });
+    router.setParams({ serverId: next.serverId, shelfId: next.shelfId, fileUri: next.fileUri, mediaId: undefined });
   };
   useEffect(() => {
     if (siblings.isError) toast.error('viewerNavigationFailed', t('viewer.navFailed'));

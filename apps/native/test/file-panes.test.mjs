@@ -21,7 +21,7 @@ async function setup(os = 'android') {
       }
     }
   );
-  const groups = [
+  const shelves = [
     { id: 'one', name: 'One', ownerId: 'user', access: 'owner', memberCount: 0 },
     { id: 'two', name: 'Two', ownerId: 'user', access: 'owner', memberCount: 0 },
   ];
@@ -30,19 +30,19 @@ async function setup(os = 'android') {
     label: id.toUpperCase(),
     client: {
       account: { id: 'user', role: 'owner' },
-      groups: { findAll: vi.fn(async () => groups) },
+      shelves: { findAll: vi.fn(async () => shelves) },
       files: {
         findAll: vi.fn(async ({ items }) =>
-          items.map(({ groupId, path }) => ({
-            groupId,
+          items.map(({ shelfId, path }) => ({
+            shelfId,
             isDirectory: true,
             name: 'same',
             uri: path ? path + '/same' : 'same',
           }))
         ),
-        search: vi.fn(async ({ groupIds }) =>
-          groupIds.map((groupId) => ({
-            groupId,
+        search: vi.fn(async ({ shelfIds }) =>
+          shelfIds.map((shelfId) => ({
+            shelfId,
             isDirectory: true,
             name: 'hit',
             uri: 'same/hit',
@@ -284,12 +284,12 @@ const dispatch = (type, y, x = 20, buttons = type === 'pointermove' ? 1 : 0) =>
 it('keeps destinations explicit while hiding redundant personal and single-server badges', async () => {
   const { panes, client, servers, connections, render, change } = await setup('web');
   const [pane] = panes;
-  const personal = { serverId: 'a', groupId: 'one' };
-  const shared = { serverId: 'a', groupId: 'two' };
-  const other = { serverId: 'a', groupId: 'three' };
+  const personal = { serverId: 'a', shelfId: 'one' };
+  const shared = { serverId: 'a', shelfId: 'two' };
+  const other = { serverId: 'a', shelfId: 'three' };
   await change(() =>
     client.setQueryData(
-      ['groups', 'a'],
+      ['shelves', 'a'],
       [
         { serverId: 'a', id: 'one', name: 'Mine', ownerId: 'user', personal: true },
         { serverId: 'a', id: 'two', name: 'Shared', personal: false },
@@ -441,7 +441,7 @@ it('keeps the press-time intent when selection changes or the header shifts rows
 it('continues a native hold across a page boundary after the original row unmounts', async () => {
   const { panes, servers, client, change } = await setup();
   const [pane] = panes;
-  const files = Array.from({ length: 64 }, (_, i) => ({ name: String(100 + i), uri: String(i), groupId: 'one' }));
+  const files = Array.from({ length: 64 }, (_, i) => ({ name: String(100 + i), uri: String(i), shelfId: 'one' }));
   servers[0].client.files.findAll.mockImplementation(async ({ skip, take }) => files.slice(skip, skip + take));
   servers[1].client.files.findAll.mockResolvedValue([]);
   await change(() => client.invalidateQueries({ queryKey: ['files'] }));
@@ -470,7 +470,7 @@ it('continues a native hold across a page boundary after the original row unmoun
   const stopped = viewport.scrollTop;
   await advance(100);
   expect(viewport.scrollTop).toBe(stopped);
-  await change(() => pane.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'other' }));
+  await change(() => pane.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'other' }));
   expect(pane.list.selectedKeys.size).toBe(0);
 });
 
@@ -516,7 +516,7 @@ it('routes external files to the receiving pane and asks for a destination at me
   const [left] = panes;
   await change(left['files.splitPane']);
   const [, right] = panes;
-  await change(() => right.list.openFolder({ serverId: 'b', groupId: 'two', uri: 'work' }));
+  await change(() => right.list.openFolder({ serverId: 'b', shelfId: 'two', uri: 'work' }));
   const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
   const send = (pane, type, types = ['Files']) => {
     const dataTransfer = { types, files, items: [] };
@@ -533,7 +533,7 @@ it('routes external files to the receiving pane and asks for a destination at me
   expect(startUploads).toHaveBeenCalledExactlyOnceWith(files, {
     kind: 'file',
     serverId: 'b',
-    groupId: 'two',
+    shelfId: 'two',
     path: 'work',
   });
   expect(page.modal).toBeUndefined();
@@ -541,13 +541,13 @@ it('routes external files to the receiving pane and asks for a destination at me
   expect(page.modal.props).toMatchObject({ kind: 'file', initialFiles: files });
   expect(startUploads).toHaveBeenCalledTimes(1);
   await change(() => {
-    for (const group of left.list.groups) {
-      if (group.serverId !== 'a' || group.id !== 'two') left.list.handleToggleIncludedGroup(group);
+    for (const shelf of left.list.shelves) {
+      if (shelf.serverId !== 'a' || shelf.id !== 'two') left.list.handleToggleIncludedShelf(shelf);
     }
   });
   await change(() => send(left, 'drop'));
-  expect(startUploads).toHaveBeenLastCalledWith(files, { kind: 'file', serverId: 'a', groupId: 'two', path: '' });
-  await change(() => right.list.openFolder({ serverId: 'b', groupId: 'missing', uri: 'unavailable' }));
+  expect(startUploads).toHaveBeenLastCalledWith(files, { kind: 'file', serverId: 'a', shelfId: 'two', path: '' });
+  await change(() => right.list.openFolder({ serverId: 'b', shelfId: 'missing', uri: 'unavailable' }));
   await change(() => {
     expect(send(right, 'dragover').dataTransfer.dropEffect).toBe('none');
     expect(send(right, 'drop').defaultPrevented).toBe(true);
@@ -559,11 +559,11 @@ it('drags a single unselected row or the full mouse selection and resolves the e
   const { panes, servers, client, change, overlay } = await setup('web');
   const [pane] = panes;
   servers[0].client.files.findAll.mockResolvedValue([
-    { groupId: 'one', name: 'same', uri: 'same', isDirectory: true },
-    { groupId: 'one', name: 'a', uri: 'a' },
-    { groupId: 'one', name: 'b', uri: 'b' },
+    { shelfId: 'one', name: 'same', uri: 'same', isDirectory: true },
+    { shelfId: 'one', name: 'a', uri: 'a' },
+    { shelfId: 'one', name: 'b', uri: 'b' },
   ]);
-  servers[1].client.files.findAll.mockResolvedValue([{ groupId: 'one', name: 'same', uri: 'same', isDirectory: true }]);
+  servers[1].client.files.findAll.mockResolvedValue([{ shelfId: 'one', name: 'same', uri: 'same', isDirectory: true }]);
   await change(() => client.invalidateQueries({ queryKey: ['files'] }));
   const { target } = mountRows(pane);
   const first = pane.list.items.findIndex((item) => item.serverId === 'a' && item.isDirectory);
@@ -578,11 +578,11 @@ it('drags a single unselected row or the full mouse selection and resolves the e
   await change(() => pane.selection.toggle(getFileKey(pane.list.items[2])));
   await drag(3, other);
   expect(overlay.reject).not.toHaveBeenCalled();
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'b', groupId: 'one', path: 'same' }]);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'b', shelfId: 'one', path: 'same' }]);
   await drag(3, first);
   expect(overlay.drop).toHaveBeenCalledWith({
     items: [pane.list.items[3]],
-    targets: [expect.objectContaining({ serverId: 'a', groupId: 'one', path: 'same' })],
+    targets: [expect.objectContaining({ serverId: 'a', shelfId: 'one', path: 'same' })],
     onSuccess: undefined,
   });
   expect(pane.list.selectedItems).toEqual([pane.list.items[2]]);
@@ -596,7 +596,7 @@ it('drags a single unselected row or the full mouse selection and resolves the e
 it('moves a new native hold across the divider and scrolls only the list under the pointer', async () => {
   const { panes, change, overlay } = await setup();
   const [left] = panes;
-  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'start' }));
+  await change(() => left.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'start' }));
   await change(left['files.splitPane']);
   const [, right] = panes;
   await change(() => right.list.handlePathClick('dest'));
@@ -624,7 +624,7 @@ it('moves a new native hold across the divider and scrolls only the list under t
   expect(destination.viewport.scrollTop).toBeGreaterThan(0);
   expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, bounds: { left: 320 } });
   await change(() => pan.onFinalize(end, true));
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: 'dest' }]);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: 'dest' }]);
   expect(right.list.selectedItems).toEqual([]);
   expect(overlay.show.mock.lastCall[0]).toBeUndefined();
 });
@@ -632,12 +632,12 @@ it('moves a new native hold across the divider and scrolls only the list under t
 it('drops over files into the other pane and gives folders priority over the pane', async () => {
   const { panes, servers, change, overlay } = await setup('web');
   const [left] = panes;
-  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'start' }));
+  await change(() => left.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'start' }));
   await change(left['files.splitPane']);
   const [, right] = panes;
   servers[0].client.files.findAll.mockResolvedValue([
-    { groupId: 'one', name: 'child', uri: 'dest/child', isDirectory: true },
-    { groupId: 'one', name: 'file', uri: 'dest/file', isDirectory: false },
+    { shelfId: 'one', name: 'child', uri: 'dest/child', isDirectory: true },
+    { shelfId: 'one', name: 'file', uri: 'dest/file', isDirectory: false },
   ]);
   await change(() => right.list.handlePathClick('dest'));
   const { target } = mountRows(left);
@@ -650,7 +650,7 @@ it('drops over files into the other pane and gives folders priority over the pan
     await change(() => dispatch('pointermove', y, 400));
     expect(overlay.show.mock.lastCall[0].bounds.top).toBe(top);
     await change(() => dispatch('pointerup', y, 400));
-    expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path }]);
+    expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path }]);
   }
 });
 
@@ -659,7 +659,7 @@ it('uses a scoped ancestor and asks for a destination at merged Home until the f
   const [left] = panes;
   await change(left['files.splitPane']);
   const [, right] = panes;
-  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'work/nested' }));
+  await change(() => left.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'work/nested' }));
   const { target } = mountRows(left);
   const rect = (x) => ({ getBoundingClientRect: () => ({ top: 20, bottom: 60, left: x, right: x + 120 }) });
   left.selection.pane.trail.current = rect(0);
@@ -672,34 +672,34 @@ it('uses a scoped ancestor and asks for a destination at merged Home until the f
       dispatch('pointerup', 40, x);
     });
   await drop(20);
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: 'work' }]);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: 'work' }]);
   await drop(450);
   expect(overlay.drop.mock.lastCall[0].targets).toHaveLength(4);
   await change(() => {
-    for (const group of right.list.groups) {
-      if (group.serverId !== 'a' || group.id !== 'one') right.list.handleToggleIncludedGroup(group);
+    for (const shelf of right.list.shelves) {
+      if (shelf.serverId !== 'a' || shelf.id !== 'one') right.list.handleToggleIncludedShelf(shelf);
     }
   });
   await drop(450);
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: '' }]);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: '' }]);
 });
 
-it('drags a mixed Home selection into another group and rejects it if either source loses edit access', async () => {
+it('drags a mixed Home selection into another shelf and rejects it if either source loses edit access', async () => {
   const { panes, servers, client, change, overlay } = await setup('web');
   const [pane] = panes;
-  const groups = [
+  const shelves = [
     { id: 'one', name: 'One', access: 'owner' },
     { id: 'two', name: 'Two', access: 'owner' },
     { id: 'three', name: 'Three', access: 'owner' },
-  ].map((group) => ({ ...group, serverId: 'a' }));
+  ].map((shelf) => ({ ...shelf, serverId: 'a' }));
   servers[0].client.files.findAll.mockResolvedValue([
-    { groupId: 'three', name: 'dest', uri: 'dest', isDirectory: true },
-    { groupId: 'one', name: 'file', uri: 'file', isDirectory: false },
-    { groupId: 'two', name: 'file', uri: 'file', isDirectory: false },
+    { shelfId: 'three', name: 'dest', uri: 'dest', isDirectory: true },
+    { shelfId: 'one', name: 'file', uri: 'file', isDirectory: false },
+    { shelfId: 'two', name: 'file', uri: 'file', isDirectory: false },
   ]);
   servers[1].client.files.findAll.mockResolvedValue([]);
   await change(() => {
-    client.setQueryData(['groups', 'a'], groups);
+    client.setQueryData(['shelves', 'a'], shelves);
     client.invalidateQueries({ queryKey: ['files'] });
   });
   await change(() => {
@@ -715,10 +715,12 @@ it('drags a mixed Home selection into another group and rejects it if either sou
     });
   await drag();
   expect(overlay.drop.mock.lastCall[0]).toMatchObject({
-    items: [{ groupId: 'one' }, { groupId: 'two' }],
-    targets: [{ serverId: 'a', groupId: 'three', path: 'dest' }],
+    items: [{ shelfId: 'one' }, { shelfId: 'two' }],
+    targets: [{ serverId: 'a', shelfId: 'three', path: 'dest' }],
   });
-  await change(() => client.setQueryData(['groups', 'a'], [groups[0], { ...groups[1], access: 'read' }, groups[2]]));
+  await change(() =>
+    client.setQueryData(['shelves', 'a'], [shelves[0], { ...shelves[1], access: 'read' }, shelves[2]])
+  );
   await drag();
   expect(overlay.reject).toHaveBeenCalledWith('files.editRequired');
   expect(overlay.drop).toHaveBeenCalledTimes(1);
@@ -749,10 +751,10 @@ it('keeps the native mouse drag alive when the long press fails and stops on can
   const mouse = hold.mouse;
   const manager = { fail: vi.fn(), activate: vi.fn() };
   const start = { absoluteX: 20, absoluteY: 125 };
-  const otherGroup = pane.list.items.findIndex(
-    (item) => item.serverId === pane.list.items[0].serverId && item.groupId !== pane.list.items[0].groupId
+  const otherShelf = pane.list.items.findIndex(
+    (item) => item.serverId === pane.list.items[0].serverId && item.shelfId !== pane.list.items[0].shelfId
   );
-  const dest = { absoluteX: 20, absoluteY: 125 + 50 * otherGroup };
+  const dest = { absoluteX: 20, absoluteY: 125 + 50 * otherShelf };
   await change(() => {
     target(0).onTouchStart();
     hold.onBegin({ ...start, handlerTag: 1 });
@@ -775,12 +777,12 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   const { screen, panes, render, change, client, connections, servers } = app;
   const [left] = panes;
   expect(left.list.items).toHaveLength(4);
-  await change(() => left.list.handleToggleIncludedGroup({ serverId: 'b', id: 'two' }));
+  await change(() => left.list.handleToggleIncludedShelf({ serverId: 'b', id: 'two' }));
   await change(() => left.list.handleSort('size'));
   await change(() =>
-    left.list.openItem(left.list.items.find((item) => item.serverId === 'a' && item.groupId === 'two'))
+    left.list.openItem(left.list.items.find((item) => item.serverId === 'a' && item.shelfId === 'two'))
   );
-  expect(left.list.items).toMatchObject([{ serverId: 'a', groupId: 'two', uri: 'same/same' }]);
+  expect(left.list.items).toMatchObject([{ serverId: 'a', shelfId: 'two', uri: 'same/same' }]);
   await change(left.list.handleSelectAll);
   await change(left['files.splitPane']);
   expect(screen.direction).toBe('column');
@@ -794,8 +796,8 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(right.list.selectedItems).toEqual([]);
   expect(left.list.selectedItems).toHaveLength(1);
   servers[0].client.files.findAll.mockResolvedValueOnce([
-    { groupId: 'two', isDirectory: true, name: 'same', uri: 'same/same' },
-    { groupId: 'two', isDirectory: true, name: 'new', uri: 'same/new' },
+    { shelfId: 'two', isDirectory: true, name: 'same', uri: 'same/same' },
+    { shelfId: 'two', isDirectory: true, name: 'new', uri: 'same/new' },
   ]);
   await change(() => client.invalidateQueries({ queryKey: ['files', 'a', 'same'] }));
   expect(right.list.items.map((item) => item.name)).toEqual(['new', 'same']);
@@ -805,12 +807,12 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await advance(1100);
   await advance(10);
   expect(servers[0].client.files.search).toHaveBeenCalledExactlyOnceWith(
-    { query: 'hit', groupIds: ['two'] },
+    { query: 'hit', shelfIds: ['two'] },
     expect.any(AbortSignal)
   );
   expect(servers[1].client.files.search).not.toHaveBeenCalled();
   await change(() => right.results.renderItem({ item: right.results.data[0] }).props.onPress());
-  expect(right.list.folder).toMatchObject({ serverId: 'a', groupId: 'two', path: 'same/hit' });
+  expect(right.list.folder).toMatchObject({ serverId: 'a', shelfId: 'two', path: 'same/hit' });
   await change(right.activate);
   await change(app.back);
   expect(right.list.currentPath).toBe('same');
@@ -823,11 +825,11 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await advance(1100);
   await advance(10);
   expect(servers[0].client.files.search).toHaveBeenLastCalledWith(
-    { query: 'hit', groupIds: ['one', 'two'] },
+    { query: 'hit', shelfIds: ['one', 'two'] },
     expect.any(AbortSignal)
   );
   expect(servers[1].client.files.search).toHaveBeenCalledExactlyOnceWith(
-    { query: 'hit', groupIds: ['one'] },
+    { query: 'hit', shelfIds: ['one'] },
     expect.any(AbortSignal)
   );
   expect(right.results.data).toHaveLength(3);
@@ -838,7 +840,7 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await render();
   expect(left.list).toMatchObject({ unavailable: true, canAdd: false, items: [] });
   expect(left.list.folder.serverId).toBe('a');
-  expect(right.list.items).toMatchObject([{ serverId: 'b', groupId: 'one' }]);
+  expect(right.list.items).toMatchObject([{ serverId: 'b', shelfId: 'one' }]);
   await change(left['files.closePane']);
   expect([...panes]).toEqual([right]);
   expect(right.list.comparator.sort).toBe('name');
@@ -851,5 +853,5 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   await render();
   connections.filteredServers = servers;
   await render();
-  expect(right.list.isGroupIncluded({ serverId: 'b', id: 'two' })).toBe(false);
+  expect(right.list.isShelfIncluded({ serverId: 'b', id: 'two' })).toBe(false);
 });

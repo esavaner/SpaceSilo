@@ -12,7 +12,7 @@ import {
   PageOptionsSection,
   PageOptionsSeparator,
   type LabelledOption,
-  type PageOptionsGroupFilter,
+  type PageOptionsShelfFilter,
 } from '../dropdowns/PageOptions.dropdown';
 
 type GalleryOptionsProps = {
@@ -20,7 +20,7 @@ type GalleryOptionsProps = {
   onViewModeChange: (value: GalleryViewMode) => void;
   groupBy: GroupBy;
   onGroupByChange: (value: GroupBy) => void;
-  groupFilter: PageOptionsGroupFilter;
+  shelfFilter: PageOptionsShelfFilter;
   showDeviceMediaToggle: boolean;
   showDeviceMedia: boolean;
   onShowDeviceMediaChange: (show: boolean) => void;
@@ -31,7 +31,7 @@ export function GalleryOptions({
   onViewModeChange,
   groupBy,
   onGroupByChange,
-  groupFilter,
+  shelfFilter,
   showDeviceMediaToggle,
   showDeviceMedia,
   onShowDeviceMediaChange,
@@ -54,7 +54,7 @@ export function GalleryOptions({
     <PageOptionsDropdown
       label={t('nav.viewOptions')}
       active={viewMode !== 'photos-and-albums'}
-      groupFilter={groupFilter}
+      shelfFilter={shelfFilter}
     >
       {({ close, closeAndRun }) => (
         <>

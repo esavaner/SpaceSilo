@@ -22,12 +22,12 @@ let files: string;
 let photos: string;
 let directory: string;
 const call: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
-const group = vi.fn(async ({ where }) =>
-  where.id === 'group' && where.deletedAt === null && where.createdAt.lte.getTime() === date.getTime()
+const shelf = vi.fn(async ({ where }) =>
+  where.id === 'shelf' && where.deletedAt === null && where.createdAt.lte.getTime() === date.getTime()
     ? { id: where.id }
     : null
 );
-const prisma = { group: { findFirst: group } } as unknown as PrismaService;
+const prisma = { shelf: { findFirst: shelf } } as unknown as PrismaService;
 
 beforeEach(({ onTestFinished }) => {
   const fixture = storageFixture();
@@ -55,9 +55,9 @@ it('cleans abandoned restore files only in private staging on existing mounts', 
   await cleanupInterruptedRestores();
   expect(fs.existsSync(files)).toBe(false);
   expect(fs.existsSync(join(photos, '_uploads'))).toBe(false);
-  const scratch = () => '.spacesilo-restore-' + randomUUID() + '.part';
+  const scratch = () => '.stowfinch-restore-' + randomUUID() + '.part';
   const partial = scratch();
-  const unrelated = ['upload-123', 'transfer-123', '.spacesilo-restore-malformed.part', scratch()];
+  const unrelated = ['upload-123', 'transfer-123', '.stowfinch-restore-malformed.part', scratch()];
   for (const storage of [files, photos]) {
     const uploads = join(storage, '_uploads');
     fs.mkdirSync(uploads, { recursive: true });
@@ -78,9 +78,9 @@ it('pages a selected directory across variable-width names and hides internal me
   entry('notes/data');
   entry('notes/manifest.json', '{}');
   entry('files');
-  entry('files/group');
-  for (let i = 0; i < 102; i++) entry('files/group/Łąka ' + i);
-  entry('files/group/Łąka 101/leaf', 'data');
+  entry('files/shelf');
+  for (let i = 0; i < 102; i++) entry('files/shelf/Łąka ' + i);
+  entry('files/shelf/Łąka 101/leaf', 'data');
   expect(await browseSnapshots(call, {})).toEqual({
     snapshots: [{ id: snapshot, createdAt: date.toISOString() }],
     entries: [],
@@ -88,10 +88,10 @@ it('pages a selected directory across variable-width names and hides internal me
   expect((await browseSnapshots(call, { snapshot, path: 'notes' })).entries).toEqual([
     { name: 'data', directory: true, size: 0 },
   ]);
-  const first = await browseSnapshots(call, { snapshot, path: 'files/group' });
+  const first = await browseSnapshots(call, { snapshot, path: 'files/shelf' });
   expect(first.entries).toHaveLength(100);
   expect(first.nextOffset).toBeGreaterThan(100);
-  const last = await browseSnapshots(call, { snapshot, path: 'files/group', offset: first.nextOffset });
+  const last = await browseSnapshots(call, { snapshot, path: 'files/shelf', offset: first.nextOffset });
   expect(last.entries.map(({ name }) => name)).toEqual(['Łąka 100', 'Łąka 101']);
   expect(last.nextOffset).toBeUndefined();
 });
@@ -99,40 +99,40 @@ it('pages a selected directory across variable-width names and hides internal me
 it('restores selected files, empty folders and large hard-linked originals without overwriting live files', async () => {
   const contents = Buffer.alloc(4 * 1024 * 1024 + 53, 12);
   entry('files');
-  entry('files/group');
-  entry('files/group/empty');
-  entry('files/group/missing', '');
-  entry('files/group/live', 'old');
+  entry('files/shelf');
+  entry('files/shelf/empty');
+  entry('files/shelf/missing', '');
+  entry('files/shelf/live', 'old');
   entry('files/gone/secret', 'skip');
-  const photo = entry('photos/group/photo.jpg', contents);
+  const photo = entry('photos/shelf/photo.jpg', contents);
   fs.linkSync(photo, join(directory, 'previous'));
   const published = vi.fn();
-  expect(await restoreBackup(prisma, call, { ...dto, path: 'files/group/live' }, published)).toEqual({
+  expect(await restoreBackup(prisma, call, { ...dto, path: 'files/shelf/live' }, published)).toEqual({
     restored: 1,
     skipped: 0,
   });
-  expect(fs.existsSync(join(files, 'group', 'missing'))).toBe(false);
-  fs.writeFileSync(join(files, 'group', 'live'), 'new');
+  expect(fs.existsSync(join(files, 'shelf', 'missing'))).toBe(false);
+  fs.writeFileSync(join(files, 'shelf', 'live'), 'new');
   expect(await restoreBackup(prisma, call, dto, published)).toEqual({ restored: 2, skipped: 2 });
-  expect(fs.readFileSync(join(files, 'group', 'live'), 'utf8')).toBe('new');
-  expect(fs.statSync(join(files, 'group', 'empty')).isDirectory()).toBe(true);
-  expect(fs.statSync(join(files, 'group', 'missing')).size).toBe(0);
+  expect(fs.readFileSync(join(files, 'shelf', 'live'), 'utf8')).toBe('new');
+  expect(fs.statSync(join(files, 'shelf', 'empty')).isDirectory()).toBe(true);
+  expect(fs.statSync(join(files, 'shelf', 'missing')).size).toBe(0);
   expect(fs.existsSync(join(files, 'gone'))).toBe(false);
-  expect(fs.readFileSync(join(photos, 'group', 'photo.jpg')).equals(contents)).toBe(true);
-  expect(fs.statSync(join(photos, 'group', 'photo.jpg')).mtimeMs).toBe(date.getTime());
-  expect(published).toHaveBeenLastCalledWith('photos', 'group', contents.length);
+  expect(fs.readFileSync(join(photos, 'shelf', 'photo.jpg')).equals(contents)).toBe(true);
+  expect(fs.statSync(join(photos, 'shelf', 'photo.jpg')).mtimeMs).toBe(date.getTime());
+  expect(published).toHaveBeenLastCalledWith('photos', 'shelf', contents.length);
   expect(published).toHaveBeenCalledTimes(3);
 });
 
 it('discards corrupt staging, keeps verified files, and handles a racing writer on retry', async () => {
-  entry('files/group/one', 'one');
-  const broken = entry('files/group/two', 'two');
+  entry('files/shelf/one', 'one');
+  const broken = entry('files/shelf/two', 'two');
   fs.writeFileSync(broken, 'bad');
   await expect(restoreBackup(prisma, call, dto)).rejects.toThrow('api.file.verificationFailed');
-  const target = join(files, 'group', 'two');
+  const target = join(files, 'shelf', 'two');
   expect(fs.existsSync(target)).toBe(false);
   expect(fs.readdirSync(join(files, '_uploads'))).toEqual([]);
-  expect(fs.readFileSync(join(files, 'group', 'one'), 'utf8')).toBe('one');
+  expect(fs.readFileSync(join(files, 'shelf', 'one'), 'utf8')).toBe('one');
   fs.writeFileSync(broken, 'two');
   const race: BackupCall = (op, data) => {
     if (op === 'restore.chunk') fs.writeFileSync(target, 'race');
@@ -147,8 +147,8 @@ it('rejects hostile paths, out-of-selection entries, and symlinks on either end'
   for (const path of [
     'photos/_backups/secret',
     'files/../other',
-    'files/group/../notes',
-    'files/group/%252e%252e',
+    'files/shelf/../notes',
+    'files/shelf/%252e%252e',
     'notes/manifest.json',
   ]) {
     await expect(receiveRestore(backup, 'restore.chunk', { snapshot, path, offset: 0 })).rejects.toThrow(
@@ -156,24 +156,24 @@ it('rejects hostile paths, out-of-selection entries, and symlinks on either end'
     );
   }
   const peer: BackupCall = async <T>(op: string, data: unknown) => {
-    if (op === 'restore.entries') return { entries: [{ path: 'files/group/other', sha256: null, size: 0 }] } as T;
+    if (op === 'restore.entries') return { entries: [{ path: 'files/shelf/other', sha256: null, size: 0 }] } as T;
     return call<T>(op, data);
   };
-  await expect(restoreBackup(prisma, peer, { ...dto, path: 'files/group/item' })).rejects.toThrow(
+  await expect(restoreBackup(prisma, peer, { ...dto, path: 'files/shelf/item' })).rejects.toThrow(
     'api.file.verificationFailed'
   );
   expect(fs.existsSync(files)).toBe(false);
 
-  const location = entry('files/group/item/data', 'hello');
-  fs.mkdirSync(join(files, 'group'), { recursive: true });
-  fs.symlinkSync(root, join(files, 'group', 'item'), 'junction');
+  const location = entry('files/shelf/item/data', 'hello');
+  fs.mkdirSync(join(files, 'shelf'), { recursive: true });
+  fs.symlinkSync(root, join(files, 'shelf', 'item'), 'junction');
   await expect(restoreBackup(prisma, call, dto)).rejects.toThrow('api.filesInvalidPath');
   expect(fs.existsSync(join(root, 'data'))).toBe(false);
   fs.rmSync(dirname(location), { recursive: true });
   fs.writeFileSync(join(root, 'data'), 'secret');
   fs.symlinkSync(root, dirname(location), 'junction');
   await expect(
-    receiveRestore(backup, 'restore.chunk', { snapshot, path: 'files/group/item/data', offset: 0 })
+    receiveRestore(backup, 'restore.chunk', { snapshot, path: 'files/shelf/item/data', offset: 0 })
   ).rejects.toThrow('api.filesInvalidPath');
 });
 
@@ -181,7 +181,7 @@ it('rejects a validly hashed note whose identifier differs from the selected JSO
   const note = {
     id: 'other',
     ownerId: 'owner',
-    groupId: 'group',
+    shelfId: 'shelf',
     title: null,
     content: 'text',
     color: null,

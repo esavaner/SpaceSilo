@@ -2,24 +2,24 @@ import { Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
-import { GroupDestinationFields, GroupDestinationStatus } from './GroupDestinationFields';
+import { ShelfDestinationFields, ShelfDestinationStatus } from './ShelfDestinationFields';
 import type { useUploadDestination } from '@/hooks/useUploadDestination';
 
 type UploadDestinationFieldsProps = {
   destination: ReturnType<typeof useUploadDestination>;
-  groupRequired: string;
+  shelfRequired: string;
   submitted: boolean;
 };
 
-export const UploadDestinationFields = ({ destination, groupRequired, submitted }: UploadDestinationFieldsProps) => {
+export const UploadDestinationFields = ({ destination, shelfRequired, submitted }: UploadDestinationFieldsProps) => {
   const { t } = useTranslation();
-  const { deviceMedia, includeAlbums, showGroupSelect } = destination;
+  const { deviceMedia, includeAlbums, showShelfSelect } = destination;
   return (
     <>
-      <ServerErrors errors={destination.groupErrors} />
-      <GroupDestinationFields destination={destination} showGroupSelect={showGroupSelect} />
+      <ServerErrors errors={destination.shelfErrors} />
+      <ShelfDestinationFields destination={destination} showShelfSelect={showShelfSelect} />
 
-      {destination.targetGroup && includeAlbums ? (
+      {destination.targetShelf && includeAlbums ? (
         <GalleryAlbumTreePicker
           albums={destination.albums}
           label={t('album')}
@@ -34,7 +34,7 @@ export const UploadDestinationFields = ({ destination, groupRequired, submitted 
         />
       ) : null}
 
-      <GroupDestinationStatus destination={destination} submitted={submitted} groupRequired={groupRequired} />
+      <ShelfDestinationStatus destination={destination} submitted={submitted} shelfRequired={shelfRequired} />
 
       {destination.albumsError && includeAlbums ? (
         <Text.S color={theme.colors.error.default}>

@@ -10,7 +10,7 @@ import {
   startSyncRun,
 } from '../src/utils/device-media-sync-state';
 
-const profileBindings = { serverId: 'server-a', accountId: 'account-a', personalGroupId: 'group-a' };
+const profileBindings = { serverId: 'server-a', accountId: 'account-a', personalShelfId: 'shelf-a' };
 const albumBindings = {
   sourceAlbumId: 'camera-stable',
   sourceAlbumTitle: 'Camera',

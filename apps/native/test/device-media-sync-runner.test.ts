@@ -61,7 +61,7 @@ function localChecks(counts: number[]) {
   return async ({ assets }: { assets: object[] }) => {
     counts.push(assets.length);
     return {
-      personalGroupId: 'group',
+      personalShelfId: 'shelf',
       results: assets.map((asset) => ({
         ...asset,
         status: 'local-only',
@@ -72,7 +72,7 @@ function localChecks(counts: number[]) {
   };
 }
 
-const target = { serverId: 'server', accountId: 'account', personalGroupId: 'group' };
+const target = { serverId: 'server', accountId: 'account', personalShelfId: 'shelf' };
 
 function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'local-only') {
   mocks.statuses.set(item.platformAssetId, {
@@ -175,7 +175,7 @@ describe('device media sync runner', () => {
     mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
     cacheStatus(item, 'installation', 'on-server');
     const check = vi.fn();
-    const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, groupId: 'group', photoIds }));
+    const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, shelfId: 'shelf', photoIds }));
     const syncMembership = vi.fn(async () => ({ available: true, photoIds: [] }));
     const uploadBatch = vi.fn();
     const profile = { ...createDefaultSyncProfile(target), mappings };

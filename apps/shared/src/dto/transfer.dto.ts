@@ -30,7 +30,7 @@ export type TransferSession = { id: string; publicKey: string; maxBytes: number 
 
 class TransferSourceRequest extends TransferSessionRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @NonEmptyString()
   fileUri!: string;
@@ -122,7 +122,7 @@ export type TransferSnapshot = TransferManifest & { challenge: string; ticket?: 
 
 export class StartGalleryTransferRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @IsIn(transferActions)
   action!: TransferAction;
@@ -131,7 +131,7 @@ export class StartGalleryTransferRequest {
 export class GallerySnapshotRequest extends StartGalleryTransferRequest {
   @IfProvided()
   @NonEmptyString()
-  destinationGroupId?: string;
+  destinationShelfId?: string;
 
   @IsUUID('4')
   id!: string;
@@ -148,7 +148,7 @@ export class GallerySnapshotRequest extends StartGalleryTransferRequest {
 
 export class ReadGalleryChunkRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @NonEmptyString()
   mediaId!: string;
@@ -196,8 +196,8 @@ export class CommitGalleryTransferRequest extends TransferCommit {
 
   @IfProvided()
   @NonEmptyString()
-  localGroupId?: string;
+  localShelfId?: string;
 }
 
-export type GalleryTransferSnapshot = Omit<CommitGalleryTransferRequest, 'id' | 'localGroupId'> & { ticket?: string };
+export type GalleryTransferSnapshot = Omit<CommitGalleryTransferRequest, 'id' | 'localShelfId'> & { ticket?: string };
 export type GalleryTransferReceipt = (TransferReceipt & { duplicate: false }) | { duplicate: true; filePath: string };

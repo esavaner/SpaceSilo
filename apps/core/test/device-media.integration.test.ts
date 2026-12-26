@@ -38,38 +38,38 @@ let tempDir: string;
 let baseUrl: string;
 let token: string;
 let userId: string;
-let personalGroupId: string;
+let personalShelfId: string;
 let assetCounter = 0;
 
 const createAlbum = (name: string, parentId?: string) =>
-  prisma.album.create({ data: { name, ownerId: userId, groupId: personalGroupId, parentId }, select: { id: true } });
+  prisma.album.create({ data: { name, ownerId: userId, shelfId: personalShelfId, parentId }, select: { id: true } });
 
 function galleryRequest(path: string, method: string, body?: object) {
   return httpRequest(baseUrl + '/api/gallery' + path, { token, method, body });
 }
 
 async function changePhoto(id: string, action: 'trash' | 'restore' | 'purge', status = 200) {
-  const { groupId } = await prisma.media.findUniqueOrThrow({ where: { id }, select: { groupId: true } });
-  await expectStatus(status, changePhotos(baseUrl + '/api', token, action, groupId, [id]));
+  const { shelfId } = await prisma.media.findUniqueOrThrow({ where: { id }, select: { shelfId: true } });
+  await expectStatus(status, changePhotos(baseUrl + '/api', token, action, shelfId, [id]));
 }
 
 const transferStep = (step: string, body: object, status = 201) =>
   expectJson(status, galleryRequest('/transfer/' + step, 'POST', body));
 
-async function prepareMove(mediaId: string, destinationGroupId: string) {
-  const { groupId, updatedAt } = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+async function prepareMove(mediaId: string, destinationShelfId: string) {
+  const { shelfId, updatedAt } = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
   const action = 'move';
-  const { id, publicKey } = await transferStep('start', { groupId: destinationGroupId, action });
+  const { id, publicKey } = await transferStep('start', { shelfId: destinationShelfId, action });
   const { ticket, ...manifest } = await transferStep('snapshot', {
     id,
     publicKey,
     action,
-    groupId,
-    destinationGroupId,
+    shelfId,
+    destinationShelfId,
     mediaId,
     version: updatedAt.toISOString(),
   });
-  const { signature } = await transferStep('commit', { id, ...manifest, localGroupId: groupId });
+  const { signature } = await transferStep('commit', { id, ...manifest, localShelfId: shelfId });
   return { id, ticket, signature };
 }
 
@@ -140,7 +140,7 @@ function finalizeUpload(sessionId: string, body: object = {}) {
 
 function uploadGalleryFile(name: string, content: string, conflict?: 'rename') {
   const body = uploadForm(name, content, {
-    groupId: personalGroupId,
+    shelfId: personalShelfId,
     capturedAt: '2024-07-08T12:00:00.000Z',
     conflict,
   });
@@ -202,12 +202,12 @@ function runReplacementProcess(phase: string, sessionId = '', version = '') {
 }
 
 async function createMedia({
-  groupId = personalGroupId,
+  shelfId = personalShelfId,
   ownerId = userId,
   main,
   pairedVideo,
 }: {
-  groupId?: string;
+  shelfId?: string;
   ownerId?: string;
   main: string;
   pairedVideo?: string;
@@ -219,22 +219,22 @@ async function createMedia({
     ...(pairedVideo === undefined ? [] : [{ name: `${stem}.mov`, content: pairedVideo, role: 'paired-video' }]),
   ];
   for (const file of files) {
-    const filePath = join(tempDir, 'storage', groupId, file.name);
+    const filePath = join(tempDir, 'storage', shelfId, file.name);
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, file.content);
   }
   const [primary] = files;
   return prisma.media.create({
     data: {
-      path: `${groupId}/${primary.name}`,
+      path: `${shelfId}/${primary.name}`,
       hash: hash(primary.content),
       stemKey: stem,
       ownerId,
-      groupId,
+      shelfId,
       files: {
         create: files.map((file) => ({
           originalName: file.name,
-          path: `${groupId}/${file.name}`,
+          path: `${shelfId}/${file.name}`,
           hash: hash(file.content),
           size: Buffer.byteLength(file.content),
           role: file.role,
@@ -268,7 +268,7 @@ function recreateIndex(media: Awaited<ReturnType<typeof createMedia>>, available
       hash,
       stemKey: stemKey + '-recreated',
       ownerId: userId,
-      groupId: personalGroupId,
+      shelfId: personalShelfId,
       files: {
         create: {
           originalName: stemKey + '.jpg',
@@ -302,7 +302,7 @@ beforeAll(async () => {
   const { DeviceMediaDerivativesService } = await importBuilt('services/device-media-derivatives.service');
   derivatives = app.get(DeviceMediaDerivativesService);
 
-  ({ userId, personalGroupId, token } = await setupDevice(fixture));
+  ({ userId, personalShelfId, token } = await setupDevice(fixture));
 }, 180_000);
 
 async function expectIndependentChecks(
@@ -313,14 +313,14 @@ async function expectIndependentChecks(
     sourceId,
     assetId,
     requiredComponents: components.length,
-    ...(expected[index].mediaId && { groupId: personalGroupId, contentVersion: expect.stringMatching(/^[\w-]{43}$/) }),
+    ...(expected[index].mediaId && { shelfId: personalShelfId, contentVersion: expect.stringMatching(/^[\w-]{43}$/) }),
     ...expected[index],
   }));
   const check = async (batch: typeof assets) => {
     const response = await requestCheck(batch);
     expect(response.status).toBe(201);
     const body = await response.json();
-    expect(body.personalGroupId).toBe(personalGroupId);
+    expect(body.personalShelfId).toBe(personalShelfId);
     return body.results;
   };
   for (const [index, asset] of assets.entries()) {
@@ -368,13 +368,13 @@ describe('Gallery Trash expiry', () => {
   it('applies one server period to personal and shared media, preserving receipts and deletion markers', async () => {
     const { target, paths, state, markers } = await trashed('expired');
     await retention(null);
-    const other = await prisma.group.create({ data: { ownerId: userId, name: 'Other' } });
-    const shared = await createMedia({ groupId: other.id, main: 'other group' });
+    const other = await prisma.shelf.create({ data: { ownerId: userId, name: 'Other' } });
+    const shared = await createMedia({ shelfId: other.id, main: 'other shelf' });
     await prisma.media.update({ where: { id: shared.id }, data: { deletedAt: old } });
     const album = await prisma.album.create({
       data: {
         ownerId: userId,
-        groupId: personalGroupId,
+        shelfId: personalShelfId,
         name: 'Keep',
         deletedAt: old,
         media: { connect: { id: target.id } },
@@ -387,7 +387,7 @@ describe('Gallery Trash expiry', () => {
       const request = httpRequest(baseUrl + '/api/trash/page', {
         token,
         method: 'POST',
-        body: { section: 'photos', groupIds: [personalGroupId, other.id], skip: 0 },
+        body: { section: 'photos', shelfIds: [personalShelfId, other.id], skip: 0 },
       });
       return (await expectJson(201, request)).items;
     };
@@ -453,7 +453,7 @@ describe('Gallery Trash expiry', () => {
       await prisma.media.update({ where: { id: target.id }, data: { deletedAt } });
       return lock(ids, tx);
     });
-    const result = await expectJson(200, changePhotos(baseUrl + '/api', token, 'restore', target.groupId, [target.id]));
+    const result = await expectJson(200, changePhotos(baseUrl + '/api', token, 'restore', target.shelfId, [target.id]));
     expect(race).toHaveBeenCalled();
     expect(result.count).toBe(0);
     expect(await state()).toMatchObject({ state: 'trashed' });
@@ -514,16 +514,16 @@ describe('Gallery Trash expiry', () => {
     await purges.run();
     expect(await prisma.galleryPurge.findUnique({ where })).toBeNull();
     expect(await readFile(paths[0], 'utf8')).toBe('new file');
-    expect((await readdir(dirname(paths[0]))).some((file) => file.startsWith('.spacesilo-purge-'))).toBe(false);
+    expect((await readdir(dirname(paths[0]))).some((file) => file.startsWith('.stowfinch-purge-'))).toBe(false);
   });
 
   it('recovers interrupted staging after expiry is disabled without overwriting a collision', async () => {
     const { target, paths, files, state } = await trashed('uncommitted');
     await retention(null);
     const job = await prisma.galleryPurge.create({
-      data: { groupId: personalGroupId, mediaId: target.id, paths: files.map((file) => file.path) },
+      data: { shelfId: personalShelfId, mediaId: target.id, paths: files.map((file) => file.path) },
     });
-    const staged = join(dirname(paths[0]), `.spacesilo-purge-${job.id}-0`);
+    const staged = join(dirname(paths[0]), `.stowfinch-purge-${job.id}-0`);
     const bytes = await readFile(paths[0]);
     await fs.promises.rename(paths[0], staged);
     await writeFile(paths[0], 'another file');
@@ -785,7 +785,7 @@ describe('device media backup checks', () => {
     await expectIndependentChecks([partial, exact], [{ status: 'unknown', verifiedComponents: 0 }, incomplete]);
   });
 
-  it('bounds batches and only matches complete manifests in the personal group without a receipt', async () => {
+  it('bounds batches and only matches complete manifests in the personal shelf without a receipt', async () => {
     const main = 'shared main bytes';
     const companion = 'shared companion bytes';
     const personal = await createMedia({ main, pairedVideo: companion });
@@ -793,16 +793,16 @@ describe('device media backup checks', () => {
       data: { email: 'other-shared@example.test', password: 'irrelevant', role: 'user' },
       select: { id: true },
     });
-    const shared = await prisma.group.create({
+    const shared = await prisma.shelf.create({
       data: {
-        name: 'Readable shared group',
+        name: 'Readable shared shelf',
         ownerId: other.id,
         members: { create: { userId, access: 'read' } },
       },
       select: { id: true },
     });
     const sharedMedia = await createMedia({
-      groupId: shared.id,
+      shelfId: shared.id,
       ownerId: other.id,
       main: 'shared-only',
       pairedVideo: 'shared-only-pair',
@@ -840,16 +840,16 @@ describe('device media backup checks', () => {
     expect(tooMany.status).toBe(400);
   });
 
-  it('verifies moved media only through an accessible account receipt without exposing a group', async () => {
+  it('verifies moved media only through an accessible account receipt without exposing a shelf', async () => {
     const movedOwner = await prisma.user.create({
       data: { email: 'moved-owner@example.test', password: 'irrelevant', role: 'user' },
       select: { id: true },
     });
-    const movedGroup = await prisma.group.create({
+    const movedShelf = await prisma.shelf.create({
       data: { name: 'Inaccessible destination', ownerId: movedOwner.id },
       select: { id: true },
     });
-    const moved = await createMedia({ groupId: movedGroup.id, ownerId: movedOwner.id, main: 'moved bytes' });
+    const moved = await createMedia({ shelfId: movedShelf.id, ownerId: movedOwner.id, main: 'moved bytes' });
     await deviceMedia.commitReceipt({
       userId,
       installationId: 'old-installation',
@@ -863,10 +863,10 @@ describe('device media backup checks', () => {
     const inaccessible = await requestCheck([asset]);
     const inaccessibleBody = await inaccessible.json();
     expect(inaccessibleBody).toMatchObject({ results: [{ status: 'unknown' }] });
-    expect(JSON.stringify(inaccessibleBody)).not.toContain(movedGroup.id);
+    expect(JSON.stringify(inaccessibleBody)).not.toContain(movedShelf.id);
     expect(JSON.stringify(inaccessibleBody)).not.toContain(moved.path);
 
-    await prisma.groupMember.create({ data: { groupId: movedGroup.id, userId, access: 'read' } });
+    await prisma.shelfMember.create({ data: { shelfId: movedShelf.id, userId, access: 'read' } });
     const accessible = await requestCheck([asset]);
     expect(await accessible.json()).toMatchObject({
       results: [{ status: 'on-server', mediaId: moved.id }],
@@ -877,7 +877,7 @@ describe('device media backup checks', () => {
     const owner = await prisma.user.create({
       data: { email: 'family-owner@example.test', password: 'unused', role: 'user' },
     });
-    const group = await prisma.group.create({
+    const shelf = await prisma.shelf.create({
       data: { name: 'Family', ownerId: owner.id, members: { create: { userId, access: 'edit' } } },
     });
     const input = {
@@ -893,12 +893,12 @@ describe('device media backup checks', () => {
       components: manifestFor(input.content, input.companion.content),
     };
     const check = async () => (await (await requestCheck([asset], 'installation-' + input.id)).json()).results[0];
-    const { id, ticket, signature } = await prepareMove(mediaId, group.id);
+    const { id, ticket, signature } = await prepareMove(mediaId, shelf.id);
     await transferStep('complete', { ticket, signature: 'A'.repeat(86) }, 409);
     expect(await check()).toMatchObject({ status: 'on-server', mediaId });
     expect(await check()).not.toHaveProperty('movedTo');
     await transferStep('complete', { ticket, signature });
-    const movedTo = { mediaId: id, groupId: group.id, contentVersion: expect.stringMatching(/^[\w-]{43}$/) };
+    const movedTo = { mediaId: id, shelfId: shelf.id, contentVersion: expect.stringMatching(/^[\w-]{43}$/) };
     expect(await check()).toMatchObject({ status: 'in-server-trash', mediaId, receiptId, movedTo });
     expect(await (await startUpload({ ...input, id: 'moved-background' })).json()).toMatchObject({
       errorKey: 'api.deviceMediaBackupAgainRequired',
@@ -907,11 +907,11 @@ describe('device media backup checks', () => {
     expect(await check()).not.toHaveProperty('movedTo');
     await changePhoto(id, 'restore');
     expect(await check()).toMatchObject({ movedTo });
-    const membership = { groupId: group.id, userId };
-    await prisma.groupMember.delete({ where: { groupId_userId: membership } });
-    expect(JSON.stringify(await check())).not.toContain(group.id);
+    const membership = { shelfId: shelf.id, userId };
+    await prisma.shelfMember.delete({ where: { shelfId_userId: membership } });
+    expect(JSON.stringify(await check())).not.toContain(shelf.id);
     expect(await check()).not.toHaveProperty('movedTo');
-    await prisma.groupMember.create({ data: { ...membership, access: 'read' } });
+    await prisma.shelfMember.create({ data: { ...membership, access: 'read' } });
     expect(await check()).toMatchObject({ movedTo });
     const video = await prisma.mediaFile.findFirstOrThrow({ where: { mediaId: id, role: 'paired-video' } });
     const path = join(tempDir, 'storage', video.path);
@@ -926,7 +926,7 @@ describe('device media backup checks', () => {
     const again = await commitUpload({ ...input, id: 'moved-manual', allowDeletionOverride: true });
     expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
     expect(await check()).not.toHaveProperty('movedTo');
-    await prisma.groupMember.update({ where: { groupId_userId: membership }, data: { access: 'admin' } });
+    await prisma.shelfMember.update({ where: { shelfId_userId: membership }, data: { access: 'admin' } });
     await changePhoto(id, 'trash');
     await changePhoto(id, 'purge');
     expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
@@ -943,18 +943,18 @@ describe('device media backup checks', () => {
     const check = async () => (await (await requestCheck([asset])).json()).results[0];
     let current = mediaId;
     for (const name of ['Friends', 'Trip']) {
-      const group = await prisma.group.create({ data: { name, ownerId: userId } });
-      const { id, ticket, signature } = await prepareMove(current, group.id);
+      const shelf = await prisma.shelf.create({ data: { name, ownerId: userId } });
+      const { id, ticket, signature } = await prepareMove(current, shelf.id);
       await transferStep('complete', { ticket, signature });
       await changePhoto(current, 'purge');
-      expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo: { mediaId: id, groupId: group.id } });
+      expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo: { mediaId: id, shelfId: shelf.id } });
       current = id;
     }
     await changePhoto(current, 'trash');
     await changePhoto(current, 'purge');
     expect(await prisma.deviceMediaReceipt.findUniqueOrThrow({ where: { id: receiptId } })).toMatchObject({
       movedToId: null,
-      movedToGroupId: null,
+      movedToShelfId: null,
       movedToVersion: null,
     });
     expect(await check()).not.toHaveProperty('movedTo');
@@ -982,9 +982,9 @@ describe('device media backup checks', () => {
     const owner = await prisma.user.create({
       data: { email: 'shared-copy@example.test', password: 'unused', role: 'user' },
     });
-    const group = await prisma.group.create({ data: { name: 'Shared', ownerId: owner.id } });
-    await prisma.groupMember.create({ data: { groupId: group.id, userId, access: 'read' } });
-    const copy = await createMedia({ groupId: group.id, ownerId: owner.id, main });
+    const shelf = await prisma.shelf.create({ data: { name: 'Shared', ownerId: owner.id } });
+    await prisma.shelfMember.create({ data: { shelfId: shelf.id, userId, access: 'read' } });
+    const copy = await createMedia({ shelfId: shelf.id, ownerId: owner.id, main });
     const body = await (await requestCheck([asset])).json();
     expect(body.results[0].status).toBe('in-server-trash');
     expect(body.results[0]).not.toHaveProperty('mediaId');
@@ -1010,7 +1010,7 @@ describe('device media backup checks', () => {
       mediaId: media.id,
     });
     expect(await prisma.deviceMediaDeletionMarker.count({ where: marker })).toBe(1);
-    await expect(stat(join(tempDir, 'storage', personalGroupId, `${media.stemKey}.jpg`))).rejects.toThrow();
+    await expect(stat(join(tempDir, 'storage', personalShelfId, `${media.stemKey}.jpg`))).rejects.toThrow();
 
     const recreated = await recreateIndex(media, false);
     expect(recreated.id).not.toBe(media.id);
@@ -1095,7 +1095,7 @@ describe('device media backup checks', () => {
     const replacement = 'same length new';
     expect(Buffer.byteLength(main)).toBe(Buffer.byteLength(replacement));
     const { media, asset } = await backedUpPhoto(main, 'changed-device', 'changed');
-    const storedPath = join(tempDir, 'storage', personalGroupId, `${media.stemKey}.jpg`);
+    const storedPath = join(tempDir, 'storage', personalShelfId, `${media.stemKey}.jpg`);
     const check = () => requestCheck([asset], 'changed-device');
     await writeFile(storedPath, replacement);
     const later = new Date(Date.now() + 60_000);
@@ -1122,7 +1122,7 @@ describe('device media backup checks', () => {
     const asset = { sourceId: 'downloads', assetId: 'second-location', components: manifestFor(main) };
     const expected = { status: 'on-server', mediaId: media.id, receiptId: receipt.id, verifiedComponents: 1 } as const;
     await expectIndependentChecks([asset, { ...asset, sourceId: 'camera' }], [expected, expected]);
-    expect(await readFile(join(tempDir, 'storage', personalGroupId, `${media.stemKey}.jpg`), 'utf8')).toBe(main);
+    expect(await readFile(join(tempDir, 'storage', personalShelfId, `${media.stemKey}.jpg`), 'utf8')).toBe(main);
   });
 
   it('returns the original creation key on retry only for the verified observation that created the copy', async () => {
@@ -1204,10 +1204,10 @@ describe('device media backup checks', () => {
     expect(await finalized.json()).toMatchObject({ outcome: 'committed' });
 
     const committed = await prisma.media.findFirstOrThrow({
-      where: { groupId: personalGroupId, files: { some: { hash: hash(main) } } },
+      where: { shelfId: personalShelfId, files: { some: { hash: hash(main) } } },
       include: { files: true },
     });
-    expect(committed.path).toContain(`${personalGroupId}/_media/2024/02/`);
+    expect(committed.path).toContain(`${personalShelfId}/_media/2024/02/`);
     expect(await readFile(join(tempDir, 'storage', ...committed.files[0].path.split('/')), 'utf8')).toBe(main);
 
     const album = await createAlbum('Uploads');
@@ -1271,7 +1271,7 @@ describe('device media backup checks', () => {
     expect(results[0].outcome).toBe('committed');
     expect(results[1]).toMatchObject({ outcome: 'committed', mediaId: results[0].mediaId });
     expect(results[0].receiptId).not.toBe(results[1].receiptId);
-    expect(await prisma.media.count({ where: { groupId: personalGroupId, hash: hash(content) } })).toBe(1);
+    expect(await prisma.media.count({ where: { shelfId: personalShelfId, hash: hash(content) } })).toBe(1);
   });
 
   it('commits three independent uploads concurrently to one account and album exactly once', async () => {
@@ -1290,7 +1290,7 @@ describe('device media backup checks', () => {
       expect(result).toMatchObject({ outcome: 'committed', placement: 'placed' });
       expect(await (await finalizeUpload(sessions[index])).json()).toEqual(result);
       const media = await prisma.media.findMany({
-        where: { ownerId: userId, groupId: personalGroupId, hash: hash(contents[index]) },
+        where: { ownerId: userId, shelfId: personalShelfId, hash: hash(contents[index]) },
         include: { albums: true, files: true },
       });
       expect(media).toMatchObject([{ id: result.mediaId, albums: [{ id: album.id }] }]);
@@ -1352,7 +1352,7 @@ describe('device media backup checks', () => {
       const previous = await commitUpload({ ...old, albumId: album.id });
       const { sessionId, collision } = await expectCollision(next);
       const session = () => prisma.deviceMediaUploadSession.findUniqueOrThrow({ where: { id: sessionId } });
-      const directory = join(tempDir, 'storage', personalGroupId, '_media', '2024', '06');
+      const directory = join(tempDir, 'storage', personalShelfId, '_media', '2024', '06');
       const scratch = async () => (await readdir(directory)).filter((name) => name.includes(sessionId));
       const committed = phase === 'commit';
       runReplacementProcess(phase, sessionId, collision.version);
@@ -1541,7 +1541,7 @@ describe('device media backup checks', () => {
     expect(await replaced.json()).toMatchObject({ outcome: 'committed' });
     const replacement = await prisma.media.findFirstOrThrow({
       where: {
-        groupId: personalGroupId,
+        shelfId: personalShelfId,
         files: { some: { hash: hash('collision new') } },
       },
       include: { files: true },
@@ -1719,12 +1719,12 @@ describe('device media backup checks', () => {
       data: { email: 'upload-album-owner@example.test', password: 'irrelevant', role: 'user' },
       select: { id: true },
     });
-    const otherGroup = await prisma.group.create({
+    const otherShelf = await prisma.shelf.create({
       data: { name: 'Other upload album', ownerId: otherOwner.id },
       select: { id: true },
     });
     const inaccessibleAlbum = await prisma.album.create({
-      data: { name: 'Inaccessible', ownerId: otherOwner.id, groupId: otherGroup.id },
+      data: { name: 'Inaccessible', ownerId: otherOwner.id, shelfId: otherShelf.id },
       select: { id: true },
     });
     expect(
@@ -1913,13 +1913,13 @@ describe('deferred device derivatives', () => {
     await commitUpload(input);
     const changed = { ...input, id: 'lost-access', content: 'second version' };
     const { sessionId } = await expectCollision(changed);
-    const where = { id: personalGroupId };
-    await prisma.group.update({ where, data: { personal: false } });
+    const where = { id: personalShelfId };
+    await prisma.shelf.update({ where, data: { personal: false } });
     try {
       expect((await finalizeUpload(sessionId, { conflict: 'rename' })).status).toBe(403);
       expect(await prisma.media.count({ where: { hash: hash(changed.content) } })).toBe(0);
     } finally {
-      await prisma.group.update({ where, data: { personal: true } });
+      await prisma.shelf.update({ where, data: { personal: true } });
     }
   });
 
@@ -2055,7 +2055,7 @@ describe('deferred device derivatives', () => {
         await writeFile(filePath, changed);
         await mediaService.indexScannedFile({
           existingFileId: row.files[0].id,
-          groupId: row.groupId,
+          shelfId: row.shelfId,
           ownerId: row.ownerId,
           filePath,
           originalName: filename,

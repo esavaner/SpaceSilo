@@ -6,7 +6,7 @@ import { mediaViewerSourceKey, viewerPage } from '../src/components/media/MediaV
 
 describe('media info', () => {
   it('reuses the sorted folder and inserts newer direct links without mutating the cache', () => {
-    const file = (fileUri: string) => ({ kind: 'file' as const, serverId: 'home', groupId: 'photos', fileUri });
+    const file = (fileUri: string) => ({ kind: 'file' as const, serverId: 'home', shelfId: 'photos', fileUri });
     const files = [file('folder/a.jpg'), file('folder/c.jpg')];
     const page = viewerPage(file('folder/c.jpg'), files);
     expect(page.items).toBe(files);
@@ -20,7 +20,7 @@ describe('media info', () => {
     const item = { kind: 'media', serverId: 'home', mediaId: 'photo' } as const;
     const keys = [item, { ...item, fileId: 'xmp' }, { ...item, fileId: 'video' }].map(mediaViewerSourceKey);
     expect(new Set(keys).size).toBe(3);
-    const live = { kind: 'file' as const, serverId: 'home', groupId: 'family', fileUri: 'a.pdf' };
+    const live = { kind: 'file' as const, serverId: 'home', shelfId: 'family', fileUri: 'a.pdf' };
     const copies = [live, { ...live, trashId: 'a' }, { ...live, trashId: 'b' }];
     expect(new Set(copies.map(mediaViewerSourceKey)).size).toBe(3);
   });

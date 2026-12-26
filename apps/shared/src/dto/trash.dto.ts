@@ -21,7 +21,7 @@ export class TrashRetention {
 class TrashScope {
   @StringArray()
   @ArrayNotEmpty()
-  groupIds!: string[];
+  shelfIds!: string[];
 }
 
 export class TrashPageRequest extends TrashScope {
@@ -52,7 +52,7 @@ export type TrashActionResponse = { count: number; renamed?: number };
 
 export type TrashItem = {
   kind: TrashKind;
-  groupId: string;
+  shelfId: string;
   id: string;
   name: string;
   deletedAt: Date;
@@ -64,5 +64,5 @@ export type TrashItem = {
 
 export type TrashPageResponse = {
   items: TrashItem[];
-  counts: { kind: TrashKind; groupId: string; count: number }[];
+  counts: { kind: TrashKind; shelfId: string; count: number }[];
 };

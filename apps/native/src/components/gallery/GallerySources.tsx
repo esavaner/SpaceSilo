@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { canEditGroup } from '@/hooks/useGroupList';
+import { canEditShelf } from '@/hooks/useShelfList';
 import { formatSelectionCount } from '@/utils/gallery-actions';
 import { CompactStack, Row, SecondaryText, TitleDetails, WrappingRow } from '../layout';
 import { useGalleryThumbnail } from '@/components/gallery/GalleryBrowserGrid';
@@ -44,7 +44,7 @@ function SelectionThumbnail({ item }: { item: SelectedSource['items'][number] })
 
 // Put the sources that limit actions first, even when they were selected last.
 function reviewOrder(source: SelectedSource) {
-  if (!canEditGroup(source.group)) return 0;
+  if (!canEditShelf(source.shelf)) return 0;
   if (source.incomplete.length) return 1;
   if (source.albums.length) return 2;
   return 3;
@@ -87,10 +87,10 @@ function SelectionNames({ items }: { items: SelectedSource['items'] }) {
 }
 
 function SourceName({ source, count }: { source: GallerySource; count?: number }) {
-  const { group, label, mark } = source;
+  const { shelf, label, mark } = source;
   return (
     <Row>
-      {!!mark && <SourceMark mark={mark} color={group?.personal ? undefined : group?.color} />}
+      {!!mark && <SourceMark mark={mark} color={shelf?.personal ? undefined : shelf?.color} />}
       <Text.S weight={600} style={{ flexShrink: 1 }}>
         {count && `${count} × `}
         {label}
@@ -125,7 +125,7 @@ export function GallerySourceBar({
         {entries.map((source) => (
           <Entry key={source.key} $muted={selecting && !counts.has(source.key)}>
             <SourceName source={source} count={counts.get(source.key)} />
-            {source.group && !canEditGroup(source.group) && <SecondaryText>{t('files.access.read')}</SecondaryText>}
+            {source.shelf && !canEditShelf(source.shelf) && <SecondaryText>{t('files.access.read')}</SecondaryText>}
           </Entry>
         ))}
       </ScrollView>
@@ -161,8 +161,8 @@ export function GallerySelectionReview({
     <Modal closeLabel={t('close')} title={t('gallery.review.title')} size="wide">
       {mixed && <SecondaryText>{t(hasAlbums ? 'gallery.review.mixedAlbums' : 'gallery.review.mixed')}</SecondaryText>}
       {ordered.map((source, index) => {
-        const { key, group, items, photos, albums, incomplete } = source;
-        const access = group ? t(`files.access.${group.access}`) : t('gallery.review.unknown');
+        const { key, shelf, items, photos, albums, incomplete } = source;
+        const access = shelf ? t(`files.access.${shelf.access}`) : t('gallery.review.unknown');
         return (
           <SourceSection key={key} $spaced={index > 0}>
             <WrappingRow>
@@ -170,7 +170,7 @@ export function GallerySelectionReview({
                 <SourceName source={source} />
                 <SecondaryText>
                   {formatSelectionCount(t, items.length - albums.length, albums.length)} ·{' '}
-                  <Text.S weight={canEditGroup(group) ? 400 : 700} color={theme.colors.text.secondary}>
+                  <Text.S weight={canEditShelf(shelf) ? 400 : 700} color={theme.colors.text.secondary}>
                     {access}
                   </Text.S>
                 </SecondaryText>

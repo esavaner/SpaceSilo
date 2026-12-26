@@ -5,7 +5,7 @@ import { trashKey, trashRequests, type TrashEntry } from '../src/utils/trash';
 
 const photo: TrashEntry = {
   serverId: 'home',
-  groupId: 'family',
+  shelfId: 'family',
   kind: 'photo',
   id: 'one',
   name: 'one.jpg',
@@ -28,31 +28,31 @@ describe('Trash actions', () => {
   });
 
   it('keeps mixed selections scoped by server and type, even with repeated IDs', () => {
-    const single = { serverId: 'home', action: 'purge', groupIds: ['family'], ids: ['one'] };
+    const single = { serverId: 'home', action: 'purge', shelfIds: ['family'], ids: ['one'] };
     const selection: TrashEntry[] = [
       photo,
       { ...photo, kind: 'album' },
       { ...photo, kind: 'file' },
       { ...photo, kind: 'note' },
       { ...photo, serverId: 'work' },
-      { ...photo, groupId: 'private', id: 'two' },
+      { ...photo, shelfId: 'private', id: 'two' },
     ];
     expect(new Set(selection.map(trashKey)).size).toBe(selection.length);
     expect(trashRequests('purge', selection)).toEqual([
-      { serverId: 'home', kind: 'photo', action: 'purge', groupIds: ['family', 'private'], ids: ['one', 'two'] },
+      { serverId: 'home', kind: 'photo', action: 'purge', shelfIds: ['family', 'private'], ids: ['one', 'two'] },
       ...['album', 'file', 'note'].map((kind) => ({ ...single, kind })),
       { ...single, serverId: 'work', kind: 'photo' },
     ]);
   });
 
-  it('uses explicit all-page requests for each included group and kind, never for an empty selection', () => {
+  it('uses explicit all-page requests for each included shelf and kind, never for an empty selection', () => {
     expect(trashRequests('restore', [])).toEqual([]);
-    const scope = { serverId: 'home', groupId: 'family' };
+    const scope = { serverId: 'home', shelfId: 'family' };
     const requests = trashRequests('restore', [
       { ...scope, kind: 'photo', count: 1000 },
       { ...scope, kind: 'album', count: 1 },
     ]);
-    const all = { serverId: 'home', action: 'restore', groupIds: ['family'], ids: 'all' };
+    const all = { serverId: 'home', action: 'restore', shelfIds: ['family'], ids: 'all' };
     expect(requests).toEqual([
       { ...all, kind: 'photo' },
       { ...all, kind: 'album' },

@@ -4,21 +4,21 @@ Follow [production setup](README.md#production) and create the owner privately w
 
 ## Storage
 
-Set absolute host paths in `.env`. Use separate directories for the three data roots and the public web export. Core rejects overlapping paths it can see. Check the host paths too, since separate Docker mounts can hide nesting. Only the [Compose](compose.yml) account (`SPACESILO_UID` and `SPACESILO_GID`, both default to 1000) should write to these directories.
+Set absolute host paths in `.env`. Use separate directories for the three data roots and the public web export. Core rejects overlapping paths it can see. Check the host paths too, since separate Docker mounts can hide nesting. Only the [Compose](compose.yml) account (`STOWFINCH_UID` and `STOWFINCH_GID`, both default to 1000) should write to these directories.
 
 | Variable       | Container path  | Contents                         |
 | -------------- | --------------- | -------------------------------- |
-| `FILES_PATH`   | `/data/files`   | Group files, uploads and Trash   |
+| `FILES_PATH`   | `/data/files`   | Shelf files, uploads and Trash   |
 | `STORAGE_PATH` | `/data/storage` | Originals, sidecars and backups  |
 | `APPDATA_PATH` | `/data/appdata` | Previews, thumbnails and staging |
 
 Use local NTFS for native Windows development or case-sensitive Linux storage with procfs and `renameat2(RENAME_NOREPLACE)`. Network shares are unsupported. Windows-backed Docker mounts can fail [Core's startup checks](apps/core/src/common/file-scope.ts).
 
-Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep groups separate on one filesystem without nested mounts, reparse points, links or special files. Stop Core before reorganizing storage.
+Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep shelves separate on one filesystem without nested mounts, reparse points, links or special files. Stop Core before reorganizing storage.
 
-Admins can [back up](apps/core/README.md#server-backups) all groups. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [recovery copy](README.md#server-backups).
+Admins can [back up](apps/core/README.md#server-backups) all shelves. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [recovery copy](README.md#server-backups).
 
-Only the server owner or an admin can create a group using an existing Files or Gallery directory. Check both directories before reusing a group ID.
+Only the server owner or an admin can create a shelf using an existing Files or Gallery directory. Check both directories before reusing a shelf ID.
 
 ## Public links
 
@@ -34,7 +34,7 @@ Serve the whole domain over HTTPS with a valid certificate. Keep the web export 
 
 | Proxy location              | Upstream                                                                                            |
 | --------------------------- | --------------------------------------------------------------------------------------------------- |
-| Same Docker network         | `http://spacesilo:3100`                                                                             |
+| Same Docker network         | `http://stowfinch:3100`                                                                             |
 | Directly on the Docker host | `http://127.0.0.1:8310`                                                                             |
 | Separate trusted host       | Set `WEB_BIND` to the server's private IP. Restrict `WEB_PORT` to the proxy on a protected network. |
 
@@ -44,7 +44,7 @@ Serve the whole domain over HTTPS with a valid certificate. Keep the web export 
 
 ### Nginx Proxy Manager on Unraid
 
-On the same host, [attach the proxy](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network) to the app network. For the default project name, run `docker network connect spacesilo_default <proxy-container>` and persist the attachment in the proxy configuration. In **Proxy Hosts**, forward to `http`, host `spacesilo`, port `3100`. Enable **Force SSL**.
+On the same host, [attach the proxy](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network) to the app network. For a Compose project named `stowfinch`, run `docker network connect stowfinch_default <proxy-container>` and persist the attachment in the proxy configuration. In **Proxy Hosts**, forward to `http`, host `stowfinch`, port `3100`. Enable **Force SSL**.
 
 In **Advanced**, disable request logging and stream uploads. Allow multipart overhead above Core's file limit (10 GiB by default).
 

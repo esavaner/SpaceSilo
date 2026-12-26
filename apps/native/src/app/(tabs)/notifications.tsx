@@ -5,9 +5,9 @@ import { Button, EmptyState, Icon, LoadingState, Text, theme, toastIcons, useThe
 import { BaseLayout } from '@/components/base-layout';
 import { ItemDetails, Row, Section, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent } from '@/components/settings-layout';
-import { InviteActions } from '@/components/PendingGroupInvites';
+import { InviteActions } from '@/components/PendingShelfInvites';
 import { ServerErrors } from '@/components/ServerErrors';
-import { useGroupActions } from '@/hooks/useGroupActions';
+import { useShelfActions } from '@/hooks/useShelfActions';
 import { useNotifications } from '@/hooks/useNotifications';
 import type { ToastEntry } from '@/hooks/useToastHistory';
 import { SwipeToRead } from '@/components/SwipeToRead';
@@ -36,7 +36,7 @@ export default function NotificationsPage() {
   const colors = useThemeColors();
   const { filteredServers } = useServerContext();
   const { data, local, errors, isLoading, setRead } = useNotifications();
-  const { invite } = useGroupActions();
+  const { invite } = useShelfActions();
   const groups: (ServerGroup | DeviceGroup)[] = groupNotifications(filteredServers, data);
   if (local.entries.length) {
     groups.push({ id: null, label: t('notifications.device'), entries: local.entries });
@@ -111,7 +111,7 @@ export default function NotificationsPage() {
                             <InviteActions
                               id={item.event.invite.id}
                               serverId={item.serverId}
-                              description={`${item.event.invite.group.name} · ${label}`}
+                              description={`${item.event.invite.shelf.name} · ${label}`}
                               response={invite}
                             />
                           )}

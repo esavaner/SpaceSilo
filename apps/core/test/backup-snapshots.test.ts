@@ -17,7 +17,7 @@ import {
 import { storageFixture } from './storage-fixture';
 
 let root: string;
-let group: string;
+let shelf: string;
 let backup: Backup;
 let transferred: number;
 const call: BackupCall = async <T>(op: string, data: unknown, bytes: Buffer = Buffer.alloc(0)) => {
@@ -30,19 +30,19 @@ beforeEach(async ({ onTestFinished }) => {
   const fixture = storageFixture();
   onTestFinished(fixture.remove);
   root = fixture.root;
-  group = join(fixture.files, 'one');
-  await fs.mkdir(group, { recursive: true });
+  shelf = join(fixture.files, 'one');
+  await fs.mkdir(shelf, { recursive: true });
   await fs.mkdir(fixture.storage);
   backup = { id: randomUUID(), updatedAt: new Date(), daily: 1, weekly: 0, monthly: 0, copyFiles: true } as Backup;
   transferred = 0;
 });
 
 it('retains older content, links unchanged entries, and prunes only expired generations', async () => {
-  await fs.mkdir(join(group, 'empty'));
-  await fs.writeFile(join(group, 'empty.txt'), '');
-  await fs.writeFile(join(group, 'kept'), 'ok');
-  await fs.writeFile(join(group, 'deleted'), 'old');
-  await fs.writeFile(join(group, 'modified'), 'before');
+  await fs.mkdir(join(shelf, 'empty'));
+  await fs.writeFile(join(shelf, 'empty.txt'), '');
+  await fs.writeFile(join(shelf, 'kept'), 'ok');
+  await fs.writeFile(join(shelf, 'deleted'), 'old');
+  await fs.writeFile(join(shelf, 'modified'), 'before');
   await fs.mkdir(join(root, 'files', '_trash'));
   await fs.writeFile(join(root, 'files', '_trash', 'private'), 'private');
   const stats = await run();
@@ -50,8 +50,8 @@ it('retains older content, links unchanged entries, and prunes only expired gene
   expect(stats.totalSizeBytes).toBe(11);
   expect(transferred).toBe(11);
   const [first] = await listSnapshots(backup);
-  await fs.unlink(join(group, 'deleted'));
-  await fs.writeFile(join(group, 'modified'), 'change');
+  await fs.unlink(join(shelf, 'deleted'));
+  await fs.writeFile(join(shelf, 'modified'), 'change');
   await run();
   expect(transferred).toBe(17);
   const [second, prior] = await listSnapshots(backup);
@@ -73,7 +73,7 @@ it('retains older content, links unchanged entries, and prunes only expired gene
 
 it('resumes interrupted chunks and never publishes bytes that fail verification', async () => {
   const data = Buffer.alloc(transferChunkSize + 13, 9);
-  await fs.writeFile(join(group, 'large'), data);
+  await fs.writeFile(join(shelf, 'large'), data);
   await expect(
     run(async <T>(op: string, meta: unknown, bytes?: Buffer) => {
       const result = await call<T>(op, meta, bytes);
@@ -87,7 +87,7 @@ it('resumes interrupted chunks and never publishes bytes that fail verification'
   expect(transferred).toBe(data.length);
   const [saved] = await listSnapshots(backup);
   expect(data.equals(await fs.readFile(join(snapshotDirectory(backup, saved.id), 'files', 'one', 'large')))).toBe(true);
-  await fs.writeFile(join(group, 'extra'), 'added');
+  await fs.writeFile(join(shelf, 'extra'), 'added');
   await expect(
     run((op, meta, bytes) => call(op, meta, bytes?.length ? Buffer.alloc(bytes.length) : bytes))
   ).rejects.toThrow('api.file.verificationFailed');
@@ -107,7 +107,7 @@ it('skips reserved roots, pages large manifests and reuses exported notes by con
   await fs.mkdir(join(root, 'storage', 'gallery'));
   await fs.writeFile(join(root, 'storage', '.DS_Store'), 'ignored');
   await fs.writeFile(join(root, 'storage', 'gallery', 'photo'), 'jpg');
-  await Promise.all(Array.from({ length: 130 }, (_, i) => fs.writeFile(join(group, 'ż-' + i), 'a')));
+  await Promise.all(Array.from({ length: 130 }, (_, i) => fs.writeFile(join(shelf, 'ż-' + i), 'a')));
   const stats = await run(async <T>(op: string, data: unknown, bytes?: Buffer) => {
     if (op === 'snapshot.plan') await fs.mkdir(join(root, 'files', '_uploads'), { recursive: true });
     return call<T>(op, data, bytes);
@@ -130,13 +130,13 @@ it('skips reserved roots, pages large manifests and reuses exported notes by con
 });
 
 it('rejects invalid peer paths, missing source roots, unsafe links, and incomplete commits', async () => {
-  await fs.writeFile(join(group, 'data'), 'content');
+  await fs.writeFile(join(shelf, 'data'), 'content');
   await run();
   const [saved] = await listSnapshots(backup);
   for (const traversal of ['files/../stats.json', 'files/one/..\\..', 'photos/_backups', 'files//path']) {
     expect(() => snapshotPath(root, traversal)).toThrow('api.filesInvalidPath');
   }
-  await fs.link(join(group, 'data'), join(group, 'extra'));
+  await fs.link(join(shelf, 'data'), join(shelf, 'extra'));
   await expect(run()).rejects.toThrow('api.filesInvalidPath');
   await fs.rename(join(root, 'files'), join(root, 'offline'));
   await expect(run()).rejects.toThrow();
@@ -159,7 +159,7 @@ it('invalidates staged work when the receiver re-approves the pair', async () =>
 });
 
 it('retransmits a missing receiver file and refuses to recreate an unavailable storage root', async () => {
-  await fs.writeFile(join(group, 'file'), 'original');
+  await fs.writeFile(join(shelf, 'file'), 'original');
   await run();
   const [first] = await listSnapshots(backup);
   await fs.unlink(join(snapshotDirectory(backup, first.id), 'files', 'one', 'file'));

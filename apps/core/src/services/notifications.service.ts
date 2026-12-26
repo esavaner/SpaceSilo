@@ -8,7 +8,7 @@ import type {
   TokenPayload,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import { GroupsService } from './groups.service';
+import { ShelvesService } from './shelves.service';
 
 type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
 
@@ -23,7 +23,7 @@ function visibleOutcomes(user: TokenPayload) {
 export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groups: GroupsService
+    private readonly shelves: ShelvesService
   ) {}
 
   async record(userId: string, outcomeId: string, event: Outcome) {
@@ -49,7 +49,7 @@ export class NotificationsService {
   async list(user: TokenPayload): Promise<NotificationResponse[]> {
     // The pending invitation itself is the activity entry, so it never expires or goes stale in history.
     const [invites, outcomes] = await Promise.all([
-      this.groups.findInvites(user),
+      this.shelves.findInvites(user),
       this.prisma.notification.findMany({
         where: visibleOutcomes(user),
         select: { id: true, createdAt: true, read: true, event: true },
@@ -71,12 +71,12 @@ export class NotificationsService {
   async setRead(user: TokenPayload, { id, read }: SetNotificationReadRequest) {
     await this.prisma.$transaction([
       this.prisma.notification.updateMany({ where: { ...visibleOutcomes(user), id, read: !read }, data: { read } }),
-      this.prisma.groupInvite.updateMany({
+      this.prisma.shelfInvite.updateMany({
         where: {
           id: id?.replace(/^invite:/, ''),
           inviteeId: user.sub,
           status: 'pending',
-          group: { deletedAt: null, personal: false },
+          shelf: { deletedAt: null, personal: false },
           read: !read,
         },
         data: { read },

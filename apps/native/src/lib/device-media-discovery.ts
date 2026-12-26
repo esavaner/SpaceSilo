@@ -106,14 +106,14 @@ function planDelta(previous: DiscoveryMember[], snapshot: Snapshot) {
 export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scope: DeviceMediaSyncScope) {
   const history = deviceMediaHistory();
   if (!history) return;
-  const { serverId, accountId, personalGroupId } = options.profile;
+  const { serverId, accountId, personalShelfId } = options.profile;
   const album = scope.mapping?.sourceAlbumId ?? null;
   const key = JSON.stringify([
     'provider-versions',
     options.installationId,
     serverId,
     accountId,
-    personalGroupId,
+    personalShelfId,
     scope.id,
     album,
     scope.mapping?.targetAlbumId,

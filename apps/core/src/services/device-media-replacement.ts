@@ -4,13 +4,13 @@ import { dirname, join } from 'node:path';
 import { Err } from '@/common/api-message';
 import { getStoredMediaPath, hashFile, resolveStoredMediaPath } from '@/common/media-assets';
 
-type Journal = Pick<DeviceMediaUploadSession, 'id' | 'personalGroupId' | 'replacementOriginals' | 'replacementTargets'>;
+type Journal = Pick<DeviceMediaUploadSession, 'id' | 'personalShelfId' | 'replacementOriginals' | 'replacementTargets'>;
 
 function paths(journal: Journal) {
   const file = (stored: string, name: string) => {
-    const path = resolveStoredMediaPath(journal.personalGroupId, stored);
+    const path = resolveStoredMediaPath(journal.personalShelfId, stored);
     // Hidden siblings stay on the same filesystem and out of Gallery scans.
-    const scratch = join(dirname(path), `.spacesilo-replace-${journal.id}-${name}`);
+    const scratch = join(dirname(path), `.stowfinch-replace-${journal.id}-${name}`);
     return { stored, path, scratch };
   };
   return {
@@ -34,7 +34,7 @@ export function planReplacement(
     replacementStemKey: existing.stemKey,
     replacementOriginals: existing.files
       .map((file) => file.path)
-      .filter((stored) => inspect(resolveStoredMediaPath(session.personalGroupId, stored))),
+      .filter((stored) => inspect(resolveStoredMediaPath(session.personalShelfId, stored))),
     replacementTargets: targets.map(getStoredMediaPath),
   };
   const files = paths({ ...session, ...plan });

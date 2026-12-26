@@ -168,8 +168,8 @@ export class BackupsService {
       if (backup.running) throw Err.Conflict('api.backupsAlreadyRunning');
       let photos = false;
       try {
-        return await restoreBackup(this.prisma, peerCall(backup), dto, (kind, groupId, size) => {
-          if (kind === 'files') this.files.change(groupId, { count: 1, bytes: size });
+        return await restoreBackup(this.prisma, peerCall(backup), dto, (kind, shelfId, size) => {
+          if (kind === 'files') this.files.change(shelfId, { count: 1, bytes: size });
           else photos = true;
         });
       } finally {

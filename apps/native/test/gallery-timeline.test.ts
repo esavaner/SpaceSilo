@@ -21,7 +21,7 @@ const server = (id: string, time: number, serverId = 'home'): ServerPosition => 
   time,
   type: 'photo',
   serverId,
-  groupId: 'personal',
+  shelfId: 'personal',
 });
 const device = (id: string, time: number) => ({ id, assetId: 'asset-' + id, time });
 const newer = +new Date(2026, 1, 7, 18);

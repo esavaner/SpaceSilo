@@ -20,26 +20,26 @@ let fixture: CoreFixture;
 let team: TransferFixture;
 let post: TransferFixture['post'];
 let storage: string;
-const groupId = 'from';
+const shelfId = 'from';
 const target = 'to';
 const capturedAt = new Date('2024-07-14T15:00:00Z');
 
 beforeAll(async () => {
   fixture = await startCore();
   storage = join(fixture.tempDir, 'storage');
-  team = await setupTransfer(fixture, 'gallery', [groupId, target]);
+  team = await setupTransfer(fixture, 'gallery', [shelfId, target]);
   post = team.post;
-  for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
+  for (const id of [shelfId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
 }, 120_000);
 
 async function seed(stem: string, large = false) {
   const files = ['.jpg', '.jpg.xmp', '.mov'].map((suffix, index) => {
     const originalName = stem + suffix;
     const bytes = large && !index ? Buffer.alloc(transferChunkSize + 9, 88) : Buffer.from(originalName);
-    fs.writeFileSync(join(storage, groupId, originalName), bytes);
+    fs.writeFileSync(join(storage, shelfId, originalName), bytes);
     return {
       originalName,
-      path: groupId + '/' + originalName,
+      path: shelfId + '/' + originalName,
       size: bytes.length,
       displayable: index !== 1,
       role: ['main', 'sidecar:xmp', 'paired-video'][index],
@@ -48,7 +48,7 @@ async function seed(stem: string, large = false) {
   });
   const item = await fixture.prisma.media.create({
     data: {
-      groupId,
+      shelfId,
       ownerId: team.userId,
       stemKey: stem,
       capturedAt,
@@ -56,22 +56,22 @@ async function seed(stem: string, large = false) {
       hash: files[0].hash,
       path: files[0].path,
       files: { create: files },
-      albums: { create: { name: stem, groupId, capturedAt, ownerId: team.userId } },
+      albums: { create: { name: stem, shelfId, capturedAt, ownerId: team.userId } },
     },
     include: { albums: true, files: true },
   });
-  return { ...item, origin: { mediaId: item.id, groupId, version: item.updatedAt.toISOString() } };
+  return { ...item, origin: { mediaId: item.id, shelfId, version: item.updatedAt.toISOString() } };
 }
 
 async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', localTransfer = false) {
-  const { id, publicKey } = await post('start', { groupId: target, action });
-  const request = { ...item.origin, action, id, publicKey, destinationGroupId: localTransfer ? target : undefined };
+  const { id, publicKey } = await post('start', { shelfId: target, action });
+  const request = { ...item.origin, action, id, publicKey, destinationShelfId: localTransfer ? target : undefined };
   const { ticket, ...manifest }: GalleryTransferSnapshot = await post('snapshot', request);
   const commit = { id, ...manifest };
-  const local = { ...commit, localGroupId: groupId };
+  const local = { ...commit, localShelfId: shelfId };
   const relay = (count = manifest.entries.length) =>
     team.relay(id, manifest.entries.slice(0, count), (fileId, offset) => ({
-      groupId,
+      shelfId,
       mediaId: item.id,
       fileId,
       offset,
@@ -82,7 +82,7 @@ async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', lo
 const get = (id: string) =>
   fixture.prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true, albums: true } });
 
-it('allows archive reads without edit access and rechecks the group and main file between chunks', async () => {
+it('allows archive reads without edit access and rechecks the shelf and main file between chunks', async () => {
   const source = await seed('archive', true);
   const main = source.files.find((file) => file.path === source.path)!;
   const sidecar = source.files.find((file) => file.role === 'sidecar:xmp')!;
@@ -91,10 +91,10 @@ it('allows archive reads without edit access and rechecks the group and main fil
       status,
       httpRequest(team.url + '/files/archive/' + route, { token: team.token, method: 'POST', body })
     );
-  const selection = { groupId, items: [source.id, source.id] };
-  const chunk = { groupId, mediaId: source.id, fileId: main.id, offset: 0 };
-  const membership = { groupId, userId: team.userId };
-  await team.access(groupId, 'read');
+  const selection = { shelfId, items: [source.id, source.id] };
+  const chunk = { shelfId, mediaId: source.id, fileId: main.id, offset: 0 };
+  const membership = { shelfId, userId: team.userId };
+  await team.access(shelfId, 'read');
   try {
     await fixture.prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: false } });
     const manifest = await request('originals', selection);
@@ -110,23 +110,23 @@ it('allows archive reads without edit access and rechecks the group and main fil
     ]);
     await fixture.prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: true } });
     await request('read', { ...chunk, fileId: sidecar.id }, 409);
-    await request('read', { ...chunk, groupId: target }, 400);
+    await request('read', { ...chunk, shelfId: target }, 400);
     await request('read', { ...chunk, offset: -1 }, 400);
     const first = await request('read', chunk);
     expect(first.headers.get('cache-control')).toContain('no-store');
     expect((await first.arrayBuffer()).byteLength).toBe(transferChunkSize);
     const next = { ...chunk, offset: transferChunkSize };
-    await fixture.prisma.groupMember.delete({ where: { groupId_userId: membership } });
+    await fixture.prisma.shelfMember.delete({ where: { shelfId_userId: membership } });
     await request('read', next, 401);
     await request('originals', selection, 401);
-    await fixture.prisma.groupMember.create({ data: { ...membership, access: 'read' } });
+    await fixture.prisma.shelfMember.create({ data: { ...membership, access: 'read' } });
     expect(await (await request('read', next)).text()).toBe('XXXXXXXXX');
     await fixture.prisma.media.update({ where: { id: source.id }, data: { deletedAt: new Date() } });
     await request('read', next, 400);
     await request('originals', selection, 400);
   } finally {
-    await fixture.prisma.groupMember.upsert({
-      where: { groupId_userId: membership },
+    await fixture.prisma.shelfMember.upsert({
+      where: { shelfId_userId: membership },
       create: { ...membership, access: 'edit' },
       update: { access: 'edit' },
     });
@@ -145,7 +145,7 @@ it('copies a whole bundle locally, numbers all names together and skips a comple
   expect(receipt).toMatchObject({ filePath: 'sun (1).jpg', duplicate: false });
   expect(await post('commit', job.local)).toEqual(receipt);
   const saved = await get(job.id);
-  expect(saved).toMatchObject({ groupId: target, capturedAt, metadata: { captureDateEdited: true }, albums: [] });
+  expect(saved).toMatchObject({ shelfId: target, capturedAt, metadata: { captureDateEdited: true }, albums: [] });
   expect(saved.files).toHaveLength(3);
   for (const file of source.files) {
     const copy = saved.files.find((candidate) => candidate.role === file.role)!;
@@ -156,7 +156,7 @@ it('copies a whole bundle locally, numbers all names together and skips a comple
   const duplicate = await begin(source);
   expect(await post('commit', duplicate.local)).toEqual({ duplicate: true, filePath: 'sun (1).jpg' });
   expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: source.albums });
-  expect(await fixture.prisma.media.count({ where: { groupId: target, hash: source.hash } })).toBe(1);
+  expect(await fixture.prisma.media.count({ where: { shelfId: target, hash: source.hash } })).toBe(1);
 });
 
 it('relays bounded chunks, refuses incomplete and altered manifests, verifies cleanup retries and updates album, receipt and storage', async () => {
@@ -186,9 +186,9 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   const cleanup = { ticket: job.ticket, signature: published.signature };
   await post('complete', { ...cleanup, signature: 'A'.repeat(86) }, 409);
   await post('complete', cleanup, 409, 'files');
-  await team.access(groupId, 'read');
+  await team.access(shelfId, 'read');
   await post('complete', cleanup, 403);
-  await team.access(groupId, 'edit');
+  await team.access(shelfId, 'edit');
   expect((await get(source.id)).deletedAt).toBeNull();
   expect(await post('commit', job.commit)).toEqual(published);
   await post('complete', cleanup);
@@ -203,11 +203,11 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
     movedToId: null,
   });
   const stats = await expectJson(200, httpRequest(team.url + '/gallery/stats', { token: team.token }));
-  expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
-  expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).files.bytes).toBeGreaterThan(
+  expect(stats.shelves.find((shelf: { shelfId: string }) => shelf.shelfId === shelfId).trash.count).toBe(3);
+  expect(stats.shelves.find((shelf: { shelfId: string }) => shelf.shelfId === target).files.bytes).toBeGreaterThan(
     transferChunkSize
   );
-  await expectStatus(200, changePhotos(team.url, team.token, 'restore', groupId, [source.id]));
+  await expectStatus(200, changePhotos(team.url, team.token, 'restore', shelfId, [source.id]));
   await post('complete', cleanup, 409);
   expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: [{ capturedAt }] });
   expect(await fixture.prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
@@ -220,10 +220,10 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
   const source = await seed('sky');
   const job = await begin(source);
   await post('snapshot', { ...job.request, version: capturedAt.toISOString() }, 409);
-  await team.access(groupId, 'read');
+  await team.access(shelfId, 'read');
   await post('snapshot', { ...job.request, action: 'copy' }, 403);
   await post('commit', job.local, 403);
-  await team.access(groupId, 'edit');
+  await team.access(shelfId, 'edit');
   const alias = join(storage, 'linked-source.jpg');
   fs.linkSync(join(storage, source.path), alias);
   try {
@@ -233,7 +233,7 @@ it('rejects stale selections, changed sources, damaged destinations and partial 
     fs.unlinkSync(alias);
   }
   const result = await post('commit', job.local);
-  fs.writeFileSync(join(storage, groupId, 'sky.jpg.xmp'), 'new.jpg.xmp');
+  fs.writeFileSync(join(storage, shelfId, 'sky.jpg.xmp'), 'new.jpg.xmp');
   await post('complete', { ticket: job.ticket, signature: result.signature }, 409);
   expect((await get(source.id)).deletedAt).toBeNull();
   fs.writeFileSync(join(storage, target, '_media', '2024', '07', 'sky.jpg'), 'damaged');
@@ -291,7 +291,7 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   fs.writeFileSync(join(storage, path), photo);
   const item = await fixture.prisma.media.create({
     data: {
-      groupId: personal,
+      shelfId: personal,
       ownerId: team.userId,
       path,
       hash,
@@ -308,22 +308,22 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
     mediaId: item.id,
     manifest: asset.components,
   });
-  const transfer = async (destinationGroupId: string, action: string) => {
-    const { id, publicKey } = await post('start', { groupId: destinationGroupId, action });
+  const transfer = async (destinationShelfId: string, action: string) => {
+    const { id, publicKey } = await post('start', { shelfId: destinationShelfId, action });
     const { ticket, ...manifest } = await post('snapshot', {
       id,
       publicKey,
       action,
       mediaId: item.id,
-      groupId: personal,
-      destinationGroupId,
+      shelfId: personal,
+      destinationShelfId,
       version: item.updatedAt.toISOString(),
     });
-    const { signature } = await post('commit', { id, ...manifest, localGroupId: personal });
+    const { signature } = await post('commit', { id, ...manifest, localShelfId: personal });
     if (ticket) await post('complete', { ticket, signature });
     return id;
   };
-  await transfer(groupId, 'copy');
+  await transfer(shelfId, 'copy');
   expect(await check()).not.toHaveProperty('movedTo');
   const moved = await transfer(target, 'move');
   expect(await check()).toMatchObject({ movedTo: { mediaId: moved } });
@@ -331,7 +331,7 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   gallery.scan(team.userId, { reset: true });
   await vi.waitFor(() => expect(gallery.getScanStatus().status).toBe('completed'), { timeout: 15000 });
   const rebuilt = await check();
-  expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { groupId: target } });
+  expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { shelfId: target } });
   expect(rebuilt.movedTo.mediaId).not.toBe(moved);
   expect((await get(rebuilt.movedTo.mediaId)).hash).toBe(hash);
   await expectStatus(200, changePhotos(team.url, team.token, 'restore', personal, [rebuilt.mediaId]));

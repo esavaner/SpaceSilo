@@ -7,10 +7,10 @@ import { formatAlbumCounts, formatSelectionCount } from '../src/utils/gallery-ac
 
 it('uses Stowfinch and distinguishes shelves from the Gallery grouping action', () => {
   expect(t('nav.app')).toBe('Stowfinch');
-  expect(t('nav.groups')).toBe('Shelves');
-  expect(t('group')).toBe('Shelf');
+  expect(t('nav.shelves')).toBe('Shelves');
+  expect(t('shelf')).toBe('Shelf');
   expect(t('gallery.groupBy.title')).toBe('Group by');
-  expect(t('notes.sharedVia', { group: 'Family', server: 'Home' })).toBe('Shared via Family on Home');
+  expect(t('notes.sharedVia', { shelf: 'Family', server: 'Home' })).toBe('Shared via Family on Home');
 });
 
 it('tells people how to get back in when their sign-in expires', () => {

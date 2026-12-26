@@ -27,7 +27,7 @@ type ShareTarget = {
 } & (
   | ShareLinkResponse
   | {
-      groupId: string;
+      shelfId: string;
       items: (CreateShareRequest['items'][number] & { name: string })[];
     }
 );
@@ -40,7 +40,7 @@ export const FileShareModal = ({ files }: { files: FileListItem[] }) => (
   <ShareLinkModal
     source={{
       serverId: files[0].serverId,
-      groupId: files[0].groupId,
+      shelfId: files[0].shelfId,
       items: files.map((file) => ({
         kind: file.isDirectory ? 'folder' : 'file',
         name: file.name,
@@ -95,7 +95,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
   const { closeModal } = useModal();
   const { servers } = useServerContext();
   const queryClient = useQueryClient();
-  const { serverId, items, groupId } = source;
+  const { serverId, items, shelfId } = source;
   const current = 'id' in source ? source : undefined;
   const count = current?.itemCount ?? items.length;
   const kinds = current?.itemKinds ?? items.map(({ kind }) => kind);
@@ -124,7 +124,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
         closeModal();
       } else {
         const result = await server.client.shares.create({
-          groupId,
+          shelfId,
           items: source.items.map(({ kind, target, version }) => ({ kind, target, version })),
           ...settings,
         });
@@ -154,7 +154,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           {count > 1 ? `${count} ${t('count.item', { count })}` : items[0].name}
         </Text>
         {count > 1 && <SecondaryText numberOfLines={3}>{shareItemNames(items, count)}</SecondaryText>}
-        <SecondaryText>{[server?.label, current?.groupName].filter(Boolean).join(' · ')}</SecondaryText>
+        <SecondaryText>{[server?.label, current?.shelfName].filter(Boolean).join(' · ')}</SecondaryText>
         {kinds.includes('folder') && <SecondaryText>{t('sharing.folderHelp')}</SecondaryText>}
         {kinds.includes('album') && <SecondaryText>{t('sharing.albumHelp')}</SecondaryText>}
         {kinds.includes('media') && <SecondaryText>{t('sharing.mediaHelp')}</SecondaryText>}

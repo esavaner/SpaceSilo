@@ -22,22 +22,22 @@ import {
 } from './backup-snapshot-store';
 import { environment } from './env.validation';
 import { assertSameEntry, childPath, FileScope, moveExclusive } from './file-scope';
-import { assertValidGroupId, fileUri } from './group-path';
+import { assertValidShelfId, fileUri } from './shelf-path';
 import { hashFile } from './media-assets';
 import type { PrismaService } from './prisma.service';
 
 type Entry = Pick<SnapshotEntry, 'path' | 'size' | 'sha256' | 'mtimeMs'>;
 type Page = { entries: Entry[]; nextOffset?: number };
-type Published = (kind: 'files' | 'photos', groupId: string, size: number) => void;
+type Published = (kind: 'files' | 'photos', shelfId: string, size: number) => void;
 const pageSize = 100;
 const maxNoteBytes = 4 * 1024 * 1024;
 const invalid = () => Err.BadRequest('api.filesInvalidPath');
 const corrupt = () => Err.Conflict('api.file.verificationFailed');
 const noteFile = /^notes\/data\/([a-zA-Z0-9_-]+)\.json$/;
-const scratchName = /^\.spacesilo-restore-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.part$/;
+const scratchName = /^\.stowfinch-restore-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.part$/;
 
 // Called before the scheduler starts. Never create a missing source mount or
-// remove files belonging to normal uploads, transfers, or user groups.
+// remove files belonging to normal uploads, transfers, or user shelves.
 export async function cleanupInterruptedRestores() {
   for (const root of new Set([environment.filesPath, environment.storagePath])) {
     if (!lstatSync(root, { throwIfNoEntry: false })) continue;
@@ -59,10 +59,10 @@ function checkPath(path: string) {
   if (typeof path !== 'string') throw invalid();
   if (!path) return;
   snapshotPath('.', path);
-  const [kind, groupId, ...parts] = path.split('/');
+  const [kind, shelfId, ...parts] = path.split('/');
   if (kind === 'notes') {
     if (path !== 'notes' && path !== 'notes/data' && !noteFile.test(path)) throw invalid();
-  } else if (groupId && fileUri(groupId, ...parts) !== parts.join('/')) throw invalid();
+  } else if (shelfId && fileUri(shelfId, ...parts) !== parts.join('/')) throw invalid();
 }
 
 function selected(path: string, target: string, recursive: boolean) {
@@ -185,7 +185,7 @@ async function download(
   scope: FileScope,
   cleanup: AsyncDisposableStack
 ) {
-  const staging = childPath(scope.uploads().path, '.spacesilo-restore-' + randomUUID() + '.part');
+  const staging = childPath(scope.uploads().path, '.stowfinch-restore-' + randomUUID() + '.part');
   await using file = await fs.open(staging, 'wx', 0o600);
   cleanup.defer(() => fs.rm(staging, { force: true }));
   let offset = 0;
@@ -210,11 +210,11 @@ function parseNote(content: string, path: string) {
     throw corrupt();
   }
   if (!isRecord(note)) throw corrupt();
-  const { id, groupId, ownerId, title, color, pinned, createdAt, updatedAt } = note;
+  const { id, shelfId, ownerId, title, color, pinned, createdAt, updatedAt } = note;
   if (
     typeof id !== 'string' ||
     noteFile.exec(path)?.[1] !== id ||
-    typeof groupId !== 'string' ||
+    typeof shelfId !== 'string' ||
     typeof ownerId !== 'string' ||
     (title !== null && typeof title !== 'string') ||
     (color !== null && (typeof color !== 'string' || !isHexColor(color))) ||
@@ -227,10 +227,10 @@ function parseNote(content: string, path: string) {
     !Number.isFinite(Date.parse(updatedAt))
   )
     throw corrupt();
-  assertValidGroupId(groupId);
+  assertValidShelfId(shelfId);
   return {
     id,
-    groupId,
+    shelfId,
     ownerId,
     title,
     color,
@@ -241,24 +241,24 @@ function parseNote(content: string, path: string) {
   };
 }
 
-// A group identifier may have been reused after deletion. Never put its
-// former occupants' data into a group created after this snapshot.
-function liveGroup(prisma: PrismaService, id: string, date: Date) {
-  return prisma.group.findFirst({ where: { id, deletedAt: null, createdAt: { lte: date } }, select: { id: true } });
+// A shelf identifier may have been reused after deletion. Never put its
+// former occupants' data into a shelf created after this snapshot.
+function liveShelf(prisma: PrismaService, id: string, date: Date) {
+  return prisma.shelf.findFirst({ where: { id, deletedAt: null, createdAt: { lte: date } }, select: { id: true } });
 }
 
 async function restoreNote(prisma: PrismaService, note: ReturnType<typeof parseNote>, replace: boolean, date: Date) {
-  const { id, groupId, ownerId, title, content, pinned, color } = note;
+  const { id, shelfId, ownerId, title, content, pinned, color } = note;
   const owner = await prisma.user.findFirst({
     where: { id: ownerId, deletedAt: null, createdAt: { lte: date } },
     select: { id: true },
   });
-  if (!owner || !(await liveGroup(prisma, groupId, date))) return false;
+  if (!owner || !(await liveShelf(prisma, shelfId, date))) return false;
   if ((await prisma.note.createMany({ data: [note], skipDuplicates: true })).count) return true;
   if (!replace) return false;
-  // Never move a note between groups or sweep unrelated notes on replace.
+  // Never move a note between shelves or sweep unrelated notes on replace.
   const changed = await prisma.note.updateMany({
-    where: { id, groupId, ownerId },
+    where: { id, shelfId, ownerId },
     data: { title, content, pinned, color, deletedAt: null },
   });
   return changed.count === 1;
@@ -272,7 +272,7 @@ async function restoreEntry(
   entry: Entry,
   onFile?: Published
 ) {
-  const [kind, groupId, ...parts] = entry.path.split('/');
+  const [kind, shelfId, ...parts] = entry.path.split('/');
   const directory = entry.sha256 === null;
   if (kind === 'notes') {
     if (directory) return;
@@ -284,22 +284,22 @@ async function restoreEntry(
     return await restoreNote(prisma, note, dto.notes === 'replace', date);
   }
   if (kind !== 'files' && kind !== 'photos') throw invalid();
-  if (!groupId && directory) return;
-  if (!groupId || (!directory && !parts.length)) return false;
-  if (!(await liveGroup(prisma, groupId, date))) return directory ? undefined : false;
+  if (!shelfId && directory) return;
+  if (!shelfId || (!directory && !parts.length)) return false;
+  if (!(await liveShelf(prisma, shelfId, date))) return directory ? undefined : false;
   using scope = new FileScope(kind === 'photos' ? environment.storagePath : environment.filesPath);
   if (directory) {
-    scope.directory(groupId, parts.join('/'), true);
+    scope.directory(shelfId, parts.join('/'), true);
     return;
   }
   const name = parts.pop()!;
-  const parent = scope.directory(groupId, parts.join('/'), true);
+  const parent = scope.directory(shelfId, parts.join('/'), true);
   const target = childPath(parent.path, name);
   if (lstatSync(target, { throwIfNoEntry: false })) return false;
   await using cleanup = new AsyncDisposableStack();
   const staging = await download(call, dto.snapshot, entry, scope, cleanup);
-  if (!(await liveGroup(prisma, groupId, date)) || !moveExclusive(staging, target)) return false;
-  onFile?.(kind, groupId, entry.size);
+  if (!(await liveShelf(prisma, shelfId, date)) || !moveExclusive(staging, target)) return false;
+  onFile?.(kind, shelfId, entry.size);
   return true;
 }
 

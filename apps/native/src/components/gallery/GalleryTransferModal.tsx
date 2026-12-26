@@ -1,29 +1,29 @@
 import { useState } from 'react';
 import { useModal } from '@repo/shared/native';
-import { useGroupList } from '@/hooks/useGroupList';
+import { useShelfList } from '@/hooks/useShelfList';
 import { useTransfers } from '@/providers/TransferProvider';
-import type { GroupLocation } from '@/utils/group-transfers';
-import { GroupTransferModal } from '../GroupTransfer';
+import type { ShelfLocation } from '@/utils/shelf-transfers';
+import { ShelfTransferModal } from '../ShelfTransfer';
 import type { GalleryPhotoItem } from './GalleryBrowserGrid';
 
 type Props = { photos: GalleryPhotoItem[]; onQueued: () => void };
 
 export function GalleryTransferModal({ photos, onQueued }: Props) {
   const { closeModal } = useModal();
-  const groupList = useGroupList();
+  const shelfList = useShelfList();
   const { enqueue } = useTransfers();
-  const [target, setTarget] = useState<GroupLocation>();
-  const items = photos.map(({ id, serverId, groupId, name, version }) => ({
+  const [target, setTarget] = useState<ShelfLocation>();
+  const items = photos.map(({ id, serverId, shelfId, name, version }) => ({
     mediaId: id,
     serverId,
-    groupId,
+    shelfId,
     name: name ?? id,
     version: version!,
   }));
   return (
-    <GroupTransferModal
+    <ShelfTransferModal
       items={items}
-      groupList={groupList}
+      shelfList={shelfList}
       target={target}
       onSelect={setTarget}
       onSubmit={(action, target, labels) => {

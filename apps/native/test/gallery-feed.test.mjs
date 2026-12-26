@@ -11,7 +11,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
   const { renderHook } = createQueryRoot({ fakeTimers: true });
   const index = Promise.withResolvers();
   const timeline = vi.fn(() => index.promise);
-  const photo = (id) => ({ id, createdAt: new Date(2), groupId: 'g', type: 'photo' });
+  const photo = (id) => ({ id, createdAt: new Date(2), shelfId: 'g', type: 'photo' });
   const findAll = vi.fn(async ({ itemIds }) => {
     if (!itemIds) return { items: [photo('head')], hasMore: true, nextCursor: 'forward' };
     if (itemIds.includes('pause')) return new Promise(() => {});
@@ -19,7 +19,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
   });
   const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline } } };
   const servers = [server];
-  const getRequest = () => ({ excludedGroupIds: ['excluded'] });
+  const getRequest = () => ({ excludedShelfIds: ['excluded'] });
   let feed;
   const show = renderHook(({ id }) => {
     feed = useGalleryFeed({
@@ -36,7 +36,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
   await render();
   expect(feed.items.map((row) => row.id)).toEqual(['head']);
   expect(timeline.mock.lastCall[0]).toEqual(getRequest());
-  index.resolve([{ groupId: 'g', type: 'photo', ids: ['head', 'old', 'pause'], dates: [2, 1, 0] }]);
+  index.resolve([{ shelfId: 'g', type: 'photo', ids: ['head', 'old', 'pause'], dates: [2, 1, 0] }]);
   await advance(20);
   expect(feed.positions.map((row) => row.id)).toEqual(['head', 'old', 'pause']);
   await render('pause');
@@ -56,7 +56,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
 
 it('polls only pending thumbnails in a deep window and stops after they are ready', async () => {
   const { renderHook } = createQueryRoot({ fakeTimers: true });
-  const photo = (id) => ({ id, type: 'photo', groupId: 'g', createdAt: new Date(2) });
+  const photo = (id) => ({ id, type: 'photo', shelfId: 'g', createdAt: new Date(2) });
   const rows = Array.from({ length: 60 }, (_, i) => photo(String(i)));
   const findAll = vi.fn(async ({ itemIds }) => {
     if (!itemIds) return { items: [photo('head')], hasMore: true, nextCursor: 'forward' };
@@ -92,7 +92,7 @@ it('polls only pending thumbnails in a deep window and stops after they are read
 it('abandons pending-thumbnail reads after scrolling away from a window', async () => {
   const { renderHook, client } = createQueryRoot({ fakeTimers: true });
   const late = Promise.withResolvers();
-  const pending = { id: 'old', type: 'photo', groupId: 'group', thumbnailPending: true };
+  const pending = { id: 'old', type: 'photo', shelfId: 'shelf', thumbnailPending: true };
   const findAll = vi
     .fn()
     .mockResolvedValueOnce({ items: [], hasMore: true, nextCursor: 'more' })
@@ -326,19 +326,19 @@ it('keeps the original cursor when polling removes the last tile, and starts a f
     .mockResolvedValueOnce({ items: [], hasMore: false });
   const server = { id: 's', client: { account: { id: 'me' }, gallery: { findAll } } };
   let feed;
-  const render = renderHook(({ group }) => {
-    feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({ groupIds: [group] }) });
+  const render = renderHook(({ shelf }) => {
+    feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({ shelfIds: [shelf] }) });
   });
-  await render({ group: 'a' });
+  await render({ shelf: 'a' });
   await advance(1800);
-  expect(findAll.mock.lastCall[0]).toMatchObject({ itemIds: ['pending'], groupIds: ['a'] });
+  expect(findAll.mock.lastCall[0]).toMatchObject({ itemIds: ['pending'], shelfIds: ['a'] });
   expect(feed.items).toEqual([]);
   expect(feed.boundary.id).toBe('pending');
   await act(async () => feed.loadMore());
   const [request, signal] = findAll.mock.lastCall;
   expect(request.cursor).toBe('raw');
-  await render({ group: 'b' });
+  await render({ shelf: 'b' });
   expect(signal.aborted).toBe(true);
-  expect(findAll.mock.lastCall[0]).toMatchObject({ groupIds: ['b'], cursor: undefined });
+  expect(findAll.mock.lastCall[0]).toMatchObject({ shelfIds: ['b'], cursor: undefined });
   expect(feed.hasMore).toBe(false);
 });

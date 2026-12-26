@@ -39,12 +39,12 @@ export function FilePaneUpload({ pane, list }: { pane: PaneTargets; list: Return
       toast.error('uploadSelectionInvalid', t('files.upload.filesOnly'));
       return;
     }
-    const { serverId, groupId, path } = targets[0];
+    const { serverId, shelfId, path } = targets[0];
     if (targets.length === 1) {
-      startUploads(files, { kind: 'file', serverId, groupId, path });
+      startUploads(files, { kind: 'file', serverId, shelfId, path });
     } else {
       openModal(
-        <UploadPickerModal kind="file" initialFiles={files} initialServerId={serverId} initialGroupId={groupId} />
+        <UploadPickerModal kind="file" initialFiles={files} initialServerId={serverId} initialShelfId={shelfId} />
       );
     }
   });

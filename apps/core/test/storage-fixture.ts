@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { validateEnvironment } from '../src/common/env.validation';
 
 export function storageFixture() {
-  const { path: root, remove } = mkdtempDisposableSync(join(tmpdir(), 'spacesilo-storage-'));
+  const { path: root, remove } = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-storage-'));
   const files = join(root, 'files');
   const storage = join(root, 'storage');
   validateEnvironment({

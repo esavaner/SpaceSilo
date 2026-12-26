@@ -331,7 +331,7 @@ describe('device media library access', () => {
     onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
     const read = deviceMediaHistory();
     expect(requireOptionalNativeModule).toHaveBeenCalledWith(
-      os === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync'
+      os === 'ios' ? 'StowfinchCameraRoll' : 'StowfinchMediaSync'
     );
     getPermissionsAsync.mockResolvedValueOnce({ ...grantedPermission, accessPrivileges: 'limited' });
     expect(await read('old', null)).toBeUndefined();
@@ -455,7 +455,7 @@ describe('device media library access', () => {
 
     const page = await listDeviceMediaPage({ scope: 'camera-roll', cursor: 'previous', limit: 40 });
     expect(page.permission.status).toBe('limited');
-    expect(requireNativeModule).toHaveBeenCalledWith('SpaceSiloCameraRoll');
+    expect(requireNativeModule).toHaveBeenCalledWith('StowfinchCameraRoll');
     expect(getAssets).toHaveBeenCalledWith(40, 'previous', null);
     expect(getAlbumAsync).not.toHaveBeenCalled();
     expect(getAlbumsAsync).not.toHaveBeenCalled();
@@ -473,7 +473,7 @@ describe('device media library access', () => {
     const requireOptionalNativeModule = vi.fn(() => ({ cameraRollMembers }));
     onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
     const members = await readCameraRollMembers([...Array.from({ length: 100 }, (_, i) => String(i)), 'hidden']);
-    expect(requireOptionalNativeModule).toHaveBeenCalledWith('SpaceSiloCameraRoll');
+    expect(requireOptionalNativeModule).toHaveBeenCalledWith('StowfinchCameraRoll');
     expect(cameraRollMembers.mock.calls.map(([ids]) => ids.length)).toEqual([100, 1]);
     expect(members.get('0').sourceId).toBe('ios:library');
     expect(members.has('hidden')).toBe(false);

@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-const STORE_DIRECTORY = 'SpaceSilo';
+const STORE_DIRECTORY = 'Stowfinch';
 
 const getAppDocumentFile = (filename: string) => {
   const directory = new Directory(Paths.document, STORE_DIRECTORY);

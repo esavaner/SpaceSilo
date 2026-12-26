@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
-import { useGroupDestination } from '../src/hooks/useGroupDestination';
+import { useShelfDestination } from '../src/hooks/useShelfDestination';
 import { useUploadDestination } from '../src/hooks/useUploadDestination';
 import { createQueryRoot } from './query-root.mjs';
 import { useTrashSection } from '../src/hooks/useTrashSection';
@@ -27,10 +27,10 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
 
 it('shows the first error per server with its original retry action', () => {
-  const group = { serverId: 'a', refetch: vi.fn() };
+  const shelf = { serverId: 'a', refetch: vi.fn() };
   const file = { serverId: 'b', refetch: vi.fn() };
-  const errors = mergeServerErrors([group], [file, { serverId: 'a' }], [{ serverId: 'b' }]);
-  expect(errors).toEqual([group, file]);
+  const errors = mergeServerErrors([shelf], [file, { serverId: 'a' }], [{ serverId: 'b' }]);
+  expect(errors).toEqual([shelf, file]);
 });
 
 function cachedClient(queries = { staleTime: Infinity }) {
@@ -86,12 +86,12 @@ it('keeps files from a fast server visible while another server is still loading
   const folder = () => capture(client, () => useFileList({}));
   expect(folder().listState).toBe('loading');
 
-  client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access: 'read' }]);
+  client.setQueryData(['shelves', 'a'], [{ id: 'g', serverId: 'a', access: 'read' }]);
   const key = ['files', 'a', '', ['g'], 'user', { sort: 'name', order: 1 }, false, 0];
-  const file = { name: 'song', uri: 'song', groupId: 'g', serverId: 'a' };
+  const file = { name: 'song', uri: 'song', shelfId: 'g', serverId: 'a' };
   client.setQueryData(key, [file]);
   expect(folder()).toMatchObject({ listState: 'refreshing', items: [file] });
-  client.setQueryData(['groups', 'b'], []);
+  client.setQueryData(['shelves', 'b'], []);
   expect(folder()).toMatchObject({ listState: 'ready', items: [file] });
 
   client.setQueryData(key, []);
@@ -100,14 +100,14 @@ it('keeps files from a fast server visible while another server is still loading
   expect(folder().listState).toBe('loading');
 });
 
-it('queries only the writable source group when picking a destination', () => {
+it('queries only the writable source shelf when picking a destination', () => {
   const client = cachedClient();
-  const folders = (writableGroupId) =>
+  const folders = (writableShelfId) =>
     capture(client, () =>
-      useFileList({ initial: { folder: { serverId: 'a', groupId: writableGroupId, path: '' } }, directoriesOnly: true })
+      useFileList({ initial: { folder: { serverId: 'a', shelfId: writableShelfId, path: '' } }, directoriesOnly: true })
     );
   client.setQueryData(
-    ['groups', 'a'],
+    ['shelves', 'a'],
     [
       { serverId: 'a', id: 'g', access: 'edit' },
       { serverId: 'a', id: 'other', access: 'edit' },
@@ -115,7 +115,7 @@ it('queries only the writable source group when picking a destination', () => {
     ]
   );
   const key = ['files', 'a', '', ['g'], 'user', { sort: 'name', order: 1 }, true, 0];
-  const file = { name: 'work', uri: 'work', groupId: 'g', serverId: 'a', isDirectory: true };
+  const file = { name: 'work', uri: 'work', shelfId: 'g', serverId: 'a', isDirectory: true };
   client.setQueryData(key, [file]);
   expect(folders('g').items).toEqual([file]);
   expect(folders('read').items).toEqual([]);
@@ -124,8 +124,8 @@ it('queries only the writable source group when picking a destination', () => {
 
 it('merges Trash counts without requiring the same page count on each server', () => {
   const client = cachedClient();
-  const groups = new Map(servers.map(({ id }) => [id, ['g']]));
-  const section = () => capture(client, () => useTrashSection('photos', groups, true, 14));
+  const shelves = new Map(servers.map(({ id }) => [id, ['g']]));
+  const section = () => capture(client, () => useTrashSection('photos', shelves, true, 14));
   for (const [serverId, count, kind, deletedAt] of [
     ['a', 1001, 'photo', 1],
     ['b', 1, 'album', 2],
@@ -135,8 +135,8 @@ it('merges Trash counts without requiring the same page count on each server', (
       [
         {
           serverId,
-          items: [{ groupId: 'g', kind, id: 'same', deletedAt }],
-          counts: [{ groupId: 'g', kind, count }],
+          items: [{ shelfId: 'g', kind, id: 'same', deletedAt }],
+          counts: [{ shelfId: 'g', kind, count }],
         },
       ]
     );
@@ -153,14 +153,14 @@ it('merges Trash counts without requiring the same page count on each server', (
 
 it('keeps the first visible Trash photo in range after a grid resize', async () => {
   const { renderHook } = createQueryRoot();
-  const groups = new Map([['a', ['g']]]);
+  const shelves = new Map([['a', ['g']]]);
   const page = servers[0].client.trash.page.mockResolvedValue({
     items: [],
-    counts: [{ groupId: 'g', kind: 'photo', count: 60 }],
+    counts: [{ shelfId: 'g', kind: 'photo', count: 60 }],
   });
   let section;
   const render = renderHook(({ size }) => {
-    section = useTrashSection('photos', groups, true, size);
+    section = useTrashSection('photos', shelves, true, size);
   });
   await render({ size: 14 });
   await act(async () => section.pagination.paginate(2));
@@ -174,7 +174,7 @@ it('keeps the first visible Trash photo in range after a grid resize', async () 
 
 it('keeps pinned notes first across servers and reveals the extra row only on the next page', async () => {
   const { client, renderHook } = createQueryRoot();
-  const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
+  const shelves = servers.map((server) => ({ id: 'g', serverId: server.id }));
   const notes = Array.from({ length: 41 }, (_, i) => ({
     id: String(i),
     serverId: 'a',
@@ -188,7 +188,7 @@ it('keeps pinned notes first across servers and reveals the extra row only on th
   client.setQueryData(['notes', 'b', 'user', ['g'], '', 'Work', 0], [{ ...notes[0], serverId: 'b', pinned: true }]);
   let result;
   await renderHook(() => {
-    result = useNoteList(true, groups, '');
+    result = useNoteList(true, shelves, '');
   })();
   expect(result.notes).toHaveLength(41);
   expect(result.notes[0]).toMatchObject({ serverId: 'b', id: '0' });
@@ -244,28 +244,32 @@ it('distinguishes loading another page from refreshing cached pages', () => {
 
 it.each(['read', 'edit'])('offers empty folder actions according to %s access', (access) => {
   const client = cachedClient();
-  client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access }]);
-  client.setQueryData(['groups', 'b'], []);
+  client.setQueryData(['shelves', 'a'], [{ id: 'g', serverId: 'a', access }]);
+  client.setQueryData(['shelves', 'b'], []);
   client.setQueryData(['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0], []);
   const result = capture(client, () =>
-    useFileList({ initial: { folder: { serverId: 'a', groupId: 'g', path: 'music' } } })
+    useFileList({ initial: { folder: { serverId: 'a', shelfId: 'g', path: 'music' } } })
   );
   expect(result.canAdd).toBe(access === 'edit');
 });
 
 it('locks folder creation and uploads to the current source, even if its access changes', () => {
   const client = cachedClient({});
-  const folder = { serverId: 'b', groupId: 'target', path: 'music' };
+  const folder = { serverId: 'b', shelfId: 'target', path: 'music' };
   const destination = () => capture(client, () => useUploadDestination({ folder, includeAlbums: false }));
   const target = { serverId: 'b', id: 'target', name: 'Target', access: 'edit' };
   const other = { serverId: 'b', id: 'other', name: 'Other', personal: true, access: 'owner' };
-  client.setQueryData(['groups', 'a'], [{ ...target, serverId: 'a' }]);
-  client.setQueryData(['groups', 'b'], [target, other]);
-  expect(destination()).toMatchObject({ availableServers: [{ id: 'b' }], serverGroups: [target], targetGroup: target });
-  client.setQueryData(['groups', 'b'], [{ ...target, access: 'read' }, other]);
-  expect(destination().targetGroup).toBeNull();
-  client.setQueryData(['groups', 'b'], [other]);
-  expect(destination().targetGroup).toBeNull();
+  client.setQueryData(['shelves', 'a'], [{ ...target, serverId: 'a' }]);
+  client.setQueryData(['shelves', 'b'], [target, other]);
+  expect(destination()).toMatchObject({
+    availableServers: [{ id: 'b' }],
+    serverShelves: [target],
+    targetShelf: target,
+  });
+  client.setQueryData(['shelves', 'b'], [{ ...target, access: 'read' }, other]);
+  expect(destination().targetShelf).toBeNull();
+  client.setQueryData(['shelves', 'b'], [other]);
+  expect(destination().targetShelf).toBeNull();
   expect(capture(client, () => useFileList({ initial: { folder } }))).toMatchObject({
     unavailable: true,
     canAdd: false,
@@ -273,26 +277,26 @@ it('locks folder creation and uploads to the current source, even if its access 
   });
 });
 
-it('prefers writable personal groups for new folders and preserves the server and group of an existing note', () => {
+it('prefers writable personal shelves for new folders and preserves the server and shelf of an existing note', () => {
   const client = cachedClient({});
-  const groups = [
+  const shelves = [
     { serverId: 'a', id: 'public', name: 'A', access: 'edit' },
     { serverId: 'a', id: 'private', name: 'Z', personal: true, access: 'owner' },
     { serverId: 'b', id: 'other', name: 'B', access: 'edit' },
     { serverId: 'b', id: 'public', name: 'C', access: 'edit' },
   ];
-  client.setQueryData(['groups', 'a'], groups.slice(0, 2));
-  expect(capture(client, () => useGroupDestination()).targetGroup).toEqual(groups[1]);
-  const current = { serverId: 'b', groupId: 'public' };
-  const editor = capture(client, () => useGroupDestination({ current, groups }));
-  expect(editor.targetGroup).toEqual(groups[3]);
+  client.setQueryData(['shelves', 'a'], shelves.slice(0, 2));
+  expect(capture(client, () => useShelfDestination()).targetShelf).toEqual(shelves[1]);
+  const current = { serverId: 'b', shelfId: 'public' };
+  const editor = capture(client, () => useShelfDestination({ current, shelves }));
+  expect(editor.targetShelf).toEqual(shelves[3]);
   expect(editor.availableServers).toEqual([]);
 });
 
-it('reuses the album picker cache for uploads only in the same account and group', () => {
+it('reuses the album picker cache for uploads only in the same account and shelf', () => {
   const client = cachedClient();
-  const album = { id: 'holiday', groupId: 'personal', photoCount: 9, subalbumCount: 0 };
-  client.setQueryData(['groups', 'a'], [{ serverId: 'a', id: 'personal', access: 'owner' }]);
+  const album = { id: 'holiday', shelfId: 'personal', photoCount: 9, subalbumCount: 0 };
+  client.setQueryData(['shelves', 'a'], [{ serverId: 'a', id: 'personal', access: 'owner' }]);
   client.setQueryData(['albums', 'a', 'personal', 'other'], [{ ...album, id: 'unrelated' }]);
   const destination = () => capture(client, () => useUploadDestination({ includeAlbums: true, initialServerId: 'a' }));
   expect(destination().albums).toEqual([]);
@@ -313,30 +317,30 @@ it('preselects a hidden default for new items and uploads and keeps overrides lo
   connections.servers = [{ ...first, hidden: true }, connections.defaultDestination];
   connections.filteredServers = [];
   for (const server of servers) {
-    client.setQueryData(['groups', server.id], [{ serverId: server.id, id: 'personal', access: 'owner' }]);
+    client.setQueryData(['shelves', server.id], [{ serverId: server.id, id: 'personal', access: 'owner' }]);
   }
   const files = capture(client, () => useFileList({}));
-  expect(files.groups).toEqual([]);
+  expect(files.shelves).toEqual([]);
   expect(files.canAdd).toBe(true);
-  let group, upload, albumUpload;
+  let shelf, upload, albumUpload;
   function Probe() {
-    group = useGroupDestination();
+    shelf = useShelfDestination();
     upload = useUploadDestination({ includeAlbums: false });
     albumUpload = useUploadDestination({ includeAlbums: false, initialServerId: first.id });
     return null;
   }
   const render = (key) => root.render(createElement(Probe, { key }));
   await render(1);
-  expect(group.targetGroup.serverId).toBe(second.id);
-  expect(upload.targetGroup.serverId).toBe(second.id);
-  expect(albumUpload.targetGroup.serverId).toBe(first.id);
+  expect(shelf.targetShelf.serverId).toBe(second.id);
+  expect(upload.targetShelf.serverId).toBe(second.id);
+  expect(albumUpload.targetShelf.serverId).toBe(first.id);
   await act(async () => {
-    group.selectServer(first.id);
+    shelf.selectServer(first.id);
     upload.selectServer(first.id);
   });
-  expect(group.targetGroup.serverId).toBe(first.id);
-  expect(upload.targetGroup.serverId).toBe(first.id);
+  expect(shelf.targetShelf.serverId).toBe(first.id);
+  expect(upload.targetShelf.serverId).toBe(first.id);
   await render(2);
-  expect(group.targetGroup.serverId).toBe(second.id);
-  expect(upload.targetGroup.serverId).toBe(second.id);
+  expect(shelf.targetShelf.serverId).toBe(second.id);
+  expect(upload.targetShelf.serverId).toBe(second.id);
 });

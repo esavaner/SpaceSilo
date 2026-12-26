@@ -171,7 +171,7 @@ it('dismisses only the affected server across tabs and keeps retry available in 
   expect(messages).toEqual(['connections.offline Home']);
   expect(buttons.map((button) => button.children)).toEqual(['retry']);
   context.filteredServers = [];
-  await tab('groups');
+  await tab('shelves');
   expect(messages).toEqual(['connections.offline Home']);
   expect(buttons.map((button) => button.children)).toEqual(['retry']);
 });

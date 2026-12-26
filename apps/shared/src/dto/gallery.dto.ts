@@ -1,5 +1,5 @@
 import type { ApiMessageKey } from '../constants/api';
-import type { GroupStorage, StorageUsage } from './files.dto';
+import type { ShelfStorage, StorageUsage } from './files.dto';
 import { ArrayMaxSize, ArrayNotEmpty, IsIn, IsOptional, MaxLength } from 'class-validator';
 import { OptionalBoolean, OptionalString, OriginalValue, PageSize, QueryBoolean, QueryStrings } from './validation';
 import {
@@ -37,10 +37,10 @@ export class FindGalleryImagesRequest {
   includeMainSizes?: boolean;
 
   @QueryStrings()
-  groupIds?: string[];
+  shelfIds?: string[];
 
   @QueryStrings()
-  excludedGroupIds?: string[];
+  excludedShelfIds?: string[];
 }
 
 export class GalleryScanRequest {
@@ -56,8 +56,8 @@ export class GalleryScanRequest {
 export interface GalleryImageResponse {
   id: string;
   type: GalleryItemType;
-  groupId: string;
-  groupName: string;
+  shelfId: string;
+  shelfName: string;
   name?: string;
   // A hint for ruling out possible Camera Roll matches, never proof of identity.
   mainSize?: number;
@@ -73,7 +73,7 @@ export interface GalleryImageResponse {
   thumbHash?: string;
   thumbnailPending?: boolean;
 
-  // False when no file in the group can be rendered; the tile is an empty box.
+  // False when none of this item's files can be rendered. The tile is an empty box.
   displayable?: boolean;
   duration?: number;
 
@@ -97,7 +97,7 @@ export interface GalleryImagePageResponse {
 // Parallel arrays keep the position index small. Dates are epoch milliseconds.
 // Count rows in the viewer's time zone after removing verified phone pairs.
 export interface GalleryTimelineGroup {
-  groupId: string;
+  shelfId: string;
   type: GalleryItemType;
   ids: string[];
   dates: number[];
@@ -105,7 +105,7 @@ export interface GalleryTimelineGroup {
 }
 
 export interface GalleryStatsResponse {
-  groups: GroupStorage[];
+  shelves: ShelfStorage[];
   derivatives?: { thumbnails: StorageUsage; previews: StorageUsage };
 }
 

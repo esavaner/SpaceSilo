@@ -40,8 +40,8 @@ import {
 } from '@/common/media-assets';
 import { environment } from '@/common/env.validation';
 import { formatErrorCode, ignoreMissing } from '@/common/utils';
-import { GroupAccessService } from './group-access.service';
-import { resolveStorageGroupPathAsync } from '@/common/group-path';
+import { ShelfAccessService } from './shelf-access.service';
+import { resolveStorageShelfPathAsync } from '@/common/shelf-path';
 import { galleryCursor, galleryPageQuery, type GalleryRow } from '@/common/gallery-page';
 import { Err } from '@/common/api-message';
 import { MediaDerivativesService } from './media-derivatives.service';
@@ -49,7 +49,7 @@ import { DeviceMediaService } from './device-media.service';
 import { NotificationsService } from './notifications.service';
 
 type ScannedFile = {
-  groupId: string;
+  shelfId: string;
   ownerId: string;
   filePath: string;
   storedPath: string;
@@ -125,31 +125,31 @@ export class GalleryService {
     private readonly prisma: PrismaService,
     private readonly mediaService: MediaService,
     private readonly albumService: AlbumService,
-    private readonly groupAccess: GroupAccessService,
+    private readonly shelfAccess: ShelfAccessService,
     private readonly assets: MediaDerivativesService,
     private readonly deviceMedia: DeviceMediaService,
     private readonly notifications: NotificationsService
   ) {}
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
-    const ids = await this.groupAccess.findAccessibleGroupIds(user);
-    // Include empty groups so Files and Gallery can agree on the scope of the totals.
-    const groups = new Map(
-      ids.map((groupId) => [groupId, { groupId, files: { count: 0, bytes: 0 }, trash: { count: 0, bytes: 0 } }])
+    const ids = await this.shelfAccess.findAccessibleShelfIds(user);
+    // Include empty shelves so Files and Gallery can agree on the scope of the totals.
+    const shelves = new Map(
+      ids.map((shelfId) => [shelfId, { shelfId, files: { count: 0, bytes: 0 }, trash: { count: 0, bytes: 0 } }])
     );
     if (ids.length) {
       // Available sidecars count in the same bucket as their parent.
-      const rows = await this.prisma.$queryRaw<(StorageUsage & { groupId: string; trashed: boolean })[]>`
-        SELECT m."groupId", m."deletedAt" IS NOT NULL AS trashed, count(*)::int AS count, sum(f.size)::float8 AS bytes
+      const rows = await this.prisma.$queryRaw<(StorageUsage & { shelfId: string; trashed: boolean })[]>`
+        SELECT m."shelfId", m."deletedAt" IS NOT NULL AS trashed, count(*)::int AS count, sum(f.size)::float8 AS bytes
         FROM "Media" m JOIN "MediaFile" f ON f."mediaId" = m.id
-        WHERE f.available AND m."groupId" IN (${Prisma.join(ids)})
-        GROUP BY m."groupId", trashed`;
-      for (const { groupId, trashed, count, bytes } of rows) {
-        groups.get(groupId)![trashed ? 'trash' : 'files'] = { count, bytes };
+        WHERE f.available AND m."shelfId" IN (${Prisma.join(ids)})
+        GROUP BY m."shelfId", trashed`;
+      for (const { shelfId, trashed, count, bytes } of rows) {
+        shelves.get(shelfId)![trashed ? 'trash' : 'files'] = { count, bytes };
       }
     }
     return {
-      groups: [...groups.values()],
+      shelves: [...shelves.values()],
       derivatives: user.role === 'owner' ? await this.assets.storage() : undefined,
     };
   }
@@ -189,30 +189,30 @@ export class GalleryService {
     this.logger.warn(`Gallery scan failed for ${path}: ${messageKey}`);
   }
 
-  private async discoverFiles(groups: Array<{ id: string; ownerId: string }>) {
+  private async discoverFiles(shelves: Array<{ id: string; ownerId: string }>) {
     const rootEntries = await fs.promises.readdir(environment.storagePath).catch(ignoreMissing);
-    const groupIds = new Set(groups.map((group) => group.id));
+    const shelfIds = new Set(shelves.map((shelf) => shelf.id));
     const scan = this.scanStatus;
     for (const name of rootEntries ?? []) {
-      if (groupIds.has(name)) continue;
+      if (shelfIds.has(name)) continue;
       if (name.startsWith('_')) scan.reservedRoots.push(name);
       else scan.unknownRoots.push(name);
     }
 
-    const filesByGroup = new Map<string, ScannedFile[]>();
+    const filesByShelf = new Map<string, ScannedFile[]>();
     let totalFiles = 0;
     let imageFiles = 0;
     let sidecarFiles = 0;
     const failedPaths = new Set<string>();
-    for (const group of groups) {
-      let groupPath: string;
-      let groupFiles: string[];
+    for (const shelf of shelves) {
+      let shelfPath: string;
+      let shelfFiles: string[];
       try {
-        groupPath = await resolveStorageGroupPathAsync(group.id);
-        groupFiles = await listFilesRecursive(groupPath);
+        shelfPath = await resolveStorageShelfPathAsync(shelf.id);
+        shelfFiles = await listFilesRecursive(shelfPath);
       } catch (error) {
-        this.addFailure(group.id, 'api.galleryScanGroupFailed');
-        this.logger.warn(`Gallery scan could not read group ${group.id}`, error);
+        this.addFailure(shelf.id, 'api.galleryScanShelfFailed');
+        this.logger.warn(`Gallery scan could not read shelf ${shelf.id}`, error);
         continue;
       }
 
@@ -230,12 +230,12 @@ export class GalleryService {
             return;
           }
 
-          const stemKey = getStemKeyForStoredFile(filePath, groupPath);
+          const stemKey = getStemKeyForStoredFile(filePath, shelfPath);
           const image = isSupportedMedia(filePath);
           if (image) imageStems.add(stemKey);
           return {
-            groupId: group.id,
-            ownerId: group.ownerId,
+            shelfId: shelf.id,
+            ownerId: shelf.ownerId,
             filePath,
             storedPath: getStoredMediaPath(filePath),
             originalName: path.basename(filePath),
@@ -255,8 +255,8 @@ export class GalleryService {
 
       // Bound filesystem work and preserve discovery order when choosing among duplicates.
       const discovered: ScannedFile[] = [];
-      for (let i = 0; i < groupFiles.length; i += 16) {
-        const batch = await Promise.all(groupFiles.slice(i, i + 16).map(inspect));
+      for (let i = 0; i < shelfFiles.length; i += 16) {
+        const batch = await Promise.all(shelfFiles.slice(i, i + 16).map(inspect));
         for (const file of batch) if (file) discovered.push(file);
       }
       for (const file of discovered) {
@@ -264,7 +264,7 @@ export class GalleryService {
         else if (imageStems.has(file.stemKey)) sidecarFiles++;
       }
       totalFiles += discovered.length;
-      filesByGroup.set(group.id, discovered);
+      filesByShelf.set(shelf.id, discovered);
     }
 
     Object.assign(scan, {
@@ -273,14 +273,14 @@ export class GalleryService {
       sidecarFiles,
       otherFiles: totalFiles - imageFiles - sidecarFiles,
     });
-    return { filesByGroup, failedPaths };
+    return { filesByShelf, failedPaths };
   }
 
-  private async processGroupFiles(groupId: string, files: ScannedFile[], failedPaths: Set<string>) {
+  private async processShelfFiles(shelfId: string, files: ScannedFile[], failedPaths: Set<string>) {
     const scan = this.scanStatus;
     const discoveredPaths = new Set(files.map((file) => file.storedPath));
     const existingFiles = await this.prisma.mediaFile.findMany({
-      where: { media: { groupId } },
+      where: { media: { shelfId } },
       select: {
         id: true,
         path: true,
@@ -292,7 +292,7 @@ export class GalleryService {
       },
     });
     const existingMedia = await this.prisma.media.findMany({
-      where: { groupId },
+      where: { shelfId },
       select: { id: true, hash: true, path: true, thumbnailPath: true, derivativeDueAt: true },
     });
     const filesByPath = new Map(existingFiles.map((file) => [file.path, file]));
@@ -393,7 +393,7 @@ export class GalleryService {
       unavailableIds.add(file.id);
     }
 
-    await this.mediaService.finalizeScannedMedia(groupId, affectedMediaIds, unavailableIds);
+    await this.mediaService.finalizeScannedMedia(shelfId, affectedMediaIds, unavailableIds);
   }
 
   private async organizationCollision(mediaId: string, move: OrganizationMove) {
@@ -411,7 +411,7 @@ export class GalleryService {
     return BigInt(stats.size) !== file.size || (await hashFile(targetPath)) !== file.hash;
   }
 
-  private async planMediaOrganization(groupId: string, media: OrganizationMedia): Promise<OrganizationPlan> {
+  private async planMediaOrganization(shelfId: string, media: OrganizationMedia): Promise<OrganizationPlan> {
     const main = media.files.find((file) => file.path === media.path) ?? media.files.find((file) => file.displayable);
     const mainFile = main ?? media.files[0];
     const baseStem = getMediaFileStem(mainFile.originalName);
@@ -419,12 +419,12 @@ export class GalleryService {
       media.files.map((file) => file.originalName),
       () => new Error('Media item contains unsafe or duplicate file names.')
     );
-    const directory = getUploadDirectory(groupId, media.capturedAt);
+    const directory = getUploadDirectory(shelfId, media.capturedAt);
     const segments = ['_media', ...mediaDateParts(media.capturedAt)];
     await fs.promises.mkdir(directory, { recursive: true });
-    const safeDirectory = await resolveStorageGroupPathAsync(groupId, ...segments);
+    const safeDirectory = await resolveStorageShelfPathAsync(shelfId, ...segments);
     if (path.relative(directory, safeDirectory)) {
-      throw new Error('Organization target directory is outside its group.');
+      throw new Error('Organization target directory is outside its shelf.');
     }
 
     for (let collisionIndex = 0; ; collisionIndex += 1) {
@@ -432,8 +432,8 @@ export class GalleryService {
       const moves: OrganizationMove[] = [];
       for (const [index, file] of media.files.entries()) {
         const targetName = candidateStem + suffixes[index];
-        const sourcePath = resolveStoredMediaPath(groupId, file.path);
-        const targetPath = await resolveStorageGroupPathAsync(groupId, ...segments, targetName);
+        const sourcePath = resolveStoredMediaPath(shelfId, file.path);
+        const targetPath = await resolveStorageShelfPathAsync(shelfId, ...segments, targetName);
         const targetStoredPath = getStoredMediaPath(targetPath);
         const move = { file, sourcePath, targetPath, targetStoredPath, targetName };
         if (await this.organizationCollision(media.id, move)) break;
@@ -442,9 +442,9 @@ export class GalleryService {
       if (moves.length !== media.files.length) continue;
 
       const mainMove = moves[media.files.indexOf(mainFile)];
-      const stemKey = getStemKeyForStoredPath(mainMove.targetStoredPath, groupId);
+      const stemKey = getStemKeyForStoredPath(mainMove.targetStoredPath, shelfId);
       const stemOwner = await this.prisma.media.findUnique({
-        where: { groupId_stemKey: { groupId, stemKey } },
+        where: { shelfId_stemKey: { shelfId, stemKey } },
         select: { id: true },
       });
       if (stemOwner && stemOwner.id !== media.id) {
@@ -505,7 +505,7 @@ export class GalleryService {
     }
   }
 
-  private async organizeMedia(groupId: string, media: OrganizationMedia, plan: OrganizationPlan) {
+  private async organizeMedia(shelfId: string, media: OrganizationMedia, plan: OrganizationPlan) {
     const updates = [];
     for (const move of plan.moves) {
       const verified = await this.moveOrganizationFile(move);
@@ -526,7 +526,7 @@ export class GalleryService {
       (!media.thumbnailPath || mainMove.file.path !== media.path)
     ) {
       const target = getStoredThumbnailPathForMedia({
-        groupId,
+        shelfId,
         capturedAt: media.capturedAt,
         hash: mainMove.file.hash,
       });
@@ -554,10 +554,10 @@ export class GalleryService {
     ]);
   }
 
-  private async organizeGroupFiles(groupId: string, failedPaths: Set<string>) {
+  private async organizeShelfFiles(shelfId: string, failedPaths: Set<string>) {
     const scan = this.scanStatus;
     const mediaItems = await this.prisma.media.findMany({
-      where: { groupId },
+      where: { shelfId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: organizationSelect,
     });
@@ -570,13 +570,13 @@ export class GalleryService {
           continue;
         }
 
-        const plan = await this.planMediaOrganization(groupId, media);
+        const plan = await this.planMediaOrganization(shelfId, media);
         if (plan.alreadyOrganized) {
           scan.skippedItems++;
           continue;
         }
 
-        await this.organizeMedia(groupId, media, plan);
+        await this.organizeMedia(shelfId, media, plan);
         scan.movedItems++;
         if (plan.collisionRenamed) scan.collisionRenamedItems++;
       } catch (error) {
@@ -593,31 +593,31 @@ export class GalleryService {
   private async runScan(userId: string) {
     const scan = this.scanStatus;
     try {
-      type Move = { id: string; groupId: string; path: string; deletedAt: Date | null; version: string };
+      type Move = { id: string; shelfId: string; path: string; deletedAt: Date | null; version: string };
       let moves: Move[] = [];
       if (scan.reset) {
         // Only carry forward destinations present at reset. Never adopt a later duplicate by hash.
         [moves] = await this.prisma.$transaction([
           this.prisma.$queryRaw<Move[]>`
-            SELECT DISTINCT m.id, m."groupId", m.path, m."deletedAt", r."movedToVersion" AS version
-            FROM "DeviceMediaReceipt" r JOIN "Media" m ON m.id = r."movedToId" AND m."groupId" = r."movedToGroupId"
+            SELECT DISTINCT m.id, m."shelfId", m.path, m."deletedAt", r."movedToVersion" AS version
+            FROM "DeviceMediaReceipt" r JOIN "Media" m ON m.id = r."movedToId" AND m."shelfId" = r."movedToShelfId"
           `,
           this.prisma.album.deleteMany(),
           this.prisma.media.deleteMany(),
         ]);
       }
 
-      const groups = await this.prisma.group.findMany({ select: { id: true, ownerId: true } });
-      const { filesByGroup, failedPaths } = await this.discoverFiles(groups);
+      const shelves = await this.prisma.shelf.findMany({ select: { id: true, ownerId: true } });
+      const { filesByShelf, failedPaths } = await this.discoverFiles(shelves);
       scan.phase = 'hashing';
-      for (const [groupId, files] of filesByGroup) {
-        await this.processGroupFiles(groupId, files, failedPaths);
-        files.length = 0; // Organization only needs the group IDs.
+      for (const [shelfId, files] of filesByShelf) {
+        await this.processShelfFiles(shelfId, files, failedPaths);
+        files.length = 0; // Organization only needs the shelf IDs.
       }
       for (const move of moves) {
         const destination = await this.prisma.media.findUnique({
           where: {
-            groupId_stemKey: { groupId: move.groupId, stemKey: getStemKeyForStoredPath(move.path, move.groupId) },
+            shelfId_stemKey: { shelfId: move.shelfId, stemKey: getStemKeyForStoredPath(move.path, move.shelfId) },
           },
           include: { files: true },
         });
@@ -625,7 +625,7 @@ export class GalleryService {
           continue;
         await this.prisma.$transaction(async (tx) => {
           const { count } = await tx.deviceMediaReceipt.updateMany({
-            where: { movedToId: move.id, movedToGroupId: move.groupId, movedToVersion: move.version },
+            where: { movedToId: move.id, movedToShelfId: move.shelfId, movedToVersion: move.version },
             data: { movedToId: destination.id },
           });
           if (count && move.deletedAt) {
@@ -636,8 +636,8 @@ export class GalleryService {
       if (scan.mode === 'index-and-organize') {
         scan.phase = 'organizing';
         scan.progress = 95;
-        for (const groupId of filesByGroup.keys()) {
-          await this.organizeGroupFiles(groupId, failedPaths);
+        for (const shelfId of filesByShelf.keys()) {
+          await this.organizeShelfFiles(shelfId, failedPaths);
         }
       }
       if (scan.reset) {
@@ -681,23 +681,23 @@ export class GalleryService {
   private async readGallery<T>(
     query: FindGalleryImagesRequest,
     user: TokenPayload,
-    read: (db: Prisma.TransactionClient, groups: string[]) => Promise<T>
+    read: (db: Prisma.TransactionClient, shelves: string[]) => Promise<T>
   ) {
     const parent = query.parentAlbumId
       ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, 'read')
       : null;
-    const included = uniqueIds(query.groupIds);
-    const excluded = uniqueIds(query.excludedGroupIds);
+    const included = uniqueIds(query.shelfIds);
+    const excluded = uniqueIds(query.excludedShelfIds);
     const where = {
-      ...this.groupAccess.accessibleGroupFilter(user),
-      id: { equals: parent?.groupId, in: included.length ? included : undefined, notIn: excluded },
+      ...this.shelfAccess.accessibleShelfFilter(user),
+      id: { equals: parent?.shelfId, in: included.length ? included : undefined, notIn: excluded },
     };
     return this.prisma.$transaction(
       async (db) => {
-        const groups = await db.group.findMany({ where, select: { id: true } });
+        const shelves = await db.shelf.findMany({ where, select: { id: true } });
         return read(
           db,
-          groups.map(({ id }) => id)
+          shelves.map(({ id }) => id)
         );
       },
       { isolationLevel: 'RepeatableRead' }
@@ -705,16 +705,16 @@ export class GalleryService {
   }
 
   timeline(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryTimelineGroup[]> {
-    return this.readGallery(query, user, async (db, groups) =>
-      groups.length ? db.$queryRaw<GalleryTimelineGroup[]>(galleryPageQuery(query, groups)) : []
+    return this.readGallery(query, user, async (db, shelves) =>
+      shelves.length ? db.$queryRaw<GalleryTimelineGroup[]>(galleryPageQuery(query, shelves)) : []
     );
   }
 
   findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
     const take = query.take ?? 50;
-    return this.readGallery(query, user, async (db, groups) => {
-      if (!groups.length) return { items: [], hasMore: false };
-      const rows = await db.$queryRaw<GalleryRow[]>(galleryPageQuery(query, groups, take + 1));
+    return this.readGallery(query, user, async (db, shelves) => {
+      if (!shelves.length) return { items: [], hasMore: false };
+      const rows = await db.$queryRaw<GalleryRow[]>(galleryPageQuery(query, shelves, take + 1));
       const hasMore = rows.length > take;
       const page = rows.slice(0, take);
       const items = await this.mediaService.galleryTiles(db, page, query);

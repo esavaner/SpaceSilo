@@ -9,7 +9,7 @@ import { DeviceMediaUploadService } from '../build/services/device-media-upload.
 const [phase, sessionId, collisionVersion, sub] = process.argv.slice(2);
 const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
 if (phase !== 'restart') {
-  const marker = `.spacesilo-replace-${sessionId}-`;
+  const marker = `.stowfinch-replace-${sessionId}-`;
   const interrupt = (method, matches) => {
     const operation = fs[method];
     fs[method] = async (...args) => {

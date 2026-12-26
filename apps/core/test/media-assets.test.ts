@@ -9,7 +9,7 @@ import { parseExif, prepareMediaDerivatives, requiresImageDerivative } from '../
 import { getStoredVideoDetails, parseVideoMetadata } from '../src/common/video-assets';
 
 async function createMediaFiles(name: string, content: Buffer) {
-  const dir = await mkdtemp(join(tmpdir(), 'spacesilo-media-assets-'));
+  const dir = await mkdtemp(join(tmpdir(), 'stowfinch-media-assets-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   const mediaPath = join(dir, name);
   await writeFile(mediaPath, content);
@@ -78,12 +78,12 @@ describe('media derivatives', () => {
       }
     );
     const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } })
-      .withExif({ IFD0: { Make: 'SpaceSilo' } })
+      .withExif({ IFD0: { Make: 'Stowfinch' } })
       .jpeg()
       .toBuffer();
     const { mediaPath } = await createMediaFiles('exif.jpg', image);
 
-    await expect(parseExif(mediaPath, { pick: ['Make'] })).resolves.toMatchObject({ Make: 'SpaceSilo' });
+    await expect(parseExif(mediaPath, { pick: ['Make'] })).resolves.toMatchObject({ Make: 'Stowfinch' });
     expect(called).not.toHaveBeenCalled();
   });
 });

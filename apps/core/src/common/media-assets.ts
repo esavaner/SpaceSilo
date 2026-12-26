@@ -19,7 +19,7 @@ import {
 } from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
-import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
+import { assertValidShelfId, resolveStorageShelfPath } from './shelf-path';
 import { ignoreMissing } from './utils';
 import { parseVideoMetadata } from './video-assets';
 
@@ -126,14 +126,14 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(toPortablePath(relativeDir), getMediaFileStem(fileName)).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(filePath: string, groupPath: string) {
-  const relativePath = relativeToRoot(groupPath, filePath);
+export function getStemKeyForStoredFile(filePath: string, shelfPath: string) {
+  const relativePath = relativeToRoot(shelfPath, filePath);
   return getStemKey(path.posix.dirname(relativePath), path.posix.basename(relativePath));
 }
 
-export function getStemKeyForStoredPath(storedPath: string, groupId: string) {
+export function getStemKeyForStoredPath(storedPath: string, shelfId: string) {
   const portablePath = storedPath.replace(/\\/g, '/');
-  const prefix = `${groupId}/`;
+  const prefix = `${shelfId}/`;
   if (!portablePath.startsWith(prefix)) {
     throw invalidPath();
   }
@@ -144,13 +144,13 @@ export function getStemKeyForStoredPath(storedPath: string, groupId: string) {
 
 export const getStoredMediaPath = (filePath: string) => relativeToRoot(environment.storagePath, filePath);
 
-export function resolveStoredMediaPath(groupId: string, storedPath: string) {
+export function resolveStoredMediaPath(shelfId: string, storedPath: string) {
   const parts = storedPath.replace(/\\/g, '/').split('/');
-  if (parts[0] !== groupId || parts.length < 2) {
+  if (parts[0] !== shelfId || parts.length < 2) {
     throw invalidPath();
   }
 
-  return resolveStorageGroupPath(groupId, ...parts.slice(1));
+  return resolveStorageShelfPath(shelfId, ...parts.slice(1));
 }
 
 export function resolveStoredDerivativePath(storedPath: string, directory: 'thumbnails' | 'previews') {
@@ -169,12 +169,12 @@ export function resolveStoredDerivativePath(storedPath: string, directory: 'thum
 
 export const resolveStoredThumbnailPath = (storedPath: string) => resolveStoredDerivativePath(storedPath, 'thumbnails');
 
-// Capture-date edits don't relocate existing derivatives. Check the group and content, not the current date.
-export function matchesThumbnail(groupId: string, hash: string, storedPath: string) {
-  const [directory, group, year, month, name, extra] = storedPath.split('/');
+// Capture-date edits don't relocate existing derivatives. Check the shelf and content, not the current date.
+export function matchesThumbnail(shelfId: string, hash: string, storedPath: string) {
+  const [directory, shelf, year, month, name, extra] = storedPath.split('/');
   return (
     directory === 'thumbnails' &&
-    group === groupId &&
+    shelf === shelfId &&
     /^-?\d+$/.test(year) &&
     /^\d{2}$/.test(month) &&
     name === hash.slice(0, DERIVATIVE_HASH_PREFIX_LENGTH).toLowerCase() + '.jpg' &&
@@ -190,18 +190,18 @@ export const mediaDateParts = (date: Date) => [
   String(date.getUTCMonth() + 1).padStart(2, '0'),
 ];
 
-export function getUploadDirectory(groupId: string, capturedAt: Date) {
-  return resolveStorageGroupPath(groupId, '_media', ...mediaDateParts(capturedAt));
+export function getUploadDirectory(shelfId: string, capturedAt: Date) {
+  return resolveStorageShelfPath(shelfId, '_media', ...mediaDateParts(capturedAt));
 }
 
 export type DerivativeAssetPath = {
-  groupId: string;
+  shelfId: string;
   capturedAt: Date;
   hash: string;
 };
 
 export const getThumbnailOutputPath = (asset: DerivativeAssetPath) => {
-  assertValidGroupId(asset.groupId);
+  assertValidShelfId(asset.shelfId);
   if (Number.isNaN(asset.capturedAt.getTime()) || !/^[a-f0-9]{64}$/i.test(asset.hash)) {
     throw invalidPath();
   }
@@ -210,7 +210,7 @@ export const getThumbnailOutputPath = (asset: DerivativeAssetPath) => {
   return path.join(
     environment.appDataPath,
     'thumbnails',
-    asset.groupId,
+    asset.shelfId,
     ...mediaDateParts(asset.capturedAt),
     `${hashPrefix}.jpg`
   );

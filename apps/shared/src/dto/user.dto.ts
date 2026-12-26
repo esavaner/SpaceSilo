@@ -13,7 +13,7 @@ export class CreateUserRequest extends LoginRequest {
   role?: Role;
 
   @OptionalNonEmptyString()
-  groupId?: string;
+  shelfId?: string;
 
   @IsOptional()
   settings?: Prisma.InputJsonValue | null;
@@ -41,11 +41,11 @@ export class UpdateUserRequest {
   settings?: Prisma.InputJsonValue | null;
 }
 
-export type PersonalGroupDeleteAction = 'transfer' | 'delete';
+export type PersonalShelfDeleteAction = 'transfer' | 'delete';
 
 export class DeleteUserRequest {
   @IsIn(['transfer', 'delete'])
-  personalGroupAction!: PersonalGroupDeleteAction;
+  personalShelfAction!: PersonalShelfDeleteAction;
 }
 
 export class UpdateProfileRequest {

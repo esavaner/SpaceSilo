@@ -87,7 +87,7 @@ it('bounds retries and falls back to sampling a missed event, keeping newer list
 
 it('rejects stale profiles and scopes upload identity to the original run, mapping and version', () => {
   const profile = {
-    ...createDefaultSyncProfile({ serverId: 's', accountId: 'a', personalGroupId: 'g' }),
+    ...createDefaultSyncProfile({ serverId: 's', accountId: 'a', personalShelfId: 'g' }),
     enabled: true,
     activeRunId: 'run',
   };
@@ -98,7 +98,7 @@ it('rejects stale profiles and scopes upload identity to the original run, mappi
     { accountId: 'other' },
     { serverId: 'other' },
     { revision: 42 },
-    { personalGroupId: 'other' },
+    { personalShelfId: 'other' },
   ]) {
     expect(sameSyncRun({ ...profile, ...patch }, profile)).toBe(false);
   }

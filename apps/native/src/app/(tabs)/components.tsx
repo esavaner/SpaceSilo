@@ -2,7 +2,7 @@
 import { Redirect, useRootNavigationState } from 'expo-router';
 import { BaseLayout } from '@/components/base-layout';
 import searchIllustration from '@/assets/images/search.png';
-import { GroupBadge } from '@/components/GroupBadge';
+import { ShelfBadge } from '@/components/ShelfBadge';
 import { WrappingGrid as Row } from '@/components/layout';
 import { Fragment, useEffect, useState } from 'react';
 import {
@@ -44,7 +44,7 @@ import {
 } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
-import { PendingGroupInvites } from '@/components/PendingGroupInvites';
+import { PendingShelfInvites } from '@/components/PendingShelfInvites';
 
 const Section = styled.View`
   border: 1px solid grey;
@@ -225,7 +225,7 @@ export default function ComponentsPage() {
         }
       />
       <BaseLayout title="Components" style={{ backgroundColor: colors.surface.medium }}>
-        <PendingGroupInvites />
+        <PendingShelfInvites />
         <Section>
           <SectionHeader>Button</SectionHeader>
           <Row>
@@ -277,9 +277,9 @@ export default function ComponentsPage() {
           </Row>
           <Badge backgroundColor="#ef8354">Custom color</Badge>
           <Row style={{ alignItems: 'center' }}>
-            <GroupBadge group={{ name: 'Shelf', personal: false, color: baseColors.teal[500] }} />
-            <GroupBadge group={{ name: 'Compact shelf', personal: false, color: baseColors.teal[500] }} compact />
-            <GroupBadge group={{ name: 'Personal', personal: true }} />
+            <ShelfBadge shelf={{ name: 'Shelf', personal: false, color: baseColors.teal[500] }} />
+            <ShelfBadge shelf={{ name: 'Compact shelf', personal: false, color: baseColors.teal[500] }} compact />
+            <ShelfBadge shelf={{ name: 'Personal', personal: true }} />
           </Row>
         </Section>
 

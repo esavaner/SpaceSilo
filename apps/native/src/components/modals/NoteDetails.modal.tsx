@@ -1,8 +1,8 @@
 import { noteTitle } from '@/utils/common';
 import { CompactStack, SecondaryText, WrappingRow } from '../layout';
-import { GroupBadge } from '../GroupBadge';
+import { ShelfBadge } from '../ShelfBadge';
 import { MarkdownContent } from '@/components/MarkdownContent';
-import { type GroupListItem } from '@/hooks/useGroupList';
+import { type ShelfListItem } from '@/hooks/useShelfList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { tApiErr } from '@/i18n/translate';
@@ -29,18 +29,18 @@ import { NoteEditorModal } from './NoteEditor.modal';
 
 type NoteDetailsModalProps = {
   note: NoteListItem;
-  groups: GroupListItem[];
-  group?: GroupListItem;
+  shelves: ShelfListItem[];
+  shelf?: ShelfListItem;
   serverLabel: string;
   canEdit?: boolean;
 };
 
-type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'groups' | 'group'> & {
+type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'shelves' | 'shelf'> & {
   server: ServerConnectionWithClient;
   noteId: string;
 };
 
-export function TrashedNoteDetailsModal({ server, noteId, groups, group }: TrashedNoteDetailsProps) {
+export function TrashedNoteDetailsModal({ server, noteId, shelves, shelf }: TrashedNoteDetailsProps) {
   const { t } = useTranslation();
   const { data, error } = useQuery({
     queryKey: ['trash', server.id, 'notes', server.client.account?.id, noteId],
@@ -58,8 +58,8 @@ export function TrashedNoteDetailsModal({ server, noteId, groups, group }: Trash
   return (
     <NoteDetailsModal
       note={{ ...data, serverId: server.id }}
-      groups={groups}
-      group={group}
+      shelves={shelves}
+      shelf={shelf}
       serverLabel={server.label}
     />
   );
@@ -74,9 +74,9 @@ const ColorSwatch = styled.View`
 
 const formatDate = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 
-export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
+export const NoteDetailsModal = ({ note, shelves, shelf, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
   const { t, i18n } = useTranslation();
-  const groupName = group?.name ?? t('groups.unknown');
+  const shelfName = shelf?.name ?? t('shelves.unknown');
   const { openModal } = useModal();
   const { mutate, isPending } = useNoteActions();
   const [currentNote, setCurrentNote] = useState(note);
@@ -111,10 +111,10 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
       <WrappingRow>
         <WrappingRow
           accessible
-          accessibilityLabel={t('notes.sharedVia', { group: groupName, server: serverLabel })}
+          accessibilityLabel={t('notes.sharedVia', { shelf: shelfName, server: serverLabel })}
           style={{ maxWidth: '100%' }}
         >
-          <GroupBadge group={group} label={groupName} wrap />
+          <ShelfBadge shelf={shelf} label={shelfName} wrap />
           <SecondaryText style={{ flexShrink: 1 }}>{serverLabel}</SecondaryText>
         </WrappingRow>
         {currentNote.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
@@ -145,7 +145,7 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
             <Icon.Trash size={18} aria-hidden />
             {t('trash.move')}
           </Button>
-          <Button onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}>
+          <Button onPress={() => openModal(<NoteEditorModal note={currentNote} shelves={shelves} />)}>
             <Icon.Pencil size={18} aria-hidden />
             {t('edit')}
           </Button>

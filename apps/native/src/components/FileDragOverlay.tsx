@@ -6,7 +6,7 @@ import { Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import type { FileDrag, Preview } from '@/hooks/file-drag';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
-import { crossesGroups } from '@/utils/group-transfers';
+import { crossesShelves } from '@/utils/shelf-transfers';
 import { FileMoveCopyModal } from './modals/FileMoveCopy.modal';
 
 const Outline = styled.View`
@@ -36,7 +36,7 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
     drop: ({ items, targets, onSuccess }) => {
       if (transfer.isPending) return toast.info('transferBusy', t('files.moving'));
       const [target] = targets;
-      if (targets.length === 1 && !crossesGroups(items, target)) {
+      if (targets.length === 1 && !crossesShelves(items, target)) {
         transfer.mutate({ action: 'move', items, target, onSuccess });
       } else {
         openModal(<FileMoveCopyModal selectedItems={items} dropTargets={targets} onSuccess={onSuccess} />);

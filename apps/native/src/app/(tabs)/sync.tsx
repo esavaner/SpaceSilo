@@ -22,7 +22,7 @@ import { PermissionNotice } from '@/components/PermissionNotice';
 import { DeviceMediaSyncAlbumModal } from '@/components/modals/DeviceMediaSyncAlbum.modal';
 import { DeviceMediaSyncQueueModal } from '@/components/modals/DeviceMediaSyncQueue.modal';
 import { DeviceMediaSyncSettingsModal } from '@/components/modals/DeviceMediaSyncSettings.modal';
-import { useGroupList } from '@/hooks/useGroupList';
+import { useShelfList } from '@/hooks/useShelfList';
 import { useForegroundValue } from '@/hooks/useForegroundValue';
 import { readSyncNotificationPermission } from '@/lib/device-media-sync-notifications';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
@@ -60,14 +60,14 @@ const SyncPage = () => {
   const profile = sync.profile;
   const focused = useIsFocused();
   const notificationPermission = useForegroundValue(readSyncNotificationPermission, focused);
-  const { groups, isGroupsFetching } = useGroupList({
+  const { shelves, isShelvesFetching } = useShelfList({
     enabled: focused && !!profile.serverId,
     serverScope: servers,
     serverId: profile.serverId,
   });
   const server = servers.find((candidate) => candidate.id === profile.serverId);
-  const personalGroup = groups.find(
-    (group) => group.serverId === profile.serverId && group.id === profile.personalGroupId
+  const personalShelf = shelves.find(
+    (shelf) => shelf.serverId === profile.serverId && shelf.id === profile.personalShelfId
   );
   const active = ['running', 'retrying', 'waiting', 'interrupted'].includes(sync.runtime.status);
   const due = profile.enabled && profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
@@ -78,11 +78,11 @@ const SyncPage = () => {
     sync.runtime.activity === 'placing' || sync.runtime.activity === 'scanning'
       ? profile.mappings[sync.runtime.mappingIndex - 1]?.sourceAlbumTitle
       : null;
-  const configured = Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
+  const configured = Boolean(profile.serverId && profile.accountId && profile.personalShelfId);
   const notificationNotice = notificationPermission?.status === 'denied' && (
     <PermissionNotice description={t('sync.notificationsOff')} />
   );
-  const loadingTarget = configured && !personalGroup && isGroupsFetching;
+  const loadingTarget = configured && !personalShelf && isShelvesFetching;
   const formatTimestamp = (value: number | null, never: string) =>
     value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }) : never;
 
@@ -102,7 +102,7 @@ const SyncPage = () => {
   return (
     <BaseLayout
       refresh={profile.serverId ? { page: 'sync', serverId: profile.serverId } : { page: 'connections' }}
-      refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
+      refreshing={isShelvesFetching && Boolean(personalShelf || profile.mappings.length)}
       title={t('nav.sync')}
     >
       {configured && notificationNotice}
@@ -133,10 +133,10 @@ const SyncPage = () => {
               <StatusCell style={{ flexBasis: '100%' }}>
                 <SecondaryText>{t('sync.target')}</SecondaryText>
                 <Text.M numberOfLines={2}>
-                  {server?.label && personalGroup
+                  {server?.label && personalShelf
                     ? t('sync.targetValue', {
                         server: server.label,
-                        group: personalGroup.name,
+                        shelf: personalShelf.name,
                       })
                     : loadingTarget
                       ? t('loading')
@@ -204,7 +204,7 @@ const SyncPage = () => {
               <Text.H3>{t('sync.albums')}</Text.H3>
               <Button
                 variant="secondary"
-                disabled={profile.enabled || !profile.personalGroupId}
+                disabled={profile.enabled || !profile.personalShelfId}
                 onPress={() => openModal(<DeviceMediaSyncAlbumModal />)}
               >
                 {t('sync.addAlbum')}

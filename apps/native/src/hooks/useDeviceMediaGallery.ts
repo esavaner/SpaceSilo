@@ -78,7 +78,7 @@ export function useGalleryPairReservations(
   device: DeviceMediaGalleryState,
   server: ServerConnectionWithClient | undefined,
   photos: (GalleryImageResponse & { serverId: string })[],
-  personalGroupId?: string,
+  personalShelfId?: string,
   index?: ServerPosition[]
 ) {
   const { items, mediaIds, statuses, permission, revision } = device;
@@ -106,12 +106,12 @@ export function useGalleryPairReservations(
   // Hydrated rows are recreated for token rotation and badge updates. Index
   // candidates again only when a possible match or its outcome changed.
   const photoKey = JSON.stringify(
-    [...hydrated.values()].map(({ id, name, mainSize, capturedAt, createdAt, groupId, contentVersion }) => [
+    [...hydrated.values()].map(({ id, name, mainSize, capturedAt, createdAt, shelfId, contentVersion }) => [
       id,
       name,
       mainSize,
       capturedAt ?? createdAt,
-      groupId,
+      shelfId,
       contentVersion,
     ])
   );
@@ -124,12 +124,12 @@ export function useGalleryPairReservations(
       if (row.type !== 'photo' || row.serverId !== serverId) continue;
       const photo = hydrated.get(row.id);
       const time = 'time' in row ? row.time : +new Date(row.capturedAt ?? row.createdAt);
-      const name = !personalGroupId || row.groupId === personalGroupId ? photo?.name : undefined;
+      const name = !personalShelfId || row.shelfId === personalShelfId ? photo?.name : undefined;
       const possible = candidates(photo?.mainSize ?? row.mainSize, time, name);
       if (possible?.length) checks.set(row.id, possible);
     }
     return checks;
-  }, [canCheck, device.timeline, items, index, photoKey, statusKey, personalGroupId, serverId]);
+  }, [canCheck, device.timeline, items, index, photoKey, statusKey, personalShelfId, serverId]);
 
   // A scroll or selection can render the same two indexes many times. Only
   // revisit reservations when the evidence changes or a deadline passes.
@@ -148,7 +148,7 @@ export function useGalleryPairReservations(
     let wakeAt = Infinity;
     let waiting = false;
     for (const row of rows) {
-      const { id, type, serverId: source, groupId } = row;
+      const { id, type, serverId: source, shelfId } = row;
       if (!enabled || type !== 'photo' || source !== serverId) continue;
       if (verified.has(id)) {
         reserved.add(id);
@@ -174,8 +174,8 @@ export function useGalleryPairReservations(
       const { match, batch, assetId } = lookup;
       if (match && members && !members.has(match.assetId)) continue;
       if (
-        match?.movedGroupId &&
-        (groupId !== match.movedGroupId || (photo && photo.contentVersion !== match.movedVersion))
+        match?.movedShelfId &&
+        (shelfId !== match.movedShelfId || (photo && photo.contentVersion !== match.movedVersion))
       )
         continue;
       if (match && !loaded.has(match.assetId) && device.hasMore && isRecentVerification(match.lastVerifiedAt, now)) {
@@ -655,7 +655,7 @@ export const useDeviceMediaGallery = ({
                     old?.status === next.status &&
                     old.mediaId === next.mediaId &&
                     old.movedTo?.mediaId === next.movedTo?.mediaId &&
-                    old.movedTo?.groupId === next.movedTo?.groupId &&
+                    old.movedTo?.shelfId === next.movedTo?.shelfId &&
                     old.movedTo?.contentVersion === next.movedTo?.contentVersion &&
                     old.previous === next.previous &&
                     old.verifiedAt === next.verifiedAt

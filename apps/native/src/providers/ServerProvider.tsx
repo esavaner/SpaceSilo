@@ -54,7 +54,7 @@ function useServers() {
   const queueStorageWrite = (write: () => Promise<void>) => {
     const update = storageWrites.current.then(() => {
       if (typeof navigator !== 'undefined' && navigator.locks) {
-        return navigator.locks.request('spacesilo-server-storage', write);
+        return navigator.locks.request('stowfinch-server-storage', write);
       }
       return write();
     });

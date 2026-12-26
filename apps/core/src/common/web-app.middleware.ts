@@ -60,11 +60,11 @@ const findPage = (root: string, pathname: string) => {
   if (literal) return literal;
 
   // Expo exports one HTML file per dynamic route, with the parameter name in brackets.
-  const detail = /^\/(connections|group)\/([^/]+)$/.exec(pathname);
+  const detail = /^\/(connections|shelf)\/([^/]+)$/.exec(pathname);
   if (!detail) return undefined;
   const id = decodeSafePath(detail[2]);
   if (!id || /[/.%]/.test(id)) return undefined;
-  return safePath(root, detail[1] === 'connections' ? 'connections/[serverId].html' : 'group/[groupId].html');
+  return safePath(root, detail[1] === 'connections' ? 'connections/[serverId].html' : 'shelf/[shelfId].html');
 };
 
 function loadPage(file: string) {
@@ -86,7 +86,7 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
   app.use((request: Request, response: Response, next: NextFunction) => {
     let pathname: string;
     try {
-      pathname = new URL(request.originalUrl, 'http://spacesilo.local').pathname;
+      pathname = new URL(request.originalUrl, 'http://stowfinch.local').pathname;
     } catch {
       response.sendStatus(400);
       return;

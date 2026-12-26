@@ -18,11 +18,11 @@ import {
 import { compare, hash } from 'bcrypt';
 import { rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { GroupsService } from './groups.service';
+import { ShelvesService } from './shelves.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
-import { checkFileGroup, purgeFileGroup } from '@/common/file-operations';
-import { resolveStorageGroupPath } from '@/common/group-path';
+import { checkFileShelf, purgeFileShelf } from '@/common/file-operations';
+import { resolveStorageShelfPath } from '@/common/shelf-path';
 
 @Injectable()
 export class UsersService {
@@ -42,7 +42,7 @@ export class UsersService {
   };
 
   constructor(
-    private readonly groupsService: GroupsService,
+    private readonly shelvesService: ShelvesService,
     private readonly prisma: PrismaService
   ) {}
 
@@ -55,14 +55,14 @@ export class UsersService {
   }
 
   async create(dto: CreateUserRequest, caller: TokenPayload) {
-    const groupId = dto.groupId ?? `personal-${randomUUID()}`;
-    checkFileGroup(groupId);
+    const shelfId = dto.shelfId ?? `personal-${randomUUID()}`;
+    checkFileShelf(shelfId);
     if (await this.findByEmail(dto.email)) throw Err.Conflict('api.authUserAlreadyExists');
     if (caller.role === 'owner' && dto.role === 'owner') {
       throw Err.Forbidden('api.usersOwnerRoleForbidden');
     }
 
-    const { groupId: _groupId, password, role, settings, ...data } = dto;
+    const { shelfId: _shelfId, password, role, settings, ...data } = dto;
     const hashedPassword = await this.hashPassword(password);
     const resolvedRole: Role = caller.role === 'owner' ? (role ?? 'user') : 'user';
 
@@ -75,7 +75,7 @@ export class UsersService {
       },
       ...this.options,
     });
-    await this.groupsService.create({ id: groupId, name: 'Personal', personal: true }, caller, user.id);
+    await this.shelvesService.create({ id: shelfId, name: 'Personal', personal: true }, caller, user.id);
     return user;
   }
 
@@ -208,26 +208,26 @@ export class UsersService {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 
-    const personalGroups = await this.prisma.group.findMany({
+    const personalShelves = await this.prisma.shelf.findMany({
       where: { ownerId: id, personal: true, deletedAt: null },
       select: { id: true },
     });
-    const groupsToDelete =
-      dto.personalGroupAction === 'delete'
-        ? personalGroups.map(({ id }) => {
-            checkFileGroup(id);
-            checkFileGroup(id, true);
-            return { id, storage: resolveStorageGroupPath(id) };
+    const shelvesToDelete =
+      dto.personalShelfAction === 'delete'
+        ? personalShelves.map(({ id }) => {
+            checkFileShelf(id);
+            checkFileShelf(id, true);
+            return { id, storage: resolveStorageShelfPath(id) };
           })
         : [];
     const deletedAt = new Date();
     const user = await this.prisma.$transaction(async (tx) => {
-      const personalGroupIds = personalGroups.map((group) => group.id);
-      if (personalGroupIds.length) {
-        const where = { groupId: { in: personalGroupIds } };
-        if (dto.personalGroupAction === 'transfer') {
-          await tx.group.updateMany({
-            where: { id: { in: personalGroupIds } },
+      const personalShelfIds = personalShelves.map((shelf) => shelf.id);
+      if (personalShelfIds.length) {
+        const where = { shelfId: { in: personalShelfIds } };
+        if (dto.personalShelfAction === 'transfer') {
+          await tx.shelf.updateMany({
+            where: { id: { in: personalShelfIds } },
             data: { ownerId: caller.sub, personal: false },
           });
           const data = { ownerId: caller.sub };
@@ -239,15 +239,15 @@ export class UsersService {
           await tx.album.deleteMany({ where });
           await tx.note.deleteMany({ where });
           await tx.trashedFile.deleteMany({ where });
-          await tx.groupMember.deleteMany({ where });
-          await tx.group.updateMany({
-            where: { id: { in: personalGroupIds } },
+          await tx.shelfMember.deleteMany({ where });
+          await tx.shelf.updateMany({
+            where: { id: { in: personalShelfIds } },
             data: { deletedAt, personal: false },
           });
         }
       }
 
-      await tx.groupMember.deleteMany({ where: { userId: id } });
+      await tx.shelfMember.deleteMany({ where: { userId: id } });
       const removed = await tx.user.update({
         where: { id },
         data: { disabledAt: deletedAt, deletedAt },
@@ -257,9 +257,9 @@ export class UsersService {
       return removed;
     });
 
-    for (const group of groupsToDelete) {
-      await purgeFileGroup(group.id);
-      await rm(group.storage, { recursive: true, force: true });
+    for (const shelf of shelvesToDelete) {
+      await purgeFileShelf(shelf.id);
+      await rm(shelf.storage, { recursive: true, force: true });
     }
     return user;
   }

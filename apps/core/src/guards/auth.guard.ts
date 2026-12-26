@@ -12,10 +12,10 @@ import { SettingsService } from '@/services/settings.service';
 
 function matchesViewerResource(request: Request, resource: ViewerTokenPayload['resource']) {
   if (resource?.kind === 'file') {
-    const { groupId, fileUri, trashId } = request.query;
+    const { shelfId, fileUri, trashId } = request.query;
     return (
       request.path.endsWith(FILE_DOWNLOAD_PATH) &&
-      groupId === resource.groupId &&
+      shelfId === resource.shelfId &&
       fileUri === resource.fileUri &&
       trashId === resource.trashId
     );

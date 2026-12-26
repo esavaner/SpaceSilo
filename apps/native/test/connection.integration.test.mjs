@@ -35,12 +35,12 @@ vi.mock('../src/utils/storage', () => ({
 }));
 
 const savedServers = () => JSON.parse(stored.get('servers') ?? '[]');
-const refreshTokenStorageKey = (serverId) => `spacesilo-server-${serverId}-refresh-token`;
+const refreshTokenStorageKey = (serverId) => `stowfinch-server-${serverId}-refresh-token`;
 const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
 const serverNameForUrl = (url) => {
   const hostname = new URL(url).hostname;
-  if (hostname.startsWith('first')) return 'First SpaceSilo';
-  if (hostname.startsWith('second')) return 'Second SpaceSilo';
+  if (hostname.startsWith('first')) return 'First Stowfinch';
+  if (hostname.startsWith('second')) return 'Second Stowfinch';
   return 'Home';
 };
 const serverStateResponse = (url, disabled = false) => Response.json({ disabled, serverName: serverNameForUrl(url) });
@@ -63,7 +63,7 @@ function serverContext() {
 }
 
 const input = {
-  baseUrl: 'http://spacesilo.test',
+  baseUrl: 'http://stowfinch.test',
   email: 'member@example.test',
   password: 'test-password',
 };
@@ -292,15 +292,15 @@ describe('device default server', () => {
   it('clears a dismissed request failure only after fetching that resource from that server again', async () => {
     const { current, first, second, client } = await mountConnections();
     const dismissed = () => Boolean(current().allServers.find((server) => server.id === second.id).dismissedError);
-    const groups = (server) => ['groups', server.id];
-    await act(async () => current().dismissServerError(second.id, 'groups'));
+    const shelves = (server) => ['shelves', server.id];
+    await act(async () => current().dismissServerError(second.id, 'shelves'));
     await act(async () => {
-      client.setQueryData(groups(second), []);
+      client.setQueryData(shelves(second), []);
       await client.fetchQuery({ queryKey: ['notifications', second.id], queryFn: async () => [] });
-      await client.fetchQuery({ queryKey: groups(first), queryFn: async () => [] });
+      await client.fetchQuery({ queryKey: shelves(first), queryFn: async () => [] });
     });
     expect(dismissed()).toBe(true);
-    await act(async () => client.fetchQuery({ queryKey: groups(second), queryFn: async () => [] }));
+    await act(async () => client.fetchQuery({ queryKey: shelves(second), queryFn: async () => [] }));
     expect(dismissed()).toBeFalsy();
   });
 
@@ -370,11 +370,11 @@ describe('server connections', () => {
   });
 
   it('marks stable API errors and clears on an authoritative enabled state', async () => {
-    stubServer({ '/api/groups': () => apiError(503, 'api.serverDisabled') });
+    stubServer({ '/api/shelves': () => apiError(503, 'api.serverDisabled') });
     const client = loginClient();
 
     await client.waitForLogin();
-    await expect(client.groups.findUserGroups()).rejects.toMatchObject({
+    await expect(client.shelves.findUserShelves()).rejects.toMatchObject({
       status: 503,
       responseBody: { message: 'api.serverDisabled' },
     });
@@ -474,7 +474,7 @@ describe('server connections', () => {
     const existing = {
       id: 'home-id',
       type: 'core',
-      baseUrl: 'http://spacesilo.test/old-path',
+      baseUrl: 'http://stowfinch.test/old-path',
       label: 'Old label',
       hidden: false,
     };
@@ -487,7 +487,7 @@ describe('server connections', () => {
     expect(savedServers()).toHaveLength(1);
     expect(savedServers()[0]).toMatchObject({
       id: existing.id,
-      baseUrl: 'http://spacesilo.test',
+      baseUrl: 'http://stowfinch.test',
       label: 'Home',
     });
     expect(savedServers()[0]).not.toHaveProperty('refreshToken');
@@ -591,20 +591,20 @@ describe('server connections', () => {
         await bothRequestsStarted;
         return loginResponse(member, 'new-access-token', 'new-refresh-token');
       },
-      '/api/groups': ({ headers }) => {
+      '/api/shelves': ({ headers }) => {
         if (headers.Authorization === 'Bearer access-token') {
           oldRequests += 1;
           if (oldRequests === 2) releaseRefresh();
           return apiError(401, 'api.commonUnauthorized');
         }
-        return Response.json([{ id: 'group' }]);
+        return Response.json([{ id: 'shelf' }]);
       },
     });
     const connection = await serverContext().loginAndSaveServer(input);
 
     await expect(
-      Promise.all([connection.client.groups.findUserGroups(), connection.client.groups.findUserGroups()])
-    ).resolves.toEqual([[{ id: 'group' }], [{ id: 'group' }]]);
+      Promise.all([connection.client.shelves.findUserShelves(), connection.client.shelves.findUserShelves()])
+    ).resolves.toEqual([[{ id: 'shelf' }], [{ id: 'shelf' }]]);
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
     expect(connection.client.account).toEqual(member);
     expect(savedRefreshToken(connection.id)).toBe('new-refresh-token');
@@ -646,7 +646,7 @@ describe('server connections', () => {
     let sessionLockCount = 0;
     const { promise: replacementQueued, resolve: notifyReplacementQueued } = Promise.withResolvers();
     stubWebLocks((name) => {
-      if (name.startsWith('spacesilo-session:') && ++sessionLockCount === 2) notifyReplacementQueued();
+      if (name.startsWith('stowfinch-session:') && ++sessionLockCount === 2) notifyReplacementQueued();
     });
     const { context, first, pendingRefresh, releaseRefresh } = await startRefresh();
     const pendingReplacement = context.loginAndSaveServer(input);
@@ -697,11 +697,11 @@ describe('server connections', () => {
     stubServer({
       '/api/auth/refresh': () =>
         available ? loginResponse(member, 'new-access', 'new-refresh') : apiError(503, 'api.commonInternalServerError'),
-      '/api/groups': () => apiError(401, 'api.commonUnauthorized'),
+      '/api/shelves': () => apiError(401, 'api.commonUnauthorized'),
     });
     const connection = await serverContext().loginAndSaveServer(input);
 
-    await expect(connection.client.groups.findUserGroups()).rejects.toMatchObject({ status: 503 });
+    await expect(connection.client.shelves.findUserShelves()).rejects.toMatchObject({ status: 503 });
     expect(connection.client.status).toBe(ClientStatus.ERROR);
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
     available = true;
@@ -712,7 +712,7 @@ describe('server connections', () => {
 
   it('clears only a revoked connection and allows signing in again', async () => {
     stubTwoServers(({ url }) => {
-      if (url.endsWith('/auth/refresh') || url.endsWith('/groups')) {
+      if (url.endsWith('/auth/refresh') || url.endsWith('/shelves')) {
         return apiError(401, 'api.authInvalidRefreshToken');
       }
     });
@@ -721,7 +721,7 @@ describe('server connections', () => {
     const first = await context.loginAndSaveServer(firstInput);
     const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' });
 
-    await expect(first.client.groups.findUserGroups()).rejects.toMatchObject({ status: 401 });
+    await expect(first.client.shelves.findUserShelves()).rejects.toMatchObject({ status: 401 });
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
     expect(savedRefreshToken(first.id)).toBeUndefined();
     expect(savedRefreshToken(second.id)).toBe('second-refresh');
@@ -896,7 +896,7 @@ it('streams the authenticated original photo through native fetch', async () => 
   await client.waitForLogin();
   expect(await client.photo.download('photo')).toBe(response);
   expect(response.bodyUsed).toBe(false);
-  expect(fetch).toHaveBeenCalledWith('http://spacesilo.test/api/gallery/photo/photo/file', {
+  expect(fetch).toHaveBeenCalledWith('http://stowfinch.test/api/gallery/photo/photo/file', {
     headers: { Authorization: 'Bearer access-token' },
   });
 });
@@ -951,7 +951,7 @@ it.each(['android', 'web'])('opens a trashed file with a single metadata request
   const client = loginClient();
   await client.waitForLogin();
   fetch.mockClear();
-  const dto = { groupId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
+  const dto = { shelfId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
   const result = await client.files.viewer(dto, new AbortController().signal);
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, options] = fetch.mock.calls[0];
@@ -975,11 +975,11 @@ it('sends only the multipart fields for the chosen file or gallery destination o
     data.delete('file');
     return { path, fields: Object.fromEntries(data) };
   });
-  const dto = { name: file.name, groupId: 'group', newPath: 'images', conflict: 'rename' };
+  const dto = { name: file.name, shelfId: 'shelf', newPath: 'images', conflict: 'rename' };
   await expect(client.files.createFile(dto, file, file.name)).resolves.toEqual({ path: '/files', fields: dto });
-  await expect(client.photo.uploadFile('group', file, file.name)).resolves.toEqual({
+  await expect(client.photo.uploadFile('shelf', file, file.name)).resolves.toEqual({
     path: '/gallery/photo',
-    fields: { groupId: 'group' },
+    fields: { shelfId: 'shelf' },
   });
   fields.mockRestore();
 });

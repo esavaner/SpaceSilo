@@ -12,7 +12,7 @@ type NativeExecution = {
 function nativeExecution() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-  return requireOptionalNativeModule<NativeExecution>('SpaceSiloMediaSync');
+  return requireOptionalNativeModule<NativeExecution>('StowfinchMediaSync');
 }
 
 let claimed = false;
@@ -70,7 +70,7 @@ export async function claimSyncExecution(
         if (Platform.OS === 'android' && !registered) {
           // Native release finishes this task. It keeps timers alive without
           // launching a second runner or creating another React context.
-          AppRegistry.registerHeadlessTask('SpaceSiloBackupTimers', () => () => new Promise<void>(() => {}));
+          AppRegistry.registerHeadlessTask('StowfinchBackupTimers', () => () => new Promise<void>(() => {}));
           registered = true;
         }
         extended = await native.begin(token, channel, title, body, cancel);

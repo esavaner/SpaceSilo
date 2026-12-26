@@ -8,10 +8,10 @@ import {
 import { galleryLists, invalidateServerQueries, invalidateTrash } from '@/utils/list-state';
 import { toast } from '@/lib/toast';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
-import { useGroupDestination } from '@/hooks/useGroupDestination';
-import { useGroupAlbums } from '@/hooks/useGroupAlbums';
-import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
+import { getShelfKey, type ShelfListItem } from '@/hooks/useShelfList';
+import { useShelfDestination } from '@/hooks/useShelfDestination';
+import { useShelfAlbums } from '@/hooks/useShelfAlbums';
+import { ShelfDestinationFields, ShelfDestinationStatus } from '../ShelfDestinationFields';
 import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,7 +35,7 @@ import { FormModal } from './Confirm.modal';
 type GalleryItem = {
   id: string;
   serverId: string;
-  groupId: string;
+  shelfId: string;
 };
 
 type SelectedAlbum = GalleryItem & {
@@ -46,13 +46,13 @@ const reportSelectionFailure = (
   t: TFunction,
   result: GallerySelectionActionResult,
   key: string,
-  group: string,
+  shelf: string,
   server: string
 ) => {
   const itemCount = formatSelectionCount(t, result.failedPhotos, result.failedAlbums);
   if (!itemCount) return;
   const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join(' ');
-  toast.error('gallerySelectionFailed', t(key, { itemCount, group, server, reason }));
+  toast.error('gallerySelectionFailed', t(key, { itemCount, shelf, server, reason }));
 };
 
 type SelectionProps = {
@@ -62,12 +62,12 @@ type SelectionProps = {
 };
 
 type GalleryCreateAlbumModalProps = SelectionProps & {
-  groups: GroupListItem[];
+  shelves: ShelfListItem[];
   parentAlbum: (GalleryItem & AlbumSearchPathItem) | null;
 };
 
 export const GalleryCreateAlbumModal = ({
-  groups,
+  shelves,
   parentAlbum,
   selectedPhotos,
   selectedAlbums,
@@ -81,16 +81,16 @@ export const GalleryCreateAlbumModal = ({
   const sources = [...selectedPhotos, ...selectedAlbums];
   if (parentAlbum) sources.push(parentAlbum);
   const source = sources[0];
-  const sourceKeys = new Set(sources.map(getGroupKey));
-  const destination = useGroupDestination(
+  const sourceKeys = new Set(sources.map(getShelfKey));
+  const destination = useShelfDestination(
     source
       ? {
           current: source,
-          groups: groups.filter((group) => sourceKeys.size === 1 && sourceKeys.has(getGroupKey(group))),
+          shelves: shelves.filter((shelf) => sourceKeys.size === 1 && sourceKeys.has(getShelfKey(shelf))),
         }
       : undefined
   );
-  const { targetGroup: selectedGroup, selectedServer } = destination;
+  const { targetShelf: selectedShelf, selectedServer } = destination;
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
   const title = t(parentAlbum ? 'albums.createSub' : 'albums.create');
@@ -100,12 +100,12 @@ export const GalleryCreateAlbumModal = ({
       ? t('albums.subHelp', { name: parentAlbum.name })
       : t('albums.createHelp');
 
-  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(selectedServer, selectedGroup?.id);
+  const { albums, albumsError, isLoadingAlbums } = useShelfAlbums(selectedServer, selectedShelf?.id);
 
-  const albumContext = selectedGroup
-    ? [selectedGroup.name, selectedServer?.label].filter(Boolean).join(' · ')
+  const albumContext = selectedShelf
+    ? [selectedShelf.name, selectedServer?.label].filter(Boolean).join(' · ')
     : undefined;
-  const currentParentId = selectedGroup && parentAlbum ? parentAlbum.id : null;
+  const currentParentId = selectedShelf && parentAlbum ? parentAlbum.id : null;
   const selectedAlbumIds = selectedAlbums.map((album) => album.id);
   const disabledDestinationIds = selectedAlbumIds.length
     ? getAlbumAndDescendantIds(groupAlbumsByParent(albums), selectedAlbumIds)
@@ -113,24 +113,24 @@ export const GalleryCreateAlbumModal = ({
   const selectedParentExists =
     !selectedParentId ||
     (!disabledDestinationIds?.has(selectedParentId) &&
-      (albums.some((album) => album.id === selectedParentId && album.groupId === selectedGroup?.id) ||
+      (albums.some((album) => album.id === selectedParentId && album.shelfId === selectedShelf?.id) ||
         (isLoadingAlbums && currentParentId === selectedParentId)));
   const validSelectedParentId = selectedParentExists ? selectedParentId : null;
 
   useEffect(() => {
     setSelectedParentId(currentParentId);
-  }, [currentParentId, selectedGroup?.id, selectedGroup?.serverId]);
+  }, [currentParentId, selectedShelf?.id, selectedShelf?.serverId]);
 
   useEffect(() => {
-    if (selectedGroup && !isLoadingAlbums && !selectedParentExists) setSelectedParentId(null);
-  }, [selectedGroup, isLoadingAlbums, selectedParentExists, selectedParentId]);
+    if (selectedShelf && !isLoadingAlbums && !selectedParentExists) setSelectedParentId(null);
+  }, [selectedShelf, isLoadingAlbums, selectedParentExists, selectedParentId]);
 
   const { mutate: createAlbum, isPending } = useMutation({
-    mutationFn: async ({ server, groupId }: { server: ServerConnectionWithClient; groupId: string }) => {
+    mutationFn: async ({ server, shelfId }: { server: ServerConnectionWithClient; shelfId: string }) => {
       const photoIds = selectedPhotos.map((photo) => photo.id);
       const createdAlbum = await server.client.album.create({
         name: name.trim(),
-        groupId,
+        shelfId,
         parentId: validSelectedParentId,
         photoIds,
       });
@@ -150,7 +150,7 @@ export const GalleryCreateAlbumModal = ({
             : t('albums.created')
       );
 
-      reportSelectionFailure(t, result, 'gallery.organizeFailed', selectedGroup?.name ?? '', server.label);
+      reportSelectionFailure(t, result, 'gallery.organizeFailed', selectedShelf?.name ?? '', server.label);
 
       onCompleted(result);
       closeModal();
@@ -162,8 +162,8 @@ export const GalleryCreateAlbumModal = ({
 
   const submit = () => {
     setSubmitted(true);
-    if (!selectedServer || !selectedGroup || !name.trim() || isLoadingAlbums || albumsError || isPending) return;
-    createAlbum({ server: selectedServer, groupId: selectedGroup.id });
+    if (!selectedServer || !selectedShelf || !name.trim() || isLoadingAlbums || albumsError || isPending) return;
+    createAlbum({ server: selectedServer, shelfId: selectedShelf.id });
   };
 
   return (
@@ -177,19 +177,19 @@ export const GalleryCreateAlbumModal = ({
       onConfirm={submit}
     >
       <CompactStack>
-        <ServerErrors errors={destination.groupErrors} />
+        <ServerErrors errors={destination.shelfErrors} />
         {source ? (
           albumContext && <SecondaryText>{albumContext}</SecondaryText>
         ) : (
-          <GroupDestinationFields destination={destination} />
+          <ShelfDestinationFields destination={destination} />
         )}
-        {selectedGroup && !selectedServer ? (
-          <InputInfo error>{t('albums.noGroups')}</InputInfo>
+        {selectedShelf && !selectedServer ? (
+          <InputInfo error>{t('albums.noShelves')}</InputInfo>
         ) : (
-          <GroupDestinationStatus
+          <ShelfDestinationStatus
             destination={destination}
             submitted={submitted}
-            groupRequired={t('albums.noGroups')}
+            shelfRequired={t('albums.noShelves')}
           />
         )}
       </CompactStack>
@@ -204,7 +204,7 @@ export const GalleryCreateAlbumModal = ({
         autoFocus
       />
 
-      {selectedGroup && selectedServer && (
+      {selectedShelf && selectedServer && (
         <GalleryAlbumTreePicker
           error={albumsError}
           albums={albums}
@@ -228,7 +228,7 @@ export const GalleryCreateAlbumModal = ({
 type GalleryManageAlbumModalProps = {
   mode: 'rename' | 'move';
   server: ServerConnectionWithClient;
-  album: AlbumSearchPathItem & { groupId: string; groupName: string; parentId?: string };
+  album: AlbumSearchPathItem & { shelfId: string; shelfName: string; parentId?: string };
   onRenamed: (album: AlbumResponse) => void;
   onMoved: (album: AlbumResponse, parentPath: AlbumSearchPathItem[]) => void;
 };
@@ -243,7 +243,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const [selectedParentId, setSelectedParentId] = useState<string | null>(album.parentId ?? null);
   const currentParentId = album.parentId ?? null;
   const trimmedName = name.trim();
-  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, album.groupId, !isRename);
+  const { albums, albumsError, isLoadingAlbums } = useShelfAlbums(server, album.shelfId, !isRename);
   const { mutate: updateAlbum, isPending } = useMutation({
     mutationFn: async () => {
       const updated = await server.client.album.update(
@@ -319,7 +319,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
             }}
             loading={isLoadingAlbums}
             disabled={isPending}
-            accessibilityContext={`${album.groupName} · ${server.label}`}
+            accessibilityContext={`${album.shelfName} · ${server.label}`}
           />
         </CompactStack>
       )}
@@ -327,25 +327,25 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   );
 };
 
-type GroupSelectionProps = SelectionProps & {
+type ShelfSelectionProps = SelectionProps & {
   server: ServerConnectionWithClient;
-  groupId: string;
-  groupName: string;
+  shelfId: string;
+  shelfName: string;
 };
 
 export const GalleryAddToAlbumModal = ({
   server,
-  groupId,
-  groupName,
+  shelfId,
+  shelfName,
   selectedPhotos,
   selectedAlbums,
   onCompleted,
-}: GroupSelectionProps) => {
+}: ShelfSelectionProps) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
-  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
+  const { albums, albumsError, isLoadingAlbums } = useShelfAlbums(server, shelfId);
 
   const { mutate: addItems, isPending } = useMutation({
     mutationFn: (albumId: string) =>
@@ -371,7 +371,7 @@ export const GalleryAddToAlbumModal = ({
         );
       }
 
-      reportSelectionFailure(t, result, 'gallery.organizeFailed', groupName, server.label);
+      reportSelectionFailure(t, result, 'gallery.organizeFailed', shelfName, server.label);
 
       onCompleted(result);
       closeModal();
@@ -386,7 +386,7 @@ export const GalleryAddToAlbumModal = ({
       <SecondaryText>
         {t('albums.selected', {
           itemCount: selectionCount,
-          group: groupName,
+          shelf: shelfName,
           server: server.label,
         })}
       </SecondaryText>
@@ -401,7 +401,7 @@ export const GalleryAddToAlbumModal = ({
         loading={isLoadingAlbums}
         disabled={isPending}
         emptyLabel={t('albums.noDestinations')}
-        accessibilityContext={`${groupName} · ${server.label}`}
+        accessibilityContext={`${shelfName} · ${server.label}`}
       />
 
       <ModalButtons>
@@ -415,7 +415,7 @@ export const GalleryAddToAlbumModal = ({
 
 type TrashProps =
   | { server: ServerConnectionWithClient; album: AlbumSearchPathItem; onDeleted: () => void }
-  | (GroupSelectionProps & { expiryWarning?: string });
+  | (ShelfSelectionProps & { expiryWarning?: string });
 
 export function GalleryTrashModal(props: TrashProps) {
   const { t } = useTranslation();
@@ -433,7 +433,7 @@ export function GalleryTrashModal(props: TrashProps) {
       }
       return trashGallerySelection(
         server.client,
-        props.groupId,
+        props.shelfId,
         props.selectedAlbums.map(({ id }) => id),
         props.selectedPhotos.map(({ id }) => id),
         childAction
@@ -447,7 +447,7 @@ export function GalleryTrashModal(props: TrashProps) {
       } else if (result) {
         const itemCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
         if (itemCount) toast.success('movedToTrash', t('gallery.selectionTrashed', { itemCount }));
-        reportSelectionFailure(t, result, 'gallery.trashGroupFailed', props.groupName, server.label);
+        reportSelectionFailure(t, result, 'gallery.trashShelfFailed', props.shelfName, server.label);
         props.onCompleted(result);
       }
       closeModal();
@@ -461,7 +461,7 @@ export function GalleryTrashModal(props: TrashProps) {
     : [
         t('albums.trashHelp', {
           itemCount: formatSelectionCount(t, props.selectedPhotos.length, props.selectedAlbums.length),
-          group: props.groupName,
+          shelf: props.shelfName,
           server: server.label,
         }),
         props.expiryWarning,

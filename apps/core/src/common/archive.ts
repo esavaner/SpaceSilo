@@ -23,7 +23,7 @@ function validate(path: string) {
 }
 
 export async function createArchive(
-  groupId: string,
+  shelfId: string,
   selection: { paths: string[] } | { originals: { path: string; originalName: string }[] },
   signal: AbortSignal
 ) {
@@ -38,7 +38,7 @@ export async function createArchive(
     validate(name);
     if (entries.has(path)) return;
     using scope = new FileScope(root);
-    const { path: resolved, stats } = scope.entry(groupId, path);
+    const { path: resolved, stats } = scope.entry(shelfId, path);
     if (!stats.isFile() && (gallery || !stats.isDirectory())) throw Err.BadRequest('api.filesInvalidPath');
     await access(resolved, constants.R_OK);
     entries.set(path, { path, name, stats });
@@ -53,8 +53,8 @@ export async function createArchive(
     if (gallery) {
       const entryName = createArchiveNamer((name) => name.toLowerCase());
       for (const { path, originalName } of selection.originals) {
-        if (!path.startsWith(groupId + '/') || originalName.includes('/')) throw Err.BadRequest('api.filesInvalidPath');
-        await visit(path.slice(groupId.length + 1), entryName(originalName));
+        if (!path.startsWith(shelfId + '/') || originalName.includes('/')) throw Err.BadRequest('api.filesInvalidPath');
+        await visit(path.slice(shelfId.length + 1), entryName(originalName));
       }
     } else {
       const parent = posix.dirname(selection.paths[0]!);
@@ -72,7 +72,7 @@ export async function createArchive(
 
   return streamArchive([...entries.values()], gallery ? 'photos' : 'files', signal, async ({ path }) => {
     using scope = new FileScope(root);
-    return await open(scope.entry(groupId, path).path, 'r');
+    return await open(scope.entry(shelfId, path).path, 'r');
   });
 }
 

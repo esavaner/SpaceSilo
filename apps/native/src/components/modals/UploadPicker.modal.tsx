@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import type { FileUploadSource } from '@/api/core.client';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
-import { FolderDestination } from '../GroupDestinationFields';
+import { FolderDestination } from '../ShelfDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import type { FileFolder } from '@/hooks/useFileList';
 import { useFileUpload } from '@/providers/FileUploadProvider';
@@ -21,7 +21,7 @@ type UploadPickerModalProps = {
   folder?: FileFolder;
   initialFiles?: File[];
   initialAlbumId?: string;
-  initialGroupId?: string;
+  initialShelfId?: string;
   initialServerId?: string;
   kind: 'file' | 'gallery';
 };
@@ -75,7 +75,7 @@ export const UploadPickerModal = ({
   folder,
   initialFiles = [],
   initialAlbumId,
-  initialGroupId,
+  initialShelfId,
   initialServerId,
   kind,
 }: UploadPickerModalProps) => {
@@ -94,7 +94,7 @@ export const UploadPickerModal = ({
   const destination = useUploadDestination({
     folder,
     initialAlbumId,
-    initialGroupId,
+    initialShelfId,
     initialServerId,
     includeAlbums: gallery,
   });
@@ -115,7 +115,7 @@ export const UploadPickerModal = ({
   };
 
   const chooseFiles = async () => {
-    if (!destination.targetGroup) return;
+    if (!destination.targetShelf) return;
     if (Platform.OS === 'web') {
       inputRef.current?.click();
       return;
@@ -138,20 +138,20 @@ export const UploadPickerModal = ({
 
   const upload = () => {
     setSubmitted(true);
-    if (!destination.targetGroup || destination.isGroupsLoading || files.length === 0) return;
+    if (!destination.targetShelf || destination.isShelvesLoading || files.length === 0) return;
     startUploads(
       files.map((file) => file.source),
       gallery
         ? {
             kind: 'gallery',
-            serverId: destination.targetGroup.serverId,
-            groupId: destination.targetGroup.id,
+            serverId: destination.targetShelf.serverId,
+            shelfId: destination.targetShelf.id,
             ...(destination.requestedAlbumId ? { albumId: destination.requestedAlbumId } : {}),
           }
         : {
             kind: 'file',
-            serverId: destination.targetGroup.serverId,
-            groupId: destination.targetGroup.id,
+            serverId: destination.targetShelf.serverId,
+            shelfId: destination.targetShelf.id,
             path: folder?.path ?? '',
           }
     );
@@ -163,15 +163,19 @@ export const UploadPickerModal = ({
       title={t(`${translationPrefix}.title`)}
       message={folder ? undefined : t(`${translationPrefix}.help`)}
       confirmLabel={hasSelection ? t(`${translationPrefix}.count`, { count: files.length }) : t('upload')}
-      confirmDisabled={!!folder && !destination.targetGroup}
+      confirmDisabled={!!folder && !destination.targetShelf}
       onConfirm={upload}
     >
-      <UploadDestinationFields destination={destination} submitted={submitted} groupRequired={t('groups.noWritable')} />
+      <UploadDestinationFields
+        destination={destination}
+        submitted={submitted}
+        shelfRequired={t('shelves.noWritable')}
+      />
 
       {!gallery && <FolderDestination folder={folder} />}
 
       <Dropzone
-        disabled={!destination.targetGroup || destination.isGroupsLoading}
+        disabled={!destination.targetShelf || destination.isShelvesLoading}
         accessibilityRole="button"
         accessibilityLabel={t(hasSelection ? `${translationPrefix}.more` : 'uploads.choose')}
         onPress={() => void chooseFiles()}

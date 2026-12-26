@@ -101,7 +101,7 @@ export function sameSyncRun(current: DeviceMediaSyncProfile, binding: DeviceMedi
     current.revision === binding.revision &&
     current.serverId === binding.serverId &&
     current.accountId === binding.accountId &&
-    current.personalGroupId === binding.personalGroupId
+    current.personalShelfId === binding.personalShelfId
   );
 }
 

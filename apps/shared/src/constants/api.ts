@@ -1,5 +1,5 @@
 export const CORE_PORT = 3100;
-export const HOME_META_NAME = 'spacesilo-home';
+export const HOME_META_NAME = 'stowfinch-home';
 export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;
@@ -19,7 +19,7 @@ export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 export const apiMessageKeys = {
   'api.albumsCycle': 'api.album.cycle',
   'api.albumsErrorNotFound': 'api.album.notFound',
-  'api.albumsGroupMismatch': 'api.album.group',
+  'api.albumsShelfMismatch': 'api.album.shelf',
   'api.albumsParentErrorNotFound': 'api.album.noParent',
   'api.albumsPhotosMissing': 'api.photo.missing',
   'api.albumsSelfParent': 'api.album.selfParent',
@@ -90,17 +90,17 @@ export const apiMessageKeys = {
   'api.filesUploadTooLarge': 'api.file.tooLarge',
   'api.galleryScanFailed': 'api.scan.failed',
   'api.galleryScanFileFailed': 'api.scan.file',
-  'api.galleryScanGroupFailed': 'api.scan.group',
+  'api.galleryScanShelfFailed': 'api.scan.shelf',
   'api.galleryScanInProgress': 'api.scan.running',
   'api.galleryScanOrganizeFailed': 'api.scan.organize',
-  'api.groupsAccessDenied': 'api.group.denied',
-  'api.groupsDuplicateId': 'api.group.duplicate',
-  'api.groupsErrorNotFound': 'api.group.notFound',
-  'api.groupsInviteErrorNotFound': 'api.group.noInvite',
-  'api.groupsMembersInvalid': 'api.group.members',
-  'api.groupsOwnerCannotLeave': 'api.group.ownerLeave',
-  'api.groupsPersonalMembersForbidden': 'api.group.personal',
-  'api.groupsResourceAccessDenied': 'api.group.resource',
+  'api.shelvesAccessDenied': 'api.shelf.denied',
+  'api.shelvesDuplicateId': 'api.shelf.duplicate',
+  'api.shelvesErrorNotFound': 'api.shelf.notFound',
+  'api.shelvesInviteErrorNotFound': 'api.shelf.noInvite',
+  'api.shelvesMembersInvalid': 'api.shelf.members',
+  'api.shelvesOwnerCannotLeave': 'api.shelf.ownerLeave',
+  'api.shelvesPersonalMembersForbidden': 'api.shelf.personal',
+  'api.shelvesResourceAccessDenied': 'api.shelf.resource',
   'api.notesContentRequired': 'api.note.empty',
   'api.notesErrorNotFound': 'api.note.notFound',
   'api.notesStaleUpdate': 'api.note.stale',

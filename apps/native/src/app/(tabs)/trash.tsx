@@ -18,20 +18,20 @@ import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/comp
 import { GallerySourceBar } from '@/components/gallery/GallerySources';
 import { galleryTileKey, groupGalleryItems } from '@/utils/gallery-feed-merge';
 import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
-import { groupLabel } from '@/utils/group-transfers';
+import { shelfLabel } from '@/utils/shelf-transfers';
 import { galleryPhotoSource, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerErrors } from '@/components/ServerErrors';
-import { hasGroupAccess, requiredTrashAccess, type TrashAction } from '@repo/shared/common';
-import { getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { hasShelfAccess, requiredTrashAccess, type TrashAction } from '@repo/shared/common';
+import { getShelfKey, useShelfList } from '@/hooks/useShelfList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { useTrashRowSelection } from '@/hooks/useFileSelection';
 import { tApiErr } from '@/i18n/translate';
 import { refreshDeviceMatches } from '@/lib/refresh-device-matches';
 import { useServerContext } from '@/providers/ServerProvider';
-import { invalidateTrash, mergeServerErrors, sortedGroupIds } from '@/utils/list-state';
+import { invalidateTrash, mergeServerErrors, sortedShelfIds } from '@/utils/list-state';
 import { trashKey, trashRequests, type TrashCount, type TrashEntry } from '@/utils/trash';
 
 const TrashSection = styled(Section)`
@@ -44,35 +44,35 @@ const SectionHeading = styled(WrappingRow)`
 
 export default function TrashPage() {
   const enabled = useIsFocused();
-  const groups = useGroupList({ enabled });
+  const shelves = useShelfList({ enabled });
   const { filteredServers } = useServerContext();
   const scope = JSON.stringify([
     filteredServers.map((server) => [server.id, server.client.account?.id]),
-    groups.includedGroups.map(getGroupKey).sort(),
+    shelves.includedShelves.map(getShelfKey).sort(),
   ]);
-  return <TrashContent key={scope} enabled={enabled} groupList={groups} />;
+  return <TrashContent key={scope} enabled={enabled} shelfList={shelves} />;
 }
 
-function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: ReturnType<typeof useGroupList> }) {
+function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: ReturnType<typeof useShelfList> }) {
   const { t, i18n } = useTranslation();
   const { openModal } = useModal();
   const client = useQueryClient();
   const { filteredServers, servers: allServers } = useServerContext();
   const {
-    groups,
-    includedGroups,
-    findGroup,
-    groupErrors,
-    isGroupsFetching,
-    isGroupIncluded,
-    handleToggleIncludedGroup,
-  } = groupList;
-  const filtered = includedGroups.length < groups.length;
+    shelves,
+    includedShelves,
+    findShelf,
+    shelfErrors,
+    isShelvesFetching,
+    isShelfIncluded,
+    handleToggleIncludedShelf,
+  } = shelfList;
+  const filtered = includedShelves.length < shelves.length;
   const columns = galleryColumnCount(useWindowDimensions().width);
-  const groupIds = sortedGroupIds(includedGroups);
-  const photos = useTrashSection('photos', groupIds, enabled, columns * 2);
-  const files = useTrashSection('files', groupIds, enabled);
-  const notes = useTrashSection('notes', groupIds, enabled);
+  const shelfIds = sortedShelfIds(includedShelves);
+  const photos = useTrashSection('photos', shelfIds, enabled, columns * 2);
+  const files = useTrashSection('files', shelfIds, enabled);
+  const notes = useTrashSection('notes', shelfIds, enabled);
   const sections = [photos, files, notes];
   const titles = { photos: t('trash.photos'), files: t('nav.files'), notes: t('nav.notes') };
   const servers = new Map(filteredServers.map((server) => [server.id, server]));
@@ -83,16 +83,16 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const scroller = useRef<ScrollViewInstance>(null);
   const scrollMetrics = useRef<GalleryScrollMetrics>({ contentHeight: 0, offsetY: 0, viewportHeight: 0 });
   const counts = sections.flatMap((section) => section.counts);
-  const loading = isGroupsFetching || sections.some((section) => section.isLoading);
-  const refreshing = isGroupsFetching || sections.some((section) => section.isFetching);
-  const errors = mergeServerErrors(groupErrors, ...sections.map((section) => section.errors));
+  const loading = isShelvesFetching || sections.some((section) => section.isLoading);
+  const refreshing = isShelvesFetching || sections.some((section) => section.isFetching);
+  const errors = mergeServerErrors(shelfErrors, ...sections.map((section) => section.errors));
   const canAct = (entry: TrashCount | TrashEntry, action: TrashAction = 'restore') => {
-    const group = findGroup(entry);
+    const shelf = findShelf(entry);
     return (
       !Platform.isTV &&
-      !!group &&
-      isGroupIncluded(group) &&
-      hasGroupAccess(group.access, requiredTrashAccess(entry.kind, action))
+      !!shelf &&
+      isShelfIncluded(shelf) &&
+      hasShelfAccess(shelf.access, requiredTrashAccess(entry.kind, action))
     );
   };
 
@@ -182,7 +182,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     ];
   });
   const galleryGroups = groupGalleryItems(galleryItems, formatGroup, (item) => item.deletedAt);
-  const { sources, visible, showSources, showSourceMarks } = gallerySources(filteredServers, groups, galleryItems);
+  const { sources, visible, showSources, showSourceMarks } = gallerySources(filteredServers, shelves, galleryItems);
   const toggleTile = (tile: GalleryItem, intent?: 'add') => select([galleryTileKey(tile)], intent);
   const open = (key: string) => {
     const item = entries.get(key);
@@ -190,14 +190,16 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     if (item.kind === 'note') {
       const server = servers.get(item.serverId);
       if (server)
-        openModal(<TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={findGroup(item)} />);
+        openModal(
+          <TrashedNoteDetailsModal server={server} noteId={item.id} shelves={shelves} shelf={findShelf(item)} />
+        );
     } else if (item.kind === 'file') {
       const rows = files.items.filter((file) => !file.isDirectory);
       const index = rows.indexOf(item);
-      const items = rows.map(({ serverId, groupId, name, id }) => ({
+      const items = rows.map(({ serverId, shelfId, name, id }) => ({
         kind: 'file' as const,
         serverId,
-        groupId,
+        shelfId,
         fileUri: name,
         trashId: id,
       }));
@@ -261,7 +263,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       options={
         <PageOptionsDropdown
           label={t('nav.filters')}
-          groupFilter={{ groups, servers: filteredServers, isGroupIncluded, handleToggleIncludedGroup }}
+          shelfFilter={{ shelves, servers: filteredServers, isShelfIncluded, handleToggleIncludedShelf }}
         />
       }
       action={actions()}
@@ -286,7 +288,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
               title={t(filtered ? 'trash.noMatches' : 'trash.empty')}
               action={
                 filtered && (
-                  <Button variant="tertiary" onPress={groupList.resetGroupFilter}>
+                  <Button variant="tertiary" onPress={shelfList.resetShelfFilter}>
                     {t('reset')}
                   </Button>
                 )
@@ -362,15 +364,15 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 <View>
                   {items.map((item, index) => {
                     const key = trashKey(item);
-                    const group = findGroup(item);
+                    const shelf = findShelf(item);
                     const editable = canAct(item);
                     return (
                       <FileRow
                         key={key}
                         item={item}
                         index={index}
-                        group={group}
-                        source={group ? groupLabel(group, groups, allServers) : t('groups.unknown')}
+                        shelf={shelf}
+                        source={shelf ? shelfLabel(shelf, shelves, allServers) : t('shelves.unknown')}
                         dateFormatter={date}
                         selection={selection}
                         selected={selected.has(key)}

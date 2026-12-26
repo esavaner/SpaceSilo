@@ -1,4 +1,4 @@
-import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
+import type { ShelfAccessLevel, Role } from '../prisma/generated/enums';
 
 export const ACTIVITY_HISTORY_LIMIT = 50;
 export const NOTE_PAGE_SIZE = 40;
@@ -84,15 +84,15 @@ export const hasServerWideAccess = (role?: Role) => role === 'owner' || role ===
 export const canManageAccount = (caller: Role, target: Role) =>
   target !== 'owner' && (caller === 'owner' || (caller === 'admin' && target === 'user'));
 
-export type GroupAccessRequirement = GroupAccessLevel | 'owner';
-const accessRank: Record<GroupAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };
+export type ShelfAccessRequirement = ShelfAccessLevel | 'owner';
+const accessRank: Record<ShelfAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };
 
-export const effectiveGroupAccess = (
+export const effectiveShelfAccess = (
   role: Role | undefined,
   userId: string | undefined,
   ownerId: string,
-  membership: GroupAccessLevel | undefined
-): GroupAccessRequirement | undefined => (hasServerWideAccess(role) || userId === ownerId ? 'owner' : membership);
+  membership: ShelfAccessLevel | undefined
+): ShelfAccessRequirement | undefined => (hasServerWideAccess(role) || userId === ownerId ? 'owner' : membership);
 
-export const hasGroupAccess = (access: GroupAccessRequirement, required: GroupAccessRequirement) =>
+export const hasShelfAccess = (access: ShelfAccessRequirement, required: ShelfAccessRequirement) =>
   accessRank[access] >= accessRank[required];

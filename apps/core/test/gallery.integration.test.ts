@@ -12,7 +12,7 @@ let mediaService: import('../src/services/media.service').MediaService;
 let gallery: import('../src/services/gallery.service').GalleryService;
 let tempDir: string;
 let user: TokenPayload;
-let groupId: string;
+let shelfId: string;
 
 const coverThumbnailPath = (mediaId: string) => `/api/gallery/photo/${mediaId}/thumbnail`;
 
@@ -47,7 +47,7 @@ async function createMedia({
       createdAt,
       deletedAt,
       ownerId: user.sub,
-      groupId,
+      shelfId,
       albums: { connect: { id: albumId } },
     },
     select: { id: true },
@@ -56,7 +56,7 @@ async function createMedia({
 
 function createAlbum(album: { name: string; parentId?: string; deletedAt?: string }) {
   return prisma.album.create({
-    data: { ...album, ownerId: user.sub, groupId },
+    data: { ...album, ownerId: user.sub, shelfId },
     select: { id: true },
   });
 }
@@ -65,7 +65,7 @@ async function createReader(email: string) {
   const { id, role } = await prisma.user.create({
     data: { email, name: 'Reader', password: 'unused', role: 'user' },
   });
-  await prisma.groupMember.create({ data: { groupId, userId: id, access: 'read' } });
+  await prisma.shelfMember.create({ data: { shelfId, userId: id, access: 'read' } });
   return { ...user, email, sub: id, role };
 }
 
@@ -76,12 +76,12 @@ async function findCovers(parentId: string | null) {
 
 async function indexFile(originalName: string, content: Buffer) {
   const stemKey = parse(originalName).name;
-  const filePath = join(tempDir, 'storage', groupId, originalName);
+  const filePath = join(tempDir, 'storage', shelfId, originalName);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, content);
   const indexed = await mediaService.indexScannedFile({
     ownerId: user.sub,
-    groupId,
+    shelfId,
     filePath,
     originalName,
     stemKey,
@@ -91,7 +91,7 @@ async function indexFile(originalName: string, content: Buffer) {
   });
   expect(indexed).toHaveProperty('duplicate', false);
   const media = await prisma.media.findUniqueOrThrow({
-    where: { groupId_stemKey: { groupId, stemKey } },
+    where: { shelfId_stemKey: { shelfId, stemKey } },
     include: { files: true },
   });
   return { media, filePath };
@@ -102,7 +102,7 @@ function derivativePath(kind: 'thumbnails' | 'previews', capturedAt: Date, hash:
     tempDir,
     'appdata',
     kind,
-    groupId,
+    shelfId,
     String(capturedAt.getUTCFullYear()),
     String(capturedAt.getUTCMonth() + 1).padStart(2, '0'),
     `${hash.slice(0, 16)}.${kind === 'previews' ? 'preview' : 'jpg'}`
@@ -124,15 +124,15 @@ beforeAll(async () => {
   });
   user = { sub: owner.id, email: owner.email, role: owner.role, sid: 'test-session', typ: 'access' };
 
-  const group = await prisma.group.create({
-    data: { name: 'Gallery group', ownerId: owner.id, personal: true },
+  const shelf = await prisma.shelf.create({
+    data: { name: 'Gallery shelf', ownerId: owner.id, personal: true },
     select: { id: true },
   });
-  groupId = group.id;
+  shelfId = shelf.id;
 }, 180_000);
 
 it('keeps content versions through metadata edits and refreshes the right derivatives on a same-size rescan', async () => {
-  const directory = join(tempDir, 'storage', groupId);
+  const directory = join(tempDir, 'storage', shelfId);
   await mkdir(directory, { recursive: true });
   const write = async (name: string, data: Buffer | string) => {
     const path = join(directory, name);
@@ -210,7 +210,7 @@ it('retains a manual date across incremental EXIF reads and checks component acc
   await mediaService.indexScannedFile({
     existingFileId: file.id,
     ownerId: user.sub,
-    groupId,
+    shelfId,
     filePath,
     originalName: file.originalName,
     stemKey: media.stemKey,
@@ -223,7 +223,7 @@ it('retains a manual date across incremental EXIF reads and checks component acc
 
   const reader = await createReader('component-reader@example.test');
   await expect(mediaService.createViewerToken(media.id, reader, file.id)).resolves.toHaveProperty('token');
-  await prisma.groupMember.deleteMany({ where: { groupId, userId: reader.sub } });
+  await prisma.shelfMember.deleteMany({ where: { shelfId, userId: reader.sub } });
   await expect(mediaService.createViewerToken(media.id, reader, file.id)).rejects.toMatchObject({ status: 401 });
 });
 
@@ -241,7 +241,7 @@ describe('automatic album covers', () => {
     const reader = await createReader('date-reader@example.test');
     const change = { photoIds: [a.id], capturedAt: '2023-01-01T00:00:00.123Z' };
     await expect(mediaService.changeCaptureDate(change, reader)).rejects.toMatchObject({ status: 403 });
-    await prisma.groupMember.updateMany({ where: { userId: reader.sub, groupId }, data: { access: 'edit' } });
+    await prisma.shelfMember.updateMany({ where: { userId: reader.sub, shelfId }, data: { access: 'edit' } });
     expect((await findCovers(null)).get(parent.id)).toBe(coverThumbnailPath(b.id));
     await mediaService.changeCaptureDate(change, reader);
     expect((await findCovers(parent.id)).get(child.id)).toBe(coverThumbnailPath(a.id));

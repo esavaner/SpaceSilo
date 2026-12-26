@@ -39,9 +39,9 @@ function originalStream(entry: GalleryArchiveEntry, read: (offset: number) => Pr
 export function galleryArchive(selected: SelectedSource[], servers: ServerConnectionWithClient[]): DownloadTarget {
   const archive = { name: 'photos.zip', mimeType: 'application/zip', archive: true } as const;
   const sources = selected.map(({ items, label }) => {
-    const { serverId, baseUrl, accountId, groupId } = items[0];
+    const { serverId, baseUrl, accountId, shelfId } = items[0];
     const server = servers.find(({ id }) => id === serverId);
-    const request = { groupId, items: [...new Set(items.map((item) => item.id))] };
+    const request = { shelfId, items: [...new Set(items.map((item) => item.id))] };
     const files = () => {
       if (!server || !accountId || server.client.account?.id !== accountId || server.baseUrl !== baseUrl) {
         throw new LocalMessageError('downloads.archive.failed', { source: label });
@@ -70,7 +70,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
       const entryName = createArchiveNamer();
       const zip = new ZipWriter(output, { level: 0, useWebWorkers: false, signal });
       for (const { label, request, files } of sources) {
-        const { groupId, items } = request;
+        const { shelfId, items } = request;
         if (signal.aborted) throw signal.reason;
         try {
           const manifest = await files().archiveOriginals(request, signal);
@@ -84,7 +84,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
               throw new Error('Invalid archive name');
             const name = entryName(entry.name);
             const read = (offset: number) =>
-              files().readArchiveChunk({ groupId, mediaId, fileId: entry.fileId, offset }, signal);
+              files().readArchiveChunk({ shelfId, mediaId, fileId: entry.fileId, offset }, signal);
             // Serialize entries to keep the ZIP writer from buffering concurrent inputs.
             const reader = { readable: originalStream(entry, read, signal), size: entry.size };
             await zip.add(name, reader, {

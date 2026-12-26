@@ -62,7 +62,7 @@ export class SharesController {
   }
 }
 
-const grantCookie = 'spacesilo_guest';
+const grantCookie = 'stowfinch_guest';
 const readGrant = (request: Request) =>
   request.headers.cookie
     ?.split(/;\s*/)

@@ -20,7 +20,7 @@ class BackupService : Service() {
   override fun onBind(intent: Intent?) = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val owner = SpaceSiloMediaSyncModule.owner
+    val owner = StowfinchMediaSyncModule.owner
     val id = intent?.getStringExtra("token")
     if (owner == null || id == null || owner.token != id) {
       if (token == null) stopSelf(startId)
@@ -54,7 +54,7 @@ class BackupService : Service() {
         startForeground(notificationId, notification.build())
       }
       val power = getSystemService(PowerManager::class.java)
-      wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SpaceSilo:PhotoBackup").apply {
+      wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Stowfinch:PhotoBackup").apply {
         setReferenceCounted(false)
         acquire(10 * 60_000L)
       }
@@ -87,7 +87,7 @@ class BackupService : Service() {
   }
 
   private fun expire() {
-    val current = SpaceSiloMediaSyncModule.owner
+    val current = StowfinchMediaSyncModule.owner
     if (current != null && current.token == token) current.interrupt()
     else finish()
   }

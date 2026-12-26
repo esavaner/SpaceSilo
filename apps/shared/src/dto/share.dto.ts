@@ -27,7 +27,7 @@ export class ShareTargetRequest {
   @IsEnum(ShareKind)
   kind!: ShareKind;
 
-  // Group-relative Files path, Gallery media ID or album ID.
+  // Shelf-relative Files path, Gallery media ID or album ID.
   @NonEmptyString()
   @MaxLength(4096)
   target!: string;
@@ -41,7 +41,7 @@ export class ShareTargetRequest {
 
 export class CreateShareRequest extends ShareSettingsRequest {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @NestedArray(() => ShareTargetRequest)
   @ArrayNotEmpty()
@@ -75,13 +75,13 @@ export class BrowseShareRequest extends ShareItemRequest {
 }
 
 export type ShareLinkResponse = {
-  groupId: string;
+  shelfId: string;
   itemCount: number;
   itemKinds: ShareKind[];
   // A short sample in selection order, for the link list and settings.
   items: { kind: ShareKind; name: string }[];
   id: string;
-  groupName: string;
+  shelfName: string;
   passwordProtected: boolean;
   revision: number;
   views: number;

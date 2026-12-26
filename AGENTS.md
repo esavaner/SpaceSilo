@@ -1,4 +1,4 @@
-# SpaceSilo agent guide
+# Stowfinch agent guide
 
 Use the prompt copy unless this file changed. Follow the user, then the issue, project spec and this guide. Resolve and report discrepancies in scope.
 

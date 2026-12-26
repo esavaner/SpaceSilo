@@ -7,7 +7,7 @@ let gallery: import('../src/services/gallery.service').GalleryService;
 let api: string;
 let token: string;
 let owner: TokenPayload;
-let groupId: string;
+let shelfId: string;
 const date = new Date('2024-01-02T03:04:05.123Z');
 
 beforeAll(async () => {
@@ -17,16 +17,16 @@ beforeAll(async () => {
   token = await setupOwner(api);
   const user = await prisma.user.findFirstOrThrow();
   owner = { sub: user.id, role: user.role, email: user.email, sid: 'test', typ: 'access' };
-  groupId = (await prisma.group.findFirstOrThrow()).id;
+  shelfId = (await prisma.shelf.findFirstOrThrow()).id;
   const { GalleryService } = await importBuilt('services/gallery.service');
   gallery = fixture.app.get(GalleryService);
 }, 180000);
 
-const photo = (id: string, group = groupId, capturedAt = date) =>
+const photo = (id: string, shelf = shelfId, capturedAt = date) =>
   prisma.media.create({
     data: {
       id,
-      groupId: group,
+      shelfId: shelf,
       ownerId: owner.sub,
       path: id,
       hash: id,
@@ -41,7 +41,7 @@ const page = async (params: Record<string, string>) => {
     httpRequest(api + '/gallery?' + new URLSearchParams(params), { token })
   )) as GalleryImagePageResponse;
 };
-const group = async (name: string) => (await prisma.group.create({ data: { name, ownerId: owner.sub } })).id;
+const shelf = async (name: string) => (await prisma.shelf.create({ data: { name, ownerId: owner.sub } })).id;
 
 it('seeks through tied mixed pages including empty albums and identical IDs, independent of creation order', async () => {
   await photo('z');
@@ -50,7 +50,7 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
   await prisma.album.createMany({
     data: ['z', 'm', 'A'].map((id) => ({
       id,
-      groupId,
+      shelfId,
       ownerId: owner.sub,
       name: id,
       createdAt: date,
@@ -60,7 +60,7 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
   const result: string[] = [];
   let cursor: string | undefined;
   do {
-    const next = await page({ viewMode: 'photos-and-albums', groupIds: groupId, take: '1', ...(cursor && { cursor }) });
+    const next = await page({ viewMode: 'photos-and-albums', shelfIds: shelfId, take: '1', ...(cursor && { cursor }) });
     expect(next.items).toHaveLength(1);
     expect(next.hasMore).toBe(!!next.nextCursor);
     result.push(...next.items.map((row) => row.type + '-' + row.id));
@@ -77,8 +77,8 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
 });
 
 it('keeps the original position when a boundary changes and reconciles edits from the head', async () => {
-  const id = await group('Edits');
-  const request = { groupIds: [id], take: 2 };
+  const id = await shelf('Edits');
+  const request = { shelfIds: [id], take: 2 };
   for (const key of ['p1', 'p2', 'p3', 'p4']) await photo(key, id);
   const first = await gallery.findAll(request, owner);
   expect(first.items.map((item) => item.id)).toEqual(['p4', 'p3']);
@@ -98,45 +98,45 @@ it('keeps the original position when a boundary changes and reconciles edits fro
   expect(all).toEqual(['inserted', 'p1', 'p4', 'p2', 'p3']);
 });
 
-it('rechecks access, membership, excluded groups, pending IDs and Trash on every request', async () => {
-  const first = await group('First');
-  const second = await group('Second');
+it('rechecks access, membership, excluded shelves, pending IDs and Trash on every request', async () => {
+  const first = await shelf('First');
+  const second = await shelf('Second');
   const member = await prisma.user.create({ data: { name: 'Reader', email: 'r@example.test', password: 'unused' } });
   const reader = { ...owner, sub: member.id, role: member.role };
-  await prisma.groupMember.create({ data: { groupId: first, userId: reader.sub, access: 'read' } });
+  await prisma.shelfMember.create({ data: { shelfId: first, userId: reader.sub, access: 'read' } });
   await photo('a1', first);
   await photo('a2', first);
   await photo('b1', second);
   await photo('b2', second);
-  const scope = { groupIds: [first, second], take: 1 };
+  const scope = { shelfIds: [first, second], take: 1 };
   const initial = await gallery.findAll(scope, reader);
   expect(await gallery.timeline(scope, reader)).toEqual([
-    { groupId: first, type: 'photo', ids: expect.arrayContaining(['a1', 'a2']), dates: [+date, +date] },
+    { shelfId: first, type: 'photo', ids: expect.arrayContaining(['a1', 'a2']), dates: [+date, +date] },
   ]);
   expect(initial.items.map((row) => row.id)).toEqual(['a2']);
   expect(initial.hasMore).toBe(true);
-  await prisma.groupMember.deleteMany({ where: { userId: reader.sub } });
+  await prisma.shelfMember.deleteMany({ where: { userId: reader.sub } });
   expect(await gallery.timeline(scope, reader)).toEqual([]);
   expect(await gallery.findAll({ ...scope, cursor: initial.nextCursor }, reader)).toEqual({
     items: [],
     hasMore: false,
   });
-  const filtered = await gallery.findAll({ ...scope, excludedGroupIds: [second], itemIds: ['a1', 'b2'] }, owner);
+  const filtered = await gallery.findAll({ ...scope, excludedShelfIds: [second], itemIds: ['a1', 'b2'] }, owner);
   expect(filtered.items.map((row) => row.id)).toEqual(['a1']);
   expect(filtered.hasMore).toBe(false);
-  await prisma.media.updateMany({ where: { groupId: first }, data: { deletedAt: date } });
-  expect((await gallery.findAll({ groupIds: [first] }, owner)).items).toEqual([]);
-  expect(await gallery.timeline({ groupIds: [first] }, owner)).toEqual([]);
+  await prisma.media.updateMany({ where: { shelfId: first }, data: { deletedAt: date } });
+  expect((await gallery.findAll({ shelfIds: [first] }, owner)).items).toEqual([]);
+  expect(await gallery.timeline({ shelfIds: [first] }, owner)).toEqual([]);
 });
 
 it('distinguishes direct and descendant membership and respects nested album filters across pages', async () => {
-  const groupId = await group('Nested');
+  const shelfId = await shelf('Nested');
   const album = (id: string, parentId?: string) =>
-    prisma.album.create({ data: { id, name: id, groupId, parentId, ownerId: owner.sub, capturedAt: date } });
+    prisma.album.create({ data: { id, name: id, shelfId, parentId, ownerId: owner.sub, capturedAt: date } });
   await album('parent');
   await album('child', 'parent');
   await album('nested', 'child');
-  for (const id of ['direct', 'both', 'descendant', 'loose', 'missing']) await photo(id, groupId);
+  for (const id of ['direct', 'both', 'descendant', 'loose', 'missing']) await photo(id, shelfId);
   await prisma.mediaFile.updateMany({ where: { mediaId: 'missing' }, data: { available: false } });
   await prisma.album.update({
     where: { id: 'parent' },
@@ -149,14 +149,14 @@ it('distinguishes direct and descendant membership and respects nested album fil
   const request = { parentAlbumId: 'parent', viewMode: 'photos-and-albums' as const, take: 1 };
   expect(await gallery.timeline(request, owner)).toEqual(
     expect.arrayContaining([
-      { groupId, type: 'album', ids: ['child'], dates: [+date] },
-      { groupId, type: 'photo', ids: ['direct'], dates: [+date] },
+      { shelfId, type: 'album', ids: ['child'], dates: [+date] },
+      { shelfId, type: 'photo', ids: ['direct'], dates: [+date] },
     ])
   );
   expect(await gallery.timeline({ ...request, includeMainSizes: true }, owner)).toEqual(
     expect.arrayContaining([
-      { groupId, type: 'album', ids: ['child'], dates: [+date], mainSizes: [null] },
-      { groupId, type: 'photo', ids: ['direct'], dates: [+date], mainSizes: [1] },
+      { shelfId, type: 'album', ids: ['child'], dates: [+date], mainSizes: [null] },
+      { shelfId, type: 'photo', ids: ['direct'], dates: [+date], mainSizes: [1] },
     ])
   );
   const page = await gallery.findAll(request, owner);
@@ -170,23 +170,23 @@ it('distinguishes direct and descendant membership and respects nested album fil
     ['descendant', undefined],
     ['both', 'parent'],
   ]);
-  const loose = await gallery.findAll({ groupIds: [groupId], viewMode: 'photos-not-in-albums-only' }, owner);
+  const loose = await gallery.findAll({ shelfIds: [shelfId], viewMode: 'photos-not-in-albums-only' }, owner);
   expect(loose.items.map((row) => row.id)).toEqual(['loose']);
-  expect((await gallery.findAll({ ...request, excludedGroupIds: [groupId] }, owner)).items).toEqual([]);
-  expect(await gallery.timeline({ ...request, excludedGroupIds: [groupId] }, owner)).toEqual([]);
+  expect((await gallery.findAll({ ...request, excludedShelfIds: [shelfId] }, owner)).items).toEqual([]);
+  expect(await gallery.timeline({ ...request, excludedShelfIds: [shelfId] }, owner)).toEqual([]);
 });
 
-it('indexes dates across years and reads only the requested deep IDs in the selected groups', async () => {
-  const id = await group('Timeline');
+it('indexes dates across years and reads only the requested deep IDs in the selected shelves', async () => {
+  const id = await shelf('Timeline');
   const old = new Date('2001-02-03T23:59:59.999Z');
   await photo('first', id);
   await photo('deep', id, old);
-  await photo('private', await group('Excluded'), old);
+  await photo('private', await shelf('Excluded'), old);
   const [scope] = await expectJson(
     200,
-    httpRequest(api + '/gallery/timeline?includeMainSizes=false&groupIds=' + id, { token })
+    httpRequest(api + '/gallery/timeline?includeMainSizes=false&shelfIds=' + id, { token })
   );
-  expect(Object.keys(scope).sort()).toEqual(['dates', 'groupId', 'ids', 'type']);
+  expect(Object.keys(scope).sort()).toEqual(['dates', 'ids', 'shelfId', 'type']);
   expect(scope.ids).toHaveLength(2);
   expect(scope.dates[scope.ids.indexOf('deep')]).toBe(+old);
   expect(scope.dates[scope.ids.indexOf('first')]).toBe(+date);
@@ -202,54 +202,54 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
       displayable: false,
     },
   });
-  const [mixed] = await gallery.timeline({ groupIds: [id], includeMainSizes: true }, owner);
+  const [mixed] = await gallery.timeline({ shelfIds: [id], includeMainSizes: true }, owner);
   expect(mixed.mainSizes?.[mixed.ids.indexOf('first')]).toBe(1);
   expect(mixed.mainSizes?.[mixed.ids.indexOf('deep')]).toBe(5_000_000_000);
-  const mixedPage = await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' });
+  const mixedPage = await page({ shelfIds: id, includeMainSizes: 'true', itemIds: 'deep' });
   expect(mixedPage.items[0].mainSize).toBe(5_000_000_000);
   // An image promoted over a sidecar can leave the old main role until the next scan.
   await prisma.mediaFile.updateMany({
     where: { mediaId: 'deep', path: 'side.xmp' },
     data: { role: 'main', size: 6_000_000_000n },
   });
-  const [promoted] = await gallery.timeline({ groupIds: [id], includeMainSizes: true, itemIds: ['deep'] }, owner);
+  const [promoted] = await gallery.timeline({ shelfIds: [id], includeMainSizes: true, itemIds: ['deep'] }, owner);
   expect(promoted.mainSizes).toEqual([5_000_000_000]);
-  expect((await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' })).items[0].mainSize).toBe(
+  expect((await page({ shelfIds: id, includeMainSizes: 'true', itemIds: 'deep' })).items[0].mainSize).toBe(
     5_000_000_000
   );
-  const result = await page({ groupIds: id, itemIds: 'deep', includeMainSizes: 'false' });
+  const result = await page({ shelfIds: id, itemIds: 'deep', includeMainSizes: 'false' });
   expect(result.items[0].mainSize).toBeUndefined();
   expect(result.items.map((row) => row.id)).toEqual(['deep']);
   await prisma.mediaFile.updateMany({ where: { path: { in: ['first', 'deep'] } }, data: { available: false } });
-  const query = { groupIds: [id], includeMainSizes: true };
+  const query = { shelfIds: [id], includeMainSizes: true };
   expect(await gallery.timeline(query, owner)).toEqual([
-    { groupId: id, type: 'photo', ids: ['deep'], dates: [+old], mainSizes: [null] },
+    { shelfId: id, type: 'photo', ids: ['deep'], dates: [+old], mainSizes: [null] },
   ]);
-  expect((await page({ groupIds: id, includeMainSizes: 'true' })).items[0].mainSize).toBeUndefined();
+  expect((await page({ shelfIds: id, includeMainSizes: 'true' })).items[0].mainSize).toBeUndefined();
   await prisma.media.update({ where: { id: 'first' }, data: { deletedAt: date } });
-  const body = { section: 'photos', groupIds: [id], skip: 0 };
+  const body = { section: 'photos', shelfIds: [id], skip: 0 };
   const trash = await expectJson(201, httpRequest(api + '/trash/page', { method: 'POST', token, body }));
   expect(trash.items).toMatchObject([{ id: 'first', gallery: { incomplete: true } }]);
 });
 
 it('seeks to deep mixed pages without walking the earlier rows in a crowded date tie', async () => {
-  const id = await group('Benchmark');
-  const query = { groupIds: [id], viewMode: 'photos-and-albums' as const, take: 60 };
+  const id = await shelf('Benchmark');
+  const query = { shelfIds: [id], viewMode: 'photos-and-albums' as const, take: 60 };
   await prisma.$executeRaw`
-    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt")
+    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "shelfId", "capturedAt", "updatedAt")
     SELECT 'p' || n, n, n, n, ${owner.sub}, ${id}, ${date}, now() FROM generate_series(10000, 33999, 2) n`;
   await prisma.$executeRaw`
     INSERT INTO "MediaFile" (id, "mediaId", "originalName", path, hash, size, displayable)
-    SELECT id, id, path, path, hash, 1, true FROM "Media" WHERE "groupId" = ${id}`;
+    SELECT id, id, path, path, hash, 1, true FROM "Media" WHERE "shelfId" = ${id}`;
   await prisma.$executeRaw`
-    INSERT INTO "Album" (id, name, "ownerId", "groupId", "createdAt", "updatedAt")
+    INSERT INTO "Album" (id, name, "ownerId", "shelfId", "createdAt", "updatedAt")
     SELECT 'p' || n, n, ${owner.sub}, ${id}, ${date}, now() FROM generate_series(10001, 33999, 2) n`;
   await prisma.$executeRaw`
-    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "groupId", "capturedAt", "updatedAt", "thumbnailPath")
+    INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "shelfId", "capturedAt", "updatedAt", "thumbnailPath")
     SELECT 'cover-' || id, id, id, 'cover-' || id, ${owner.sub}, ${id}, ${new Date(+date - 1000)}, now(), id
-      FROM "Album" WHERE "groupId" = ${id}`;
+      FROM "Album" WHERE "shelfId" = ${id}`;
   await prisma.$executeRaw`
-    INSERT INTO "_AlbumToMedia" ("A", "B") SELECT id, 'cover-' || id FROM "Album" WHERE "groupId" = ${id}`;
+    INSERT INTO "_AlbumToMedia" ("A", "B") SELECT id, 'cover-' || id FROM "Album" WHERE "shelfId" = ${id}`;
   await prisma.$executeRaw`ANALYZE "_AlbumToMedia"`;
   await prisma.$executeRaw`ANALYZE "Media"`;
   await prisma.$executeRaw`ANALYZE "MediaFile"`;

@@ -15,7 +15,7 @@ import {
 } from '@/utils/gallery-timeline';
 import { useDownload } from '@/hooks/useDownload';
 import { galleryArchive } from '@/utils/gallery-archive';
-import { serverLabel } from '@/utils/group-transfers';
+import { serverLabel } from '@/utils/shelf-transfers';
 import { CaptureDateModal, type CaptureDateChange } from './CaptureDateEditor';
 import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
 import { gallerySelection, gallerySources } from './gallery-sources';
@@ -68,7 +68,7 @@ import { ClientStatus } from '@/api/_client';
 import { getDeviceMediaSourceId, type DeviceMediaItem } from '@/lib/device-media-library';
 import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import { getDeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
-import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { canEditShelf, getShelfKey, useShelfList } from '@/hooks/useShelfList';
 import { tApiErr } from '@/i18n/translate';
 import { GALLERY_PAGE_SIZE, type AlbumSearchPathItem, type GalleryViewMode } from '@repo/shared/common';
 import {
@@ -133,7 +133,7 @@ const DeviceMediaMessage = styled(Text.S)`
   color: ${theme.colors.text.secondary};
 `;
 
-type AlbumPathEntry = AlbumSearchPathItem & Pick<AlbumSearchItem, 'serverId' | 'label' | 'groupId'>;
+type AlbumPathEntry = AlbumSearchPathItem & Pick<AlbumSearchItem, 'serverId' | 'label' | 'shelfId'>;
 
 type PhotoAction =
   | { type: 'trash' }
@@ -217,14 +217,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
   const {
-    groups,
-    groupsByKey,
-    loadedGroupServers,
-    groupErrors,
-    isGroupsFetching,
-    isGroupIncluded,
-    handleToggleIncludedGroup,
-  } = useGroupList({
+    shelves,
+    shelvesByKey,
+    loadedShelfServers,
+    shelfErrors,
+    isShelvesFetching,
+    isShelfIncluded,
+    handleToggleIncludedShelf,
+  } = useShelfList({
     enabled: isFocused,
     serverScope: galleryServers,
   });
@@ -250,15 +250,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const columnCount = galleryColumnCount(width);
   const serversById = new Map(servers.map((server) => [server.id, server]));
   const albumServer = currentAlbum && serversById.get(currentAlbum.serverId);
-  const excludedGroupIdsByServer = idsByServer(groups.filter((group) => !isGroupIncluded(group)));
-  const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
+  const excludedShelfIdsByServer = idsByServer(shelves.filter((shelf) => !isShelfIncluded(shelf)));
+  const excludedShelfFilterKey = JSON.stringify([...excludedShelfIdsByServer.entries()]);
   const showCameraRoll =
     !isTv && showDeviceMedia && !currentAlbum && viewMode !== 'albums-only' && Platform.OS !== 'web';
   const windowScope = JSON.stringify([
     visibleServerIds,
     currentAlbum?.id,
     viewMode,
-    excludedGroupFilterKey,
+    excludedShelfFilterKey,
     showCameraRoll,
     deviceMediaServer?.id,
   ]);
@@ -289,7 +289,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       Object.fromEntries(Object.entries(current).filter(([, item]) => showDeviceItems && item.type === 'device-photo'))
     );
     setViewerKey((key) => (key?.startsWith('device:') ? key : null));
-  }, [currentAlbum?.id, viewMode, excludedGroupFilterKey, visibleServerIds, showDeviceItems]);
+  }, [currentAlbum?.id, viewMode, excludedShelfFilterKey, visibleServerIds, showDeviceItems]);
 
   const {
     feedKey,
@@ -314,13 +314,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       viewMode,
       includeMainSizes: showDeviceItems && server.id === deviceMediaServer?.id ? true : undefined,
       parentAlbumId: currentAlbum?.id,
-      excludedGroupIds: excludedGroupIdsByServer.get(server.id),
+      excludedShelfIds: excludedShelfIdsByServer.get(server.id),
     }),
   });
 
-  const hasAccess = (item: { serverId: string; groupId: string }) =>
-    !excludedGroupIdsByServer.get(item.serverId)?.includes(item.groupId) &&
-    (!loadedGroupServers.has(item.serverId) || groupsByKey.has(getGroupKey(item)));
+  const hasAccess = (item: { serverId: string; shelfId: string }) =>
+    !excludedShelfIdsByServer.get(item.serverId)?.includes(item.shelfId) &&
+    (!loadedShelfServers.has(item.serverId) || shelvesByKey.has(getShelfKey(item)));
   const hydrate = createGalleryItemResolver(servers);
   const serverGalleryItems: (GalleryPhotoItem | GalleryAlbumItem)[] = [];
   for (const item of feedItems) {
@@ -408,7 +408,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     !deviceMedia.items.length &&
     (!deviceMedia.permission || deviceMedia.permission.granted);
   const localIndex = showDeviceItems ? deviceMedia.timeline : undefined;
-  const accessKey = JSON.stringify([[...groupsByKey.keys()], [...loadedGroupServers], excludedGroupFilterKey]);
+  const accessKey = JSON.stringify([[...shelvesByKey.keys()], [...loadedShelfServers], excludedShelfFilterKey]);
   const usePositions = indexed || !!localIndex || (showDeviceItems && !hasMorePhotos && !deviceMedia.hasMore);
   const remoteIndex = useMemo(
     () => (usePositions ? positions?.filter(hasAccess) : undefined),
@@ -416,16 +416,16 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const targetId = deviceMediaServer?.id ?? '';
   const unloadedMoves = new Map<string, string>();
-  // Only a current, visible destination can turn a local tile into a group action target.
+  // Only a current, visible destination can turn a local tile into a shelf action target.
   const moves = Object.entries(deviceMedia.moves);
   const hasMoves = moves.length > 0;
-  const indexedGroups = useMemo(() => {
+  const indexedShelves = useMemo(() => {
     if (!hasMoves || !remoteIndex) return;
-    const groups = new Map<string, string>();
+    const shelves = new Map<string, string>();
     for (const row of remoteIndex) {
-      if (row.serverId === targetId && row.type === 'photo') groups.set(row.id, row.groupId);
+      if (row.serverId === targetId && row.type === 'photo') shelves.set(row.id, row.shelfId);
     }
-    return groups;
+    return shelves;
   }, [remoteIndex, targetId, hasMoves]);
   let pairIds = deviceMedia.mediaIds;
   if (hasMoves) {
@@ -438,21 +438,21 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     for (const [id, move] of moves) {
       if (!move) continue;
       const photo = destinations.get(move.mediaId);
-      if (photo && !photo.incomplete && photo.groupId === move.groupId && photo.contentVersion === move.contentVersion)
+      if (photo && !photo.incomplete && photo.shelfId === move.shelfId && photo.contentVersion === move.contentVersion)
         pairIds[id] = photo.id;
       // Fetch an unloaded destination at the local position, without granting actions yet.
-      if (!photo && indexedGroups?.get(move.mediaId) === move.groupId) unloadedMoves.set(id, move.mediaId);
+      if (!photo && indexedShelves?.get(move.mediaId) === move.shelfId) unloadedMoves.set(id, move.mediaId);
     }
   }
   const reservations = useGalleryPairReservations(
     { ...deviceMedia, mediaIds: pairIds },
     deviceMediaServer,
     showDeviceItems && isFocused ? serverGalleryItems : [],
-    groups.find(
-      (group) =>
-        group.serverId === deviceMediaServer?.id &&
-        group.personal &&
-        group.ownerId === deviceMediaServer?.client.account?.id
+    shelves.find(
+      (shelf) =>
+        shelf.serverId === deviceMediaServer?.id &&
+        shelf.personal &&
+        shelf.ownerId === deviceMediaServer?.client.account?.id
     )?.id,
     showDeviceItems && isFocused ? remoteIndex : undefined
   );
@@ -542,7 +542,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   // A vertical anchor cannot compensate for a change of column during a
   // press or drag. Commit the new order together once the finger lifts.
-  const touchScope = JSON.stringify([groupBy, viewMode, excludedGroupFilterKey, deviceMedia.permission?.status]);
+  const touchScope = JSON.stringify([groupBy, viewMode, excludedShelfFilterKey, deviceMedia.permission?.status]);
   // A new connection can join a local-only grid during a long press. Drop
   // the snapshot immediately if access to its original rows changes.
   const hold =
@@ -588,7 +588,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     (serverAvailable && isLoadingMore && !canPagePhone) || (showDeviceItems && deviceMedia.loadingMore);
   const listState = getListState(
     galleryItems.length,
-    galleryPending || isFetching || isGroupsFetching || (showDeviceItems && deviceMedia.loading),
+    galleryPending || isFetching || isShelvesFetching || (showDeviceItems && deviceMedia.loading),
     galleryLoadingMore
   );
   const starting = useStartupLoader(isFocused && listState !== 'loading');
@@ -641,7 +641,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     windowFull,
     showDeviceItems,
   ]);
-  const serverErrors = mergeServerErrors(groupErrors, feedErrors);
+  const serverErrors = mergeServerErrors(shelfErrors, feedErrors);
   const selectedItems = Object.values(selectedItemMap).filter(
     (item) => item.type === 'device-photo' || hasAccess(item)
   );
@@ -673,34 +673,34 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const selectedDevicePhotos = selectedItems.filter((item) => item.type === 'device-photo');
   const selectedAlbums = selectedItems.filter((item) => item.type === 'album');
   const selectedItemKeys = new Set(selectedItems.map(galleryTileKey));
-  const { sources, visible, showSources, showSourceMarks } = gallerySources(galleryServers, groups, galleryItems);
+  const { sources, visible, showSources, showSourceMarks } = gallerySources(galleryServers, shelves, galleryItems);
   const selection = gallerySelection(selectedItems, sources);
-  const { group: selectedGroup, editable: canEditSelection, canTrash: canTrashSelection } = selection;
-  const selectedServer = selectedGroup && serversById.get(selectedGroup.serverId);
+  const { shelf: selectedShelf, editable: canEditSelection, canTrash: canTrashSelection } = selection;
+  const selectedServer = selectedShelf && serversById.get(selectedShelf.serverId);
   const selectionCount =
     width < 360 || (width < theme.breakpointNumbers.sm && selectedAlbums.length && selectedPhotos.length)
       ? String(selectedItems.length)
       : formatSelectionCount(t, selectedPhotos.length + selectedDevicePhotos.length, selectedAlbums.length);
-  const albumSource = currentAlbum && sources.get(getGroupKey(currentAlbum));
-  const currentAlbumGroup = albumSource?.group;
+  const albumSource = currentAlbum && sources.get(getShelfKey(currentAlbum));
+  const currentAlbumShelf = albumSource?.shelf;
   const selectedCurrentAlbumPhotos = currentAlbum
     ? selectedPhotos.filter((photo) => photo.parentAlbumId === currentAlbum.id)
     : [];
-  const canEditAlbum = canEditGroup(currentAlbumGroup);
+  const canEditAlbum = canEditShelf(currentAlbumShelf);
   const canCreateAlbum = currentAlbum
     ? canEditAlbum
-    : groups.some(canEditGroup) || servers.some((server) => server.hidden);
+    : shelves.some(canEditShelf) || servers.some((server) => server.hidden);
   const canRemoveFromAlbum = Boolean(
     currentAlbum &&
     canEditAlbum &&
     selectedCurrentAlbumPhotos.length > 0 &&
     selectedCurrentAlbumPhotos.every(
-      (photo) => photo.serverId === currentAlbum.serverId && photo.groupId === currentAlbum.groupId
+      (photo) => photo.serverId === currentAlbum.serverId && photo.shelfId === currentAlbum.shelfId
     )
   );
   const isSelectionMode = selectedItems.length > 0;
   // The Camera Roll day can arrive well before the corresponding server page.
-  // Only offer the verified ID as a fallback while no group filter could hide it.
+  // Only offer the verified ID as a fallback while no shelf filter could hide it.
   const accountId = deviceMediaServer?.client.account?.id;
   const authorization = deviceMediaServer?.client.getAuthHeaders().Authorization;
   const fallback =
@@ -709,7 +709,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     accountId &&
     authorization &&
     deviceMediaServer?.client.status === ClientStatus.LOGGED_IN &&
-    !excludedGroupIdsByServer.has(deviceMediaServer.id)
+    !excludedShelfIdsByServer.has(deviceMediaServer.id)
       ? { serverId: deviceMediaServer.id, client: deviceMediaServer.client, accountId, authorization }
       : undefined;
   const gridItems = !fallback
@@ -877,9 +877,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleOpenAlbum = useCallback(
-    ({ id, name, serverId, label, groupId }: GalleryAlbumItem) => {
+    ({ id, name, serverId, label, shelfId }: GalleryAlbumItem) => {
       setPreferredItemKey(null);
-      setAlbumPath((current) => [...current, { id, name, serverId, label, groupId }]);
+      setAlbumPath((current) => [...current, { id, name, serverId, label, shelfId }]);
       setSelectedPhotoIndex(null);
     },
     [setSelectedPhotoIndex]
@@ -892,8 +892,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     setSelectedPhotoIndex(null);
   };
 
-  const openAlbumPath = ({ serverId, label, groupId }: AlbumPathEntry, path: AlbumSearchPathItem[]) => {
-    setAlbumPath(path.map(({ id, name }) => ({ id, name, serverId, label, groupId })));
+  const openAlbumPath = ({ serverId, label, shelfId }: AlbumPathEntry, path: AlbumSearchPathItem[]) => {
+    setAlbumPath(path.map(({ id, name }) => ({ id, name, serverId, label, shelfId })));
     setSelectedPhotoIndex(null);
   };
 
@@ -915,12 +915,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleOpenManageAlbumModal = (mode: 'rename' | 'move') => {
-    if (!currentAlbum || !currentAlbumGroup || !albumServer) return;
+    if (!currentAlbum || !currentAlbumShelf || !albumServer) return;
     openModal(
       <GalleryManageAlbumModal
         mode={mode}
         server={albumServer}
-        album={{ ...currentAlbum, groupName: currentAlbumGroup.name, parentId: albumPath.at(-2)?.id }}
+        album={{ ...currentAlbum, shelfName: currentAlbumShelf.name, parentId: albumPath.at(-2)?.id }}
         onRenamed={(updated) => setAlbumPath([...albumPath.slice(0, -1), { ...currentAlbum, name: updated.name }])}
         onMoved={(updatedAlbum, parentPath) => openAlbumPath(currentAlbum, [...parentPath, updatedAlbum])}
       />
@@ -929,8 +929,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const albumSearchOptions = albumSearchResults
     .filter((album) => {
-      const group = groupsByKey.get(getGroupKey(album));
-      return !group || isGroupIncluded(group);
+      const shelf = shelvesByKey.get(getShelfKey(album));
+      return !shelf || isShelfIncluded(shelf);
     })
     .map((album) => {
       const key = `${album.serverId}:${album.id}`;
@@ -948,7 +948,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             <Text numberOfLines={1}>{album.name}</Text>
             <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
               {[
-                sources.get(getGroupKey(album))?.label ?? album.label,
+                sources.get(getShelfKey(album))?.label ?? album.label,
                 ...album.path.map((pathItem) => pathItem.name),
               ].join(' / ')}
             </Text.Caption>
@@ -1042,7 +1042,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const removeFromAlbum = () => {
     if (!currentAlbum || !selectedPhotos.length) return;
     if (!canRemoveFromAlbum) {
-      toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
+      toast.error('gallerySelectionInvalid', t('gallery.oneShelf'));
       return;
     }
     openModal(
@@ -1080,24 +1080,24 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const selectionProps = { selectedPhotos, selectedAlbums, onCompleted: handleSelectionActionCompleted };
   const selectedDestination =
-    selectedServer && selectedGroup && canEditSelection
-      ? { server: selectedServer, groupId: selectedGroup.id, groupName: selectedGroup.name }
+    selectedServer && selectedShelf && canEditSelection
+      ? { server: selectedServer, shelfId: selectedShelf.id, shelfName: selectedShelf.name }
       : undefined;
 
   const handleOpenCreateAlbumModal = () => {
     if (selectedItems.length && !selectedDestination) {
-      toast.error('gallerySelectionInvalid', t('albums.createGroup'));
+      toast.error('gallerySelectionInvalid', t('albums.createShelf'));
     } else if (!servers.length) {
       toast.error('gallerySelectionInvalid', t('connections.empty'));
     } else {
-      openModal(<GalleryCreateAlbumModal groups={groups} parentAlbum={currentAlbum} {...selectionProps} />);
+      openModal(<GalleryCreateAlbumModal shelves={shelves} parentAlbum={currentAlbum} {...selectionProps} />);
     }
   };
 
   const handleOpenAddToAlbumModal = () => {
     if (!selectedItems.length) return;
     if (!selectedDestination) {
-      toast.error('gallerySelectionInvalid', t('albums.addGroup'));
+      toast.error('gallerySelectionInvalid', t('albums.addShelf'));
       return;
     }
     openModal(<GalleryAddToAlbumModal {...selectedDestination} {...selectionProps} />);
@@ -1106,7 +1106,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const handleTrashSelected = async () => {
     if (!selectedItems.length) return;
 
-    // Read each server's current policy once, even when the selection spans several groups.
+    // Read each server's current policy once, even when the selection spans several shelves.
     const targets = photoTasks(selectedPhotos);
     let warning: string | undefined;
     if (targets.length) {
@@ -1125,7 +1125,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       }
     }
     if (!selectedAlbums.length) {
-      if (!canEditSelection) return toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
+      if (!canEditSelection) return toast.error('gallerySelectionInvalid', t('gallery.oneShelf'));
       const trash = () => runPhotoAction({ type: 'trash' }, targets);
       if (warning) {
         openModal(
@@ -1142,7 +1142,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
 
     if (!selectedDestination || !canTrashSelection) {
-      toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
+      toast.error('gallerySelectionInvalid', t('gallery.oneShelf'));
       return;
     }
 
@@ -1282,7 +1282,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       <UploadPickerModal
         kind="gallery"
         initialServerId={currentAlbum?.serverId}
-        initialGroupId={currentAlbum?.groupId}
+        initialShelfId={currentAlbum?.shelfId}
         initialAlbumId={currentAlbum?.id}
       />
     );
@@ -1300,7 +1300,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const editHint = canEditSelection
     ? undefined
-    : t(selection.selected.some((source) => !source.group) ? 'gallery.review.unknown' : 'gallery.review.edit');
+    : t(selection.selected.some((source) => !source.shelf) ? 'gallery.review.unknown' : 'gallery.review.edit');
   const oneSourceHint = selection.mixed ? t('gallery.review.oneSource') : undefined;
   const albumHint = [oneSourceHint, editHint].filter(Boolean).join(' · ');
   const transferHint = [
@@ -1342,14 +1342,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
               icon={Icon.Share}
               label={t('sharing.create')}
               disabled={selection.mixed || actionPending}
-              hint={selection.mixed ? t('sharing.oneGroup') : undefined}
+              hint={selection.mixed ? t('sharing.oneShelf') : undefined}
               onPress={() =>
                 closeAndRun(() =>
                   openModal(
                     <ShareLinkModal
                       source={{
                         serverId: shareItems[0].serverId,
-                        groupId: shareItems[0].groupId,
+                        shelfId: shareItems[0].shelfId,
                         items: shareItems.map((item) => ({
                           kind: item.type === 'album' ? 'album' : 'media',
                           name: item.name ?? t('sharing.galleryItem'),
@@ -1397,14 +1397,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             icon={Icon.Folder}
             label={t('albums.add')}
             onPress={() => closeAndRun(handleOpenAddToAlbumModal)}
-            disabled={!selectedGroup || !canEditSelection || actionPending}
+            disabled={!selectedShelf || !canEditSelection || actionPending}
             hint={albumHint}
           />
           <MenuAction
             icon={Icon.Plus}
             label={t('albums.fromSelection')}
             onPress={() => closeAndRun(handleOpenCreateAlbumModal)}
-            disabled={!canCreateAlbum || !selectedGroup || !canEditSelection || actionPending}
+            disabled={!canCreateAlbum || !selectedShelf || !canEditSelection || actionPending}
             hint={albumHint}
           />
           {currentAlbum && selectedPhotos.length > 0 && (
@@ -1487,7 +1487,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           }}
           groupBy={groupBy}
           onGroupByChange={setGroupBy}
-          groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
+          shelfFilter={{ shelves, servers, isShelfIncluded, handleToggleIncludedShelf }}
           showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !currentAlbum}
           showDeviceMedia={showDeviceMedia}
           onShowDeviceMediaChange={handleShowDeviceMediaChange}

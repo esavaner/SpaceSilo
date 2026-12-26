@@ -8,13 +8,13 @@ import styled from 'styled-components/native';
 import { AddButton } from '@/components/page-header';
 import { BaseLayout } from '@/components/base-layout';
 import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
-import { GroupBadge } from '@/components/GroupBadge';
+import { ShelfBadge } from '@/components/ShelfBadge';
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ServerBadge } from '@/components/ServerBadge';
-import { canEditGroup, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
+import { canEditShelf, isOwnPersonalShelf, useShelfList } from '@/hooks/useShelfList';
 import { useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { getListState, mergeServerErrors } from '@/utils/list-state';
@@ -71,30 +71,30 @@ export default function NotesPage() {
   const { allServers, servers } = useServerContext();
   const isFocused = useIsFocused();
   const {
-    groups,
-    findGroup,
-    groupErrors,
-    includedGroups,
-    isGroupIncluded,
-    isGroupsFetching,
-    handleToggleIncludedGroup,
-    resetGroupFilter,
-  } = useGroupList({ enabled: isFocused });
+    shelves,
+    findShelf,
+    shelfErrors,
+    includedShelves,
+    isShelfIncluded,
+    isShelvesFetching,
+    handleToggleIncludedShelf,
+    resetShelfFilter,
+  } = useShelfList({ enabled: isFocused });
   const [query, setQuery] = useState('');
-  const { notes: visibleNotes, isNotesFetching, noteErrors, loadMore } = useNoteList(isFocused, includedGroups, query);
-  const serverErrors = mergeServerErrors(groupErrors, noteErrors);
+  const { notes: visibleNotes, isNotesFetching, noteErrors, loadMore } = useNoteList(isFocused, includedShelves, query);
+  const serverErrors = mergeServerErrors(shelfErrors, noteErrors);
 
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
-  const filtered = Boolean(query.trim()) || includedGroups.length < groups.length;
+  const filtered = Boolean(query.trim()) || includedShelves.length < shelves.length;
 
-  const listState = getListState(visibleNotes.length, isNotesFetching || isGroupsFetching);
+  const listState = getListState(visibleNotes.length, isNotesFetching || isShelvesFetching);
 
-  const openCreateModal = () => openModal(<NoteEditorModal groups={groups} />);
+  const openCreateModal = () => openModal(<NoteEditorModal shelves={shelves} />);
 
   const resetFilters = () => {
     setQuery('');
-    resetGroupFilter();
+    resetShelfFilter();
   };
 
   return (
@@ -110,7 +110,7 @@ export default function NotesPage() {
       options={
         <PageOptionsDropdown
           label={t('nav.filters')}
-          groupFilter={{ groups, servers: allServers, isGroupIncluded, handleToggleIncludedGroup }}
+          shelfFilter={{ shelves, servers: allServers, isShelfIncluded, handleToggleIncludedShelf }}
         />
       }
       action={<AddButton onPress={openCreateModal} label={t('notes.new')} disabled={!servers.length} />}
@@ -144,12 +144,12 @@ export default function NotesPage() {
       {visibleNotes.length > 0 && (
         <WrappingGrid onLayout={onLayout}>
           {visibleNotes.map((note) => {
-            const group = findGroup(note);
-            const canEdit = canEditGroup(group);
+            const shelf = findShelf(note);
+            const canEdit = canEditShelf(shelf);
             const server = serverLookup.get(note.serverId);
             const title = noteTitle(note, t('notes.untitled'), 72);
             const hasTitle = Boolean(note.title?.trim());
-            const showGroup = !isOwnPersonalGroup(group, server?.client.account?.id);
+            const showShelf = !isOwnPersonalShelf(shelf, server?.client.account?.id);
 
             return (
               <NoteCard key={`${note.serverId}:${note.id}`} style={{ width: cardWidth }}>
@@ -159,8 +159,8 @@ export default function NotesPage() {
                     openModal(
                       <NoteDetailsModal
                         note={note}
-                        groups={groups}
-                        group={group}
+                        shelves={shelves}
+                        shelf={shelf}
                         serverLabel={server?.label ?? t('connections.current')}
                         canEdit={canEdit}
                       />
@@ -178,9 +178,9 @@ export default function NotesPage() {
                     </Row>
                   )}
                   <Text.M numberOfLines={hasTitle ? 3 : 5}>{notePreview(note.content, 240)}</Text.M>
-                  {(showGroup || servers.length > 1) && (
+                  {(showShelf || servers.length > 1) && (
                     <WrappingRow>
-                      {showGroup && <GroupBadge group={group} label={group?.name ?? t('groups.unknown')} />}
+                      {showShelf && <ShelfBadge shelf={shelf} label={shelf?.name ?? t('shelves.unknown')} />}
                       <ServerBadge serverId={note.serverId} />
                     </WrappingRow>
                   )}
@@ -198,7 +198,7 @@ export default function NotesPage() {
                         isIcon
                         variant="tertiary"
                         accessibilityLabel={`${t('notes.edit')} · ${title}`}
-                        onPress={() => openModal(<NoteEditorModal note={note} groups={groups} />)}
+                        onPress={() => openModal(<NoteEditorModal note={note} shelves={shelves} />)}
                       >
                         <Icon.Pencil size={18} />
                       </Button>

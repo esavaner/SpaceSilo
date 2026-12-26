@@ -12,7 +12,7 @@ import {
 
 export class FindNotesRequest {
   @QueryStrings()
-  groupIds?: string[];
+  shelfIds?: string[];
 
   @OptionalString()
   query?: string;
@@ -38,7 +38,7 @@ class NoteOptions {
 
 export class CreateNoteRequest extends NoteOptions {
   @NonEmptyString()
-  groupId!: string;
+  shelfId!: string;
 
   @NonEmptyString()
   content!: string;
@@ -49,7 +49,7 @@ export class UpdateNoteRequest extends NoteOptions {
   updatedAt!: Date;
 
   @OptionalNonEmptyString()
-  groupId?: string;
+  shelfId?: string;
 
   @OptionalNonEmptyString()
   content?: string;
@@ -57,7 +57,7 @@ export class UpdateNoteRequest extends NoteOptions {
 
 export const NOTE_SNAPSHOT_SELECT = {
   id: true,
-  groupId: true,
+  shelfId: true,
   ownerId: true,
   title: true,
   content: true,

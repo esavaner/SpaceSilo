@@ -7,7 +7,7 @@ export type ServerPosition = {
   id: string;
   type: 'photo' | 'album';
   serverId: string;
-  groupId: string;
+  shelfId: string;
   time: number;
   mainSize?: number;
 };

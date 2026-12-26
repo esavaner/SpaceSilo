@@ -50,9 +50,9 @@ export function idsByServer(items: { serverId: string; id: string }[]) {
   return result;
 }
 
-// A group's position in the UI should not change the query key.
-export function sortedGroupIds(groups: { serverId: string; id: string }[]) {
-  const ids = idsByServer(groups);
+// A shelf's position in the UI should not change the query key.
+export function sortedShelfIds(shelves: { serverId: string; id: string }[]) {
+  const ids = idsByServer(shelves);
   for (const values of ids.values()) values.sort();
   return ids;
 }

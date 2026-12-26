@@ -1,7 +1,7 @@
 import { CompactStack, SecondaryText, WrappingRow } from '../layout';
-import type { GroupListItem } from '@/hooks/useGroupList';
-import { useGroupDestination } from '@/hooks/useGroupDestination';
-import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
+import type { ShelfListItem } from '@/hooks/useShelfList';
+import { useShelfDestination } from '@/hooks/useShelfDestination';
+import { ShelfDestinationFields, ShelfDestinationStatus } from '../ShelfDestinationFields';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { formInputActions } from '../FormInput';
@@ -11,16 +11,16 @@ import { useTranslation } from 'react-i18next';
 import { Button, ColorPicker, Input, Switch, Textarea, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 type NoteEditorModalProps = {
-  groups: GroupListItem[];
+  shelves: ShelfListItem[];
   note?: NoteListItem;
 };
 
-export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
+export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const isEditing = Boolean(note);
-  const destination = useGroupDestination({ current: note, groups });
-  const { targetGroup: selectedGroup } = destination;
+  const destination = useShelfDestination({ current: note, shelves });
+  const { targetShelf: selectedShelf } = destination;
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
   const trimmedContent = content.trim();
@@ -34,11 +34,11 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     if (isPending) return;
     setSubmitted(true);
     if (!trimmedContent) contentRef.current?.focus();
-    if (!selectedGroup || !trimmedContent) return;
+    if (!selectedShelf || !trimmedContent) return;
 
-    const { serverId } = selectedGroup;
+    const { serverId } = selectedShelf;
     const data = {
-      groupId: selectedGroup.id,
+      shelfId: selectedShelf.id,
       title,
       content: trimmedContent,
       pinned,
@@ -54,7 +54,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       title={isEditing ? t('notes.edit') : t('notes.create')}
       confirmLabel={isEditing ? t('save') : t('create')}
       loading={isPending}
-      confirmDisabled={!selectedGroup}
+      confirmDisabled={!selectedShelf}
       disableClickOutside={isPending}
       onConfirm={handleSubmit}
     >
@@ -78,11 +78,15 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       />
 
       <CompactStack>
-        <GroupDestinationFields destination={destination} />
-        {selectedGroup ? (
+        <ShelfDestinationFields destination={destination} />
+        {selectedShelf ? (
           <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
         ) : (
-          <GroupDestinationStatus destination={destination} submitted={submitted} groupRequired={t('notes.noGroups')} />
+          <ShelfDestinationStatus
+            destination={destination}
+            submitted={submitted}
+            shelfRequired={t('notes.noShelves')}
+          />
         )}
       </CompactStack>
 

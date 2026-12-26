@@ -4,20 +4,20 @@ import { expect, it, vi } from 'vitest';
 import { advance } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 
-const items = ['one', 'two'].map((groupId) => ({ serverId: 's', groupId, uri: 'a', name: 'a' }));
-const target = { serverId: 'other', groupId: 'dest', path: 'dir', writable: true };
+const items = ['one', 'two'].map((shelfId) => ({ serverId: 's', shelfId, uri: 'a', name: 'a' }));
+const target = { serverId: 'other', shelfId: 'dest', path: 'dir', writable: true };
 
 async function setup() {
   vi.resetModules();
   const { client, render: mountView } = createQueryRoot({ fakeTimers: true });
-  const groups = ['one', 'two', 'dest'].map((id) => ({ id, name: id.toUpperCase(), serverId: 's', access: 'edit' }));
-  const setGroups = (value) => client.setQueryData(['groups', 's'], value);
-  setGroups(groups);
-  const move = vi.fn(async ({ groupId, fileUri, destinationGroupId }) => ({
-    groupId,
+  const shelves = ['one', 'two', 'dest'].map((id) => ({ id, name: id.toUpperCase(), serverId: 's', access: 'edit' }));
+  const setShelves = (value) => client.setQueryData(['shelves', 's'], value);
+  setShelves(shelves);
+  const move = vi.fn(async ({ shelfId, fileUri, destinationShelfId }) => ({
+    shelfId,
     fileUri,
-    destinationGroupId,
-    filePath: groupId === 'one' ? 'dir/a' : 'dir/a (1)',
+    destinationShelfId,
+    filePath: shelfId === 'one' ? 'dir/a' : 'dir/a (1)',
   }));
   const findAll = vi.fn(async () => []);
   const copy = vi.fn(move.getMockImplementation());
@@ -26,7 +26,7 @@ async function setup() {
     { id: 'other', label: 'Elsewhere', client: { files: { findAll } } },
   ];
   client.setQueryData(
-    ['groups', 'other'],
+    ['shelves', 'other'],
     [
       { id: 'dest', name: 'Destination', serverId: 'other', access: 'edit', color: '#123456' },
       { id: 'read', name: 'Read only', serverId: 'other', access: 'read' },
@@ -125,8 +125,8 @@ async function setup() {
     copy,
     toast,
     enqueue,
-    setGroups,
-    groups,
+    setShelves,
+    shelves,
     client,
     text,
     note,
@@ -145,10 +145,10 @@ async function setup() {
   };
 }
 
-it('validates Gallery fields on submit, shows group badges and queues the selected action once', async () => {
+it('validates Gallery fields on submit, shows shelf badges and queues the selected action once', async () => {
   const ui = await setup();
-  const { fields, enqueue, groups } = ui;
-  const photos = [{ id: 'media', serverId: 's', groupId: 'one', name: 'image.jpg', version: 'v' }];
+  const { fields, enqueue, shelves } = ui;
+  const photos = [{ id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }];
   const onQueued = vi.fn();
   await ui.gallery(photos, onQueued);
   expect(ui.text).toEqual(
@@ -156,38 +156,38 @@ it('validates Gallery fields on submit, shows group badges and queues the select
   );
   expect(ui.note.mock.lastCall[0].children).toBe(en.gallery.transfer.help);
   expect(fields.Server.value).toBe('');
-  expect(fields[en.group].value).toBe('');
+  expect(fields[en.shelf].value).toBe('');
   expect(fields.Server.error).toBeUndefined();
-  expect(fields[en.group].error).toBeUndefined();
+  expect(fields[en.shelf].error).toBeUndefined();
   await ui.moveHere();
   expect(fields.Server.error).toBe(en.transfers.selectServer);
-  expect(fields[en.group].error).toBeUndefined();
+  expect(fields[en.shelf].error).toBeUndefined();
   await ui.select(en.server, 's');
   expect(fields.Server.error).toBeUndefined();
-  expect(fields[en.group].options.map((o) => o.value)).toEqual(['s:dest', 's:two']);
+  expect(fields[en.shelf].options.map((o) => o.value)).toEqual(['s:dest', 's:two']);
   await ui.copyHere();
-  expect(fields[en.group].error).toBe(en.groups.select);
-  await ui.select(en.group, 's:dest');
-  expect(fields[en.group].error).toBeUndefined();
+  expect(fields[en.shelf].error).toBe(en.shelves.select);
+  await ui.select(en.shelf, 's:dest');
+  expect(fields[en.shelf].error).toBeUndefined();
   await ui.select(en.server, 'other');
-  expect(fields[en.group].value).toBe('');
-  expect(fields[en.group].options.map((o) => o.value)).toEqual(['other:dest']);
-  const badge = fields[en.group].options[0].content;
-  expect(badge.type.name).toBe('GroupBadge');
-  expect(badge.props.group.color).toBe('#123456');
-  await ui.select(en.group, 'other:dest');
+  expect(fields[en.shelf].value).toBe('');
+  expect(fields[en.shelf].options.map((o) => o.value)).toEqual(['other:dest']);
+  const badge = fields[en.shelf].options[0].content;
+  expect(badge.type.name).toBe('ShelfBadge');
+  expect(badge.props.shelf.color).toBe('#123456');
+  await ui.select(en.shelf, 'other:dest');
   expect(ui.text).toContain('Destination');
-  await ui.change(() => ui.setGroups([{ ...groups[0], access: 'read' }, ...groups.slice(1)]));
+  await ui.change(() => ui.setShelves([{ ...shelves[0], access: 'read' }, ...shelves.slice(1)]));
   await ui.copyHere();
   expect(ui.text).toContain(en.gallery.transfer.edit);
   expect(enqueue).not.toHaveBeenCalled();
-  await ui.change(() => ui.setGroups(groups));
+  await ui.change(() => ui.setShelves(shelves));
   await ui.copyHere();
   expect(enqueue).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       kind: 'gallery',
       action: 'copy',
-      target: { serverId: 'other', groupId: 'dest' },
+      target: { serverId: 'other', shelfId: 'dest' },
       items: photos.map(({ id, ...photo }) => ({ ...photo, mediaId: id })),
     })
   );
@@ -200,7 +200,7 @@ it('preselects the current folder in Files and reports invalid moves and failed 
   const { fields, copy } = ui;
   await ui.files([{ ...items[0], uri: 'work/a' }]);
   expect(fields.Server.value).toBe('s');
-  expect(fields[en.group].value).toBe('s:one');
+  expect(fields[en.shelf].value).toBe('s:one');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);
   expect(ui.note).not.toHaveBeenCalled();
   expect(ui.text).not.toContain(en.files.sameDirectory);
@@ -212,12 +212,12 @@ it('preselects the current folder in Files and reports invalid moves and failed 
   expect(ui.text).toContain(en.files.copyFailed);
   expect(ui.toast.error).not.toHaveBeenCalled();
   expect(ui.modal.current).not.toBeNull();
-  await ui.select(en.group, 's:two');
-  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ groupId: 'two', path: '' }] }));
+  await ui.select(en.shelf, 's:two');
+  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ shelfId: 'two', path: '' }] }));
   await ui.copyHere();
   expect(copy.mock.lastCall[0]).toMatchObject({
     fileUri: 'work/a',
-    destinationGroupId: 'two',
+    destinationShelfId: 'two',
     newPath: '',
     conflict: 'rename',
   });
@@ -236,13 +236,13 @@ it('summarizes a selection once and keeps the breadcrumb in sync with the folder
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);
   expect(ui.text).toContain(en.files.noFolders);
   await ui.change(() => ui.breadcrumb.mock.lastCall[0].handlePathClick(''));
-  expect(ui.fields[en.group].value).toBe('s:one');
+  expect(ui.fields[en.shelf].value).toBe('s:one');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['']);
 });
 
 it('opens a preselected picker for a drop and rechecks edit access before moving on one server', async () => {
   const ui = await setup();
-  const { fields, groups, move, toast } = ui;
+  const { fields, shelves, move, toast } = ui;
   ui.screen.width = 360;
   const onSuccess = vi.fn();
   const drop = () => ui.drop(items, [{ ...target, serverId: 's' }], onSuccess);
@@ -250,21 +250,21 @@ it('opens a preselected picker for a drop and rechecks edit access before moving
   expect(ui.text).toEqual(expect.arrayContaining(['ONE', 'TWO', 'DEST']));
   expect(ui.note.mock.lastCall[0].children).toBe([en.transfers.access, en.files.keepExisting].join('\n'));
   expect(fields.Server.value).toBe('s');
-  expect(fields[en.group].value).toBe('s:dest');
+  expect(fields[en.shelf].value).toBe('s:dest');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['dir']);
   await ui.cancel();
   expect(move).not.toHaveBeenCalled();
   await drop();
-  await ui.change(() => ui.setGroups([groups[0], { ...groups[1], access: 'read' }, groups[2]]));
+  await ui.change(() => ui.setShelves([shelves[0], { ...shelves[1], access: 'read' }, shelves[2]]));
   await ui.moveHere();
   expect(ui.text).toContain(en.transfers.readOnly);
   expect(move).not.toHaveBeenCalled();
-  await ui.change(() => ui.setGroups(groups));
+  await ui.change(() => ui.setShelves(shelves));
   const invalidate = vi.spyOn(ui.client, 'invalidateQueries');
   await ui.moveHere();
   expect(move.mock.calls.map(([dto]) => dto)).toMatchObject([
-    { groupId: 'one', destinationGroupId: 'dest', newPath: 'dir' },
-    { groupId: 'two', destinationGroupId: 'dest', newPath: 'dir' },
+    { shelfId: 'one', destinationShelfId: 'dest', newPath: 'dir' },
+    { shelfId: 'two', destinationShelfId: 'dest', newPath: 'dir' },
   ]);
   expect(onSuccess).toHaveBeenCalledOnce();
   for (const key of ['files', 'file-search', 'server-file-storage'])
@@ -275,11 +275,11 @@ it('opens a preselected picker for a drop and rechecks edit access before moving
 
 it('keeps the dropped path for a remote copy and rejects a move from a read-only source', async () => {
   const ui = await setup();
-  const { fields, groups, enqueue } = ui;
-  const mixed = [items[0], { ...items[0], serverId: 'other', groupId: 'dest' }];
+  const { fields, shelves, enqueue } = ui;
+  const mixed = [items[0], { ...items[0], serverId: 'other', shelfId: 'dest' }];
   await ui.drop(mixed, [target]);
   expect(fields.Server.value).toBe('other');
-  expect(fields[en.group].value).toBe('other:dest');
+  expect(fields[en.shelf].value).toBe('other:dest');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['dir']);
   const { children, details } = ui.note.mock.lastCall[0];
   expect(children).toBe([en.transfers.access, en.transfers.keepOpen].join('\n'));
@@ -287,7 +287,7 @@ it('keeps the dropped path for a remote copy and rejects a move from a read-only
   expect(details.text).toContain(en.transfers.trash);
   expect(details.text).toContain(en.transfers.conflicts);
   expect(enqueue).not.toHaveBeenCalled();
-  await ui.change(() => ui.setGroups([{ ...groups[0], access: 'read' }, ...groups.slice(1)]));
+  await ui.change(() => ui.setShelves([{ ...shelves[0], access: 'read' }, ...shelves.slice(1)]));
   await ui.moveHere();
   expect(enqueue).not.toHaveBeenCalled();
   await ui.copyHere();
@@ -301,33 +301,33 @@ it('limits ambiguous Home drops to the receiving pane and clears the previous fo
   const home = { ...target, path: '' };
   await ui.drop([items[0]], [{ ...home, serverId: 's' }, home]);
   expect(fields.Server.value).toBe('s');
-  expect(fields[en.group].value).toBe('s:dest');
-  expect(fields[en.group].options.map((o) => o.value)).toEqual(['s:dest']);
+  expect(fields[en.shelf].value).toBe('s:dest');
+  expect(fields[en.shelf].options.map((o) => o.value)).toEqual(['s:dest']);
   await ui.select(en.server, 'other');
-  expect(fields[en.group].value).toBe('');
+  expect(fields[en.shelf].value).toBe('');
   await ui.moveHere();
-  expect(fields[en.group].error).toBe(en.groups.select);
-  await ui.select(en.group, 'other:dest');
+  expect(fields[en.shelf].error).toBe(en.shelves.select);
+  await ui.select(en.shelf, 'other:dest');
   await ui.moveHere();
   expect(ui.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'move', target: home }));
 });
 
-it('still moves a direct same-group drop without a picker', async () => {
+it('still moves a direct same-shelf drop without a picker', async () => {
   const ui = await setup();
-  await ui.drop([items[0]], [{ ...target, serverId: 's', groupId: 'one' }]);
+  await ui.drop([items[0]], [{ ...target, serverId: 's', shelfId: 'one' }]);
   expect(ui.move).toHaveBeenCalledOnce();
   expect(ui.modal.current).toBeUndefined();
 });
 
-it('preselects a writable group on another server when the file is read-only', async () => {
+it('preselects a writable shelf on another server when the file is read-only', async () => {
   const ui = await setup();
-  ui.setGroups([{ ...ui.groups[0], access: 'read' }, ...ui.groups.slice(1)]);
-  const other = ui.client.getQueryData(['groups', 'other']);
-  ui.client.setQueryData(['groups', 'other'], []);
+  ui.setShelves([{ ...ui.shelves[0], access: 'read' }, ...ui.shelves.slice(1)]);
+  const other = ui.client.getQueryData(['shelves', 'other']);
+  ui.client.setQueryData(['shelves', 'other'], []);
   await ui.files([items[0]]);
-  await ui.change(() => ui.client.setQueryData(['groups', 'other'], other));
+  await ui.change(() => ui.client.setQueryData(['shelves', 'other'], other));
   expect(ui.fields.Server.value).toBe('other');
-  expect(ui.fields[en.group].value).toBe('other:dest');
+  expect(ui.fields[en.shelf].value).toBe('other:dest');
   await ui.moveHere();
   expect(ui.text).toContain(en.transfers.readOnly);
   expect(ui.enqueue).not.toHaveBeenCalled();
@@ -342,20 +342,20 @@ it('preselects a writable group on another server when the file is read-only', a
 
 it('rejects a stale destination, then queues one move even if another server is refreshing and Move is tapped twice', async () => {
   const ui = await setup();
-  await ui.gallery([{ id: 'media', serverId: 's', groupId: 'one', name: 'image.jpg', version: 'v' }], vi.fn());
+  await ui.gallery([{ id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }], vi.fn());
   await ui.select(en.server, 's');
-  await ui.select(en.group, 's:dest');
-  await ui.change(() => ui.setGroups(ui.groups.slice(0, 2)));
+  await ui.select(en.shelf, 's:dest');
+  await ui.change(() => ui.setShelves(ui.shelves.slice(0, 2)));
   await ui.moveHere();
-  expect(ui.fields[en.group].error).toBe(en.transfers.unavailable);
+  expect(ui.fields[en.shelf].error).toBe(en.transfers.unavailable);
   expect(ui.enqueue).not.toHaveBeenCalled();
-  await ui.change(() => ui.setGroups(ui.groups));
+  await ui.change(() => ui.setShelves(ui.shelves));
   let finish;
   const refresh = new Promise((resolve) => {
     finish = resolve;
   });
   await ui.change(() => {
-    void ui.client.fetchQuery({ queryKey: ['groups', 'other'], staleTime: 0, queryFn: () => refresh });
+    void ui.client.fetchQuery({ queryKey: ['shelves', 'other'], staleTime: 0, queryFn: () => refresh });
   });
   const button = ui.buttons.get(en.files.moveHere);
   await ui.change(() => {
@@ -366,7 +366,7 @@ it('rejects a stale destination, then queues one move even if another server is 
     expect.objectContaining({
       kind: 'gallery',
       action: 'move',
-      target: { serverId: 's', groupId: 'dest' },
+      target: { serverId: 's', shelfId: 'dest' },
     })
   );
   await ui.change(() => finish([]));
@@ -376,10 +376,10 @@ it('clears a dropped subfolder on a server change and reports an unavailable fol
   const ui = await setup();
   await ui.drop([items[0]], [target]);
   await ui.select(en.server, 's');
-  expect(ui.fields[en.group].value).toBe('');
+  expect(ui.fields[en.shelf].value).toBe('');
   ui.findAll.mockRejectedValueOnce(new Error('unavailable'));
-  await ui.select(en.group, 's:dest');
-  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ groupId: 'dest', path: '' }] }));
+  await ui.select(en.shelf, 's:dest');
+  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ shelfId: 'dest', path: '' }] }));
   await ui.moveHere();
   expect(ui.text).toContain(en.files.unavailable);
   expect(ui.move).not.toHaveBeenCalled();

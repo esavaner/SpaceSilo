@@ -123,7 +123,7 @@ async function mountGrid(os = 'android') {
     },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
-  vi.doMock('@/hooks/useGroupList', () => ({ getGroupKey: (item) => item.serverId + ':' + item.groupId }));
+  vi.doMock('@/hooks/useShelfList', () => ({ getShelfKey: (item) => item.serverId + ':' + item.shelfId }));
   function useImage(uri, props) {
     useLayoutEffect(() => {
       counts.mounts++;

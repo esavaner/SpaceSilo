@@ -33,7 +33,7 @@ export type FileUploadSource = globalThis.File | ExpoFile;
 
 export function withSessionLock<T>(key: string | undefined, action: () => Promise<T>): Promise<T> {
   if (key && typeof navigator !== 'undefined' && navigator.locks) {
-    return navigator.locks.request(`spacesilo-session:${key}`, action);
+    return navigator.locks.request(`stowfinch-session:${key}`, action);
   }
   return action();
 }
@@ -354,7 +354,7 @@ export class CoreApiClient extends ApiClient {
         {
           newPath: dto.newPath,
           name: dto.name,
-          groupId: dto.groupId,
+          shelfId: dto.shelfId,
           ...(dto.conflict ? { conflict: dto.conflict } : {}),
         },
         file,
@@ -398,25 +398,25 @@ export class CoreApiClient extends ApiClient {
     revoke: (id: string) => this.send<void>('DELETE', `/shares/${encodeURIComponent(id)}`),
   };
 
-  public readonly groups = {
-    create: this.mutation<Api.CreateGroupRequest, Api.GroupResponse>('POST', '/groups'),
-    addMembers: (id: string, dto: Api.AddGroupMembersRequest) =>
-      this.send<Api.GroupResponse>('PATCH', `/groups/${id}/add_members`, dto),
-    removeMember: (id: string, dto: Api.GroupUserRequest) =>
-      this.send<Api.GroupResponse>('PATCH', `/groups/${id}/remove_member`, dto),
-    update: (id: string, dto: Api.UpdateGroupRequest) => this.send<Api.GroupResponse>('PATCH', `/groups/${id}`, dto),
-    updateMember: (id: string, dto: Api.GroupMemberRequest) =>
-      this.send<Api.GroupResponse>('PATCH', `/groups/${id}/update_member`, dto),
-    findInvites: () => this.get<Api.GroupInviteResponse[]>('/groups/invites'),
+  public readonly shelves = {
+    create: this.mutation<Api.CreateShelfRequest, Api.ShelfResponse>('POST', '/shelves'),
+    addMembers: (id: string, dto: Api.AddShelfMembersRequest) =>
+      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/add_members`, dto),
+    removeMember: (id: string, dto: Api.ShelfUserRequest) =>
+      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/remove_member`, dto),
+    update: (id: string, dto: Api.UpdateShelfRequest) => this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}`, dto),
+    updateMember: (id: string, dto: Api.ShelfMemberRequest) =>
+      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/update_member`, dto),
+    findInvites: () => this.get<Api.ShelfInviteResponse[]>('/shelves/invites'),
     respondToInvite: (id: string, action: 'accept' | 'decline') =>
-      this.send<Api.GroupInviteResponse>('POST', `/groups/invites/${encodeURIComponent(id)}/${action}`),
-    leave: (id: string) => this.send<Api.GroupResponse>('POST', `/groups/${encodeURIComponent(id)}/leave`),
-    transferOwnership: (id: string, dto: Api.GroupUserRequest) =>
-      this.send<Api.GroupResponse>('POST', `/groups/${encodeURIComponent(id)}/transfer_ownership`, dto),
-    findUserGroups: () => this.get<Api.GroupListResponse[]>('/groups'),
-    findAll: () => this.get<Api.GroupListResponse[]>('/groups/all'),
-    findOne: (id: string) => this.get<Api.GroupResponse>(`/groups/${id}`),
-    remove: (id: string) => this.send<Api.GroupResponse>('DELETE', `/groups/${id}`),
+      this.send<Api.ShelfInviteResponse>('POST', `/shelves/invites/${encodeURIComponent(id)}/${action}`),
+    leave: (id: string) => this.send<Api.ShelfResponse>('POST', `/shelves/${encodeURIComponent(id)}/leave`),
+    transferOwnership: (id: string, dto: Api.ShelfUserRequest) =>
+      this.send<Api.ShelfResponse>('POST', `/shelves/${encodeURIComponent(id)}/transfer_ownership`, dto),
+    findUserShelves: () => this.get<Api.ShelfListResponse[]>('/shelves'),
+    findAll: () => this.get<Api.ShelfListResponse[]>('/shelves/all'),
+    findOne: (id: string) => this.get<Api.ShelfResponse>(`/shelves/${id}`),
+    remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', `/shelves/${id}`),
   };
 
   public readonly trash = {
@@ -531,7 +531,7 @@ export class CoreApiClient extends ApiClient {
     download: (id: string, fileId?: string) => this.downloadResponse(`${mediaPath(id, fileId)}/file`),
     downloadText: (id: string, fileId?: string) => this.getText(`${mediaPath(id, fileId)}/file`),
     uploadFile: (
-      groupId: string,
+      shelfId: string,
       file: FileUploadSource,
       fileName: string,
       options: UploadRequestOptions = {},
@@ -539,7 +539,7 @@ export class CoreApiClient extends ApiClient {
     ) =>
       this.uploadFile<Api.GalleryImageResponse>(
         PHOTO_PATH,
-        { groupId, ...(conflict ? { conflict } : {}) },
+        { shelfId, ...(conflict ? { conflict } : {}) },
         file,
         fileName,
         options

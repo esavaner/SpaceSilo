@@ -9,13 +9,13 @@ import {
   expectJson,
   expectStatus,
   httpRequest,
-  setupTransferGroups,
+  setupTransferShelves,
   uploadForm,
 } from './core-fixture';
 
-const groupId = 'trips';
+const shelfId = 'trips';
 const origin = 'http://localhost:8081';
-let team: Awaited<ReturnType<typeof setupTransferGroups>>;
+let team: Awaited<ReturnType<typeof setupTransferShelves>>;
 let db: CoreFixture['prisma'];
 let root: string;
 let albumId: string;
@@ -28,29 +28,29 @@ beforeAll(async () => {
   vi.stubEnv('WEB_DIST_PATH', '');
   const fixture = await startCore();
   db = fixture.prisma;
-  team = await setupTransferGroups(fixture, [groupId, 'other']);
-  root = join(fixture.tempDir, 'files', groupId);
+  team = await setupTransferShelves(fixture, [shelfId, 'other']);
+  root = join(fixture.tempDir, 'files', shelfId);
   mkdirSync(join(root, 'folder'), { recursive: true });
   writeFileSync(join(root, 'folder', 'note.txt'), 'folder note');
   writeFileSync(join(root, 'private.txt'), 'secret');
   for (const file of files) writeFileSync(join(root, file.target), file.target);
-  const album = await db.album.create({ data: { name: 'Travel/2026', ownerId: team.userId, groupId } });
+  const album = await db.album.create({ data: { name: 'Travel/2026', ownerId: team.userId, shelfId } });
   albumId = album.id;
   for (let i = 0; i < 6; i++) {
-    const group = i === 5 ? 'other' : groupId;
+    const shelf = i === 5 ? 'other' : shelfId;
     const name = 'photo' + i + '.jpg';
     const hash = createHash('sha256').update(name).digest('hex');
-    mkdirSync(join(fixture.tempDir, 'storage', group), { recursive: true });
-    writeFileSync(join(fixture.tempDir, 'storage', group, name), name);
+    mkdirSync(join(fixture.tempDir, 'storage', shelf), { recursive: true });
+    writeFileSync(join(fixture.tempDir, 'storage', shelf, name), name);
     const media = await db.media.create({
       data: {
-        groupId: group,
+        shelfId: shelf,
         ownerId: team.userId,
-        path: group + '/' + name,
+        path: shelf + '/' + name,
         stemKey: name,
         hash,
         files: {
-          create: { path: group + '/' + name, originalName: name, hash, size: name.length, displayable: true },
+          create: { path: shelf + '/' + name, originalName: name, hash, size: name.length, displayable: true },
         },
         ...(i === 0 && { albums: { connect: { id: album.id } } }),
       },
@@ -66,7 +66,7 @@ const create = (items: object[], status = 201) =>
     httpRequest(team.url + '/shares', {
       token: team.token,
       method: 'POST',
-      body: { groupId, items },
+      body: { shelfId, items },
     })
   );
 
@@ -116,7 +116,7 @@ it('rejects the entire selection if an entry changed while the share dialog was 
   writeFileSync(join(root, target), 'selected');
   const entries = await expectJson(
     201,
-    httpRequest(team.url + '/files/all', { method: 'POST', token: team.token, body: { items: [{ groupId }] } })
+    httpRequest(team.url + '/files/all', { method: 'POST', token: team.token, body: { items: [{ shelfId }] } })
   );
   const version = (path: string) => entries.find(({ uri }: { uri: string }) => uri === path).version;
   const file = { kind: 'file', target, version: version(target) };
@@ -170,7 +170,7 @@ it('creates one link for five files and never resolves unselected siblings or re
   await get('/preview?item=2', 404);
 });
 
-it('checks all five media against the same group, then skips trashed items without shifting keys', async () => {
+it('checks all five media against the same shelf, then skips trashed items without shifting keys', async () => {
   const items = mediaIds.map((target) => ({ kind: 'media', target }));
   const count = await db.shareLink.count();
   await create([...items, { kind: 'media', target: outsideId }], 404);
@@ -217,7 +217,7 @@ it('keeps children inside the chosen folder even with a valid grant', async () =
 });
 
 it('limits public albums to member photos and videos even when a standalone sidecar is indexed as main', async () => {
-  const body = uploadForm('unpaired.jpg.xmp', 'private metadata', { groupId });
+  const body = uploadForm('unpaired.jpg.xmp', 'private metadata', { shelfId });
   const { id } = await expectJson(
     201,
     httpRequest(team.url + '/gallery/photo', { method: 'POST', token: team.token, body })
@@ -245,7 +245,7 @@ it('limits public albums to member photos and videos even when a standalone side
 
 it('checks content when an album original has no indexed file version', async () => {
   const album = await open([{ kind: 'album', target: albumId }]);
-  const photo = join(root, '..', '..', 'storage', groupId, 'photo0.jpg');
+  const photo = join(root, '..', '..', 'storage', shelfId, 'photo0.jpg');
   const download = '/download?item=' + mediaIds[0];
   expect(await (await album.get(download)).text()).toBe('photo0.jpg');
   writeFileSync(photo, 'secret.jpg');
@@ -285,7 +285,7 @@ it('drops changed originals from a selection without changing the other item key
   writeFileSync(join(root, name), 'selected');
   const { get } = await open([{ kind: 'file', target: name }, { kind: 'media', target: mediaIds[2] }, files[1]]);
   writeFileSync(join(root, name), 'new private content');
-  const photo = join(root, '..', '..', 'storage', groupId, 'photo2.jpg');
+  const photo = join(root, '..', '..', 'storage', shelfId, 'photo2.jpg');
   renameSync(photo, photo + '.old');
   writeFileSync(photo, 'different!');
   await get('/preview?item=0', 404);

@@ -41,7 +41,7 @@ export type FileSort = { sort: (typeof fileSortFields)[number]; order: 1 | -1 };
 type SortableFile = {
   name: string;
   uri?: string;
-  groupId?: string;
+  shelfId?: string;
   serverId?: string;
   isDirectory: boolean;
   size?: number;
@@ -64,7 +64,7 @@ export const fileComparator =
     if (sort === 'type' && !a.isDirectory) difference = compareText(a.type ?? '', b.type ?? '');
     return (
       (difference || compareFileNames(a.name, b.name)) * order ||
-      compareText(a.groupId ?? '', b.groupId ?? '') ||
+      compareText(a.shelfId ?? '', b.shelfId ?? '') ||
       compareText(a.uri ?? '', b.uri ?? '') ||
       compareText(a.serverId ?? '', b.serverId ?? '')
     );

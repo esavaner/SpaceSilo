@@ -29,14 +29,14 @@ export const DeviceMediaSyncSettingsModal = () => {
   const save = async () => {
     setSubmitted(true);
     const server = destination.selectedServer;
-    const group = destination.targetGroup;
-    if (!server?.client.account?.id || !group?.id || destination.isGroupsLoading) return;
+    const shelf = destination.targetShelf;
+    if (!server?.client.account?.id || !shelf?.id || destination.isShelvesLoading) return;
     setSaving(true);
     try {
       const saved = await sync.saveSettings({
         serverId: server.id,
         accountId: server.client.account.id,
-        personalGroupId: group.id,
+        personalShelfId: shelf.id,
         intervalMinutes: Number(draftInterval),
         wifiOnly: draftWifiOnly,
         chargingOnly: draftChargingOnly,
@@ -65,20 +65,20 @@ export const DeviceMediaSyncSettingsModal = () => {
       onConfirm={save}
     >
       <CompactStack>
-        {destination.availableServers.length === 1 && destination.selectedServer && destination.targetGroup && (
+        {destination.availableServers.length === 1 && destination.selectedServer && destination.targetShelf && (
           <InsetPanel>
             <SecondaryText>{t('sync.target')}</SecondaryText>
             <Text.M>
-              {t('sync.targetValue', { server: destination.selectedServer.label, group: destination.targetGroup.name })}
+              {t('sync.targetValue', { server: destination.selectedServer.label, shelf: destination.targetShelf.name })}
             </Text.M>
           </InsetPanel>
         )}
         <UploadDestinationFields
           destination={destination}
           submitted={submitted}
-          groupRequired={t('sync.settings.noGroup')}
+          shelfRequired={t('sync.settings.noShelf')}
         />
-        {submitted && destination.targetGroup && !destination.selectedServer?.client.account?.id && (
+        {submitted && destination.targetShelf && !destination.selectedServer?.client.account?.id && (
           <InputInfo error>{t('sync.signIn')}</InputInfo>
         )}
         {sync.profile.serverId ? <SecondaryText>{t('sync.settings.accountHelp')}</SecondaryText> : null}

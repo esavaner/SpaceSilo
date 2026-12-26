@@ -106,7 +106,7 @@ const cancel = vi.fn();
 const contentSize = vi.fn();
 const cameraRollMembers = vi.fn();
 let stopExecution;
-const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
+const directory = mkdtempSync(join(tmpdir(), 'stowfinch-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
 const runAsync = vi.fn(async (sql, ...params) => db.prepare(sql).run(...params));
@@ -141,7 +141,7 @@ beforeEach(async () => {
         },
       }),
       requireNativeModule(name) {
-        if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected native module');
+        if (name !== 'StowfinchMediaHash') throw new Error('Unexpected native module');
         return { hash: nativeHash, cancel, contentSize };
       },
     })
@@ -647,14 +647,14 @@ it.each(['in-server-trash', 'deleted-on-server'])(
   async (status) => {
     const [item] = localPhotos(1);
     readInfo.mockReturnValue(42);
-    const movedTo = { mediaId: 'moved', groupId: 'family', contentVersion: 'all-files' };
+    const movedTo = { mediaId: 'moved', shelfId: 'family', contentVersion: 'all-files' };
     const { run, checkDeviceMedia } = scopedRunner([item]);
     checkDeviceMedia.mockImplementation(async ({ assets }) => ({
-      personalGroupId: 'home',
+      personalShelfId: 'home',
       results: response(assets, status).results.map((result) => ({
         ...result,
         movedTo,
-        ...(status === 'in-server-trash' && { mediaId: 'source', groupId: 'home', contentVersion: 'personal' }),
+        ...(status === 'in-server-trash' && { mediaId: 'source', shelfId: 'home', contentVersion: 'personal' }),
       })),
     }));
     const uploadBatch = vi.fn();
@@ -680,15 +680,15 @@ it.each(['in-server-trash', 'deleted-on-server'])(
     ]);
     const reservations = await findGalleryReservations(target, ['moved', 'source'], new Set());
     expect([...reservations.keys()]).toEqual(['moved']);
-    expect(reservations.get('moved')).toMatchObject({ movedGroupId: 'family', movedVersion: 'all-files' });
-    const remote = { id: 'moved', type: 'photo', groupId: 'family', contentVersion: 'all-files' };
+    expect(reservations.get('moved')).toMatchObject({ movedShelfId: 'family', movedVersion: 'all-files' });
+    const remote = { id: 'moved', type: 'photo', shelfId: 'family', contentVersion: 'all-files' };
     const reconcile = (evidence) => reconcileServerMedia('server', 'account', Date.now(), evidence);
     expect(await reconcile({ items: [remote] })).toEqual([]);
     expect(await reconcile({ items: [] })).toEqual([]);
     for (const evidence of [
       { items: [{ ...remote, contentVersion: 'edited' }] },
       { items: [remote], trash: true },
-      { groups: ['home'] },
+      { shelves: ['home'] },
     ]) {
       expect(await reconcile(evidence)).toEqual(['0']);
       expect(await restore()).toEqual({});
@@ -702,9 +702,9 @@ it.each(['in-server-trash', 'deleted-on-server'])(
 
 it('rechecks a suppressed receipt when returning from Trash even after the destination disappeared', async () => {
   const [item] = galleryFixture(1);
-  const movedTo = { mediaId: 'family-photo', groupId: 'family', contentVersion: 'same' };
+  const movedTo = { mediaId: 'family-photo', shelfId: 'family', contentVersion: 'same' };
   const check = vi.fn(async ({ assets }) => ({
-    personalGroupId: 'personal',
+    personalShelfId: 'personal',
     results: response(assets, 'in-server-trash').results.map((result) => ({
       ...result,
       receiptId: 'receipt',
@@ -847,7 +847,7 @@ it('releases unrelated rows before membership finishes and keeps a candidate unt
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockReturnValueOnce(delayed.promise);
   const device = { items: [first], hasMore: true, permission: { granted: true }, statuses: {}, mediaIds: {} };
-  const remote = (id, name, groupId = 'home') => ({ id, name, type: 'photo', groupId, serverId: target.serverId });
+  const remote = (id, name, shelfId = 'home') => ({ id, name, type: 'photo', shelfId, serverId: target.serverId });
   const photos = [
     remote('known', 'renamed.jpg'),
     remote('other', 'unrelated.jpg'),
@@ -908,7 +908,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
   const remote = (id, mainSize, time, serverId = target.serverId) => ({
     id,
     type: 'photo',
-    groupId: 'personal',
+    shelfId: 'personal',
     serverId,
     mainSize,
     time,
@@ -1494,31 +1494,31 @@ it('refreshes only affected matches on Trash, preserving unrelated accounts and 
   expect(nativeHash).toHaveBeenCalledTimes(2);
 });
 
-it('drops only contradicted matches on content changes, Trash, restore and lost group access', async () => {
+it('drops only contradicted matches on content changes, Trash, restore and lost shelf access', async () => {
   const items = galleryFixture(5);
   const records = items.map((item, index) => ({
     ...target,
     item,
     mediaId: 'm' + index,
-    groupId: index === 4 ? 'shared' : 'personal',
+    shelfId: index === 4 ? 'shared' : 'personal',
     contentVersion: 'same',
     receiptId: 'receipt',
   }));
   await cacheVerifiedDeviceMediaItems([...records, { ...records[0], accountId: 'other' }]);
   await saveDeviceMediaStatusCache('server', 'account', [{ ...records[3], status: 'in-server-trash' }]);
   const reconcile = (evidence, at = Date.now()) => reconcileServerMedia('server', 'account', at, evidence);
-  const photo = (id, contentVersion = 'same') => ({ id, type: 'photo', contentVersion, groupId: 'personal' });
+  const photo = (id, contentVersion = 'same') => ({ id, type: 'photo', contentVersion, shelfId: 'personal' });
   const changed = { items: [photo('m0', 'different'), { ...photo('m1'), version: 'date-edit' }] };
   expect(await reconcile(changed, 0)).toEqual([]);
   expect(await reconcile(changed)).toEqual(['0']);
   expect(await reconcile(changed)).toEqual([]);
   expect(await reconcile({ items: [photo('m2'), photo('m3')], trash: true })).toEqual(['2']);
   expect(await reconcile({ items: [photo('m3')] })).toEqual(['3']);
-  expect(await reconcile({ groups: ['personal'] })).toEqual(['4']);
+  expect(await reconcile({ shelves: ['personal'] })).toEqual(['4']);
   const rows = await readDeviceMediaStatuses('server', 'account', ['0', '1', '2', '3', '4']);
   expect([...rows.values()].filter((row) => row.observation).map((row) => row.assetId)).toEqual(['1']);
   expect(rows.get('0').receiptId).toBe('receipt');
-  expect(await reconcile({ items: [{ ...photo('m1'), groupId: 'another' }] })).toEqual(['1']);
+  expect(await reconcile({ items: [{ ...photo('m1'), shelfId: 'another' }] })).toEqual(['1']);
   const offline = gallerySession({ online: false });
   offline.update([items[0]]);
   await vi.advanceTimersByTimeAsync(1);
@@ -2144,7 +2144,7 @@ function scopedRunner(items, mappings = []) {
   });
   const checkDeviceMedia = vi.fn(async ({ assets }) => response(assets));
   const album = { syncMembership: async (_, { photoIds }) => ({ available: true, photoIds }) };
-  const profile = createDefaultSyncProfile({ ...target, personalGroupId: 'group' });
+  const profile = createDefaultSyncProfile({ ...target, personalShelfId: 'shelf' });
   const run = (options = {}) =>
     runDeviceMediaSync({
       client: { gallery: { checkDeviceMedia }, album },
@@ -2667,7 +2667,7 @@ it('replays a late stale batch without double counting, and isolates account and
   expect(checkDeviceMedia).toHaveBeenCalledOnce();
   expect(uploadBatch).not.toHaveBeenCalled();
   page.mockResolvedValueOnce({ items: [], permission: { granted: true, accessPrivileges: 'limited' }, hasMore: false });
-  const other = createDefaultSyncProfile({ ...target, accountId: 'other', personalGroupId: 'group' });
+  const other = createDefaultSyncProfile({ ...target, accountId: 'other', personalShelfId: 'shelf' });
   expect((await run({ profile: other })).summary.incompleteScopes).toBe(1);
   expect(page).toHaveBeenCalledTimes(7);
   expect(db.prepare('SELECT count(*) AS n FROM sync_discovery').get().n).toBe(1);
@@ -2904,7 +2904,7 @@ function mappedRunner(items) {
   }));
   const addPhotos = vi.fn(async (id, { photoIds }) => {
     for (const photoId of photoIds) links.add(photoId);
-    return { id, groupId: 'group', deletedAt: null, photoIds };
+    return { id, shelfId: 'shelf', deletedAt: null, photoIds };
   });
   const uploadBatch = vi.fn(async (batch, { mapping }) => {
     const results = batch.map((item) => ({
@@ -2932,7 +2932,7 @@ function mappedRunner(items) {
   const onScopeComplete = vi.fn();
   const reconcile = (mappings) =>
     run({
-      profile: { ...createDefaultSyncProfile({ ...target, personalGroupId: 'group' }), mappings },
+      profile: { ...createDefaultSyncProfile({ ...target, personalShelfId: 'shelf' }), mappings },
       client: { album: { syncMembership, addPhotos }, gallery: { checkDeviceMedia: vi.fn() } },
       uploadBatch,
       onScopeComplete,
@@ -3082,7 +3082,7 @@ it('checks empty targets once and reports missing sources, deleted targets and r
   expect(uploadBatch).not.toHaveBeenCalled();
 });
 
-it('keeps verified items and only acknowledges confirmed links after a cross-group rejection or remote Trash', async () => {
+it('keeps verified items and only acknowledges confirmed links after a cross-shelf rejection or remote Trash', async () => {
   const items = ['present', 'moved', 'trash'].map((id) => photo({ id }));
   const mapping = albumMapping();
   await saveDeviceMediaStatusCache(
@@ -3098,7 +3098,7 @@ it('keeps verified items and only acknowledges confirmed links after a cross-gro
   );
   const { reconcile, links, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
   links.add('present');
-  addPhotos.mockRejectedValueOnce({ status: 400, message: 'api.albumsGroupMismatch' });
+  addPhotos.mockRejectedValueOnce({ status: 400, message: 'api.albumsShelfMismatch' });
   expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: 2, missingPlacements: 1, excluded: 1 });
   expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
   expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['moved']);
@@ -3419,7 +3419,7 @@ async function interruptedRun() {
   const key = 'device-media-sync-profile-v1.json';
   const profile = () => JSON.parse(files.get(key));
   const setup = {
-    ...createDefaultSyncProfile({ ...target, personalGroupId: 'group' }),
+    ...createDefaultSyncProfile({ ...target, personalShelfId: 'shelf' }),
     enabled: true,
     pendingRequested: true,
   };
@@ -3809,7 +3809,7 @@ async function syncRoute(view) {
   vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
   for (const modal of ['Album', 'Settings'])
     vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
-  vi.doMock('@/hooks/useGroupList', () => ({ useGroupList: () => ({ groups: [] }) }));
+  vi.doMock('@/hooks/useShelfList', () => ({ useShelfList: () => ({ shelves: [] }) }));
   const queue = await import('../src/components/modals/DeviceMediaSyncQueue.modal');
   const Route = (await import('../src/app/(tabs)/sync.tsx')).default;
   return () => createElement(view.showQueue ? queue.DeviceMediaSyncQueueModal : Route);
@@ -4016,7 +4016,7 @@ for (const owner of ['foreground', 'headless']) {
 const syncSettings = {
   serverId: target.serverId,
   accountId: target.accountId,
-  personalGroupId: 'group',
+  personalShelfId: 'shelf',
   intervalMinutes: 360,
   wifiOnly: true,
   chargingOnly: false,

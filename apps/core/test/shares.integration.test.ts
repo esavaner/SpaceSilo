@@ -10,21 +10,21 @@ import {
   expectJson,
   expectStatus,
   httpRequest,
-  setupTransferGroups,
+  setupTransferShelves,
 } from './core-fixture';
 
-const groupId = 'shared';
+const shelfId = 'shared';
 let db: CoreFixture['prisma'];
-let team: Awaited<ReturnType<typeof setupTransferGroups>>;
+let team: Awaited<ReturnType<typeof setupTransferShelves>>;
 let files: string;
 let storage: string;
 
 beforeAll(async () => {
   const fixture = await startCore();
   db = fixture.prisma;
-  team = await setupTransferGroups(fixture, [groupId]);
-  files = join(fixture.tempDir, 'files', groupId);
-  storage = join(fixture.tempDir, 'storage', groupId);
+  team = await setupTransferShelves(fixture, [shelfId]);
+  files = join(fixture.tempDir, 'files', shelfId);
+  storage = join(fixture.tempDir, 'storage', shelfId);
   fs.mkdirSync(join(files, 'public', 'child'), { recursive: true });
   fs.mkdirSync(storage, { recursive: true });
   fs.writeFileSync(join(files, 'public', 'child', 'demo.html'), '<script>private</script>');
@@ -33,7 +33,7 @@ beforeAll(async () => {
 
 const manage = (method: string, path = '', body?: object, token = team.token) =>
   httpRequest(team.url + '/shares' + path, { method, token, body });
-const defaults = { items: [{ kind: 'folder', target: 'public' }], groupId };
+const defaults = { items: [{ kind: 'folder', target: 'public' }], shelfId };
 async function create(options: object = {}) {
   const { path } = await expectJson(201, manage('POST', '', { ...defaults, ...options }));
   expect(path).toMatch(/^\/share#[\w-]+\.[\w-]{43}$/);
@@ -84,7 +84,7 @@ it('limits management to the creator with current edit access and rechecks acces
   await expectStatus(401, link.get('', '/archive'));
   const update = { revision: 0, password: 'updated password' };
   await expectStatus(404, manage('PATCH', '/' + link.id, update, team.owner));
-  await team.access(groupId, 'read');
+  await team.access(shelfId, 'read');
   await expectStatus(403, manage('POST', '', defaults));
   expect(await (await manage('GET')).json()).toEqual([]);
   await expectStatus(404, manage('POST', '/' + link.id + '/copy'));
@@ -92,7 +92,7 @@ it('limits management to the creator with current edit access and rechecks acces
   await expectStatus(404, manage('PATCH', '/' + link.id, update));
   await expectStatus(404, link.get(cookie, '/preview?item=child/demo.html'));
   await expectStatus(404, link.get(cookie, '/archive'));
-  await team.access(groupId, 'edit');
+  await team.access(shelfId, 'edit');
   await expectStatus(204, manage('PATCH', '/' + link.id, update));
   await expectStatus(404, manage('PATCH', '/' + link.id, update));
   await expectStatus(404, link.get(cookie, '/download?item=child/demo.html'));
@@ -167,14 +167,14 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
   await sharp({ create: { width: 800, height: 600, channels: 3, background: 'blue' } })
     .png()
     .toFile(join(storage, 'test.png'));
-  const path = groupId + '/test.png';
+  const path = shelfId + '/test.png';
   const original = join(storage, 'test.png');
   const stats = fs.statSync(original, { bigint: true });
   const hash = createHash('sha256').update(fs.readFileSync(original)).digest('hex');
   const media = await db.media.create({
     data: {
       ownerId,
-      groupId,
+      shelfId,
       path,
       stemKey: 'test',
       hash,
@@ -191,7 +191,7 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
     },
   });
   const album = await db.album.create({
-    data: { ownerId, groupId, name: 'Test album', media: { connect: { id: media.id } } },
+    data: { ownerId, shelfId, name: 'Test album', media: { connect: { id: media.id } } },
   });
   const photo = await create({ items: [{ kind: 'media', target: media.id }] });
   const collection = await create({ items: [{ kind: 'album', target: album.id }] });

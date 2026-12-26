@@ -5,7 +5,7 @@ import type { SyncExecution } from './device-media-sync-execution';
 import { formatSyncProgress } from '../utils/device-media-sync-text';
 
 const CHANNEL_ID = 'device-media-sync-progress';
-const NOTIFICATION_ID = 'spacesilo-device-media-sync';
+const NOTIFICATION_ID = 'stowfinch-device-media-sync';
 const NOTIFICATION_UPDATE_INTERVAL_MS = 3_000;
 let lastBody: string | undefined;
 let service: SyncExecution | undefined;

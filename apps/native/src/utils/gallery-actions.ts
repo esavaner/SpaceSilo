@@ -75,7 +75,7 @@ export async function trashGallerySelection(
     album: Pick<CoreApiClient['album'], 'findAll' | 'remove'>;
     photo: Pick<CoreApiClient['photo'], 'trashMany'>;
   },
-  groupId: string,
+  shelfId: string,
   albumIds: string[],
   photoIds: string[],
   childAction: AlbumChildDeletionAction
@@ -83,7 +83,7 @@ export async function trashGallerySelection(
   // Read the tree at confirmation. A selected album may have moved since the grid or picker loaded.
   const selected = new Set(albumIds);
   const albums =
-    childAction === 'delete-recursively' && selected.size > 1 ? await client.album.findAll({ groupId }) : [];
+    childAction === 'delete-recursively' && selected.size > 1 ? await client.album.findAll({ shelfId }) : [];
   const byId = new Map(albums.map((album) => [album.id, album]));
   const grouped = new Map<string, string[]>();
   for (const id of selected) {

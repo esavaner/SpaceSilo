@@ -23,7 +23,7 @@ export class CreateAlbumRequest {
   name!: string;
 
   @OptionalNonEmptyString()
-  groupId?: string;
+  shelfId?: string;
 }
 
 export class SyncAlbumMembershipRequest {
@@ -46,7 +46,7 @@ export class FindAlbumsRequest {
   parentId?: string | null;
 
   @OptionalString()
-  groupId?: string;
+  shelfId?: string;
 }
 
 export class SearchAlbumsRequest {
@@ -57,7 +57,7 @@ export class SearchAlbumsRequest {
   limit?: number;
 
   @OptionalString()
-  groupId?: string;
+  shelfId?: string;
 }
 
 export class UpdateAlbumRequest {
@@ -74,7 +74,7 @@ export interface AlbumSearchPathItem {
 }
 
 export interface AlbumResponse extends AlbumSearchPathItem {
-  groupId: string;
+  shelfId: string;
   parentId: string | null;
 }
 
@@ -91,7 +91,7 @@ export interface AlbumSummary extends AlbumResponse {
 
 export interface AlbumPlacementResponse {
   id: string;
-  groupId: string;
+  shelfId: string;
   deletedAt: Date | null;
   photoIds: string[];
 }

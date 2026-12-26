@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { storage } from '../utils/storage';
 
 export const SERVER_LIST_KEY = 'servers';
-const tokenKey = (serverId: string) => `spacesilo-server-${serverId}-refresh-token`;
+const tokenKey = (serverId: string) => `stowfinch-server-${serverId}-refresh-token`;
 
 const connection = z.strictObject({
   id: z.string().regex(/^[\w.-]+$/), // Part of the SecureStore token key.

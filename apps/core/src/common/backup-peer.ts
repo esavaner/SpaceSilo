@@ -31,7 +31,7 @@ const route = API_PREFIX_PATH + '/backups/peer';
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('base64url');
 
 function wrappingKey(pairId: string) {
-  return hkdfSync('sha256', environment.jwtSecret, pairId, 'SpaceSilo backup private key v1', 32);
+  return hkdfSync('sha256', environment.jwtSecret, pairId, 'Stowfinch backup private key v1', 32);
 }
 
 // Only the public halves travel through the two authenticated admin sessions.
@@ -59,7 +59,7 @@ export function pairKey(backup: Pick<Backup, 'sealedKey' | 'pairId' | 'publicKey
       privateKey: createPrivateKey({ key, format: 'der', type: 'pkcs8' }),
       publicKey: createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'X25519', x: peerKey } }),
     });
-    return Buffer.from(hkdfSync('sha256', shared, pairId, 'SpaceSilo backup HMAC v1', 32));
+    return Buffer.from(hkdfSync('sha256', shared, pairId, 'Stowfinch backup HMAC v1', 32));
   } catch {
     throw invalid();
   }

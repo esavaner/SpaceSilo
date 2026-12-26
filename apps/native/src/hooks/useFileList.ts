@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { canEditGroup, isOwnPersonalGroup, useGroupList } from './useGroupList';
+import { canEditShelf, isOwnPersonalShelf, useShelfList } from './useShelfList';
 import { useServerPaging, useServerQueries } from './useServerQueries';
 import type { FileSearchItem } from './useFileSearch';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
-import { getListState, mergeServerErrors, sortedGroupIds } from '@/utils/list-state';
-import { groupLabel, type GroupLocation } from '../utils/group-transfers';
+import { getListState, mergeServerErrors, sortedShelfIds } from '@/utils/list-state';
+import { shelfLabel, type ShelfLocation } from '../utils/shelf-transfers';
 
 export { getFileKey, type FileListItem };
 
-export type FileFolder = GroupLocation & { path: string; label?: string };
+export type FileFolder = ShelfLocation & { path: string; label?: string };
 export type FileView = {
   folder?: FileFolder;
   comparator?: FileSort;
-  excludedGroupKeys?: string[];
+  excludedShelfKeys?: string[];
 };
 
 type Props = {
   enabled?: boolean;
   initial?: FileView;
-  onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
+  onFileSelect?: (fileUri: string, shelfId: string, serverId: string) => void;
   directoriesOnly?: boolean;
 };
 
@@ -31,48 +31,48 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const scope = folder?.serverId;
   const queryServers = scope ? filteredServers.filter((server) => server.id === scope) : filteredServers;
   const {
-    groups,
-    findGroup,
-    groupErrors,
-    excludedGroupKeys,
-    refetchGroups,
-    handleToggleIncludedGroup,
-    includedGroups,
-    isGroupIncluded,
-    isGroupsLoading,
-    isGroupsFetching,
-  } = useGroupList({
+    shelves,
+    findShelf,
+    shelfErrors,
+    excludedShelfKeys,
+    refetchShelves,
+    handleToggleIncludedShelf,
+    includedShelves,
+    isShelfIncluded,
+    isShelvesLoading,
+    isShelvesFetching,
+  } = useShelfList({
     enabled,
     serverScope: queryServers,
-    initialExcludedGroupKeys: initial?.excludedGroupKeys,
+    initialExcludedShelfKeys: initial?.excludedShelfKeys,
     // Keep Home filters when browsing a single source or a server drops offline.
     pruneExcluded: false,
   });
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
   const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
-  const sourceLabel = (source: GroupLocation, badge = false) => {
-    const group = findGroup(source);
-    if (!group) return;
-    if (badge && group.personal) {
+  const sourceLabel = (source: ShelfLocation, badge = false) => {
+    const shelf = findShelf(source);
+    if (!shelf) return;
+    if (badge && shelf.personal) {
       const server = servers.find((item) => item.id === source.serverId);
-      if (isOwnPersonalGroup(group, server?.client.account?.id)) return servers.length > 1 ? server?.label : undefined;
+      if (isOwnPersonalShelf(shelf, server?.client.account?.id)) return servers.length > 1 ? server?.label : undefined;
     }
-    return groupLabel(group, groups, servers);
+    return shelfLabel(shelf, shelves, servers);
   };
 
-  const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;
-  const groupIdsByServer = sortedGroupIds(
-    directoriesOnly ? scopedGroups.filter((group) => folder && canEditGroup(group)) : scopedGroups
+  const scopedShelves = folder ? shelves.filter((shelf) => shelf.id === folder.shelfId) : includedShelves;
+  const shelfIdsByServer = sortedShelfIds(
+    directoriesOnly ? scopedShelves.filter((shelf) => folder && canEditShelf(shelf)) : scopedShelves
   );
-  // A slow group query resolving must not reset pages already read on another server.
+  // A slow shelf query resolving must not reset pages already read on another server.
   const listKey = JSON.stringify([
     currentPath,
     comparator,
     directoriesOnly,
-    folder?.groupId,
+    folder?.shelfId,
     queryServers.map((server) => [server.id, server.client.account?.id]),
-    !folder && excludedGroupKeys,
+    !folder && excludedShelfKeys,
   ]);
   const { pageCount, loadPage } = useServerPaging(listKey);
 
@@ -88,10 +88,10 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     refetch: refetchFiles,
   } = useServerQueries({
     resource: 'files',
-    servers: queryServers.filter((server) => groupIdsByServer.has(server.id)),
+    servers: queryServers.filter((server) => shelfIdsByServer.has(server.id)),
     params: (server) => [
       currentPath,
-      groupIdsByServer.get(server.id),
+      shelfIdsByServer.get(server.id),
       server.client.account?.id,
       comparator,
       directoriesOnly,
@@ -99,7 +99,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     pageCount,
     queryFn: (server, page) =>
       server.client.files.findAll({
-        items: (groupIdsByServer.get(server.id) ?? []).map((groupId) => ({ groupId, path: currentPath })),
+        items: (shelfIdsByServer.get(server.id) ?? []).map((shelfId) => ({ shelfId, path: currentPath })),
         ...comparator,
         directoriesOnly,
         skip: page * FILE_PAGE_SIZE,
@@ -109,7 +109,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   });
 
   const unavailable = Boolean(
-    folder && !isGroupsLoading && (!scopedGroups.length || groupErrors.length || sources[0]?.firstPageFailed)
+    folder && !isShelvesLoading && (!scopedShelves.length || shelfErrors.length || sources[0]?.firstPageFailed)
   );
   const { items, next } = mergeFilePages(unavailable ? [] : sources, comparator);
   const loadMore = () => {
@@ -122,12 +122,12 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const hasSelectedAll = items.length > 0 && selectedItems.length === items.length;
 
   const handlePathClick = (newPath: string) => {
-    // The transfer picker stays inside its writable group even at the root.
+    // The transfer picker stays inside its writable shelf even at the root.
     setFolder((current) => (current && (newPath || directoriesOnly) ? { ...current, path: newPath } : undefined));
   };
 
-  const openFolder = (item: GroupLocation & { uri: string }) =>
-    setFolder({ serverId: item.serverId, groupId: item.groupId, path: item.uri, label: sourceLabel(item) });
+  const openFolder = (item: ShelfLocation & { uri: string }) =>
+    setFolder({ serverId: item.serverId, shelfId: item.shelfId, path: item.uri, label: sourceLabel(item) });
 
   const select = useCallback((keys: string[], intent?: 'add') => {
     setSelectedKeys((previous) => {
@@ -146,7 +146,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
 
   const openItem = (item: FileSearchItem) => {
     if (item.isDirectory) return openFolder(item);
-    onFileSelect?.(item.uri, item.groupId, item.serverId);
+    onFileSelect?.(item.uri, item.shelfId, item.serverId);
   };
 
   return {
@@ -155,36 +155,36 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     folder: folder && { ...folder, label: sourceLabel(folder) ?? folder.label },
     openFolder,
     setFolder,
-    findGroup,
+    findShelf,
     sourceLabel,
-    sourceBadge: (source: GroupLocation) => sourceLabel(source, true),
+    sourceBadge: (source: ShelfLocation) => sourceLabel(source, true),
     unavailable,
-    view: { folder, comparator, excludedGroupKeys },
-    groupIdsByServer,
-    refetch: () => Promise.all([refetchGroups(), refetchFiles()]),
+    view: { folder, comparator, excludedShelfKeys },
+    shelfIdsByServer,
+    refetch: () => Promise.all([refetchShelves(), refetchFiles()]),
     items,
     listKey,
     loadMore,
     hasMore: Boolean(next),
-    canAdd: !unavailable && (scopedGroups.some(canEditGroup) || (!folder && servers.some((server) => server.hidden))),
-    isLoading: isGroupsLoading || isFilesLoading,
+    canAdd: !unavailable && (scopedShelves.some(canEditShelf) || (!folder && servers.some((server) => server.hidden))),
+    isLoading: isShelvesLoading || isFilesLoading,
     listState: getListState(
       items.length,
-      isGroupsFetching || isFilesFetching,
+      isShelvesFetching || isFilesFetching,
       sources.some((source) => source.isLoadingMore)
     ),
-    serverErrors: mergeServerErrors(groupErrors, fileErrors),
-    groups,
+    serverErrors: mergeServerErrors(shelfErrors, fileErrors),
+    shelves,
     select,
     openItem,
     handleClearSelection: () => setSelectedKeys(new Set()),
-    handleToggleIncludedGroup,
+    handleToggleIncludedShelf,
     handlePathClick,
     handleSelectAll: () => setSelectedKeys(new Set(items.map(getFileKey))),
     handleSort,
     hasSelectedAll,
     hasSelectedItems,
-    isGroupIncluded,
+    isShelfIncluded,
     selectedKeys,
     selectedItems,
   };

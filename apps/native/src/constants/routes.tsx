@@ -32,7 +32,7 @@ export const managementRoutes = (native: boolean) => [
 export const routeHref = <Route extends AppRoute>(route: Route) => `/${route}` as const;
 
 export function activeRoute(pathname: string) {
-  if (pathname.startsWith('/group/')) return routes.sharing;
+  if (pathname.startsWith('/shelf/')) return routes.sharing;
   return Object.values(routes).find((route) => pathname === routeHref(route) || pathname.startsWith(`/${route}/`));
 }
 

@@ -21,7 +21,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
 
   const chooseDestination = () => {
     setSubmitted(true);
-    if (!destination.selectedServer || !destination.targetGroup || destination.isAlbumsPending) return;
+    if (!destination.selectedServer || !destination.targetShelf || destination.isAlbumsPending) return;
     onSelect({
       serverId: destination.selectedServer.id,
       ...(destination.requestedAlbumId ? { albumId: destination.requestedAlbumId } : {}),
@@ -33,14 +33,14 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
     <FormModal
       title={t('phone.upload.title')}
       confirmLabel={t('continue')}
-      confirmDisabled={Boolean(destination.targetGroup) && destination.isAlbumsPending}
+      confirmDisabled={Boolean(destination.targetShelf) && destination.isAlbumsPending}
       onConfirm={chooseDestination}
     >
       <SecondaryText>{t('phone.upload.help')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
         submitted={submitted}
-        groupRequired={t('phone.upload.noGroup')}
+        shelfRequired={t('phone.upload.noShelf')}
       />
     </FormModal>
   );

@@ -2,26 +2,26 @@ import type { TransferAction, GalleryTransferSnapshot, TransferSession } from '@
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError } from '../i18n/translate';
 import { fileSize } from './common';
-import { sameGroup, type GroupLocation } from './group-transfers';
+import { sameShelf, type ShelfLocation } from './shelf-transfers';
 import { checkTransfer, TransferRelay, type UpdateTransfer } from './transfer-relay';
 
-export type GalleryTransferItem = GroupLocation & { mediaId: string; name: string; version: string };
+export type GalleryTransferItem = ShelfLocation & { mediaId: string; name: string; version: string };
 type Endpoint = CoreApiClient['galleryTransfer'];
 
-export function galleryTransferTask(item: GalleryTransferItem, target: GroupLocation, action: TransferAction) {
+export function galleryTransferTask(item: GalleryTransferItem, target: ShelfLocation, action: TransferAction) {
   let session: TransferSession | undefined;
   let snapshot: GalleryTransferSnapshot | undefined;
   const relay = new TransferRelay();
   return async (source: Endpoint, destination: Endpoint, signal: AbortSignal, update: UpdateTransfer) => {
-    if (sameGroup(item, target)) return update({ status: 'skipped', progress: 100 });
+    if (sameShelf(item, target)) return update({ status: 'skipped', progress: 100 });
     checkTransfer(signal);
-    session ??= await destination.start({ groupId: target.groupId, action }, signal);
+    session ??= await destination.start({ shelfId: target.shelfId, action }, signal);
     const { id, publicKey, maxBytes } = session;
-    const { groupId, mediaId, version } = item;
+    const { shelfId, mediaId, version } = item;
     const local = item.serverId === target.serverId;
     checkTransfer(signal);
     snapshot ??= await source.snapshot(
-      { id, publicKey, groupId, mediaId, action, version, destinationGroupId: local ? target.groupId : undefined },
+      { id, publicKey, shelfId, mediaId, action, version, destinationShelfId: local ? target.shelfId : undefined },
       signal
     );
     const { ticket, ...manifest } = snapshot;
@@ -37,14 +37,14 @@ export function galleryTransferTask(item: GalleryTransferItem, target: GroupLoca
         destination,
         signal,
         update,
-        read: (path, offset) => source.read({ groupId, mediaId, fileId: path, offset }, signal),
+        read: (path, offset) => source.read({ shelfId, mediaId, fileId: path, offset }, signal),
       });
     checkTransfer(signal);
     update({ status: local ? 'local' : 'verifying' });
     // Never relay the private source ticket. Replaying commit verifies the published
     // bundle again before retrying Trash, including after a lost response.
     const receipt = await destination
-      .commit({ ...manifest, id, localGroupId: local ? groupId : undefined }, signal)
+      .commit({ ...manifest, id, localShelfId: local ? shelfId : undefined }, signal)
       .catch(relay.onCommitError);
     if (receipt.duplicate) return update({ status: 'skipped', progress: 100 });
     if (!receipt.filePath || receipt.digest !== manifest.digest || !receipt.signature)

@@ -2,10 +2,10 @@
 CREATE TYPE "Role" AS ENUM ('owner', 'admin', 'user');
 
 -- CreateEnum
-CREATE TYPE "GroupAccessLevel" AS ENUM ('admin', 'edit', 'read');
+CREATE TYPE "ShelfAccessLevel" AS ENUM ('admin', 'edit', 'read');
 
 -- CreateEnum
-CREATE TYPE "GroupInviteStatus" AS ENUM ('pending', 'accepted', 'declined');
+CREATE TYPE "ShelfInviteStatus" AS ENUM ('pending', 'accepted', 'declined');
 
 -- CreateEnum
 CREATE TYPE "BackupDirection" AS ENUM ('outgoing', 'incoming');
@@ -102,7 +102,7 @@ CREATE TABLE "Media" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
 
     CONSTRAINT "Media_pkey" PRIMARY KEY ("id")
 );
@@ -138,7 +138,7 @@ CREATE TABLE "DeviceMediaCleanupProtection" (
 CREATE TABLE "GalleryPurge" (
     "id" TEXT NOT NULL,
     "mediaId" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
     "paths" TEXT[],
     "committed" BOOLEAN NOT NULL DEFAULT false,
 
@@ -155,7 +155,7 @@ CREATE TABLE "DeviceMediaReceipt" (
     "manifest" JSONB NOT NULL,
     "mediaId" TEXT NOT NULL,
     "movedToId" TEXT,
-    "movedToGroupId" TEXT,
+    "movedToShelfId" TEXT,
     "movedToVersion" TEXT,
     "creationKey" TEXT,
     "state" "DeviceMediaReceiptState" NOT NULL DEFAULT 'active',
@@ -183,7 +183,7 @@ CREATE TABLE "DeviceMediaUploadSession" (
     "manifestKey" TEXT NOT NULL,
     "capturedAt" TIMESTAMP(3),
     "albumId" TEXT,
-    "personalGroupId" TEXT NOT NULL,
+    "personalShelfId" TEXT NOT NULL,
     "replacementStemKey" TEXT,
     "replacementOriginals" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "replacementTargets" TEXT[] DEFAULT ARRAY[]::TEXT[],
@@ -227,14 +227,14 @@ CREATE TABLE "Album" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
     "parentId" TEXT,
 
     CONSTRAINT "Album_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
-CREATE TABLE "Group" (
+CREATE TABLE "Shelf" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -244,7 +244,7 @@ CREATE TABLE "Group" (
     "personal" BOOLEAN NOT NULL DEFAULT false,
     "color" TEXT,
 
-    CONSTRAINT "Group_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "Shelf_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -293,35 +293,35 @@ CREATE TABLE "BackupNonce" (
 CREATE INDEX "BackupNonce_expiresAt_idx" ON "BackupNonce"("expiresAt");
 
 -- CreateTable
-CREATE TABLE "GroupMember" (
-    "groupId" TEXT NOT NULL,
+CREATE TABLE "ShelfMember" (
+    "shelfId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
-    "access" "GroupAccessLevel" NOT NULL DEFAULT 'read',
+    "access" "ShelfAccessLevel" NOT NULL DEFAULT 'read',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "GroupMember_pkey" PRIMARY KEY ("groupId","userId")
+    CONSTRAINT "ShelfMember_pkey" PRIMARY KEY ("shelfId","userId")
 );
 
 -- CreateTable
-CREATE TABLE "GroupInvite" (
+CREATE TABLE "ShelfInvite" (
     "id" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
     "inviteeId" TEXT NOT NULL,
     "inviterId" TEXT NOT NULL,
-    "access" "GroupAccessLevel" NOT NULL DEFAULT 'read',
-    "status" "GroupInviteStatus" NOT NULL DEFAULT 'pending',
+    "access" "ShelfAccessLevel" NOT NULL DEFAULT 'read',
+    "status" "ShelfInviteStatus" NOT NULL DEFAULT 'pending',
     "read" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "GroupInvite_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "ShelfInvite_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
 CREATE TABLE "TrashedFile" (
     "id" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
     "originalPath" TEXT NOT NULL,
     "isDirectory" BOOLEAN NOT NULL,
     "deletedBy" TEXT NOT NULL,
@@ -340,7 +340,7 @@ CREATE TABLE "Note" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
-    "groupId" TEXT NOT NULL,
+    "shelfId" TEXT NOT NULL,
 
     CONSTRAINT "Note_pkey" PRIMARY KEY ("id")
 );
@@ -366,17 +366,17 @@ CREATE INDEX "Notification_userId_createdAt_idx" ON "Notification"("userId", "cr
 CREATE INDEX "Session_userId_idx" ON "Session"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Media_groupId_stemKey_key" ON "Media"("groupId", "stemKey");
+CREATE UNIQUE INDEX "Media_shelfId_stemKey_key" ON "Media"("shelfId", "stemKey");
 
 -- CreateIndex
 CREATE INDEX "Media_derivativeDueAt_idx" ON "Media"("derivativeDueAt")
     WHERE "derivativeDueAt" IS NOT NULL AND "deletedAt" IS NULL;
 
 -- CreateIndex
-CREATE INDEX "Media_groupId_capturedAt_createdAt_idx" ON "Media"("groupId", "capturedAt", "createdAt");
+CREATE INDEX "Media_shelfId_capturedAt_createdAt_idx" ON "Media"("shelfId", "capturedAt", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Media_upload_stem_idx" ON "Media"("groupId", split_part("stemKey", '/', -1))
+CREATE INDEX "Media_upload_stem_idx" ON "Media"("shelfId", split_part("stemKey", '/', -1))
     WHERE "deletedAt" IS NULL;
 
 -- CreateIndex
@@ -401,7 +401,7 @@ CREATE INDEX "DeviceMediaReceipt_movedToId_idx" ON "DeviceMediaReceipt"("movedTo
 CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "DeviceMediaUploadSession"("userId", "clientUploadId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "DeviceMediaUploadSession_replacement_key" ON "DeviceMediaUploadSession"("personalGroupId", "replacementStemKey")
+CREATE UNIQUE INDEX "DeviceMediaUploadSession_replacement_key" ON "DeviceMediaUploadSession"("personalShelfId", "replacementStemKey")
     WHERE "replacementStemKey" IS NOT NULL;
 
 -- CreateIndex
@@ -418,7 +418,7 @@ CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_position_key" ON "Devi
 CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_role_sha256_key" ON "DeviceMediaUploadComponent"("sessionId", "role", "sha256");
 
 -- CreateIndex
-CREATE INDEX "Album_groupId_capturedAt_createdAt_idx" ON "Album"("groupId", "capturedAt", "createdAt");
+CREATE INDEX "Album_shelfId_capturedAt_createdAt_idx" ON "Album"("shelfId", "capturedAt", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "Album_parentId_capturedAt_createdAt_idx" ON "Album"("parentId", "capturedAt", "createdAt");
@@ -432,31 +432,31 @@ CREATE UNIQUE INDEX "Backup_outgoing_key" ON "Backup"("sourceServerKey", "destin
 CREATE INDEX "Backup_direction_active_nextRunAt_idx" ON "Backup"("direction", "active", "nextRunAt");
 
 -- CreateIndex
-CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
+CREATE INDEX "Media_shelfId_deletedAt_id_idx" ON "Media"("shelfId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
 
 -- CreateIndex
 CREATE INDEX "Media_deletedAt_id_idx" ON "Media"("deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
-CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
+CREATE INDEX "Album_shelfId_deletedAt_id_idx" ON "Album"("shelfId", "deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
 
--- Gallery seeks within each permitted group. Empty albums fall back to their creation date.
-CREATE INDEX "Media_gallery_idx" ON "Media" ("groupId", "capturedAt", "id" COLLATE "C")
+-- Gallery seeks within each permitted shelf. Empty albums fall back to their creation date.
+CREATE INDEX "Media_gallery_idx" ON "Media" ("shelfId", "capturedAt", "id" COLLATE "C")
     WHERE "deletedAt" IS NULL;
-CREATE INDEX "Media_gallery_trash_idx" ON "Media" ("groupId", "capturedAt", "id" COLLATE "C")
+CREATE INDEX "Media_gallery_trash_idx" ON "Media" ("shelfId", "capturedAt", "id" COLLATE "C")
     WHERE "deletedAt" IS NOT NULL;
-CREATE INDEX "Album_gallery_idx" ON "Album" ("groupId", "parentId", COALESCE("capturedAt", "createdAt"), "id" COLLATE "C")
+CREATE INDEX "Album_gallery_idx" ON "Album" ("shelfId", "parentId", COALESCE("capturedAt", "createdAt"), "id" COLLATE "C")
     WHERE "deletedAt" IS NULL;
-CREATE INDEX "Note_groupId_deletedAt_id_idx" ON "Note"("groupId", "deletedAt", "id");
-CREATE INDEX "TrashedFile_groupId_deletedAt_id_idx" ON "TrashedFile"("groupId", "deletedAt", "id");
+CREATE INDEX "Note_shelfId_deletedAt_id_idx" ON "Note"("shelfId", "deletedAt", "id");
+CREATE INDEX "TrashedFile_shelfId_deletedAt_id_idx" ON "TrashedFile"("shelfId", "deletedAt", "id");
 
 -- CreateIndex
 CREATE INDEX "Note_pinned_updatedAt_createdAt_id_idx" ON "Note"("pinned", "updatedAt", "createdAt", "id")
     WHERE "deletedAt" IS NULL;
 
 -- CreateIndex
-CREATE UNIQUE INDEX "GroupInvite_groupId_inviteeId_key" ON "GroupInvite"("groupId", "inviteeId");
+CREATE UNIQUE INDEX "ShelfInvite_shelfId_inviteeId_key" ON "ShelfInvite"("shelfId", "inviteeId");
 
 -- CreateIndex
-CREATE INDEX "GroupInvite_inviteeId_status_idx" ON "GroupInvite"("inviteeId", "status");
+CREATE INDEX "ShelfInvite_inviteeId_status_idx" ON "ShelfInvite"("inviteeId", "status");
 
 -- CreateIndex
 CREATE INDEX "_AlbumToMedia_B_index" ON "_AlbumToMedia"("B");
@@ -471,7 +471,7 @@ ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId"
 ALTER TABLE "Media" ADD CONSTRAINT "Media_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Media" ADD CONSTRAINT "Media_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Media" ADD CONSTRAINT "Media_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "MediaFile" ADD CONSTRAINT "MediaFile_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -495,40 +495,40 @@ ALTER TABLE "DeviceMediaUploadComponent" ADD CONSTRAINT "DeviceMediaUploadCompon
 ALTER TABLE "Album" ADD CONSTRAINT "Album_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Album" ADD CONSTRAINT "Album_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Album" ADD CONSTRAINT "Album_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Album" ADD CONSTRAINT "Album_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "Album"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Group" ADD CONSTRAINT "Group_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Shelf" ADD CONSTRAINT "Shelf_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Backup" ADD CONSTRAINT "Backup_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupMember" ADD CONSTRAINT "GroupMember_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ShelfMember" ADD CONSTRAINT "ShelfMember_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupMember" ADD CONSTRAINT "GroupMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ShelfMember" ADD CONSTRAINT "ShelfMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ShelfInvite" ADD CONSTRAINT "ShelfInvite_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviteeId_fkey" FOREIGN KEY ("inviteeId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ShelfInvite" ADD CONSTRAINT "ShelfInvite_inviteeId_fkey" FOREIGN KEY ("inviteeId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ShelfInvite" ADD CONSTRAINT "ShelfInvite_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "TrashedFile" ADD CONSTRAINT "TrashedFile_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "TrashedFile" ADD CONSTRAINT "TrashedFile_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Note" ADD CONSTRAINT "Note_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Note" ADD CONSTRAINT "Note_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Note" ADD CONSTRAINT "Note_shelfId_fkey" FOREIGN KEY ("shelfId") REFERENCES "Shelf"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "_AlbumToMedia" ADD CONSTRAINT "_AlbumToMedia_A_fkey" FOREIGN KEY ("A") REFERENCES "Album"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -541,7 +541,7 @@ CREATE TYPE "ShareKind" AS ENUM ('file', 'folder', 'media', 'album');
 CREATE TABLE "ShareLink" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "creatorId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    "groupId" TEXT NOT NULL REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "shelfId" TEXT NOT NULL REFERENCES "Shelf"("id") ON DELETE CASCADE ON UPDATE CASCADE,
     "passwordHash" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "expiresAt" TIMESTAMP(3),
@@ -550,7 +550,7 @@ CREATE TABLE "ShareLink" (
     "revision" INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX "ShareLink_creatorId_createdAt_idx" ON "ShareLink"("creatorId", "createdAt");
-CREATE INDEX "ShareLink_groupId_idx" ON "ShareLink"("groupId");
+CREATE INDEX "ShareLink_shelfId_idx" ON "ShareLink"("shelfId");
 
 CREATE TABLE "ShareLinkItem" (
     "linkId" TEXT NOT NULL REFERENCES "ShareLink"("id") ON DELETE CASCADE ON UPDATE CASCADE,

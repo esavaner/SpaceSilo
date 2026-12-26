@@ -20,9 +20,9 @@ const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringif
 const emptyCounts = { check: 0, start: 0, chunk: 0, finalize: 0 };
 
 async function createTarget(fixture) {
-  const { userId, personalGroupId, token } = await setupDevice(fixture);
+  const { userId, personalShelfId, token } = await setupDevice(fixture);
   const url = fixture.apiUrl + '/gallery/device-media';
-  const target = { serverId: 'local', accountId: userId, personalGroupId };
+  const target = { serverId: 'local', accountId: userId, personalShelfId };
 
   async function post(route, body) {
     const response = await httpRequest(url + route, { token, method: 'POST', body, redirect: 'error' });

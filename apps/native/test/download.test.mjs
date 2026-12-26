@@ -23,7 +23,7 @@ const copy = vi.fn();
 const removeDirectory = vi.fn();
 const write = vi.fn();
 const view = {};
-const item = { serverId: 's', groupId: 'g', name: 'one.txt', uri: 'dir/one.txt' };
+const item = { serverId: 's', shelfId: 'g', name: 'one.txt', uri: 'dir/one.txt' };
 
 vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
 vi.mock('expo-constants', () => ({ default: {} }));
@@ -159,8 +159,8 @@ it('downloads a file or a folder ZIP from the read-only dropdown on web', async 
     expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
   }
   expect(link.click).toHaveBeenCalledTimes(2);
-  expect(files.download).toHaveBeenCalledWith({ groupId: 'g', fileUri: item.uri });
-  expect(files.archive).toHaveBeenCalledWith({ groupId: 'g', source: 'files', items: ['dir'] });
+  expect(files.download).toHaveBeenCalledWith({ shelfId: 'g', fileUri: item.uri });
+  expect(files.archive).toHaveBeenCalledWith({ shelfId: 'g', source: 'files', items: ['dir'] });
 });
 
 it('streams ZIPs to the web save picker and skips the request when cancelled', async () => {
@@ -182,7 +182,7 @@ it('streams ZIPs to the web save picker and skips the request when cancelled', a
   expect(output.mock.lastCall[0]).toEqual(new TextEncoder().encode('zip bytes'));
 });
 
-it('shares a streamed Files ZIP and blocks mixed groups or servers', async () => {
+it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () => {
   platform.OS = 'android';
   const root = createTestRoot();
   const first = { ...item, id: '1' };
@@ -194,19 +194,19 @@ it('shares a streamed Files ZIP and blocks mixed groups or servers', async () =>
   view.button.onPress();
   await view.pending;
   expect(files.archive).toHaveBeenLastCalledWith({
-    groupId: 'g',
+    shelfId: 'g',
     source: 'files',
     items: [first.uri, second.uri],
   });
   expect(write.mock.lastCall[0]).toEqual(new TextEncoder().encode('zip bytes'));
   expect(share).toHaveBeenLastCalledWith('cache/files.zip', expect.objectContaining({ mimeType: 'application/zip' }));
   for (const other of [
-    { ...second, groupId: 'other' },
+    { ...second, shelfId: 'other' },
     { ...second, serverId: 'other' },
   ]) {
     render(other);
     expect(view.button.disabled).toBe(true);
-    expect(view.hint).toBe('downloads.oneGroup');
+    expect(view.hint).toBe('downloads.oneShelf');
   }
 });
 
@@ -227,14 +227,14 @@ function galleryDownload(os) {
     ['a', 'g'],
     ['b', 'g'],
     ['a', 'other'],
-  ].map(([serverId, groupId]) => {
-    const photo = { serverId, groupId, baseUrl: serverId, accountId: serverId, id: 'same' };
-    return { label: 'Home / Family', group: { access: 'read' }, items: [photo, photo] };
+  ].map(([serverId, shelfId]) => {
+    const photo = { serverId, shelfId, baseUrl: serverId, accountId: serverId, id: 'same' };
+    return { label: 'Home / Family', shelf: { access: 'read' }, items: [photo, photo] };
   });
   const data = { ag: Buffer.from('one'), bg: Buffer.alloc(transferChunkSize + 1, 42), aother: Buffer.from('three') };
   const servers = ['a', 'b'].map((id) => {
-    const archiveOriginals = vi.fn(async ({ groupId }) => {
-      const bytes = data[id + groupId];
+    const archiveOriginals = vi.fn(async ({ shelfId }) => {
+      const bytes = data[id + shelfId];
       return [
         {
           mediaId: 'same',
@@ -245,8 +245,8 @@ function galleryDownload(os) {
         },
       ];
     });
-    const readArchiveChunk = vi.fn(async ({ groupId, offset }) => {
-      const bytes = data[id + groupId].subarray(offset, offset + transferChunkSize);
+    const readArchiveChunk = vi.fn(async ({ shelfId, offset }) => {
+      const bytes = data[id + shelfId].subarray(offset, offset + transferChunkSize);
       return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
     });
     return { id, baseUrl: id, client: { account: { id }, files: { ...files, archiveOriginals, readArchiveChunk } } };
@@ -262,7 +262,7 @@ it('preserves the single-source Gallery ZIP on mobile', async () => {
   const { selected, save } = galleryDownload('android');
   await save([selected[0]]);
   expect(files.archive).toHaveBeenCalledWith(
-    { groupId: 'g', source: 'gallery', items: ['same'] },
+    { shelfId: 'g', source: 'gallery', items: ['same'] },
     expect.any(AbortSignal)
   );
   expect(share).toHaveBeenCalledWith('cache/photos.zip', expect.objectContaining({ mimeType: 'application/zip' }));
@@ -273,7 +273,7 @@ it.each(['android', 'web'])(
   async (os) => {
     const { save, close, data, second } = galleryDownload(os);
     await save();
-    expect(second.archiveOriginals).toHaveBeenCalledWith({ groupId: 'g', items: ['same'] }, expect.any(AbortSignal));
+    expect(second.archiveOriginals).toHaveBeenCalledWith({ shelfId: 'g', items: ['same'] }, expect.any(AbortSignal));
     expect(second.readArchiveChunk.mock.calls.map(([dto]) => dto.offset)).toEqual([0, transferChunkSize]);
     const entries = unzipSync(Buffer.concat(write.mock.calls.map(([bytes]) => bytes)));
     expect(Object.keys(entries)).toEqual(['img.jpg', 'IMG (1).jpg', 'img (2).jpg']);

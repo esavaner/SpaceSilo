@@ -23,7 +23,7 @@ pnpm.cmd --filter @repo/core dev
 ## Upload recovery
 
 - **HTTP 413** — Allow [20 MiB phone uploads](../shared/src/constants/device-media.ts) at the proxy. Fallback chunks need 4 MiB plus multipart headers. Core still enforces the whole-file limit.
-- **Interrupted replacement** — Preserve `.spacesilo-replace-<session>-*` and `APPDATA_PATH/device-media-uploads`. Check free space, path conflicts and hard-link support in `STORAGE_PATH`. [Recovery](src/services/device-media-replacement.ts) runs at startup and hourly.
+- **Interrupted replacement** — Preserve `.stowfinch-replace-<session>-*` and `APPDATA_PATH/device-media-uploads`. Check free space, path conflicts and hard-link support in `STORAGE_PATH`. [Recovery](src/services/device-media-replacement.ts) runs at startup and hourly.
 - **Failed cross-server move** — Stay connected to both servers. Retry from **Files → Add → Upload queue** before reloading. Check both copies and source Trash. [Staging](src/common/transfer-staging.ts) expires after 24 hours idle. [Source cleanup](src/services/file-transfer.service.ts) requires an unchanged source and a signed receipt within 24 hours of the snapshot.
 
 ## Gallery Trash expiry
@@ -32,7 +32,7 @@ Expiry is off by default. Only the owner can enable it in **Connections → serv
 
 **Expiry can delete the last copy** of a server original and its companions. It leaves albums, phone originals, files and notes alone. Changed or missing files and unresolved phone cleanup protections defer deletion.
 
-Leave `.spacesilo-purge-*` files in place. Core restores staged files after rollback and removes them after commit. If a name is occupied, preserve both copies and resolve the collision before retrying.
+Leave `.stowfinch-purge-*` files in place. Core restores staged files after rollback and removes them after commit. If a name is occupied, preserve both copies and resolve the collision before retrying.
 
 ## Server backups
 
@@ -40,4 +40,4 @@ Leave `.spacesilo-purge-*` files in place. Core restores staged files after roll
 2. As admin on both servers, pair in **Backups** and test with **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
 3. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. **Never edit snapshots in place.** They share hard links. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently prune snapshots on the next successful run.
 
-[Restore](src/common/backup-restore.ts) skips existing files and missing groups. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair. For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`. See [full recovery](../../README.md#server-backups).
+[Restore](src/common/backup-restore.ts) skips existing files and missing shelves. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair. For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`. See [full recovery](../../README.md#server-backups).

@@ -8,7 +8,7 @@ if (process.env.NODE_ENV === 'production') throw new Error('Development seeding 
 if (!connectionString?.trim()) throw new Error('DATABASE_URL is required to seed the development database');
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
-const groupId = 'testcom';
+const shelfId = 'testcom';
 const email = 't@t.com';
 
 try {
@@ -17,7 +17,7 @@ try {
       where: { id: 1, state: 'unconfigured' },
       data: { state: 'configured', serverName: 'Stowfinch' },
     });
-    if (!claim.count || (await tx.user.count()) || (await tx.group.count())) {
+    if (!claim.count || (await tx.user.count()) || (await tx.shelf.count())) {
       throw new Error('Seed only a fresh, empty development database');
     }
     await tx.user.create({
@@ -28,15 +28,15 @@ try {
         name: 'Test User',
         color: '#7c3aed',
         role: 'owner',
-        ownerOf: { create: { id: groupId, name: 'Personal', personal: true } },
+        ownerOf: { create: { id: shelfId, name: 'Personal', personal: true } },
       },
     });
     for (const root of [process.env.FILES_PATH, process.env.STORAGE_PATH]) {
-      if (root) await mkdir(join(root, groupId), { recursive: true });
+      if (root) await mkdir(join(root, shelfId), { recursive: true });
     }
   });
 
-  console.log(`Seeded dev user ${email} with personal shelf ${groupId}.`);
+  console.log(`Seeded dev user ${email} with personal shelf ${shelfId}.`);
 } finally {
   await prisma.$disconnect();
 }

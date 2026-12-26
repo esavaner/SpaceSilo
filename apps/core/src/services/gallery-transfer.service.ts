@@ -31,18 +31,18 @@ import { startStaging, withStaging, type TransferStaging } from '@/common/transf
 import { AlbumService } from './album.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
-import { GroupAccessService } from './group-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 import { MediaService } from './media.service';
 import { SettingsService } from './settings.service';
 
-const audience = 'spacesilo-gallery-transfer';
+const audience = 'stowfinch-gallery-transfer';
 const include = { files: { orderBy: { id: 'asc' } } } as const;
 
 @Injectable()
 export class GalleryTransferService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: GroupAccessService,
+    private readonly access: ShelfAccessService,
     private readonly settings: SettingsService,
     private readonly media: MediaService,
     private readonly derivatives: DeviceMediaDerivativesService,
@@ -52,49 +52,49 @@ export class GalleryTransferService {
   ) {}
 
   async start(dto: StartGalleryTransferRequest, user: TokenPayload) {
-    await this.access.assert(user, dto.groupId, 'edit');
+    await this.access.assert(user, dto.shelfId, 'edit');
     return { ...startStaging({ ...dto, kind: 'gallery' }, user.sub), maxBytes: this.settings.getMaxUploadSize() };
   }
 
-  private async activeMedia(groupId: string, mediaId: string) {
-    const item = await this.prisma.media.findFirst({ where: { id: mediaId, groupId, deletedAt: null }, include });
+  private async activeMedia(shelfId: string, mediaId: string) {
+    const item = await this.prisma.media.findFirst({ where: { id: mediaId, shelfId, deletedAt: null }, include });
     if (!item) throw changed();
     return item;
   }
 
   async snapshot(dto: GallerySnapshotRequest, user: TokenPayload): Promise<GalleryTransferSnapshot> {
-    if (dto.destinationGroupId) {
-      if (dto.groupId === dto.destinationGroupId) throw Err.Conflict('api.commonConflict');
-      await this.access.assertTransfer(user, dto.groupId, dto.destinationGroupId);
-    } else await this.access.assert(user, dto.groupId, 'edit');
-    const item = await this.activeMedia(dto.groupId, dto.mediaId);
+    if (dto.destinationShelfId) {
+      if (dto.shelfId === dto.destinationShelfId) throw Err.Conflict('api.commonConflict');
+      await this.access.assertTransfer(user, dto.shelfId, dto.destinationShelfId);
+    } else await this.access.assert(user, dto.shelfId, 'edit');
+    const item = await this.activeMedia(dto.shelfId, dto.mediaId);
     if (item.updatedAt.toISOString() !== dto.version) throw changed();
     const { manifest, digest, revision } = describeMedia(item);
     return { ...manifest, digest, ...transferChallenge(this.jwt, audience, dto, user, { digest, revision }) };
   }
 
   async read(dto: ReadGalleryChunkRequest, user: TokenPayload) {
-    await this.access.assert(user, dto.groupId, 'edit');
+    await this.access.assert(user, dto.shelfId, 'edit');
     const file = await this.prisma.mediaFile.findFirst({
       where: {
         id: dto.fileId,
         mediaId: dto.mediaId,
         available: true,
-        media: { groupId: dto.groupId, deletedAt: null },
+        media: { shelfId: dto.shelfId, deletedAt: null },
       },
     });
     if (!file) throw changed();
     using scope = new FileScope(environment.storagePath);
-    const entry = scope.storedFile(dto.groupId, file.path);
+    const entry = scope.storedFile(dto.shelfId, file.path);
     if (BigInt(entry.stats.size) !== file.size) throw changed();
     return await readTransferChunk(entry.path, entry.stats.size, dto.offset);
   }
 
-  private async checkTarget(user: TokenPayload, groupId: string, dto: CommitGalleryTransferRequest) {
-    if (dto.localGroupId) {
-      if (dto.localGroupId === groupId) throw Err.Conflict('api.commonConflict');
-      await this.access.assertTransfer(user, dto.localGroupId, groupId);
-    } else await this.access.assert(user, groupId, 'edit');
+  private async checkTarget(user: TokenPayload, shelfId: string, dto: CommitGalleryTransferRequest) {
+    if (dto.localShelfId) {
+      if (dto.localShelfId === shelfId) throw Err.Conflict('api.commonConflict');
+      await this.access.assertTransfer(user, dto.localShelfId, shelfId);
+    } else await this.access.assert(user, shelfId, 'edit');
     const max = this.settings.getMaxUploadSize();
     if (dto.entries.some((entry) => entry.size > max)) throw Err.FileTooLarge(max);
   }
@@ -106,10 +106,10 @@ export class GalleryTransferService {
     user: TokenPayload,
     signal: AbortSignal
   ) {
-    const { groupId } = session.target;
+    const { shelfId } = session.target;
     let sources: string[];
-    if (dto.localGroupId) {
-      const local = describeMedia(await this.activeMedia(dto.localGroupId, dto.mediaId));
+    if (dto.localShelfId) {
+      const local = describeMedia(await this.activeMedia(dto.localShelfId, dto.mediaId));
       if (local.digest !== dto.digest) throw changed();
       sources = local.locations;
     } else {
@@ -119,24 +119,24 @@ export class GalleryTransferService {
 
     const occupied = async (stemKey: string) => {
       const owner = await this.prisma.media.findUnique({
-        where: { groupId_stemKey: { groupId, stemKey } },
+        where: { shelfId_stemKey: { shelfId, stemKey } },
         select: { id: true },
       });
       return Boolean(owner);
     };
     await using rollback = new AsyncDisposableStack();
-    const files = await publishMedia(groupId, dto, sources, signal, occupied, rollback);
+    const files = await publishMedia(shelfId, dto, sources, signal, occupied, rollback);
     const prepared = await this.media.prepareMediaManifest({
-      groupId,
+      shelfId,
       capturedAt: new Date(dto.capturedAt),
       captureDateEdited: dto.captureDateEdited,
       files,
     });
-    await this.checkTarget(user, groupId, dto);
+    await this.checkTarget(user, shelfId, dto);
     signal.throwIfAborted();
     rollback.defer(session.record(operation)(files[0].originalName, files[0].filePath));
     await this.prisma.media.create({
-      data: { id: dto.id, ownerId: user.sub, groupId, ...prepared, files: { create: prepared.files } },
+      data: { id: dto.id, ownerId: user.sub, shelfId, ...prepared, files: { create: prepared.files } },
     });
     rollback.move();
     this.derivatives.wake();
@@ -146,11 +146,11 @@ export class GalleryTransferService {
   commit(dto: CommitGalleryTransferRequest, user: TokenPayload, signal: AbortSignal): Promise<GalleryTransferReceipt> {
     return withStaging(dto.id, user.sub, async (session) => {
       if (session.target.kind !== 'gallery' || galleryDigest(dto) !== dto.digest) throw invalidCopy();
-      const { groupId, privateKey } = session.target;
-      await this.checkTarget(user, groupId, dto);
+      const { shelfId, privateKey } = session.target;
+      await this.checkTarget(user, shelfId, dto);
 
       const result = await locks.request(
-        `gallery-upload:${groupId}`,
+        `gallery-upload:${shelfId}`,
         { signal },
         async (): Promise<GalleryTransferReceipt> => {
           // The destination session ID is also the new media ID. Recheck the published
@@ -159,18 +159,18 @@ export class GalleryTransferService {
           const published = session.publication(operation);
           const existing = await this.prisma.media.findFirst({
             where: published
-              ? { groupId, id: dto.id }
-              : { groupId, files: { some: { hash: { in: dto.entries.map((entry) => entry.sha256) } } } },
+              ? { shelfId, id: dto.id }
+              : { shelfId, files: { some: { hash: { in: dto.entries.map((entry) => entry.sha256) } } } },
             include,
           });
           if (published && !existing) throw invalidCopy();
           let filePath: string;
           if (existing) {
             const revision = await verifyMedia(existing, dto, signal);
-            await this.checkTarget(user, groupId, dto);
+            await this.checkTarget(user, shelfId, dto);
             filePath = path.posix.basename(existing.path);
             if (!published) return { duplicate: true, filePath };
-            const current = await this.activeMedia(groupId, dto.id);
+            const current = await this.activeMedia(shelfId, dto.id);
             if (current.capturedAt.toISOString() !== dto.capturedAt || describeMedia(current).revision !== revision)
               throw invalidCopy();
           } else {
@@ -187,18 +187,18 @@ export class GalleryTransferService {
 
   async complete(dto: CompleteTransferRequest, user: TokenPayload, signal: AbortSignal) {
     const ticket = verifyTransfer<GallerySnapshotRequest>(this.jwt, audience, dto, user);
-    const { mediaId: id, groupId, revision, destinationGroupId } = ticket;
-    await this.access.assert(user, groupId, 'edit');
-    const item = await this.prisma.media.findFirst({ where: { groupId, id }, include });
+    const { mediaId: id, shelfId, revision, destinationShelfId } = ticket;
+    await this.access.assert(user, shelfId, 'edit');
+    const item = await this.prisma.media.findFirst({ where: { shelfId, id }, include });
     if (!item) throw changed();
     if (item.deletedAt) return { moved: true };
     const source = describeMedia(item);
     if (source.revision !== revision || (await verifyMedia(item, source.manifest, signal)) !== revision)
       throw changed();
     let copyRevision: string | undefined;
-    if (destinationGroupId) {
-      await this.access.assertTransfer(user, groupId, destinationGroupId);
-      const copy = await this.activeMedia(destinationGroupId, ticket.id);
+    if (destinationShelfId) {
+      await this.access.assertTransfer(user, shelfId, destinationShelfId);
+      const copy = await this.activeMedia(destinationShelfId, ticket.id);
       if (copy.capturedAt.getTime() !== item.capturedAt.getTime()) throw invalidCopy();
       copyRevision = await verifyMedia(copy, source.manifest, signal);
     }
@@ -207,17 +207,17 @@ export class GalleryTransferService {
     // under lock so a concurrent edit or a newly attached sidecar cannot be trashed.
     await this.prisma.$transaction(async (tx) => {
       await this.deviceMedia.lockReceiptOwners([id], tx);
-      const ids = destinationGroupId ? [id, ticket.id] : [id];
+      const ids = destinationShelfId ? [id, ticket.id] : [id];
       await tx.$queryRaw`SELECT id FROM "Media" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
       const rows = await tx.media.findMany({
-        where: { id: { in: ids }, deletedAt: null, group: this.access.accessibleGroupFilter(user, 'edit') },
+        where: { id: { in: ids }, deletedAt: null, shelf: this.access.accessibleShelfFilter(user, 'edit') },
         include,
       });
-      const current = rows.find((row) => row.id === id && row.groupId === groupId);
+      const current = rows.find((row) => row.id === id && row.shelfId === shelfId);
       if (!current || describeMedia(current).revision !== revision) throw changed();
-      const copy = rows.find((row) => row.id === ticket.id && row.groupId === destinationGroupId);
-      if (destinationGroupId && (!copy || describeMedia(copy).revision !== copyRevision)) throw invalidCopy();
+      const copy = rows.find((row) => row.id === ticket.id && row.shelfId === destinationShelfId);
+      if (destinationShelfId && (!copy || describeMedia(copy).revision !== copyRevision)) throw invalidCopy();
       signal.throwIfAborted();
       await tx.media.update({ where: { id }, data: { deletedAt: new Date() } });
       await this.deviceMedia.markTrashed([id], tx);

@@ -10,7 +10,7 @@ import { GalleryController } from './controllers/gallery.controller';
 import { GalleryTransferController } from './controllers/gallery-transfer.controller';
 import { GalleryTransferService } from './services/gallery-transfer.service';
 import { DeviceMediaController } from './controllers/device-media.controller';
-import { GroupsController } from './controllers/groups.controller';
+import { ShelvesController } from './controllers/shelves.controller';
 import { GuestSharesController, SharesController } from './controllers/shares.controller';
 import { SharesService } from './services/shares.service';
 import { TrashController } from './controllers/trash.controller';
@@ -39,8 +39,8 @@ import { GalleryPurgeService } from './services/gallery-purge.service';
 import { DeviceMediaService } from './services/device-media.service';
 import { DeviceMediaDerivativesService } from './services/device-media-derivatives.service';
 import { DeviceMediaUploadService } from './services/device-media-upload.service';
-import { GroupAccessService } from './services/group-access.service';
-import { GroupsService } from './services/groups.service';
+import { ShelfAccessService } from './services/shelf-access.service';
+import { ShelvesService } from './services/shelves.service';
 import { NotesService } from './services/notes.service';
 import { MediaDerivativesService } from './services/media-derivatives.service';
 import { MediaJobsService } from './services/media-jobs.service';
@@ -83,8 +83,8 @@ checkStorageRoots();
     DeviceMediaService,
     DeviceMediaDerivativesService,
     DeviceMediaUploadService,
-    GroupAccessService,
-    GroupsService,
+    ShelfAccessService,
+    ShelvesService,
     SharesService,
     NotesService,
     NotificationsService,
@@ -102,7 +102,7 @@ checkStorageRoots();
     GalleryController,
     GalleryTransferController,
     DeviceMediaController,
-    GroupsController,
+    ShelvesController,
     SharesController,
     GuestSharesController,
     NotesController,

@@ -79,7 +79,7 @@ it.each(['android', 'web'])('shows newest messages first and persists read statu
   await act(async () => {
     toast.info('backupPartiallyUnlinked', 'Partial');
     toast.success('signedIn', 'Welcome');
-    toast.error('gallerySelectionInvalid', 'One group only');
+    toast.error('gallerySelectionInvalid', 'One shelf only');
     toast.info('uploadStarted', 'Started', { id: 'batch' });
   });
   expect(saved()).toHaveLength(1);

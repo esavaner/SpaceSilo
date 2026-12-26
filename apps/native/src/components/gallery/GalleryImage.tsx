@@ -46,7 +46,7 @@ export function PhoneImage({
   if (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)) {
     // Don't register a native view on web, TV or in Expo Go.
     NativeImage ??= requireNativeView<CameraRollProps>(
-      Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync'
+      Platform.OS === 'ios' ? 'StowfinchCameraRoll' : 'StowfinchMediaSync'
     );
     return (
       <NativeImage

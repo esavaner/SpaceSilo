@@ -1,4 +1,4 @@
-import type { GroupStorage, StorageUsage } from '@repo/shared/common';
+import type { ShelfStorage, StorageUsage } from '@repo/shared/common';
 import { Button, Icon, LoadingState, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { Fragment } from 'react';
@@ -124,14 +124,14 @@ type Props = {
   files: ReturnType<typeof useFileStorage>;
 };
 
-function storageTotals(groups: (GroupStorage & { measuredAt?: number })[], scope?: GroupStorage[]) {
-  // The two requests can straddle a group membership change.
-  const remaining = scope && new Set(scope.map((group) => group.groupId));
+function storageTotals(shelves: (ShelfStorage & { measuredAt?: number })[], scope?: ShelfStorage[]) {
+  // The two requests can straddle a shelf membership change.
+  const remaining = scope && new Set(scope.map((shelf) => shelf.shelfId));
   const active = { bytes: 0, count: 0 };
   const trash = { bytes: 0, count: 0 };
   let measuredAt: number | undefined;
-  for (const usage of groups) {
-    if (remaining && !remaining.delete(usage.groupId)) continue;
+  for (const usage of shelves) {
+    if (remaining && !remaining.delete(usage.shelfId)) continue;
     if (usage.measuredAt !== undefined) measuredAt = Math.min(measuredAt ?? usage.measuredAt, usage.measuredAt);
     active.bytes += usage.files.bytes;
     active.count += usage.files.count;
@@ -153,7 +153,7 @@ export function ServerStorage({ server, focused, files }: Props) {
 
   const palette = theme.baseColors;
   const paths: StoragePath[] = [];
-  const gallery = stats && storageTotals(stats.groups);
+  const gallery = stats && storageTotals(stats.shelves);
   if (gallery) {
     paths.push({
       name: 'STORAGE_PATH',
@@ -163,7 +163,7 @@ export function ServerStorage({ server, focused, files }: Props) {
       ],
     });
   }
-  const totals = files.groups && storageTotals(files.groups, stats?.groups);
+  const totals = files.shelves && storageTotals(files.shelves, stats?.shelves);
   if (totals) {
     paths.push({
       name: 'FILES_PATH',

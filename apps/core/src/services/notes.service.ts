@@ -10,19 +10,19 @@ import {
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
-import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
 
 @Injectable()
 export class NotesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groupAccess: GroupAccessService
+    private readonly shelfAccess: ShelfAccessService
   ) {}
 
   async findOne(
     id: string,
     user: TokenPayload,
-    access: GroupAccessRequirement = 'read',
+    access: ShelfAccessRequirement = 'read',
     source: 'active' | 'trash' = 'active'
   ): Promise<NoteResponse> {
     const note = await this.prisma.note.findUnique({
@@ -30,20 +30,20 @@ export class NotesService {
       select: NOTE_RESPONSE_SELECT,
     });
     if (!note) throw Err.NotFound('api.notesErrorNotFound');
-    await this.groupAccess.assert(user, note.groupId, access);
+    await this.shelfAccess.assert(user, note.shelfId, access);
     return note;
   }
 
   async create(
-    { groupId, title, content, color, pinned }: CreateNoteRequest,
+    { shelfId, title, content, color, pinned }: CreateNoteRequest,
     user: TokenPayload
   ): Promise<NoteResponse> {
-    await this.groupAccess.assert(user, groupId, 'edit');
+    await this.shelfAccess.assert(user, shelfId, 'edit');
 
     return this.prisma.note.create({
       data: {
         ownerId: user.sub,
-        groupId,
+        shelfId,
         title: title?.trim() || null,
         content: requireText(content, 'api.notesContentRequired'),
         color: color ?? null,
@@ -59,9 +59,9 @@ export class NotesService {
     return this.prisma.note.findMany({
       where: {
         deletedAt: null,
-        group: this.groupAccess.accessibleGroupFilter(user),
-        groupId: dto.groupIds ? { in: dto.groupIds } : undefined,
-        ...(search && { OR: [{ title: filter }, { content: filter }, { group: { name: filter } }] }),
+        shelf: this.shelfAccess.accessibleShelfFilter(user),
+        shelfId: dto.shelfIds ? { in: dto.shelfIds } : undefined,
+        ...(search && { OR: [{ title: filter }, { content: filter }, { shelf: { name: filter } }] }),
       },
       skip: dto.skip,
       take: dto.take ?? NOTE_PAGE_SIZE,
@@ -73,17 +73,17 @@ export class NotesService {
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
     const note = await this.findOne(id, user, 'edit');
 
-    const { updatedAt, groupId, title, content, color, pinned } = updateNoteDto;
+    const { updatedAt, shelfId, title, content, color, pinned } = updateNoteDto;
     if (+note.updatedAt !== +updatedAt) throw Err.Conflict('api.notesStaleUpdate');
-    if (!groupId && title === undefined && content === undefined && color === undefined && pinned === undefined) {
+    if (!shelfId && title === undefined && content === undefined && color === undefined && pinned === undefined) {
       return note;
     }
-    if (groupId && groupId !== note.groupId) await this.groupAccess.assert(user, groupId, 'edit');
+    if (shelfId && shelfId !== note.shelfId) await this.shelfAccess.assert(user, shelfId, 'edit');
 
     const [updated] = await this.prisma.note.updateManyAndReturn({
-      where: { id, groupId: note.groupId, updatedAt, deletedAt: null },
+      where: { id, shelfId: note.shelfId, updatedAt, deletedAt: null },
       data: {
-        groupId: groupId || undefined,
+        shelfId: shelfId || undefined,
         title: title === undefined ? undefined : title?.trim() || null,
         content: content === undefined ? undefined : requireText(content, 'api.notesContentRequired'),
         color,
@@ -98,7 +98,7 @@ export class NotesService {
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
     const note = await this.findOne(id, user, 'edit');
     return this.prisma.note.update({
-      where: { id, groupId: note.groupId, deletedAt: null },
+      where: { id, shelfId: note.shelfId, deletedAt: null },
       data: { deletedAt: new Date() },
       select: NOTE_RESPONSE_SELECT,
     });

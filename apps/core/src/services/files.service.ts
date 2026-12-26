@@ -44,11 +44,11 @@ import { hashFile } from '@/common/media-assets';
 import { environment } from '@/common/env.validation';
 import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
-import { GroupsService } from './groups.service';
-import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { ShelvesService } from './shelves.service';
+import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
-import { assertValidGroupId, fileUri } from '@/common/group-path';
+import { assertValidShelfId, fileUri } from '@/common/shelf-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { reserve } from '@/common/utils';
@@ -56,15 +56,15 @@ import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/
 import { SettingsService } from './settings.service';
 
 function fileEntry(
-  groupId: string,
+  shelfId: string,
   uri: string,
   stats: fs.Stats,
-  name = path.posix.basename(uri) || groupId
+  name = path.posix.basename(uri) || shelfId
 ): FileEntryResponse {
   return {
     name,
     uri,
-    groupId,
+    shelfId,
     size: stats.size,
     modificationTime: stats.mtime,
     isDirectory: stats.isDirectory(),
@@ -80,38 +80,38 @@ export class FilesService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groupService: GroupsService,
-    private readonly groupAccess: GroupAccessService,
+    private readonly shelfService: ShelvesService,
+    private readonly shelfAccess: ShelfAccessService,
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
     private readonly usage: FileStorageService
   ) {}
 
   async storage(user: TokenPayload) {
-    if (!this.usage.hasSnapshot()) return { groups: null };
-    return this.usage.cached(await this.groupAccess.findAccessibleGroupIds(user));
+    if (!this.usage.hasSnapshot()) return { shelves: null };
+    return this.usage.cached(await this.shelfAccess.findAccessibleShelfIds(user));
   }
 
   async refreshStorage(user: TokenPayload) {
-    return this.usage.refresh(await this.groupAccess.findAccessibleGroupIds(user));
+    return this.usage.refresh(await this.shelfAccess.findAccessibleShelfIds(user));
   }
 
-  private async assertGroupAccess(groupId: string, user: TokenPayload, required: GroupAccessRequirement = 'read') {
-    assertValidGroupId(groupId);
-    return this.groupAccess.assert(user, groupId, required);
+  private async assertShelfAccess(shelfId: string, user: TokenPayload, required: ShelfAccessRequirement = 'read') {
+    assertValidShelfId(shelfId);
+    return this.shelfAccess.assert(user, shelfId, required);
   }
 
-  async archive({ groupId, source, items }: DownloadArchiveRequest, user: TokenPayload, signal: AbortSignal) {
-    await this.assertGroupAccess(groupId, user);
-    if (source === 'files') return createArchive(groupId, { paths: items }, signal);
-    const originals = await this.galleryOriginals(groupId, items);
-    return createArchive(groupId, { originals }, signal);
+  async archive({ shelfId, source, items }: DownloadArchiveRequest, user: TokenPayload, signal: AbortSignal) {
+    await this.assertShelfAccess(shelfId, user);
+    if (source === 'files') return createArchive(shelfId, { paths: items }, signal);
+    const originals = await this.galleryOriginals(shelfId, items);
+    return createArchive(shelfId, { originals }, signal);
   }
 
-  private async galleryOriginals(groupId: string, items: string[]) {
+  private async galleryOriginals(shelfId: string, items: string[]) {
     const ids = [...new Set(items)];
     const media = await this.prisma.media.findMany({
-      where: { groupId, deletedAt: null, id: { in: ids } },
+      where: { shelfId, deletedAt: null, id: { in: ids } },
       select: {
         path: true,
         files: {
@@ -129,11 +129,11 @@ export class FilesService {
   }
 
   async archiveOriginals(
-    { groupId, items }: ArchiveSelectionRequest,
+    { shelfId, items }: ArchiveSelectionRequest,
     user: TokenPayload
   ): Promise<GalleryArchiveEntry[]> {
-    await this.assertGroupAccess(groupId, user);
-    const originals = await this.galleryOriginals(groupId, items);
+    await this.assertShelfAccess(shelfId, user);
+    const originals = await this.galleryOriginals(shelfId, items);
     return originals.map(({ mediaId, id, originalName, size, hash, modifiedAt }) => ({
       mediaId,
       fileId: id,
@@ -145,26 +145,26 @@ export class FilesService {
   }
 
   // Recheck membership, Trash and the current main file on every read.
-  async readArchiveChunk({ groupId, mediaId, fileId, offset }: ReadGalleryChunkRequest, user: TokenPayload) {
-    await this.assertGroupAccess(groupId, user);
-    const [file] = await this.galleryOriginals(groupId, [mediaId]);
+  async readArchiveChunk({ shelfId, mediaId, fileId, offset }: ReadGalleryChunkRequest, user: TokenPayload) {
+    await this.assertShelfAccess(shelfId, user);
+    const [file] = await this.galleryOriginals(shelfId, [mediaId]);
     if (!file || file.id !== fileId) throw Err.Conflict('api.file.sourceChanged');
     using scope = new FileScope(environment.storagePath);
-    const { path: location, stats } = scope.storedFile(groupId, file.path);
+    const { path: location, stats } = scope.storedFile(shelfId, file.path);
     if (BigInt(stats.size) !== file.size) throw Err.Conflict('api.file.sourceChanged');
     if (!stats.size && !offset) return new StreamableFile(Buffer.alloc(0));
     return await readTransferChunk(location, stats.size, offset);
   }
 
-  private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: FileLookupRequest) {
-    const uri = fileUri(groupId, requested);
-    if (trashId === undefined) return { entry: scope.entry(groupId, uri), uri };
+  private async readTarget(scope: FileScope, { shelfId, fileUri: requested, trashId }: FileLookupRequest) {
+    const uri = fileUri(shelfId, requested);
+    if (trashId === undefined) return { entry: scope.entry(shelfId, uri), uri };
     const record = await this.prisma.trashedFile.findUnique({
-      where: { id: trashId, groupId, originalPath: requested, isDirectory: false },
+      where: { id: trashId, shelfId, originalPath: requested, isDirectory: false },
       select: { id: true },
     });
     if (!record) throw Err.NotFound('api.filesFileErrorNotFound');
-    const entry = scope.entry(groupId, record.id, true);
+    const entry = scope.entry(shelfId, record.id, true);
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     return { entry, uri };
   }
@@ -185,7 +185,7 @@ export class FilesService {
     }
 
     // FilesUploadInterceptor disposes the staging directory on success, skip or failure.
-    await this.assertGroupAccess(dto.groupId, user, 'edit');
+    await this.assertShelfAccess(dto.shelfId, user, 'edit');
     const name = dto.name;
     this.assertValidName(name);
 
@@ -193,10 +193,10 @@ export class FilesService {
     const maxBytes = this.settingsService.getMaxUploadSize();
     if (stats.size > maxBytes) throw Err.FileTooLarge(maxBytes);
 
-    const dir = fileUri(dto.groupId, dto.newPath);
-    fileUri(dto.groupId, dir, name);
+    const dir = fileUri(dto.shelfId, dto.newPath);
+    fileUri(dto.shelfId, dir, name);
     using scope = new FileScope();
-    const parent = scope.directory(dto.groupId, dir, true);
+    const parent = scope.directory(dto.shelfId, dir, true);
     const target = childPath(parent.path, name);
     const existing = fs.lstatSync(target, { throwIfNoEntry: false });
     const skipped = Boolean(existing && dto.conflict === 'skip');
@@ -205,28 +205,28 @@ export class FilesService {
       const previous = inspect(parent, name);
       if (previous.isDirectory()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
       fs.renameSync(file.path, target);
-      this.usage.change(dto.groupId, { count: 0, bytes: stats.size - previous.size });
+      this.usage.change(dto.shelfId, { count: 0, bytes: stats.size - previous.size });
     } else if (!skipped) {
       savedName = publish(file.path, parent, name, false, dto.conflict === 'rename');
-      this.usage.change(dto.groupId, { count: 1, bytes: stats.size });
+      this.usage.change(dto.shelfId, { count: 1, bytes: stats.size });
     }
 
     const uri = path.posix.join(dir, savedName);
     return {
       message: skipped ? 'api.filesUploadSkipped' : 'api.filesCreateFileSuccess',
       filePath: uri,
-      file: fileEntry(dto.groupId, uri, scope.child(parent, savedName).stats),
+      file: fileEntry(dto.shelfId, uri, scope.child(parent, savedName).stats),
       skipped,
     };
   }
 
   async checkUpload(dto: CheckFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
-    await this.assertGroupAccess(dto.groupId, user, 'edit');
+    await this.assertShelfAccess(dto.shelfId, user, 'edit');
     this.assertValidName(dto.name);
-    fileUri(dto.groupId, dto.newPath, dto.name);
+    fileUri(dto.shelfId, dto.newPath, dto.name);
     using scope = new FileScope();
     try {
-      const parent = scope.directory(dto.groupId, dto.newPath);
+      const parent = scope.directory(dto.shelfId, dto.newPath);
       const stats = inspect(parent, dto.name);
       for (let index = 1; ; index++) {
         const suggestedName = numberedFilename(dto.name, index, dto.isDirectory);
@@ -241,34 +241,34 @@ export class FilesService {
   }
 
   async createFolder(dto: CreateEntryRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, 'edit');
+    await this.assertShelfAccess(dto.shelfId, user, 'edit');
     this.assertValidName(dto.name);
-    const folderDir = fileUri(dto.groupId, dto.newPath, dto.name);
+    const folderDir = fileUri(dto.shelfId, dto.newPath, dto.name);
     using scope = new FileScope();
-    scope.directory(dto.groupId, folderDir, true);
+    scope.directory(dto.shelfId, folderDir, true);
     return { message: 'api.filesCreateFolderSuccess', folderDir };
   }
 
   async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileEntryResponse[]> {
     const { sort = 'name', order = 1, skip = 0, take } = dto;
     const compare = fileComparator({ sort, order });
-    const groupIds = [...new Set(dto.items.map(({ groupId }) => groupId))];
-    groupIds.forEach(assertValidGroupId);
-    await this.groupAccess.assertMany(user, groupIds);
+    const shelfIds = [...new Set(dto.items.map(({ shelfId }) => shelfId))];
+    shelfIds.forEach(assertValidShelfId);
+    await this.shelfAccess.assertMany(user, shelfIds);
     const files: FileEntryResponse[] = [];
-    for (const { groupId, path, skip: offset, take: folderLimit } of dto.items) {
+    for (const { shelfId, path, skip: offset, take: folderLimit } of dto.items) {
       const start = offset ?? 0;
       const folder: FileEntryResponse[] = [];
-      const directory = fileUri(groupId, path ?? '');
+      const directory = fileUri(shelfId, path ?? '');
       // A focused folder can disappear while open in the other pane.
       const required = dto.items.length === 1 && Boolean(directory);
       // No one folder can contribute more than skip + take rows to the merged page.
       const limit = start + Math.min(folderLimit ?? Infinity, take == null ? Infinity : skip + take);
       const entrySort = (sort === 'name' || sort === 'type') && Number.isFinite(limit) ? { sort, order } : undefined;
       const options = { required, entrySort, directoriesOnly: dto.directoriesOnly };
-      for await (const { name, uri, stats } of listEntries(groupId, directory, options)) {
+      for await (const { name, uri, stats } of listEntries(shelfId, directory, options)) {
         if (dto.directoriesOnly && !stats.isDirectory()) continue;
-        const file = fileEntry(groupId, uri, stats, name);
+        const file = fileEntry(shelfId, uri, stats, name);
         file.version = listingVersion(stats);
         folder.push(file);
         if (entrySort && folder.length >= limit) break;
@@ -288,21 +288,21 @@ export class FilesService {
 
     const limit = dto.limit ?? 50;
     const matches = (uri: string) => `/${uri}`.toLocaleLowerCase().includes(query);
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, 'read', dto.groupIds);
+    const shelfIds = await this.shelfAccess.findAccessibleShelfIds(user, 'read', dto.shelfIds);
     const results: FileSearchResponse[] = [];
 
-    for (const groupId of groupIds) {
+    for (const shelfId of shelfIds) {
       const directories = [''];
       while (directories.length) {
         signal.throwIfAborted();
-        for await (const { name, uri, stats } of listEntries(groupId, directories.pop()!, {
+        for await (const { name, uri, stats } of listEntries(shelfId, directories.pop()!, {
           includeFile: matches,
           signal,
         })) {
           const isDirectory = stats.isDirectory();
           if (isDirectory) directories.push(uri);
           if (!matches(uri)) continue;
-          results.push({ name, uri, isDirectory, groupId, type: isDirectory ? '' : fileExtensionLabel(name) });
+          results.push({ name, uri, isDirectory, shelfId, type: isDirectory ? '' : fileExtensionLabel(name) });
           if (results.length >= limit) return results;
         }
       }
@@ -312,10 +312,10 @@ export class FilesService {
   }
 
   async findFile(dto: FileLookupRequest, user: TokenPayload, withToken = false): Promise<FileViewerResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertShelfAccess(dto.shelfId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
-    const file = fileEntry(dto.groupId, uri, entry.stats);
+    const file = fileEntry(dto.shelfId, uri, entry.stats);
     if (!withToken) return file;
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     const token = signViewerToken(this.jwtService, user, entry.stats, { ...dto, kind: 'file' });
@@ -323,20 +323,20 @@ export class FilesService {
   }
 
   async findInfo(dto: FileLookupRequest, user: TokenPayload): Promise<FileInfoResponse> {
-    assertValidGroupId(dto.groupId);
-    const group = await this.groupService.findFileInfoGroup(dto.groupId, user);
+    assertValidShelfId(dto.shelfId);
+    const shelf = await this.shelfService.findFileInfoShelf(dto.shelfId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     return {
-      ...fileEntry(dto.groupId, uri, entry.stats),
+      ...fileEntry(dto.shelfId, uri, entry.stats),
       md5: entry.stats.isFile() ? await hashFile(entry.path, 'md5') : '',
       createdAt: entry.stats.birthtime,
-      group,
+      shelf,
     };
   }
 
   async download(dto: FileLookupRequest, user: ViewerUser, response: Response, range?: string) {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertShelfAccess(dto.shelfId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
@@ -352,30 +352,30 @@ export class FilesService {
     version?: string
   ): Promise<FileTransferResponse> {
     const copy = action === 'copy';
-    const { groupId, destinationGroupId = groupId, name } = dto;
-    assertValidGroupId(groupId);
-    assertValidGroupId(destinationGroupId);
-    await this.groupAccess.assertTransfer(user, groupId, destinationGroupId);
-    const acrossGroups = groupId !== destinationGroupId;
-    // Standalone group transfers confirm Keep both up front. Mixed server
+    const { shelfId, destinationShelfId = shelfId, name } = dto;
+    assertValidShelfId(shelfId);
+    assertValidShelfId(destinationShelfId);
+    await this.shelfAccess.assertTransfer(user, shelfId, destinationShelfId);
+    const acrossShelves = shelfId !== destinationShelfId;
+    // Standalone shelf transfers confirm Keep both up front. Mixed server
     // batches collect a choice for each collision, including local entries.
-    const conflict = acrossGroups && !record ? 'rename' : dto.conflict;
+    const conflict = acrossShelves && !record ? 'rename' : dto.conflict;
     this.assertValidName(name);
-    const uri = fileUri(groupId, dto.fileUri);
-    const destination = fileUri(destinationGroupId, dto.newPath);
-    fileUri(destinationGroupId, destination, name);
+    const uri = fileUri(shelfId, dto.fileUri);
+    const destination = fileUri(destinationShelfId, dto.newPath);
+    fileUri(destinationShelfId, destination, name);
     const relative = path.relative(uri, destination);
-    if (!uri || (!acrossGroups && relative !== '..' && !relative.startsWith('..' + path.sep))) {
+    if (!uri || (!acrossShelves && relative !== '..' && !relative.startsWith('..' + path.sep))) {
       throw Err.BadRequest('api.filesInvalidPath');
     }
 
     using scope = new FileScope();
     const { dir, base } = path.posix.parse(uri);
-    const parent = scope.directory(groupId, dir);
+    const parent = scope.directory(shelfId, dir);
     const source = childPath(parent.path, base);
     const stats = inspect(parent, base);
     if (version && listingVersion(stats) !== version) throw Err.Conflict('api.file.sourceChanged');
-    const target = scope.directory(destinationGroupId, destination, true);
+    const target = scope.directory(destinationShelfId, destination, true);
     const targetPath = childPath(target.path, name);
     const existing = fs.lstatSync(targetPath, { throwIfNoEntry: false });
     // Avoid staging an entire copy just to ask about a name. publish still
@@ -389,7 +389,7 @@ export class FilesService {
     await using cleanup = new AsyncDisposableStack();
     const delta = { count: 0, bytes: 0 };
     let copyTo: string | undefined;
-    if (copy || acrossGroups) {
+    if (copy || acrossShelves) {
       {
         using check = new FileScope();
         const entry = check.child(parent, base);
@@ -399,15 +399,15 @@ export class FilesService {
           cleanup.defer(() => purge(uploads, path.basename(staging)));
           copyTo = path.join(staging, 'item');
         }
-        await prepareTransfer(entry, delta, { copyTo, acrossGroups });
-        await this.groupAccess.assertTransfer(user, groupId, destinationGroupId);
+        await prepareTransfer(entry, delta, { copyTo, acrossShelves });
+        await this.shelfAccess.assertTransfer(user, shelfId, destinationShelfId);
       }
 
       // Release the source handle for Windows, then recheck the original paths
       // and publish without yielding. Linux allows renaming held directories.
-      assertSameEntry(parent.stats, scope.directory(groupId, dir).stats);
+      assertSameEntry(parent.stats, scope.directory(shelfId, dir).stats);
       assertSameEntry(stats, inspect(parent, base));
-      assertSameEntry(target.stats, scope.directory(destinationGroupId, destination).stats);
+      assertSameEntry(target.stats, scope.directory(destinationShelfId, destination).stats);
     }
 
     let savedName: string;
@@ -422,13 +422,13 @@ export class FilesService {
     } else {
       savedName = publish(copyTo ?? source, target, name, stats.isDirectory(), conflict === 'rename', record);
     }
-    if (copy || replaced || acrossGroups) this.usage.change(destinationGroupId, delta);
-    if (acrossGroups && !copy) this.usage.change(groupId, { count: -delta.count, bytes: -delta.bytes });
+    if (copy || replaced || acrossShelves) this.usage.change(destinationShelfId, delta);
+    if (acrossShelves && !copy) this.usage.change(shelfId, { count: -delta.count, bytes: -delta.bytes });
     return {
       message: copy ? 'api.filesCopySuccess' : 'api.filesMoveSuccess',
-      groupId,
+      shelfId,
       fileUri: uri,
-      destinationGroupId,
+      destinationShelfId,
       filePath: path.posix.join(destination, savedName),
     };
   }
@@ -438,18 +438,18 @@ export class FilesService {
     user: TokenPayload,
     verifiedMove?: { trashId: string; revision: string; digest: string; signal: AbortSignal }
   ): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, 'edit');
-    const originalPath = fileUri(dto.groupId, dto.fileUri);
+    await this.assertShelfAccess(dto.shelfId, user, 'edit');
+    const originalPath = fileUri(dto.shelfId, dto.fileUri);
     if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
     const id = verifiedMove?.trashId ?? randomUUID();
     using _claim = reserve(this.changingTrash, id, 'api.commonConflict');
     using scope = new FileScope();
-    const trash = scope.directory(dto.groupId, '', true, true);
+    const trash = scope.directory(dto.shelfId, '', true, true);
     if (verifiedMove) {
       const previous = await this.prisma.trashedFile.findUnique({ where: { id } });
       if (previous) {
         if (
-          previous.groupId !== dto.groupId ||
+          previous.shelfId !== dto.shelfId ||
           previous.originalPath !== originalPath ||
           previous.deletedBy !== user.sub
         )
@@ -462,7 +462,7 @@ export class FilesService {
       }
     }
     const { dir, base } = path.posix.parse(originalPath);
-    const parent = scope.directory(dto.groupId, dir);
+    const parent = scope.directory(dto.shelfId, dir);
     const stat = inspect(parent, base);
     {
       using check = new FileScope();
@@ -474,13 +474,13 @@ export class FilesService {
         const current = await fileManifest(entry, verifiedMove.signal);
         if (current.revision !== verifiedMove.revision || current.digest !== verifiedMove.digest)
           throw Err.Conflict('api.file.sourceChanged');
-        await this.assertGroupAccess(dto.groupId, user, 'edit');
+        await this.assertShelfAccess(dto.shelfId, user, 'edit');
         verifiedMove.signal.throwIfAborted();
       }
       await this.prisma.trashedFile.create({
         data: {
           id,
-          groupId: dto.groupId,
+          shelfId: dto.shelfId,
           originalPath,
           isDirectory: stat.isDirectory(),
           deletedBy: user.sub,
@@ -492,7 +492,7 @@ export class FilesService {
       assertSameEntry(stat, current);
       if (verifiedMove) {
         verifiedMove.signal.throwIfAborted();
-        assertSameEntry(parent.stats, scope.directory(dto.groupId, dir).stats);
+        assertSameEntry(parent.stats, scope.directory(dto.shelfId, dir).stats);
         if (fileVersion(current) !== fileVersion(stat)) throw Err.Conflict('api.file.sourceChanged');
       }
       if (!moveExclusive(childPath(parent.path, base), childPath(trash.path, id))) {
@@ -503,8 +503,8 @@ export class FilesService {
       throw error;
     }
     if (stat.isFile()) {
-      this.usage.change(dto.groupId, { count: -1, bytes: -stat.size }, { count: 1, bytes: stat.size });
-    } else if (stat.isDirectory()) this.usage.change(dto.groupId);
+      this.usage.change(dto.shelfId, { count: -1, bytes: -stat.size }, { count: 1, bytes: stat.size });
+    } else if (stat.isDirectory()) this.usage.change(dto.shelfId);
     return { message: 'api.filesRemoveSuccess' };
   }
 
@@ -519,16 +519,16 @@ export class FilesService {
       });
       if (!entries.length) return { count, renamed };
       for (const entry of entries) {
-        const { id, groupId, originalPath } = entry;
+        const { id, shelfId, originalPath } = entry;
         using _claim = reserve(this.changingTrash, id, 'api.commonConflict');
         using scope = new FileScope();
         let stat: fs.Stats | undefined;
         try {
-          const trash = scope.directory(groupId, '', false, true);
+          const trash = scope.directory(shelfId, '', false, true);
           if (restore) {
             stat = inspect(trash, id);
-            const { dir, base } = path.posix.parse(fileUri(groupId, originalPath));
-            const parent = scope.directory(groupId, dir, true);
+            const { dir, base } = path.posix.parse(fileUri(shelfId, originalPath));
+            const parent = scope.directory(shelfId, dir, true);
             if (publish(childPath(trash.path, id), parent, base, stat.isDirectory()) !== base) renamed++;
           } else {
             stat = fs.lstatSync(childPath(trash.path, id), { throwIfNoEntry: false });
@@ -536,15 +536,15 @@ export class FilesService {
           }
         } catch (error) {
           // A failed folder purge can already have removed some children.
-          if (!restore && stat?.isDirectory()) this.usage.change(groupId);
+          if (!restore && stat?.isDirectory()) this.usage.change(shelfId);
           if (restore || !(error instanceof NotFoundException)) throw error;
         }
         if (stat?.isFile()) {
-          this.usage.change(groupId, restore ? { count: 1, bytes: stat.size } : undefined, {
+          this.usage.change(shelfId, restore ? { count: 1, bytes: stat.size } : undefined, {
             count: -1,
             bytes: -stat.size,
           });
-        } else this.usage.change(groupId);
+        } else this.usage.change(shelfId);
         count += (await this.prisma.trashedFile.deleteMany({ where: { id } })).count;
       }
     }

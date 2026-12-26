@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/_client';
 import { insideSelection, moveProblem, transferItems } from '../src/utils/file-transfers';
-import { crossesGroups, groupLabel } from '../src/utils/group-transfers';
+import { crossesShelves, shelfLabel } from '../src/utils/shelf-transfers';
 
-const folder = { serverId: 'home', groupId: 'family', name: 'work', uri: 'work', isDirectory: true };
+const folder = { serverId: 'home', shelfId: 'family', name: 'work', uri: 'work', isDirectory: true };
 const file = { ...folder, name: 'file.txt', uri: 'file.txt', isDirectory: false };
-const target = { serverId: 'home', groupId: 'family', path: 'workshop', writable: true };
+const target = { serverId: 'home', shelfId: 'family', path: 'workshop', writable: true };
 
 it('validates the entire drop against exact writable identities and path boundaries', () => {
   expect(moveProblem([folder, file], target)).toBeUndefined();
@@ -14,39 +14,39 @@ it('validates the entire drop against exact writable identities and path boundar
   expect(moveProblem([file, folder], { ...target, path: 'work/a' })).toBe('files.insideSelection');
   expect(moveProblem([file], { ...target, writable: false })).toBe('files.readOnlyDestination');
   expect(moveProblem([file], { ...target, serverId: 'away' })).toBeUndefined();
-  expect(moveProblem([file], { ...target, groupId: 'other', path: '' })).toBeUndefined();
-  expect(moveProblem([file, { ...folder, groupId: 'other' }], { ...target, path: 'work' })).toBeUndefined();
-  expect(moveProblem([file, { ...folder, groupId: 'other' }], { ...target, groupId: 'other', path: 'work' })).toBe(
+  expect(moveProblem([file], { ...target, shelfId: 'other', path: '' })).toBeUndefined();
+  expect(moveProblem([file, { ...folder, shelfId: 'other' }], { ...target, path: 'work' })).toBeUndefined();
+  expect(moveProblem([file, { ...folder, shelfId: 'other' }], { ...target, shelfId: 'other', path: 'work' })).toBe(
     'files.insideSelection'
   );
 });
 
-it('allows mixed servers and excludes only the selected subtree in its own group', () => {
+it('allows mixed servers and excludes only the selected subtree in its own shelf', () => {
   expect(moveProblem([folder, { ...file, serverId: 'other' }], target)).toBeUndefined();
   expect(moveProblem([folder], { ...target, serverId: 'away', path: 'work' })).toBeUndefined();
   expect(insideSelection([folder, file], { ...target, path: 'work' })).toBe(true);
   expect(insideSelection([folder, file], { ...target, path: 'work/child' })).toBe(true);
   expect(insideSelection([folder, file], target)).toBe(false);
-  expect(insideSelection([folder, file], { ...target, path: 'work/child', groupId: 'other' })).toBe(false);
-  expect(crossesGroups([folder, file], target)).toBe(false);
-  expect(crossesGroups([folder, { ...file, groupId: 'other' }], target)).toBe(true);
-  const groups = ['one', 'two'].map((id) => ({ serverId: 'home', id, name: 'Shared' }));
-  expect(groupLabel(groups[0], groups)).toBe('Shared (one)');
+  expect(insideSelection([folder, file], { ...target, path: 'work/child', shelfId: 'other' })).toBe(false);
+  expect(crossesShelves([folder, file], target)).toBe(false);
+  expect(crossesShelves([folder, { ...file, shelfId: 'other' }], target)).toBe(true);
+  const shelves = ['one', 'two'].map((id) => ({ serverId: 'home', id, name: 'Shared' }));
+  expect(shelfLabel(shelves[0], shelves)).toBe('Shared (one)');
 });
 
 it('keeps identical Home paths distinct, skipping only moves already at the destination', async () => {
-  const items = [file, { ...file, groupId: 'other' }, { ...file, groupId: 'third' }];
+  const items = [file, { ...file, shelfId: 'other' }, { ...file, shelfId: 'third' }];
   const home = { ...target, path: '' };
   const resolve = vi.fn();
   const error = new Error('unavailable');
-  const send = vi.fn(async ({ groupId }) => {
-    if (groupId === 'other') throw error;
+  const send = vi.fn(async ({ shelfId }) => {
+    if (shelfId === 'other') throw error;
   });
   const result = await transferItems(items, home, 'move', send, resolve);
   expect(result).toEqual({ succeeded: 1, failed: 1, skipped: 1, firstError: error });
   expect(send.mock.calls.map(([request]) => request)).toMatchObject([
-    { groupId: 'other', fileUri: file.uri, destinationGroupId: 'family', conflict: 'rename' },
-    { groupId: 'third', fileUri: file.uri, destinationGroupId: 'family', conflict: 'rename' },
+    { shelfId: 'other', fileUri: file.uri, destinationShelfId: 'family', conflict: 'rename' },
+    { shelfId: 'third', fileUri: file.uri, destinationShelfId: 'family', conflict: 'rename' },
   ]);
   const copied = await transferItems(items, home, 'copy', send, resolve);
   expect(copied).toMatchObject({ succeeded: 2, failed: 1, skipped: 0 });

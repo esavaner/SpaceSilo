@@ -59,7 +59,7 @@ it('checks the current tree only for recursive Trash and keeps failed branches s
   const client = { album: { findAll, remove }, photo: { trashMany: vi.fn() } };
   const ids = ['a', 'b', 'c'];
   const result = await trashGallerySelection(client, 'family', ids, ['b'], 'delete-recursively');
-  expect(findAll).toHaveBeenCalledWith({ groupId: 'family' });
+  expect(findAll).toHaveBeenCalledWith({ shelfId: 'family' });
   expect(remove.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
   expect(result).toMatchObject({ completedAlbumIds: ['a'], failedAlbums: 2, completedPhotoIds: ['b'] });
   remove.mockClear();
@@ -171,8 +171,8 @@ describe('mixed gallery feed merge', () => {
     const pending = {
       ...item('p', 1),
       type: 'photo' as const,
-      groupId: 'g',
-      groupName: 'Group',
+      shelfId: 'g',
+      shelfName: 'Shelf',
       thumbnailPending: true,
     };
     const ready = {
@@ -212,7 +212,7 @@ describe('mixed gallery feed merge', () => {
   });
 
   it('keeps pending covers and photos in place and requests only ready thumbnails', () => {
-    const base = { groupId: 'group', groupName: 'Group', thumbnailPending: true, baseUrl: 'https://server' };
+    const base = { shelfId: 'shelf', shelfName: 'Shelf', thumbnailPending: true, baseUrl: 'https://server' };
     const photo = { ...base, ...item('p', 300), type: 'photo' as const, displayable: false };
     const album = { ...base, ...item('a', 200), type: 'album' as const, photoCount: 2 };
     const failed = { ...photo, id: 'failed' };
@@ -243,7 +243,7 @@ describe('mixed gallery feed merge', () => {
       null,
       null,
     ]);
-    expect(updateGalleryThumbnails(page, [{ ...ready, groupId: 'other' }]).items).toEqual([]);
+    expect(updateGalleryThumbnails(page, [{ ...ready, shelfId: 'other' }]).items).toEqual([]);
     const changed = { ...photo, contentVersion: 'replaced', version: 'v3' };
     expect(updateGalleryThumbnails(page, [changed]).items).toEqual([changed]);
   });

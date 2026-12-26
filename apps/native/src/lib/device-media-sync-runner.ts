@@ -93,13 +93,13 @@ export type DeviceMediaTransferResult = DeviceMediaUploadResult & {
 
 function uploadReceipt({
   mediaId,
-  groupId,
+  shelfId,
   contentVersion,
   receiptId,
   placement,
   creationKey,
 }: DeviceMediaUploadResult) {
-  return { mediaId, groupId, contentVersion, receiptId, placement, creationKey };
+  return { mediaId, shelfId, contentVersion, receiptId, placement, creationKey };
 }
 
 const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferControl> => {
@@ -494,7 +494,7 @@ async function ensureScopePlacements(
   records: PlacementRecord[]
 ) {
   const albumId = mapping.targetAlbumId;
-  const { serverId, accountId, personalGroupId } = options.profile;
+  const { serverId, accountId, personalShelfId } = options.profile;
   const eligible = records.filter(
     (record): record is PlacementRecord & { mediaId: string } =>
       record.status === 'on-server' && Boolean(record.mediaId)
@@ -516,7 +516,7 @@ async function ensureScopePlacements(
       return null;
     });
     const added = new Set(
-      album?.id === albumId && album.groupId === personalGroupId && !album.deletedAt ? album.photoIds : []
+      album?.id === albumId && album.shelfId === personalShelfId && !album.deletedAt ? album.photoIds : []
     );
     for (const id of missing) target.membership.set(id, added.has(id) ? 'present' : 'rejected');
     if (added.size && options.shouldContinue() && !options.signal?.aborted) options.onPlacementChanged?.();
