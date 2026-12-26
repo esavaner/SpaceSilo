@@ -2,6 +2,7 @@ import { IsEmail, Matches } from 'class-validator';
 import { NonEmptyString, OptionalString } from './validation';
 
 import type { UserResponse } from './user.dto';
+import type { ServerStateResponse } from './server.dto';
 
 export class LoginRequest {
   @IsEmail()
@@ -29,6 +30,7 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   user: UserResponse;
+  server: ServerStateResponse;
 }
 
 export interface SessionResponse {

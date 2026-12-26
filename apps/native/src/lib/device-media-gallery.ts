@@ -8,6 +8,7 @@ import {
   type DeviceMediaItemHashResult,
 } from './device-media-library';
 import { readDeviceMediaStatuses, readGalleryCandidates, type DeviceMediaStatusRow } from './device-media-store';
+import { isDeviceMediaVideo } from '../utils/device-media-upload-state';
 import {
   isFreshMatch,
   matchesObservation,
@@ -20,6 +21,7 @@ import {
   getDeviceMediaStatusVersion,
   hasComponentVersions,
   isFreshDeviceMediaStatus,
+  type DeviceMediaTarget,
 } from '../utils/device-media-status-cache';
 
 export type GalleryEvidence = {
@@ -52,7 +54,7 @@ export type GalleryReservation = {
 // A reservation postpones the server tile until the real page can check all
 // components. It never creates a local item or supplies a verification result.
 export async function findGalleryReservations(
-  target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
+  target: DeviceMediaTarget,
   mediaIds: string[],
   loaded: ReadonlySet<string>,
   onCandidates?: (candidates: Map<string, string>) => void
@@ -112,7 +114,7 @@ export async function findGalleryReservations(
 // Restore only confirmed pairs from the incoming Camera Roll page. A missing size
 // or unresolved companion needs local metadata, never a hash or HTTP request here.
 export async function restoreGalleryPairs(
-  target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
+  target: DeviceMediaTarget,
   items: DeviceMediaItem[],
   active: (item: DeviceMediaItem) => boolean,
   onReady?: (pairs: Record<string, GalleryEvidence>) => void
@@ -169,7 +171,6 @@ type Job = {
   done: boolean;
 };
 
-const hasVideo = ({ item }: Job) => item.components.some((component) => component.type === 'video');
 const stale = (row?: DeviceMediaStatusRow): GalleryEvidence =>
   row?.observation ? { status: 'stale', previous: row.status } : { status: 'unknown' };
 
@@ -363,7 +364,7 @@ export function createGalleryVerification(
     // Give cached badges a paint and discard transient fling demand before resolving details.
     setTimeout(() => {
       queue.push(...pending.filter(active));
-      queue.sort((a, b) => Number(hasVideo(a)) - Number(hasVideo(b)));
+      queue.sort((a, b) => Number(isDeviceMediaVideo(a.item)) - Number(isDeviceMediaVideo(b.item)));
       pump();
     }, 32);
   }

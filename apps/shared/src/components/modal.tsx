@@ -23,7 +23,7 @@ import { theme, useThemeMode } from '../config/theme';
 import { Button } from './button';
 import { Text } from './text';
 import { ModalRegion, useWebScrollLock } from './component-utils';
-import { ModalBackdrop } from './modal-backdrop';
+import { ModalBackdrop, overlayModalProps } from './modal-backdrop';
 
 type StyledProps = {
   $drawer: boolean;
@@ -199,11 +199,7 @@ export const Modal = ({
 
   return (
     <NativeModal
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      hardwareAccelerated
+      {...overlayModalProps}
       onShow={() => setIsShown(true)}
       onRequestClose={handleClose}
       accessibilityLabel={label}

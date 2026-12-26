@@ -38,13 +38,7 @@ vi.mock('../src/utils/storage', () => ({
 const savedServers = () => JSON.parse(stored.get('servers') ?? '[]');
 const refreshTokenStorageKey = (serverId) => `stowfinch-server-${serverId}-refresh-token`;
 const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
-const serverNameForUrl = (url) => {
-  const hostname = new URL(url).hostname;
-  if (hostname.startsWith('first')) return 'First Stowfinch';
-  if (hostname.startsWith('second')) return 'Second Stowfinch';
-  return 'Home';
-};
-const serverStateResponse = (url, disabled = false) => Response.json({ disabled, serverName: serverNameForUrl(url) });
+const home = { disabled: false, serverName: 'Home' };
 
 function serverContext() {
   let context;
@@ -73,15 +67,14 @@ const firstInput = { ...input, baseUrl: 'http://first.test' };
 const secondInput = { ...input, baseUrl: 'http://second.test' };
 
 async function signedInClient(email = input.email) {
-  const client = new CoreApiClient({ ...input, email, saveRefreshToken: vi.fn() });
-  await client.waitForLogin();
+  const client = new CoreApiClient(refreshOptions());
+  await client.login({ email, password: input.password });
   return client;
 }
 
 function refreshOptions(refreshToken = 'refresh-0') {
   return {
     baseUrl: input.baseUrl,
-    refreshToken,
     loadRefreshToken: async () => refreshToken,
     saveRefreshToken: vi.fn(async (token) => {
       refreshToken = token;
@@ -91,11 +84,13 @@ function refreshOptions(refreshToken = 'refresh-0') {
 
 const member = { id: 'member-id', email: input.email, role: 'user' };
 const setupAuth = {
+  server: home,
   user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
   accessToken: 'setup-access',
   refreshToken: 'setup-refresh',
 };
-const loginResponse = (user, accessToken, refreshToken) => Response.json({ user, accessToken, refreshToken });
+const loginResponse = (user, accessToken, refreshToken, server = home) =>
+  Response.json({ user, accessToken, refreshToken, server });
 const apiError = (status, message) => Response.json({ statusCode: status, message }, { status });
 
 function stubFetch(handler) {
@@ -109,7 +104,7 @@ function stubServer(routes = {}, user = member) {
     const { pathname } = new URL(url);
     if (Object.hasOwn(routes, pathname)) return routes[pathname](options);
     if (pathname === '/api/auth/login') return loginResponse(user, 'access-token', 'refresh-token');
-    if (pathname === '/api/server/state') return serverStateResponse(url);
+    if (pathname === '/api/server/state') return Response.json(home);
     if (pathname === `/api/users/${user.id}`) return Response.json(user);
     throw new Error(`Unexpected request: ${url}`);
   });
@@ -122,7 +117,6 @@ function stubTwoServers(override) {
     const handled = override?.({ url, options, name, user });
     if (handled) return handled;
     if (url.endsWith('/auth/login')) return loginResponse(user, `${name}-access`, `${name}-refresh`);
-    if (url.endsWith('/server/state')) return serverStateResponse(url);
     return Response.json(user);
   });
 }
@@ -355,9 +349,9 @@ describe('server connections', () => {
 
   it('marks a stable login error and does not persist disabled availability', async () => {
     stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
-    const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+    const client = new CoreApiClient(refreshOptions());
 
-    await expect(client.waitForLogin()).rejects.toMatchObject({
+    await expect(client.login(input)).rejects.toMatchObject({
       status: 503,
       responseBody: { message: 'api.serverDisabled' },
     });
@@ -372,11 +366,7 @@ describe('server connections', () => {
       '/api/auth/refresh': () =>
         available ? loginResponse(member, 'new-access', 'new-refresh') : apiError(503, 'api.serverDisabled'),
     });
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      refreshToken: 'old-refresh',
-      saveRefreshToken: vi.fn(),
-    });
+    const client = new CoreApiClient(refreshOptions('old-refresh'));
 
     expect(await client.reconnect()).toBe(false);
     expect(client.serverDisabled).toBe(true);
@@ -391,7 +381,7 @@ describe('server connections', () => {
   it('marks stable API errors and clears on an authoritative enabled state', async () => {
     stubServer({ '/api/shelves': () => apiError(503, 'api.serverDisabled') });
     const client = await signedInClient();
-    await expect(client.shelves.findUserShelves()).rejects.toMatchObject({
+    await expect(client.shelves.findAll()).rejects.toMatchObject({
       status: 503,
       responseBody: { message: 'api.serverDisabled' },
     });
@@ -404,16 +394,14 @@ describe('server connections', () => {
   });
 
   it('reads and updates authoritative owner state without saving it', async () => {
-    let state = { disabled: true, serverName: 'Home' };
-    stubServer(
-      {
-        '/api/server/state': (options) => {
-          if (options?.method === 'PATCH') state = { ...state, disabled: JSON.parse(options.body).disabled };
-          return Response.json(state);
-        },
+    let state = { ...home, disabled: true };
+    stubServer({
+      '/api/auth/login': () => Response.json({ ...setupAuth, server: state }),
+      '/api/server/state': (options) => {
+        if (options.method === 'PATCH') state = { ...state, disabled: JSON.parse(options.body).disabled };
+        return Response.json(state);
       },
-      setupAuth.user
-    );
+    });
     const client = await signedInClient(setupAuth.user.email);
 
     expect(client.serverDisabled).toBe(true);
@@ -432,13 +420,10 @@ describe('server connections', () => {
       thumbnailMaxSize: 300,
       previewMaxSize: 1920,
     };
-    const fetchMock = stubServer(
-      {
-        '/api/server/state': () => Response.json({ disabled: true, serverName: 'Home' }),
-        '/api/settings': (options) => Response.json(options.method === 'PATCH' ? JSON.parse(options.body) : initial),
-      },
-      setupAuth.user
-    );
+    const fetchMock = stubServer({
+      '/api/auth/login': () => Response.json({ ...setupAuth, server: { ...home, disabled: true } }),
+      '/api/settings': (options) => Response.json(options.method === 'PATCH' ? JSON.parse(options.body) : initial),
+    });
     const client = await signedInClient(setupAuth.user.email);
     await expect(client.settings.get()).resolves.toEqual(initial);
     expect(client.serverDisabled).toBe(true);
@@ -476,8 +461,7 @@ describe('server connections', () => {
 
     const connection = await serverContext().adoptHomeAuthResponse(setupAuth, input.baseUrl);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe(`${input.baseUrl}/api/server/state`);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toEqual(setupAuth.user);
     expect(savedServers()).toEqual([expect.objectContaining({ baseUrl: input.baseUrl, label: 'Home' })]);
@@ -525,7 +509,6 @@ describe('server connections', () => {
 
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
     const user = { ...member, role };
-    let serverName = 'Home';
     const fetchMock = stubServer(
       {
         [`/api/users/${user.id}`]: (options) => {
@@ -533,8 +516,8 @@ describe('server connections', () => {
           expect(stored.has('servers')).toBe(false);
           return Response.json(user);
         },
-        '/api/auth/refresh': () => loginResponse(user, 'new-access-token', 'new-refresh-token'),
-        '/api/server/state': () => Response.json({ disabled: false, serverName }),
+        '/api/auth/refresh': () =>
+          loginResponse(user, 'new-access-token', 'new-refresh-token', { ...home, serverName: 'Renamed Home' }),
       },
       user
     );
@@ -543,9 +526,9 @@ describe('server connections', () => {
 
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toMatchObject(user);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: input.email, password: input.password });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${input.baseUrl}/api/auth/login`,
-      `${input.baseUrl}/api/server/state`,
       `${input.baseUrl}/api/users/${user.id}`,
     ]);
     const saved = savedServers();
@@ -555,8 +538,9 @@ describe('server connections', () => {
     expect(saved[0]).not.toHaveProperty('refreshToken');
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
 
-    serverName = 'Renamed Home';
+    fetchMock.mockClear();
     expect(await connection.client.reconnect()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(savedServers()[0].label).toBe('Renamed Home');
     expect(savedRefreshToken(connection.id)).toBe('new-refresh-token');
   });
@@ -618,7 +602,7 @@ describe('server connections', () => {
     const connection = await serverContext().loginAndSaveServer(input);
 
     await expect(
-      Promise.all([connection.client.shelves.findUserShelves(), connection.client.shelves.findUserShelves()])
+      Promise.all([connection.client.shelves.findAll(), connection.client.shelves.findAll()])
     ).resolves.toEqual([[{ id: 'shelf' }], [{ id: 'shelf' }]]);
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
     expect(connection.client.account).toEqual(member);
@@ -694,7 +678,7 @@ describe('server connections', () => {
             ? loginResponse(member, 'access', 'new-refresh')
             : new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('offline')))),
       });
-      const client = new CoreApiClient({ baseUrl: input.baseUrl, refreshToken: 'saved', saveRefreshToken: vi.fn() });
+      const client = new CoreApiClient(refreshOptions('saved'));
       const pending = client.reconnect();
       await vi.advanceTimersByTimeAsync(15000);
       expect(await pending).toBe(false);
@@ -716,7 +700,7 @@ describe('server connections', () => {
     });
     const connection = await serverContext().loginAndSaveServer(input);
 
-    await expect(connection.client.shelves.findUserShelves()).rejects.toMatchObject({ status: 503 });
+    await expect(connection.client.shelves.findAll()).rejects.toMatchObject({ status: 503 });
     expect(connection.client.status).toBe(ClientStatus.ERROR);
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
     available = true;
@@ -735,7 +719,7 @@ describe('server connections', () => {
     const first = await context.loginAndSaveServer(firstInput);
     const second = await context.loginAndSaveServer(secondInput);
 
-    await expect(first.client.shelves.findUserShelves()).rejects.toMatchObject({ status: 401 });
+    await expect(first.client.shelves.findAll()).rejects.toMatchObject({ status: 401 });
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
     expect(savedRefreshToken(first.id)).toBeUndefined();
     expect(savedRefreshToken(second.id)).toBe('second-refresh');
@@ -770,11 +754,7 @@ describe('server connections', () => {
 
   it('rejects malformed refresh responses instead of marking the connection active', async () => {
     stubServer({ '/api/auth/refresh': () => Response.json({ accessToken: 'access', refreshToken: 'refresh' }) });
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      refreshToken: 'previous-refresh',
-      saveRefreshToken: vi.fn(),
-    });
+    const client = new CoreApiClient(refreshOptions('previous-refresh'));
 
     expect(await client.reconnect()).toBe(false);
     expect(client.status).toBe(ClientStatus.ERROR);
@@ -895,6 +875,12 @@ it('keeps IDs in one URL segment across resource and membership requests', async
   await client.users.findOne(id);
   await client.notes.findTrashed(id);
   await client.album.addPhotos(id, { photoIds: ['photo'] });
+  expect(client.photo.fileUrl(id, undefined, 'a/b')).toBe(
+    'http://stowfinch.test/api/gallery/photo/Family%232/components/a%2Fb/file'
+  );
+  expect(client.photo.previewUrl(id, 0, 'a+b')).toBe(
+    'http://stowfinch.test/api/gallery/photo/Family%232/preview?v=0&viewerToken=a%2Bb'
+  );
 });
 
 it('streams the authenticated original photo through native fetch', async () => {
@@ -968,20 +954,44 @@ it.each(['android', 'web'])('opens a trashed file with a single metadata request
   }
 });
 
-it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {
+it('sends the chosen multipart fields on web and detaches the cancel handler even if send throws', async () => {
   stubServer();
   const client = await signedInClient();
   const file = new File(['image'], 'photo.jpg');
-  const fields = vi.spyOn(client, 'rawFormDataRequest').mockImplementation(async (path, data) => {
+  const abort = vi.fn();
+  const send = vi.fn(function (data) {
     expect(data.get('file').name).toBe(file.name);
     data.delete('file');
-    return { path, fields: Object.fromEntries(data) };
+    this.responseText = JSON.stringify({ path: this.path, fields: Object.fromEntries(data) });
+    this.onload();
   });
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class {
+      status = 201;
+      upload = {};
+      abort = abort;
+      send = send;
+      setRequestHeader() {}
+      open(method, url) {
+        this.path = new URL(url).pathname;
+      }
+    }
+  );
   const dto = { name: file.name, shelfId: 'shelf', newPath: 'images', conflict: 'rename' };
-  await expect(client.files.createFile(dto, file, file.name)).resolves.toEqual({ path: '/files', fields: dto });
+  await expect(client.files.createFile(dto, file)).resolves.toEqual({ path: '/api/files', fields: dto });
   await expect(client.photo.uploadFile('shelf', file, file.name)).resolves.toEqual({
-    path: '/gallery/photo',
+    path: '/api/gallery/photo',
     fields: { shelfId: 'shelf' },
   });
-  fields.mockRestore();
+  const controller = new AbortController();
+  send.mockImplementationOnce(() => {
+    throw new Error('Failed to send');
+  });
+  const upload = () => client.files.createFile(dto, file, { signal: controller.signal });
+  await expect(upload()).rejects.toThrow('Failed to send');
+  controller.abort();
+  expect(abort).not.toHaveBeenCalled();
+  await expect(upload()).rejects.toMatchObject({ name: 'AbortError' });
+  expect(send).toHaveBeenCalledTimes(3);
 });

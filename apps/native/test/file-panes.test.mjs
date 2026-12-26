@@ -54,7 +54,8 @@ async function setup(os = 'android') {
   const Container = ({ children }) => children;
   const empty = () => null;
   const screen = { width: 1200 };
-  let back, modal;
+  const backHandlers = new Set();
+  let modal;
   function Panel({ children, onTouchStart, ref }) {
     const [pane] = useState(() => ({ element: new HTMLElement() }));
     useImperativeHandle(ref, () => pane.element, [pane]);
@@ -69,7 +70,9 @@ async function setup(os = 'android') {
     if (props.style?.flexDirection) screen.direction = props.style.flexDirection;
     return props.onTouchStart ? createElement(Panel, props) : props.children;
   };
-  vi.doMock('styled-components/native', () => ({ default: { View: () => View, Pressable: () => empty } }));
+  vi.doMock('styled-components/native', () => ({
+    default: { View: () => View, Pressable: () => empty, ScrollView: () => Container },
+  }));
   vi.doMock('react-native', () => ({
     View,
     AppState: { addEventListener: () => ({ remove() {} }) },
@@ -78,12 +81,8 @@ async function setup(os = 'android') {
     useWindowDimensions: () => screen,
     BackHandler: {
       addEventListener: (_, fn) => {
-        back = fn;
-        return {
-          remove: () => {
-            back = undefined;
-          },
-        };
+        backHandlers.add(fn);
+        return { remove: () => backHandlers.delete(fn) };
       },
     },
     FlatList: (props) => {
@@ -108,7 +107,12 @@ async function setup(os = 'android') {
         modal = element;
       },
     }),
-    Text: Object.assign(() => null, { S: empty, Caption: empty }),
+    Text: Object.assign(empty, { S: empty, L: empty, Caption: empty }),
+    Input: (props) => {
+      useContext(context).input = props;
+      return null;
+    },
+    InputIconButton: empty,
     Checkbox: empty,
     EmptyState: empty,
     LoadingState: empty,
@@ -117,18 +121,9 @@ async function setup(os = 'android') {
       return null;
     },
   }));
-  vi.doMock('@/components/base-layout', () => ({
-    BaseLayout: ({ options, action, selection, search, subheader, renderList }) => {
-      useContext(context).input = search;
-      return createElement(
-        Container,
-        null,
-        selection ? selection.actions : createElement(Container, null, options, action),
-        subheader,
-        renderList()
-      );
-    },
-  }));
+  vi.doMock('@/components/navigation', () => ({ NavigationToggleContext: createContext(null) }));
+  vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));
+  vi.doMock('@/components/full-screen-page', () => ({ KeyboardPage: Container }));
   vi.doMock('@/components/layout', () => ({ Row: Container, TitleDetails: Container }));
   const overlay = { show: vi.fn(), drop: vi.fn(), reject: vi.fn() };
   vi.doMock('@/components/FileDragOverlay', () => ({
@@ -194,7 +189,7 @@ async function setup(os = 'android') {
     connections,
     servers,
     get back() {
-      return back;
+      return [...backHandlers].at(-1);
     },
     get modal() {
       return modal;
@@ -781,6 +776,13 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(right.list.items.map((item) => item.name)).toEqual(['new', 'same']);
   expect(left.list.items).toEqual(right.list.items);
   expect(left.list.selectedItems).toHaveLength(1);
+  await change(right.activate);
+  await change(right['files.search']);
+  await change(left.activate);
+  await change(right.activate);
+  await change(app.back);
+  expect(right.list.currentPath).toBe('same');
+  await change(right['files.search']);
   await change(() => right.input.onChangeText('hit'));
   await advance(1100);
   await advance(10);
@@ -791,7 +793,6 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(servers[1].client.files.search).not.toHaveBeenCalled();
   await change(() => right.results.renderItem({ item: right.results.data[0] }).props.onPress());
   expect(right.list.folder).toMatchObject({ serverId: 'a', shelfId: 'two', path: 'same/hit' });
-  await change(right.activate);
   await change(app.back);
   expect(right.list.currentPath).toBe('same');
   await change(app.back);
@@ -799,6 +800,7 @@ it('keeps keyed panes independent through search, selection, Back, loss of acces
   expect(right.list.items).toHaveLength(3);
   expect(left.list.currentPath).toBe('same');
   // The same search on Home must use the restored filters, including on the same server.
+  await change(right['files.search']);
   await change(() => right.input.onChangeText('hit'));
   await advance(1100);
   await advance(10);

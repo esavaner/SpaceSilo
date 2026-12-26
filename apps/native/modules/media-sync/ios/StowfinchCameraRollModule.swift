@@ -237,10 +237,7 @@ private func libraryEntry(_ asset: PHAsset, _ albumId: String?, _ versions: Phot
     "uri": "ph://\(asset.localIdentifier)",
     "filename": resources.first?.originalFilename ?? "",
     "mediaType": mediaType,
-    "mediaSubtypes": asset.mediaSubtypes.contains(.photoLive) ? ["livePhoto"] : [],
-    "width": asset.pixelWidth,
-    "height": asset.pixelHeight,
-    "duration": asset.duration
+    "mediaSubtypes": asset.mediaSubtypes.contains(.photoLive) ? ["livePhoto"] : []
   ]
   entry["size"] = resources.first?.sizeInBytes
   entry["pairedSize"] = resources.first(where: { $0.type == .pairedVideo })?.sizeInBytes

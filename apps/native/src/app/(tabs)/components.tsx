@@ -4,7 +4,7 @@ import { BaseLayout } from '@/components/base-layout';
 import searchIllustration from '@/assets/images/search.png';
 import { ShelfBadge } from '@/components/ShelfBadge';
 import { WrappingGrid as Row } from '@/components/layout';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type PropsWithChildren } from 'react';
 import {
   Avatar,
   Badge,
@@ -46,7 +46,7 @@ import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 import { PendingShelfInvites } from '@/components/PendingShelfInvites';
 
-const Section = styled.View`
+const SectionBody = styled.View`
   border: 1px solid grey;
   border-radius: 8px;
   padding: 8px;
@@ -58,6 +58,16 @@ const SectionHeader = styled(Text.H2)`
   margin-bottom: 16px;
   font-weight: 700;
 `;
+
+function Section({ title, children }: PropsWithChildren<{ title: string }>) {
+  return (
+    <SectionBody>
+      <SectionHeader>{title}</SectionHeader>
+      {children}
+    </SectionBody>
+  );
+}
+
 const SwatchGrid = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -112,8 +122,6 @@ export default function ComponentsPage() {
   const { openModal, closeModal } = useModal();
   const { mode: themeMode, setMode: setThemeMode, colors } = useThemeMode();
   const [name, setName] = useState('');
-  const [invalidValue, setInvalidValue] = useState('Invalid value');
-  const [description, setDescription] = useState('');
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
   const [showFullPageLoader, setShowFullPageLoader] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
@@ -125,7 +133,6 @@ export default function ComponentsPage() {
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const colorOptions = [
     { label: 'Blue', value: 'blue' },
     { label: 'Green', value: 'green' },
@@ -226,8 +233,7 @@ export default function ComponentsPage() {
       />
       <BaseLayout title="Components" style={{ backgroundColor: colors.surface.medium }}>
         <PendingShelfInvites />
-        <Section>
-          <SectionHeader>Button</SectionHeader>
+        <Section title="Button">
           <Row>
             <Button size="small" onPress={() => setUpdatesEnabled((enabled) => !enabled)}>
               Small
@@ -261,8 +267,7 @@ export default function ComponentsPage() {
           ))}
         </Section>
 
-        <Section>
-          <SectionHeader>Badge</SectionHeader>
+        <Section title="Badge">
           <Row>
             <Badge>Neutral</Badge>
             <Badge variant="success">Success</Badge>
@@ -283,8 +288,7 @@ export default function ComponentsPage() {
           </Row>
         </Section>
 
-        <Section>
-          <SectionHeader>Shared text</SectionHeader>
+        <Section title="Shared text">
           <Text.H1>Heading 1</Text.H1>
           <Text.H2>Heading 2</Text.H2>
           <Text.H3>Heading 3</Text.H3>
@@ -298,15 +302,13 @@ export default function ComponentsPage() {
           <Text.FormPlaceholder>Form placeholder text</Text.FormPlaceholder>
           <Text.FormMessage>Form message text</Text.FormMessage>
         </Section>
-        <Section>
-          <SectionHeader>Info note</SectionHeader>
+        <Section title="Info note">
           <InfoNote>Everyone with access to this shelf can see these files.</InfoNote>
           <InfoNote details={{ label: 'Details', text: 'You can retry a transfer during this session.' }}>
             Keep the app open until the transfer finishes.
           </InfoNote>
         </Section>
-        <Section>
-          <SectionHeader>Input</SectionHeader>
+        <Section title="Input">
           <Input
             label="Display name"
             placeholder="Enter a display name"
@@ -318,29 +320,20 @@ export default function ComponentsPage() {
           <Input
             label="Invalid input"
             error="This value is invalid."
-            value={invalidValue}
-            onChangeText={setInvalidValue}
+            defaultValue="Invalid value"
             leftIcon={<Icon.Eye />}
           />
           <Input label="Disabled input" disabled icon={<Icon.Eye />} />
         </Section>
-        <Section>
-          <SectionHeader>Input variations</SectionHeader>
-          <Textarea
-            label="Textarea"
-            placeholder="Write more than one line"
-            info="Try entering multiple lines."
-            value={description}
-            onChangeText={setDescription}
-          />
+        <Section title="Input variations">
+          <Textarea label="Textarea" placeholder="Write more than one line" info="Try entering multiple lines." />
           <SetPasswordInput
             label="Password"
             defaultValue="Example1"
             requirementStatusLabel={(label, met) => [label, met ? 'Met' : 'Unmet'].join(', ')}
           />
         </Section>
-        <Section>
-          <SectionHeader>Color picker</SectionHeader>
+        <Section title="Color picker">
           <ColorPicker label="Accent color" closeLabel="Close" value={accentColor} onValueChange={setAccentColor} />
           <ColorPicker
             label="Marker color"
@@ -357,8 +350,7 @@ export default function ComponentsPage() {
             disabled
           />
         </Section>
-        <Section>
-          <SectionHeader>Select and dropdown</SectionHeader>
+        <Section title="Select and dropdown">
           <Select
             label="Favorite color"
             options={colorOptions}
@@ -402,8 +394,7 @@ export default function ComponentsPage() {
           </Dropdown>
           <Text.S>Last action: {lastAction || 'none'}</Text.S>
         </Section>
-        <Section>
-          <SectionHeader>Checkbox</SectionHeader>
+        <Section title="Checkbox">
           <Checkbox
             id={'updates-checkbox'}
             label="Email me updates"
@@ -414,13 +405,11 @@ export default function ComponentsPage() {
           <Checkbox label="Agreement" error="Please confirm this choice." />
           <Checkbox label="Disabled checkbox" disabled defaultChecked />
         </Section>
-        <Section>
-          <SectionHeader>Loader</SectionHeader>
+        <Section title="Loader">
           <Loader block />
           <Button onPress={() => setShowFullPageLoader(true)}>Show full page loader</Button>
         </Section>
-        <Section>
-          <SectionHeader>Progress and dropzone</SectionHeader>
+        <Section title="Progress and dropzone">
           <ProgressBar label="Example upload progress" value={35} />
           <Dropzone
             accessibilityLabel="Choose example files"
@@ -435,8 +424,7 @@ export default function ComponentsPage() {
             <Text.S color={colors.text.secondary}>Drop unavailable</Text.S>
           </Dropzone>
         </Section>
-        <Section>
-          <SectionHeader>Toast</SectionHeader>
+        <Section title="Toast">
           <Row>
             <Button onPress={() => toast.success('demo', 'Changes saved')}>Success toast</Button>
             <Button variant="secondary" onPress={() => toast.info('demo', 'A useful update')}>
@@ -450,8 +438,7 @@ export default function ComponentsPage() {
             </Button>
           </Row>
         </Section>
-        <Section>
-          <SectionHeader>Tabs</SectionHeader>
+        <Section title="Tabs">
           <Tabs
             accessibilityLabel="Example sections"
             items={[
@@ -464,24 +451,16 @@ export default function ComponentsPage() {
           />
           <Text.S>Active tab: {activeTab}</Text.S>
         </Section>
-        <Section>
-          <SectionHeader>Switch</SectionHeader>
-          <Switch
-            label="Enable notifications"
-            info="This preference can be changed later."
-            checked={notificationsEnabled}
-            onValueChange={setNotificationsEnabled}
-          />
+        <Section title="Switch">
+          <Switch label="Enable notifications" info="This preference can be changed later." defaultChecked />
           <Switch label="Right-aligned toggle" reverse />
           <Switch label="Disabled switch" disabled checked />
           <Switch label="Invalid switch" error="Choose another value." />
         </Section>
-        <Section>
-          <SectionHeader>Loading state</SectionHeader>
+        <Section title="Loading state">
           <LoadingState label="Loading projects..." />
         </Section>
-        <Section>
-          <SectionHeader>Empty state</SectionHeader>
+        <Section title="Empty state">
           <EmptyState
             title="No projects yet"
             description="Create the first project to start organizing your files."
@@ -489,8 +468,7 @@ export default function ComponentsPage() {
           />
           <EmptyState illustration={searchIllustration} title="No matching projects" />
         </Section>
-        <Section>
-          <SectionHeader>List row</SectionHeader>
+        <Section title="List row">
           <ListRow
             leading={<Avatar alt="Ada Lovelace" />}
             title="Ada Lovelace"
@@ -505,8 +483,7 @@ export default function ComponentsPage() {
             trailing={<Icon.Check size={18} color={colors.primary.default} aria-hidden />}
           />
         </Section>
-        <Section>
-          <SectionHeader>Pagination</SectionHeader>
+        <Section title="Pagination">
           <Pagination perPage={10} totalCount={80} currentPage={currentPage} paginate={setCurrentPage} />
           <Pagination
             perPage={10}
@@ -517,8 +494,7 @@ export default function ComponentsPage() {
             jumper
           />
         </Section>
-        <Section>
-          <SectionHeader>Modal</SectionHeader>
+        <Section title="Modal">
           <Row>
             <Button onPress={() => openExample('standard')}>Open modal</Button>
             <Button onPress={() => openExample('empty')}>Open empty modal</Button>
@@ -526,23 +502,20 @@ export default function ComponentsPage() {
             <Button onPress={() => openExample('locked')}>Open modal no backdrop</Button>
           </Row>
         </Section>
-        <Section>
-          <SectionHeader>Overflow fade</SectionHeader>
+        <Section title="Overflow fade">
           <OverflowFade maxHeight={140}>
             {Array.from({ length: 8 }, (_, index) => (
               <Text.M key={index}>Scrollable item {index + 1}</Text.M>
             ))}
           </OverflowFade>
         </Section>
-        <Section>
-          <SectionHeader>Side drawers</SectionHeader>
+        <Section title="Side drawers">
           <Button accessibilityState={{ expanded: rightDrawerOpen }} onPress={() => setRightDrawerOpen(true)}>
             Open full-screen right overlay
           </Button>
         </Section>
 
-        <Section>
-          <SectionHeader>Stowfinch</SectionHeader>
+        <Section title="Stowfinch">
           <Row>
             {[16, 28, 52, 112].map((size) => (
               <BrandMark key={size} size={size} />
@@ -550,18 +523,15 @@ export default function ComponentsPage() {
           </Row>
         </Section>
 
-        <Section>
-          <SectionHeader>Avatar</SectionHeader>
+        <Section title="Avatar">
           <Avatar size="sm" alt="Stowfinch" />
           <Avatar alt="Project Atlas" color="#ef8354" />
           <Avatar size="lg" alt="Stowfinch" color="#1f8a70" />
         </Section>
-        <Section>
-          <SectionHeader>Base colors</SectionHeader>
+        <Section title="Base colors">
           <ColorPreview palette={baseColors} backdrop={colors.surface.medium} />
         </Section>
-        <Section>
-          <SectionHeader>Semantic colors</SectionHeader>
+        <Section title="Semantic colors">
           <Select
             label="Theme"
             options={[

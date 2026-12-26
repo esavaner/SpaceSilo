@@ -146,7 +146,6 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
       confirmLabel={current ? t('save') : title}
       loading={busy}
       confirmDisabled={!server}
-      disableClickOutside={busy}
       onConfirm={submit}
     >
       <Section>

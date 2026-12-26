@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { isRecord, readApiMessage, totalFileSize } from '@repo/shared/common';
 import { toast } from '@/lib/toast';
-import { createContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
-import { useRequiredContext } from '../hooks/useRequiredContext';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createProvider } from '../hooks/useRequiredContext';
 import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { useTranslation } from 'react-i18next';
 import { syncUploadId } from '@/lib/device-media-sync-policy';
@@ -17,7 +17,6 @@ import {
   type DeviceMediaItemHashResult,
 } from '@/lib/device-media-library';
 import {
-  isDeviceMediaVideo,
   transferDeviceMediaItem,
   type DeviceMediaTransferOptions,
   type DeviceMediaSyncUploadResult,
@@ -37,6 +36,7 @@ import { LocalMessageError } from '@/i18n/translate';
 import { cacheCommittedUpload, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import {
   isDeviceMediaUploadTerminal,
+  isDeviceMediaVideo,
   restoreDeviceMediaUploadQueue,
   type DeviceMediaUploadStatus,
 } from '@/utils/device-media-upload-state';
@@ -582,13 +582,7 @@ function useDeviceUploadQueue() {
     void readDeviceMediaUploadQueue<Omit<DeviceMediaUploadItem, 'progress'>>()
       .then((rows) => {
         if (canceled) return;
-        const restoredItems = restoreDeviceMediaUploadQueue(
-          rows.map((item) => ({
-            ...item,
-            status: item.automatic && !isUploadFinished(item.status) ? ('suspended' as const) : item.status,
-            progress: item.status === 'uploaded' || item.status === 'skipped' ? 100 : 0,
-          }))
-        );
+        const restoredItems = restoreDeviceMediaUploadQueue(rows);
         durableItems.current = persistedItems.current = new Map(restoredItems.map((item) => [item.id, item]));
         itemsRef.current = restoredItems;
         // Reconcile finished rows without replaying old notifications on each launch.
@@ -703,10 +697,7 @@ function useDeviceUploadQueue() {
   };
 }
 
-const DeviceMediaUploadContext = createContext<ReturnType<typeof useDeviceUploadQueue> | null>(null);
-export const useDeviceMediaUpload = () => useRequiredContext(DeviceMediaUploadContext, 'DeviceMediaUploadProvider');
-
-export function DeviceMediaUploadProvider({ children }: PropsWithChildren) {
-  const value = useDeviceUploadQueue();
-  return <DeviceMediaUploadContext value={value}>{children}</DeviceMediaUploadContext>;
-}
+export const [DeviceMediaUploadProvider, useDeviceMediaUpload] = createProvider(
+  'DeviceMediaUploadProvider',
+  useDeviceUploadQueue
+);

@@ -17,6 +17,9 @@ export const FILE_DOWNLOAD_PATH = '/files/download';
 export const PHOTO_PATH = '/gallery/photo';
 export const mediaPath = (id: string, fileId?: string) =>
   fileId ? resourcePath(PHOTO_PATH, id, 'components', fileId) : resourcePath(PHOTO_PATH, id);
+export const mediaFilePath = (id: string, fileId?: string) => mediaPath(id, fileId) + '/file';
+export const mediaDerivativePath = (id: string, kind: 'thumbnail' | 'preview', revision?: number) =>
+  mediaPath(id) + '/' + kind + (revision === undefined ? '' : '?v=' + revision);
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 
 // Stable wire identifiers and their locale keys. New messages use the same key for both.
@@ -104,7 +107,6 @@ export const apiMessageKeys = {
   'api.shelvesMembersInvalid': 'api.shelf.members',
   'api.shelvesOwnerCannotLeave': 'api.shelf.ownerLeave',
   'api.shelvesPersonalMembersForbidden': 'api.shelf.personal',
-  'api.shelvesResourceAccessDenied': 'api.shelf.resource',
   'api.notesContentRequired': 'api.note.empty',
   'api.notesErrorNotFound': 'api.note.notFound',
   'api.notesStaleUpdate': 'api.note.stale',

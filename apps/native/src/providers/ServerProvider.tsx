@@ -1,5 +1,5 @@
-import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { useRequiredContext } from '../hooks/useRequiredContext';
+import { useEffect, useRef, useState } from 'react';
+import { createProvider } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { ClientStatus } from '../api/_client';
 import { CoreApiClient, withSessionLock } from '../api/core.client';
@@ -13,19 +13,13 @@ import {
 } from '../lib/server-storage';
 import { createId } from '../utils/common';
 import { isSameOrigin } from '../lib/home';
-import { normalizeServerUrl, type AuthResponse } from '@repo/shared/common';
+import { normalizeServerUrl, type AuthResponse, type LoginRequest } from '@repo/shared/common';
 
 export type { ServerConnection };
 
 export type ServerConnectionWithClient = ServerConnection & {
   client: CoreApiClient;
   dismissedError?: { resource?: string };
-};
-
-type LoginAndSaveServerInput = {
-  baseUrl: string;
-  email: string;
-  password: string;
 };
 
 function upsertServer<T extends ServerConnection>(current: T[], next: T) {
@@ -136,18 +130,13 @@ function useServers() {
     return newServer;
   };
 
-  const createClient = (
-    baseUrl: string,
-    serverId?: string,
-    credentials?: Pick<LoginAndSaveServerInput, 'email' | 'password'>
-  ) => {
+  const createClient = (baseUrl: string, serverId?: string) => {
     let refreshToken: string | undefined;
     // Ignore callbacks from clients replaced by a re-login or removal.
     const activeId = (): string | undefined =>
       serverId && activeClients.current.get(serverId) === client ? serverId : undefined;
     const client: CoreApiClient = new CoreApiClient({
       baseUrl,
-      ...credentials,
       saveRefreshToken: (token) => {
         if (!serverId) refreshToken = token;
         else if (activeId()) return writeRefreshToken(serverId, token);
@@ -179,8 +168,8 @@ function useServers() {
     });
     return {
       client,
-      async persist(missingTokenMessage: string, matchByOrigin?: boolean) {
-        if (typeof refreshToken !== 'string' || !refreshToken) throw new Error(missingTokenMessage);
+      async persist(matchByOrigin?: boolean) {
+        if (!refreshToken) throw new Error('Missing refresh token');
         const connection = await persistAuthenticatedClient(client, refreshToken, matchByOrigin);
         serverId = connection.id;
         refreshToken = undefined;
@@ -189,21 +178,18 @@ function useServers() {
     };
   };
 
-  const loginAndSaveServer = async ({ baseUrl, email, password }: LoginAndSaveServerInput) => {
-    const pending = createClient(baseUrl, undefined, { email, password });
-    const { client } = pending;
-    await client.waitForLogin();
-    const invalidLogin = 'Login response did not include a user and refresh token';
-    if (!client.account?.id) throw new Error(invalidLogin);
-    await client.users.findOne(client.account.id);
-    return pending.persist(invalidLogin);
+  const loginAndSaveServer = async ({ baseUrl, ...credentials }: LoginRequest & { baseUrl: string }) => {
+    const pending = createClient(baseUrl);
+    const user = await pending.client.login(credentials);
+    // Verify the access token before replacing a stored connection.
+    await pending.client.users.findOne(user.id);
+    return pending.persist();
   };
 
   const adoptHomeAuthResponse = async (response: AuthResponse, baseUrl: string) => {
     const pending = createClient(baseUrl);
     await pending.client.adoptAuthResponse(response);
-    await pending.client.waitForLogin();
-    return pending.persist('Setup response did not include a refresh token', true);
+    return pending.persist(true);
   };
 
   const retryRestore = async () => {
@@ -318,10 +304,4 @@ function useServers() {
   };
 }
 
-const ServerContext = createContext<ReturnType<typeof useServers> | null>(null);
-export const useServerContext = () => useRequiredContext(ServerContext, 'ServerProvider');
-
-export function ServerProvider({ children }: PropsWithChildren) {
-  const value = useServers();
-  return <ServerContext value={value}>{children}</ServerContext>;
-}
+export const [ServerProvider, useServerContext] = createProvider('ServerProvider', useServers);

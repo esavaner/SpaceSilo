@@ -10,7 +10,6 @@ import {
   UpdateShelfRequest,
 } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
-import { Roles } from '@/decorators/auth.decorator';
 
 @Controller('shelves')
 export class ShelvesController {
@@ -19,11 +18,6 @@ export class ShelvesController {
   @Post()
   create(@Body() dto: CreateShelfRequest, @User() user: TokenPayload) {
     return this.shelvesService.create(dto, user);
-  }
-
-  @Patch(':id/add_member')
-  addMember(@Param('id') id: string, @Body() dto: ShelfMemberRequest, @User() user: TokenPayload) {
-    return this.shelvesService.addMembers(id, { members: [dto] }, user);
   }
 
   @Patch(':id/add_members')
@@ -47,12 +41,6 @@ export class ShelvesController {
   }
 
   @Get()
-  findUserShelves(@User() user: TokenPayload) {
-    return this.shelvesService.findUserShelves(user);
-  }
-
-  @Get('/all')
-  @Roles('admin', 'owner')
   findAll(@User() user: TokenPayload) {
     return this.shelvesService.findAll(user);
   }

@@ -27,6 +27,7 @@ import { verifyDeviceMedia } from './device-media-verification';
 import { beginDiscovery } from './device-media-discovery';
 import { syncCreationKey } from './device-media-sync-policy';
 import { createSyncProgress, type ScopeOutcome, type SyncProgressTracker } from './device-media-sync-progress';
+import { isDeviceMediaVideo } from '../utils/device-media-upload-state';
 import { writeDeviceMediaPlacements, type DeviceMediaStatusRow } from './device-media-store';
 import {
   acknowledgedPlacement,
@@ -353,36 +354,27 @@ type PlacementRecord = {
 };
 type SeenDeviceMedia = PlacementRecord & { item: DeviceMediaItem; result: DeviceMediaSyncUploadResult };
 
-const uncertainResult = (item: DeviceMediaItem): DeviceMediaSyncUploadResult => ({
-  item,
-  status: 'uncertain',
-  error: 'sync.failed',
-});
+const uncertain = { status: 'uncertain', error: 'sync.failed' };
 
-const outcomeFromCheckedStatus = <T extends ScopeOutcome['item']>(
+function checkedRecord<T extends ScopeOutcome['item']>(
   item: T,
   row: DeviceMediaStatusRow,
   runId: string,
   progress: SyncProgressTracker
-): DeviceMediaSyncBatchItem & { item: T; mediaId?: string; receiptId?: string } => {
-  const { status, creationKey, version } = row;
+) {
+  const { status, creationKey, version, placementMappingIds } = row;
+  const mediaId = row.mediaId ?? undefined;
+  let outcome: DeviceMediaSyncBatchItem = uncertain;
   if (status === 'on-server') {
     // Queuing is durable before dispatch. Avoid computing keys for unchanged libraries.
     const recovered =
       creationKey && progress.hasUnfinishedAttempt(row.assetId) && creationKey === syncCreationKey(runId, version);
-    return {
-      item,
-      status: 'uploaded',
-      result: recovered ? 'uploaded' : 'deduplicated',
-      mediaId: row.mediaId ?? undefined,
-      receiptId: row.receiptId ?? undefined,
-    };
+    outcome = { status: 'uploaded', result: recovered ? 'uploaded' : 'deduplicated' };
+  } else if (isDeletedOnServer(status)) {
+    outcome = { status: 'skipped', result: 'excluded', error: 'sync.excluded' };
   }
-  if (isDeletedOnServer(status)) {
-    return { item, status: 'skipped', result: 'excluded', error: 'sync.excluded' };
-  }
-  return { item, status: 'uncertain', error: 'sync.failed' };
-};
+  return { item, status, mediaId, version, placementMappingIds, result: { item, ...outcome } };
+}
 
 // One status read per page. Publish verified versions while slower metadata reads are still outstanding.
 async function loadCachedPage(
@@ -410,23 +402,19 @@ async function loadCachedPage(
 
   function match(item: DeviceMediaItem, row: DeviceMediaStatusRow) {
     if (closed || !isDeviceMediaSettled(row.status)) return;
-    const mediaId = row.mediaId ?? undefined;
-    const result = outcomeFromCheckedStatus(item, row, options.runId, progress);
-    const { status, version, placementMappingIds } = row;
-    records.set(item.id, { item, status, mediaId, version, placementMappingIds, result });
-    pending.push({ ...result, version });
+    const record = checkedRecord(item, row, options.runId, progress);
+    records.set(item.id, record);
+    pending.push({ ...record.result, version: record.version });
     if (pending.length >= 25) return flush();
     timer ??= setTimeout(flush, 200);
   }
 
   let statuses: Map<string, DeviceMediaStatusRow>;
   try {
+    const { serverId, accountId } = options.profile;
     statuses = await loadRoutineDeviceMediaStatusCache(
-      options.profile.serverId,
-      options.profile.accountId,
+      { serverId, accountId, installationId: options.installationId },
       items,
-      Date.now(),
-      options.installationId,
       match
     );
     flush();
@@ -580,7 +568,7 @@ async function processPage(
     readAhead();
     const resultsByItem = new Map((await pending).map((result) => [result.item.id, result]));
     if (!options.shouldContinue()) return;
-    const results = items.map((item) => resultsByItem.get(item.id) ?? uncertainResult(item));
+    const results = items.map((item) => resultsByItem.get(item.id) ?? { item, ...uncertain });
     await progress.record(results);
     for (const result of results) {
       const version = getDeviceMediaStatusVersion(result.item);
@@ -623,22 +611,17 @@ async function processPage(
       if (row?.status === 'local-only' || row?.status === 'partially-backed-up') {
         items.push(item);
         outcomes.push({ item, status: 'queued' });
+      } else if (row) {
+        const record = checkedRecord(item, row, options.runId, progress);
+        records.set(item.id, record);
+        outcomes.push(record.result);
       } else {
-        const result: DeviceMediaSyncUploadResult = row
-          ? outcomeFromCheckedStatus(item, row, options.runId, progress)
-          : item.unsupported
-            ? { item, status: 'unsupported', error: 'phone.upload.unsupported' }
-            : !hash.complete
-              ? { item, status: 'unavailable', error: 'phone.upload.missing' }
-              : uncertainResult(item);
-        records.set(item.id, {
-          item,
-          status: row?.status,
-          mediaId: result.mediaId,
-          version: row?.version ?? getDeviceMediaStatusVersion(item),
-          placementMappingIds: row?.placementMappingIds ?? [],
-          result,
-        });
+        const result = item.unsupported
+          ? { item, status: 'unsupported', error: 'phone.upload.unsupported' }
+          : hash.complete
+            ? { item, ...uncertain }
+            : { item, status: 'unavailable', error: 'phone.upload.missing' };
+        records.set(item.id, { item, version: getDeviceMediaStatusVersion(item), placementMappingIds: [], result });
         outcomes.push(result);
       }
     }
@@ -646,8 +629,7 @@ async function processPage(
     if (!items.length) return;
     // A long video owns one slot. Keep feeding the other two across
     // batch boundaries, without starting another video or another pool.
-    const videos = items.filter(isDeviceMediaVideo);
-    const photos = items.filter((item) => !isDeviceMediaVideo(item));
+    const { photos, videos } = splitVideos(items);
     await uploading;
     if (videos.length) await video;
     if (!(await eligible())) return;
@@ -721,10 +703,8 @@ async function processPage(
   // worker. Reuse Gallery's hashes and verify only missing components.
   // Each reader owns a batched SQLite lookup. Video cannot hold the first
   // photo check hostage, and neither reader can outrun the ready queue.
-  await Promise.all([
-    hash(pendingItems.filter((item) => !isDeviceMediaVideo(item))).catch(fail),
-    hash(pendingItems.filter(isDeviceMediaVideo)).catch(fail),
-  ]);
+  const { photos, videos } = splitVideos(pendingItems);
+  await Promise.all([hash(photos).catch(fail), hash(videos).catch(fail)]);
   clearTimeout(timer);
   while (checking || (active() && ready.length)) {
     flush();
@@ -779,6 +759,11 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     }
 
     const scopeResults: ScopeOutcome[] = [];
+    const place = async (records: PlacementRecord[]) => {
+      if (!mapping || !records.length) return records.map(({ result }) => result);
+      progress.activity('placing');
+      return ensureScopePlacements(options, mapping, target, records);
+    };
     const discovery = await beginDiscovery(options, scope).finally(options.baseline?.time('discovery') ?? untimed);
     let completeScope = true;
     // A companion may be listed before or after its owner. Reconcile actual
@@ -798,7 +783,6 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         companions,
         shouldContinue: options.shouldContinue,
         limit: DEVICE_MEDIA_CHECK_BATCH_MAX,
-        resolveDetails: false,
       }).finally(options.baseline?.time('discovery') ?? untimed);
     let next: ReturnType<typeof discover> | undefined;
     let changes = discovery?.page;
@@ -812,20 +796,11 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         if (!options.shouldContinue() || options.signal?.aborted) throw new DeviceMediaUnavailable();
         if (cached) {
           options.baseline?.reused(cached.length);
-          const records = cached.map((row) => {
-            const item = { platformAssetId: row.assetId };
-            const mediaId = row.mediaId ?? undefined;
-            const result = outcomeFromCheckedStatus(item, row, options.runId, progress);
-            return { ...row, item, mediaId, result };
-          });
+          const records = cached.map((row) =>
+            checkedRecord({ platformAssetId: row.assetId }, row, options.runId, progress)
+          );
           await progress.record(records.map(({ result, version }) => ({ ...result, version })));
-          if (mapping) {
-            progress.activity('placing');
-            scopeResults.push(...(await ensureScopePlacements(options, mapping, target, records)));
-          } else {
-            scopeResults.push(...records.map(({ result }) => result));
-          }
-
+          scopeResults.push(...(await place(records)));
           if (target.available === false) break;
           continue;
         }
@@ -907,11 +882,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         }
       }
       discovery?.collect(currentRecords);
-      let pageOutcomes: ScopeOutcome[] = currentRecords.map((record) => record.result);
-      if (mapping && currentRecords.length) {
-        progress.activity('placing');
-        pageOutcomes = await ensureScopePlacements(options, mapping, target, currentRecords);
-      }
+      const pageOutcomes = await place(currentRecords);
       if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       scopeResults.push(...pageOutcomes);
       if (page.nextCursor && page.nextCursor === cursor) {
@@ -934,32 +905,31 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
   return { summary: await progress.finish(), completed: true, waiting: false };
 }
 
-export const isDeviceMediaVideo = (item: DeviceMediaItem) =>
-  item.type === 'video' || item.components.some((component) => component.type === 'video');
+function splitVideos(items: DeviceMediaItem[]) {
+  const photos: DeviceMediaItem[] = [];
+  const videos: DeviceMediaItem[] = [];
+  for (const item of items) (isDeviceMediaVideo(item) ? videos : photos).push(item);
+  return { photos, videos };
+}
 
+// processPage assigns one worker to the video batch and the remaining slots to photos.
 export async function runDeviceMediaUploadBatch<T>(
   items: DeviceMediaItem[],
   upload: (item: DeviceMediaItem) => Promise<T>,
-  workers: 1 | 2 | 3 = 3
+  workers: 1 | 2 | 3
 ) {
   const results = new Array<T>(items.length);
-  const pending = items.map((item, index) => ({ item, index, video: isDeviceMediaVideo(item) }));
-  let videoActive = false;
+  const pending = items.entries();
   let failure: { error: unknown } | undefined;
   async function work() {
-    while (!failure) {
-      const next = pending.findIndex(({ video }) => !video || !videoActive);
-      if (next < 0) return;
-      const [{ item, index, video }] = pending.splice(next, 1);
-      if (video) videoActive = true;
-      try {
+    try {
+      for (const [index, item] of pending) {
+        if (failure) return;
         results[index] = await upload(item);
-      } catch (error) {
-        // Stop dispatching and let the other in-flight uploads settle.
-        failure ??= { error };
-      } finally {
-        if (video) videoActive = false;
       }
+    } catch (error) {
+      // Stop dispatching and let the other in-flight uploads settle.
+      failure ??= { error };
     }
   }
   await Promise.all(Array.from({ length: Math.min(workers, items.length) }, work));

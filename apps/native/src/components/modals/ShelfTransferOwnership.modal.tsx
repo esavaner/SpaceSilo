@@ -39,6 +39,7 @@ export const ShelfTransferOwnershipModal = ({ shelf }: Props) => {
       message={t('shelves.transferHelp')}
       confirmLabel={t('shelves.transfer')}
       destructive
+      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={isPending || !selectedUserId}
       onConfirm={handleTransfer}

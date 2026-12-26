@@ -1,5 +1,5 @@
 import { StreamableFile } from '@nestjs/common';
-import { transferChunkSize } from '@repo/shared/common';
+import { transferChunkLength } from '@repo/shared/common';
 import type { JwtService } from '@nestjs/jwt';
 import type {
   CompleteTransferRequest,
@@ -14,8 +14,8 @@ import { invalidCopy, sourceChanged } from './api-message';
 export async function readTransferChunk(location: string, size: number, offset: number) {
   if (offset >= size) throw sourceChanged();
   const handle = await fs.open(location, 'r');
-  const end = Math.min(size, offset + transferChunkSize) - 1;
-  return new StreamableFile(handle.createReadStream({ start: offset, end }), { length: end - offset + 1 });
+  const length = transferChunkLength(size, offset);
+  return new StreamableFile(handle.createReadStream({ start: offset, end: offset + length - 1 }), { length });
 }
 
 type Proof = { id: string; digest: string; challenge: string };

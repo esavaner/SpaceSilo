@@ -22,8 +22,10 @@ import {
 import {
   Prisma,
   type DeviceMediaAssetCheckRequest,
+  type DeviceMediaUploadComponent,
   type DeviceMediaUploadFinalizeRequest,
   type DeviceMediaUploadFinalizeResponse,
+  type DeviceMediaUploadResult,
   type DeviceMediaUploadStartRequest,
   type DeviceMediaUploadStartResponse,
   type DeviceMediaUploadSessionResponse,
@@ -55,12 +57,9 @@ const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_COMMIT_ATTEMPTS = 5;
 
-type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
-  include: { components: true };
-}>;
-
-const orderedComponents = (session: SessionWithComponents) =>
-  session.components.toSorted((left, right) => left.position - right.position);
+// Replacement targets and resumed uploads use the client's original component order.
+const include = { components: { orderBy: { position: 'asc' } } } as const;
+type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{ include: typeof include }>;
 
 type UploadAsset = DeviceMediaAssetCheckRequest & {
   installationId: string;
@@ -74,6 +73,16 @@ const targetAlbum = (db: Prisma.TransactionClient, id: string, shelfId: string) 
   db.album.findFirst({ where: { id, shelfId, deletedAt: null }, select: { id: true } });
 
 const blockedUpload = (errorKey: ApiMessageKey) => ({ outcome: 'blocked', errorKey }) as const;
+
+const recordCommit = (
+  db: Prisma.TransactionClient,
+  id: string,
+  { mediaId, receiptId, placement }: Required<Pick<DeviceMediaUploadResult, 'mediaId' | 'receiptId' | 'placement'>>
+) =>
+  db.deviceMediaUploadSession.update({
+    where: { id },
+    data: { status: 'committed', completedAt: new Date(), mediaId, receiptId, placement },
+  });
 
 @Injectable()
 export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -115,11 +124,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         this.prisma.$queryRaw`SELECT id FROM "DeviceMediaUploadSession" WHERE id = ${id} FOR UPDATE`,
         this.prisma.deviceMediaUploadSession.findUniqueOrThrow({
           where: { id },
-          include: { components: true },
+          include,
         }),
       ]);
       if (!session.replacementStemKey) return true;
-      const hashes = orderedComponents(session).map((component) => component.sha256);
+      const hashes = session.components.map((component) => component.sha256);
       await recoverReplacementFiles(session, session.status === 'committed', hashes);
       if (session.status === 'committed' && session.mediaId) {
         await this.album.refreshCapturedAtForMedia([session.mediaId]);
@@ -192,7 +201,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return fs.promises.rm(this.sessionRoot(sessionId), { recursive: true, force: true });
   }
 
-  private stagingPath(component: SessionWithComponents['components'][number]) {
+  private stagingPath(component: DeviceMediaUploadComponent) {
     const root = this.sessionRoot(component.sessionId);
     const file = path.resolve(root, `${component.position}-${component.id}`);
     if (path.dirname(file) !== root) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
@@ -204,7 +213,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       id: session.id,
       status: session.status as DeviceMediaUploadSessionResponse['status'],
       expiresAt: session.expiresAt,
-      components: orderedComponents(session).map((component) => ({
+      components: session.components.map((component) => ({
         id: component.id,
         position: component.position,
         role: component.role,
@@ -253,7 +262,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     };
   }
 
-  private async terminalResponse(
+  private async startResponse(
     session: SessionWithComponents,
     user: TokenPayload
   ): Promise<DeviceMediaUploadStartResponse> {
@@ -265,6 +274,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private assertSameSession(session: SessionWithComponents, dto: DeviceMediaUploadStartRequest, key: string) {
+    const { components } = session;
     if (
       session.installationId !== dto.installationId ||
       session.sourceId !== dto.sourceId ||
@@ -272,13 +282,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       session.manifestKey !== key ||
       session.allowDeletionOverride !== (dto.allowDeletionOverride ?? false) ||
       session.albumId !== (dto.albumId ?? null) ||
-      session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined)
-    ) {
-      throw Err.Conflict('api.deviceMediaUploadIdentityChanged');
-    }
-
-    const components = orderedComponents(session);
-    if (
+      session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined) ||
       components.length !== dto.components.length ||
       components.some((component, index) => {
         const requested = dto.components[index];
@@ -379,19 +383,19 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         userId: user.sub,
         OR: [{ clientUploadId: dto.clientUploadId }, { ...identity, completedAt: null }],
       },
-      include: { components: true },
+      include,
     });
     if (session) {
       if (session.personalShelfId !== personalShelfId) throw Err.Forbidden('api.shelvesAccessDenied');
       if (!isExpired(session)) {
         this.assertSameSession(session, dto, key);
-        return this.terminalResponse(session, user);
+        return this.startResponse(session, user);
       }
       const { id } = session;
       const resumed = await this.withSession(id, async () => {
         const current = await this.prisma.deviceMediaUploadSession.findUnique({
           where: { id },
-          include: { components: true },
+          include,
         });
         if (!current) return null;
         this.assertSameSession(current, dto, key);
@@ -403,17 +407,12 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           data: {
             expiresAt: this.sessionExpiry(),
             status: 'open',
-            components: {
-              updateMany: {
-                where: {},
-                data: { bytesReceived: 0n },
-              },
-            },
+            components: { updateMany: { where: {}, data: { bytesReceived: 0n } } },
           },
-          include: { components: true },
+          include,
         });
       });
-      if (resumed) return this.terminalResponse(resumed, user);
+      if (resumed) return this.startResponse(resumed, user);
     }
 
     if (dto.albumId && !(await targetAlbum(this.prisma, dto.albumId, personalShelfId))) {
@@ -443,15 +442,15 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           })),
         },
       },
-      include: { components: true },
+      include,
     });
-    return { outcome: 'upload', session: this.sessionResponse(created) };
+    return this.startResponse(created, user);
   }
 
   private async getOpenSession(sessionId: string, user: TokenPayload) {
     const session = await this.prisma.deviceMediaUploadSession.findFirst({
       where: { id: sessionId, userId: user.sub },
-      include: { components: true },
+      include,
     });
     if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
     const destination = await this.prisma.shelf.findUnique({
@@ -497,13 +496,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       const end = offset + length;
       if (end > Number(component.size)) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
       const received = Number(component.bytesReceived);
-      if (offset < received) {
-        if (end <= received) {
-          return { componentId, bytesReceived: received, chunkSize: length };
-        }
-        throw Err.Conflict('api.deviceMediaUploadChunkRange');
-      }
-      if (offset > received) throw Err.Conflict('api.deviceMediaUploadChunkRange');
+      if (end <= received) return { componentId, bytesReceived: received, chunkSize: length };
+      if (offset !== received) throw Err.Conflict('api.deviceMediaUploadChunkRange');
 
       const stagingPath = this.stagingPath(component);
       const stagingRoot = path.dirname(stagingPath);
@@ -550,7 +544,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   // Retain the other components and require a fresh collision decision after repair.
-  private async resetComponent(component: SessionWithComponents['components'][number]) {
+  private async resetComponent(component: DeviceMediaUploadComponent) {
     await this.prisma.deviceMediaUploadSession.update({
       where: { id: component.sessionId },
       data: {
@@ -583,11 +577,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return `${stem}${path.extname(filename)}`;
   }
 
-  private async resolveTarget(
-    session: SessionWithComponents,
-    capturedAt: Date,
-    main: SessionWithComponents['components'][number]
-  ) {
+  private async resolveTarget(session: SessionWithComponents, capturedAt: Date, main: DeviceMediaUploadComponent) {
     const directory = getUploadDirectory(session.personalShelfId, capturedAt);
     const relativeDirectory = path.relative(resolveStorageShelfPath(session.personalShelfId), directory);
     const originalStem = path.parse(main.filename).name;
@@ -623,29 +613,6 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     };
 
     return { directory, originalStem, existing, needsRename: !!occupied || onDisk(originalStem), renamedStem };
-  }
-
-  private async collision(
-    session: SessionWithComponents,
-    mediaId: string,
-    name: string,
-    suggestedName: string,
-    version: Date
-  ) {
-    await this.prisma.deviceMediaUploadSession.update({
-      where: { id: session.id },
-      data: { status: 'collision' },
-    });
-    return {
-      outcome: 'collision' as const,
-      collision: {
-        mediaId,
-        name,
-        suggestedName,
-        version: version.toISOString(),
-        canReplace: true,
-      },
-    };
   }
 
   finalize(
@@ -693,16 +660,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       const existingMatch = await this.commitExistingMatch(session, user, session.personalShelfId);
       if (existingMatch?.outcome === 'blocked') throw Err.Conflict(existingMatch.errorKey);
       if (existingMatch) {
-        await this.prisma.deviceMediaUploadSession.update({
-          where: { id: session.id },
-          data: {
-            status: 'committed',
-            completedAt: new Date(),
-            mediaId: existingMatch.mediaId,
-            receiptId: existingMatch.receiptId,
-            placement: existingMatch.placement,
-          },
-        });
+        await recordCommit(this.prisma, session.id, existingMatch);
         await this.removeStaging(session.id);
         return existingMatch;
       }
@@ -730,24 +688,35 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         (dto.conflict === 'replace' &&
           (!dto.collisionVersion || target.existing.updatedAt.toISOString() !== dto.collisionVersion)))
     ) {
-      return this.collision(
-        session,
-        target.existing.id,
-        main.filename,
-        this.renamedFilename(main.filename, await target.renamedStem()),
-        target.existing.updatedAt
-      );
+      const suggestedName = this.renamedFilename(main.filename, await target.renamedStem());
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: { status: 'collision' },
+      });
+      return {
+        outcome: 'collision',
+        collision: {
+          mediaId: target.existing.id,
+          name: main.filename,
+          suggestedName,
+          version: target.existing.updatedAt.toISOString(),
+          canReplace: true,
+        },
+      };
     }
 
     const replacing = dto.conflict === 'replace' ? target.existing : null;
     const stem = !replacing && target.needsRename ? await target.renamedStem() : target.originalStem;
-    const finalFiles = orderedComponents(session).map((component) => {
-      const filename = this.renamedFilename(component.filename, stem);
+    const finalFiles = session.components.map((component) => {
+      const originalName = this.renamedFilename(component.filename, stem);
       return {
-        component,
-        filename,
+        originalName,
         source: this.stagingPath(component),
-        filePath: path.join(target.directory, filename),
+        filePath: path.join(target.directory, originalName),
+        hash: component.sha256,
+        size: Number(component.size),
+        modifiedAt: component.modifiedAt ?? undefined,
+        role: component.role,
       };
     });
     fs.mkdirSync(target.directory, { recursive: true });
@@ -792,14 +761,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       const prepared = await this.media.prepareMediaManifest({
         shelfId: session.personalShelfId,
         capturedAt,
-        files: finalFiles.map(({ component, filename, filePath }) => ({
-          filePath,
-          originalName: filename,
-          hash: component.sha256,
-          size: Number(component.size),
-          modifiedAt: component.modifiedAt ?? undefined,
-          role: component.role,
-        })),
+        files: finalFiles,
       });
 
       committed = await this.commitUpload(async (tx) => {
@@ -870,17 +832,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             ? 'placed'
             : 'not-in-target-album'
           : 'not-requested';
-        await tx.deviceMediaUploadSession.update({
-          where: { id: session.id },
-          data: {
-            status: 'committed',
-            completedAt: new Date(),
-            mediaId: created.id,
-            receiptId: receipt.id,
-            placement,
-          },
-        });
-        return {
+        const result = {
           outcome: 'committed' as const,
           mediaId: created.id,
           shelfId: session.personalShelfId,
@@ -889,6 +841,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           creationKey: receipt.creationKey,
           placement,
         };
+        await recordCommit(tx, session.id, result);
+        return result;
       });
       if (prepared.derivativeDueAt) this.derivatives.wake();
 

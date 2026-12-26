@@ -96,17 +96,7 @@ async function reconnect(profile: DeviceMediaSyncProfile, signal: AbortSignal) {
 }
 
 async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunnerOptions['uploadBatch']> {
-  const {
-    client,
-    installationId,
-    profile,
-    progress,
-    controller,
-    runId,
-    shouldContinue,
-    shouldContinueHash,
-    canContinue,
-  } = run;
+  const { installationId, profile, controller, runId, shouldContinue } = run;
   return async (items, scope, prepared, workers, placedVersions) => {
     const upload = async (item: (typeof items)[number]): Promise<DeviceMediaSyncUploadResult> => {
       if (controller.signal.aborted) return { item, status: 'suspended' };
@@ -114,7 +104,7 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
         const transfer = await transferDeviceMediaItem({
           automatic: true,
           runId,
-          client,
+          client: run.client,
           item,
           hashed: prepared.get(item.id),
           onHashed: (result) => {
@@ -125,11 +115,11 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
           albumId: scope.mapping?.targetAlbumId,
           placedVersion: placedVersions.get(item.id),
           collisionPolicy: profile.collisionPolicy,
-          shouldContinueHash,
+          shouldContinueHash: run.shouldContinueHash,
           signal: controller.signal,
           shouldContinue: async () => {
             if (!shouldContinue()) return 'cancel';
-            return (await canContinue()) ? 'continue' : 'suspend';
+            return (await run.canContinue()) ? 'continue' : 'suspend';
           },
         });
         if (transfer.outcome === 'committed') {
@@ -142,8 +132,8 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
           );
           return { item: transfer.hashed.item, ...result };
         }
-        if (transfer.outcome === 'suspended') return { item, status: 'suspended' };
-        if (transfer.outcome === 'canceled') return { item, status: 'canceled' };
+        if (transfer.outcome === 'suspended' || transfer.outcome === 'canceled')
+          return { item, status: transfer.outcome };
         return {
           item,
           status: 'skipped',
@@ -163,7 +153,7 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
       items,
       async (item) => {
         const outcome = await upload(item);
-        if (shouldContinue()) await progress.record([outcome]);
+        if (shouldContinue()) await run.progress.record([outcome]);
         return outcome;
       },
       workers

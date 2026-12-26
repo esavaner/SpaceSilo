@@ -1,10 +1,22 @@
-import type { TransferAction, CheckFileRequest, TransferSession, TransferSnapshot } from '@repo/shared/common';
+import {
+  childFileUri,
+  type TransferAction,
+  type CheckFileRequest,
+  type TransferSession,
+  type TransferSnapshot,
+} from '@repo/shared/common';
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError } from '../i18n/translate';
 import { fileSize } from './common';
 import type { FileListItem } from './file-pages';
 import { alreadyHere, isFileCollision, type MoveTarget } from './file-transfers';
-import { checkTransfer, TransferRelay, type UpdateTransfer } from './transfer-relay';
+import {
+  checkTransfer,
+  checkTransferReceipt,
+  invalidTransfer,
+  TransferRelay,
+  type UpdateTransfer,
+} from './transfer-relay';
 
 type Endpoint = CoreApiClient['fileTransfer'];
 type Source = Pick<FileListItem, 'name' | 'serverId' | 'shelfId' | 'uri' | 'version' | 'isDirectory'>;
@@ -56,7 +68,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
         update({ status });
         result = await send();
       }
-      if (!result?.filePath) throw new LocalMessageError('api.file.verificationFailed');
+      if (!result?.filePath) throw invalidTransfer();
       return result;
     };
     const { id, publicKey, maxBytes } = session;
@@ -78,7 +90,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
       snapshot = current;
     }
     const { entries, challenge, digest, ticket } = snapshot;
-    if (action === 'move' && !ticket) throw new LocalMessageError('api.file.verificationFailed');
+    if (action === 'move' && !ticket) throw invalidTransfer();
     await relay.stage(entries, {
       id,
       destination,
@@ -89,7 +101,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
           {
             shelfId: item.shelfId,
             action,
-            fileUri: path ? item.uri + '/' + path : item.uri,
+            fileUri: path ? childFileUri(item.uri, path) : item.uri,
             offset,
           },
           signal
@@ -100,7 +112,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
       destination.commit({ id, digest, challenge, conflict }, signal)
     ).catch(relay.onCommitError);
     if (!receipt) return;
-    if (receipt.digest !== digest) throw new LocalMessageError('api.file.verificationFailed');
+    checkTransferReceipt(receipt, digest);
     snapshot.entries = [];
     await relay.finish(source, receipt, action === 'move' ? ticket : undefined, signal, update);
     snapshot = undefined;

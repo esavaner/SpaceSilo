@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { stubNativeModule } from '../../native/test/native-module.mjs';
+import { expoDatabase, stubNativeModule } from '../../native/test/native-module.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -151,14 +151,7 @@ export function mountDevice(dir, assets) {
       return { hash };
     },
   });
-  stubModule('expo-sqlite', {
-    openDatabaseAsync: async () => ({
-      execAsync: async (sql) => db.exec(sql),
-      getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
-      runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
-      closeAsync: async () => db.close(),
-    }),
-  });
+  stubModule('expo-sqlite', { openDatabaseAsync: async () => expoDatabase(db) });
   stubModule('expo-media-library/legacy', {
     MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
     SortBy: { creationTime: 'creationTime' },

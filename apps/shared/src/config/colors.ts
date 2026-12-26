@@ -243,8 +243,7 @@ export const darkColors: ThemeColors = {
     inverted: baseColors.blue[400],
   },
   secondary: {
-    default: 'transparent',
-    base: baseColors.blue[500],
+    ...lightColors.secondary,
     hover: baseColors.blue[600],
     active: baseColors.blue[700],
   },
@@ -261,14 +260,8 @@ export const darkColors: ThemeColors = {
     hover: baseColors.brown[300],
     active: baseColors.brown[300],
   },
-  success: {
-    default: baseColors.green[500],
-  },
   info: {
     default: baseColors.blue[600],
-  },
-  warning: {
-    default: baseColors.yellow[500],
   },
   error: {
     default: baseColors.red[500],

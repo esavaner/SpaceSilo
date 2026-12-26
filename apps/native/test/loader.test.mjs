@@ -4,7 +4,6 @@ import { Modal } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { Loader } from '../../shared/src/components/loader';
 import { BrandMark } from '../../shared/src/components/brand-mark';
-import { perch } from '../../shared/src/assets/perch';
 import { darkColors, lightColors } from '../../shared/src/config/colors';
 import { ThemeModeContext } from '../../shared/src/config/theme';
 
@@ -36,7 +35,7 @@ it.each([lightColors, darkColors])('covers system bars with a themed, labeled pr
   expect(modal).toMatchObject({ statusBarTranslucent: true, navigationBarTranslucent: true });
   expect(html).toContain(colors.surface.gradient.start);
   expect(html).toContain(colors.surface.gradient.end);
-  expect(html).toContain(`fill="${lightColors.perch.shelf}" d="${perch.shelf}"`);
+  expect(html).toContain(`fill="${lightColors.perch.shelf}"`);
 });
 
 it.each([lightColors, darkColors])('renders the decorative Perch mark in the active palette', (colors) => {

@@ -70,13 +70,6 @@ async function setupQueue() {
       return null;
     },
   }));
-  vi.doMock('../src/components/layout', () => ({
-    CompactStack: container,
-    ItemDetails: container,
-    InsetPanel: container,
-    Row: container,
-    SecondaryText: text,
-  }));
   vi.doMock('../src/components/SummaryCard', () => ({ SummaryCard: empty }));
   const { UploadDetailsModal } = await import('../src/components/modals/UploadDetails.modal');
   const render = async () => {

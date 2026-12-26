@@ -1,12 +1,15 @@
 import { Link } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, Icon, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { toast } from '@/lib/toast';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { type ServerConnection, useServerContext } from '@/providers/ServerProvider';
 import { Panel, Row, Section } from './layout';
 import { SettingsHeading } from './settings-layout';
 import { ServerSummary, SetDefaultServerButton } from './server-default';
+import { ConfirmModal } from './modals/Confirm.modal';
 
 const CardLink = styled.Pressable`
   flex-direction: row;
@@ -32,22 +35,35 @@ const CardActions = styled(Row)`
   justify-content: flex-end;
 `;
 
-type Props = {
-  busyServerId: string | null;
-  onRemove: (id: string, label: string) => void;
-};
-
-function ConnectionCard({
-  server,
-  status,
-  busyServerId,
-  onRemove,
-}: Props & { server: ServerConnection; status: ConnectionStatus }) {
+function ConnectionCard({ server, status }: { server: ServerConnection; status: ConnectionStatus }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { defaultServer } = useServerContext();
+  const { defaultServer, removeServer } = useServerContext();
+  const { openModal } = useModal();
+  const [removing, setRemoving] = useState(false);
   const isDefault = server.id === defaultServer?.id;
   const name = isDefault ? t('nav.defaultServer', { server: server.label }) : server.label;
+  const removeLabel = t('removeNamed', { name: server.label });
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      if (await removeServer(server.id)) toast.success('connectionRemoved', t('connections.removed'));
+    } catch {
+      toast.error('connectionRemoveFailed', t('connections.removeFailed'));
+    } finally {
+      setRemoving(false);
+    }
+  };
+  const confirmRemove = () =>
+    openModal(
+      <ConfirmModal
+        title={t('connections.remove')}
+        message={t('connections.removeHelp', { name: server.label })}
+        confirmLabel={t('remove')}
+        destructive
+        onConfirm={remove}
+      />
+    );
   return (
     <CardSlot>
       <Link asChild href={{ pathname: '/connections/[serverId]', params: { serverId: server.id } }}>
@@ -63,10 +79,10 @@ function ConnectionCard({
       <CardActions>
         <Button
           variant="destructive"
-          accessibilityLabel={t('removeNamed', { name: server.label })}
-          title={t('removeNamed', { name: server.label })}
-          onPress={() => onRemove(server.id, server.label)}
-          loading={busyServerId === server.id}
+          accessibilityLabel={removeLabel}
+          title={removeLabel}
+          onPress={confirmRemove}
+          loading={removing}
         >
           <Icon.Unplug size={16} aria-hidden />
           {t('remove')}
@@ -77,7 +93,7 @@ function ConnectionCard({
   );
 }
 
-export function ConnectionList({ busyServerId, onRemove }: Props) {
+export function ConnectionList() {
   const { t } = useTranslation();
   const { allServers } = useServerContext();
   const connections = allServers.map((server) => ({
@@ -95,13 +111,7 @@ export function ConnectionList({ busyServerId, onRemove }: Props) {
           title={t(online ? 'connections.onlineServers' : 'connections.otherServers')}
         />
         {group.map(({ server, status }) => (
-          <ConnectionCard
-            key={server.id}
-            server={server}
-            status={status}
-            busyServerId={busyServerId}
-            onRemove={onRemove}
-          />
+          <ConnectionCard key={server.id} server={server} status={status} />
         ))}
       </Section>
     );

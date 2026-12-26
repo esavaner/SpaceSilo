@@ -4,7 +4,7 @@ import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
-import { hasServerWideAccess, type GalleryScanRequest } from '@repo/shared/common';
+import { hasServerWideAccess, type GalleryScanRequest, type LoginRequest } from '@repo/shared/common';
 import { Button, Icon, Select, Switch, Tabs, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
@@ -30,7 +30,6 @@ import { useReconnectServer } from '@/hooks/useReconnectServer';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { ServerUsers } from '@/components/server-users';
 
-type LoginForm = { email: string; password: string };
 const scanOptions = [
   { value: 'index', label: 'scan.index', request: { mode: 'index', reset: false } },
   {
@@ -87,7 +86,7 @@ export default function ConnectionDetailsPage() {
   const overview = canQuery && isFocused && selectedTab === 'overview';
   const files = useFileStorage(server, overview);
 
-  const { control, handleSubmit, reset, setFocus } = useForm<LoginForm>({
+  const { control, handleSubmit, reset, setFocus } = useForm<LoginRequest>({
     resolver: zodResolver(validators.credentials),
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
@@ -163,12 +162,7 @@ export default function ConnectionDetailsPage() {
   const { mutate: retryConnection, isPending: isReconnecting } = useReconnectServer(server);
 
   const { mutate: login, isPending: isLoggingIn } = useMutation({
-    mutationFn: (values: LoginForm) =>
-      loginAndSaveServer({
-        baseUrl: server!.baseUrl,
-        email: values.email,
-        password: values.password,
-      }),
+    mutationFn: (values: LoginRequest) => loginAndSaveServer({ ...values, baseUrl: server!.baseUrl }),
     onSuccess: (_, values) => {
       reset({ email: values.email, password: '' });
       toast.success('connectionRestored', t('connections.restored'));

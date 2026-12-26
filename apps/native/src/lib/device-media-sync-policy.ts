@@ -40,6 +40,11 @@ export function createSyncRetry(resume: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let delay = 1000;
   let changed = false;
+  function begin() {
+    changed = false;
+    clearTimeout(timer);
+    timer = undefined;
+  }
   function schedule(ms: number) {
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -48,19 +53,12 @@ export function createSyncRetry(resume: () => void) {
     }, ms);
   }
   return {
+    begin,
     change(allowed: boolean) {
-      changed = allowed;
-      clearTimeout(timer);
-      timer = undefined;
-      if (allowed) {
-        delay = 1000;
-        schedule(200);
-      }
-    },
-    begin() {
-      changed = false;
-      clearTimeout(timer);
-      timer = undefined;
+      if (!allowed) return begin();
+      changed = true;
+      delay = 1000;
+      schedule(200);
     },
     waiting(blocked = false) {
       if (changed) schedule(200);
@@ -76,9 +74,7 @@ export function createSyncRetry(resume: () => void) {
       return timer !== undefined;
     },
     reset() {
-      clearTimeout(timer);
-      timer = undefined;
-      changed = false;
+      begin();
       delay = 1000;
     },
   };

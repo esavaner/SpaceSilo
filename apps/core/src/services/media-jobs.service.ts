@@ -1,13 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { SUPPORTED_IMAGE_EXTENSIONS } from '@repo/shared/common';
-import type {
-  MediaJob,
-  MediaSettings,
-  MediaJobResponse,
-  MediaStorageStats,
-  Prisma,
-  StartMediaJobRequest,
-} from '@repo/shared/server';
+import type { MediaJob, MediaSettings, MediaJobResponse, Prisma, StartMediaJobRequest } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';
@@ -15,6 +8,7 @@ import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { FileScope } from '@/common/file-scope';
 import {
+  MEDIA_ORIGINAL_SELECT,
   getStoredThumbnailPathForMedia,
   matchesThumbnail,
   mediaFileVersion,
@@ -50,14 +44,6 @@ export class MediaJobsService implements OnModuleDestroy {
 
   async hasPreviews() {
     return !!(await this.prisma.mediaDerivative.findFirst({ where: previews, select: { path: true } }));
-  }
-
-  async storage(): Promise<MediaStorageStats> {
-    const [originals, derivatives] = await Promise.all([
-      this.prisma.mediaFile.aggregate({ _count: true, _sum: { size: true }, where: { available: true } }),
-      this.assets.storage(),
-    ]);
-    return { originals: { count: originals._count, bytes: Number(originals._sum.size ?? 0) }, ...derivatives };
   }
 
   withSettingsLock<T>(operation: () => T | Promise<T>, next?: MediaSettings) {
@@ -149,19 +135,7 @@ export class MediaJobsService implements OnModuleDestroy {
         where: { ...where, id: { gt: cursor } },
         orderBy: { id: 'asc' },
         take: PAGE_SIZE,
-        select: {
-          id: true,
-          path: true,
-          hash: true,
-          capturedAt: true,
-          shelfId: true,
-          thumbnailPath: true,
-          updatedAt: true,
-          files: {
-            where: { available: true, role: 'main' },
-            select: { path: true, hash: true, fileVersion: true, size: true },
-          },
-        },
+        select: { ...MEDIA_ORIGINAL_SELECT, id: true, capturedAt: true, shelfId: true },
       });
       for (const { files, ...item } of page) {
         yield async () => {

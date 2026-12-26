@@ -6,7 +6,8 @@ import {
   galleryRowKey,
   getFileExtension,
   getFileMimeType,
-  mediaPath,
+  mediaDerivativePath,
+  mediaFilePath,
   numberedFilename,
   storedComponentRole,
   isCaptureOffset,
@@ -234,8 +235,7 @@ export class MediaService {
   }
 
   private toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
-    const base = API_PREFIX_PATH + mediaPath(media.id);
-    const imagePath = base + '/file';
+    const imagePath = API_PREFIX_PATH + mediaFilePath(media.id);
     const revision = this.assets.activePreviewRevision;
     return {
       id: media.id,
@@ -245,7 +245,8 @@ export class MediaService {
       contentVersion: mediaContentVersion(media.files),
       incomplete: media.files.some((file) => !file.available),
       imagePath,
-      previewPath: revision === undefined ? imagePath : `${base}/preview?v=${revision}`,
+      previewPath:
+        revision === undefined ? imagePath : API_PREFIX_PATH + mediaDerivativePath(media.id, 'preview', revision),
       thumbnailPath: media.thumbnailPath ? this.assets.thumbnailUrl(media.id) : undefined,
       thumbnailPending: Boolean(media.derivativeDueAt && !media.deletedAt),
       shelfId: media.shelf.id,
@@ -481,8 +482,11 @@ export class MediaService {
     const { filePath, shelfId, hash } = input;
     const video = isSupportedVideo(filePath);
     const capturedAt = input.capturedAt ?? (video ? null : await extractCapturedAt(filePath));
-    const resolvedCapturedAt = capturedAt ?? fallbackCapturedAt;
-    const thumbnailPath = getStoredThumbnailPathForMedia({ shelfId, hash, capturedAt: resolvedCapturedAt });
+    const thumbnailPath = getStoredThumbnailPathForMedia({
+      shelfId,
+      hash,
+      capturedAt: capturedAt ?? fallbackCapturedAt,
+    });
     let metadata: AssetMetadata = { mediaType: 'image' };
     if (video) {
       try {
@@ -495,10 +499,10 @@ export class MediaService {
 
     try {
       await this.assets.generate({ mediaPath: filePath, thumbnailPath });
-      return { thumbnailPath, capturedAt, resolvedCapturedAt, metadata };
+      return { thumbnailPath, capturedAt, metadata };
     } catch (error) {
       this.logDerivativeFailure(filePath, 'create media derivatives', error);
-      return video ? { thumbnailPath: null, capturedAt, resolvedCapturedAt, metadata } : null;
+      return video ? { thumbnailPath: null, capturedAt, metadata } : null;
     }
   }
 
@@ -506,9 +510,11 @@ export class MediaService {
     this.logger.warn(`Could not ${operation} for ${path.basename(filePath)}${formatErrorCode(error)}.`);
   }
 
-  private async prepareAttachment(input: AttachFileInput, fallbackCapturedAt: Date) {
+  private async prepareAttachment(input: AttachFileInput, existing: Pick<Media, 'capturedAt' | 'metadata'> | null) {
     const { filePath, originalName, hash, size, modifiedAt } = input;
     const storedPath = getStoredMediaPath(filePath);
+    const createdAt = new Date();
+    const fallbackCapturedAt = existing?.capturedAt ?? input.capturedAt ?? createdAt;
     const assets = isSupportedMedia(originalName)
       ? await this.prepareDisplayableAssets(input, fallbackCapturedAt)
       : null;
@@ -522,7 +528,18 @@ export class MediaService {
       available: true,
       displayable: assets !== null,
     };
-    return { assets, fileData };
+    // Both rescans and late-arriving main files preserve a manually edited capture date.
+    const main = {
+      path: storedPath,
+      hash,
+      thumbnailPath: assets?.thumbnailPath ?? null,
+      capturedAt:
+        existing && asStoredMetadata(existing.metadata).captureDateEdited
+          ? existing.capturedAt
+          : (assets?.capturedAt ?? fallbackCapturedAt),
+      metadata: withAssetMetadata(existing?.metadata, assets?.metadata),
+    };
+    return { assets, fileData, main, createdAt };
   }
 
   private findDuplicate<T extends Prisma.MediaSelect>(shelfId: string, hash: string, select: T) {
@@ -534,16 +551,14 @@ export class MediaService {
 
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
   private async attachFile<T extends Prisma.MediaSelect>(input: AttachFileInput, select: T, signal?: AbortSignal) {
-    const { ownerId, shelfId, hash, originalName, stemKey, capturedAt } = input;
+    const { ownerId, shelfId, originalName, stemKey } = input;
 
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
         where: { shelfId_stemKey: { shelfId, stemKey } },
-        select: { ...MEDIA_ASSET_SELECT, createdAt: true, metadata: true },
+        select: { ...MEDIA_ASSET_SELECT, metadata: true },
       });
-      const createdAt = existing?.createdAt ?? new Date();
-      const fallbackCapturedAt = existing?.capturedAt ?? createdAt;
-      const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
+      const { assets, fileData, main, createdAt } = await this.prepareAttachment(input, existing);
       signal?.throwIfAborted();
       const promoted = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
       const role = storedComponentRole(originalName, !existing || promoted);
@@ -553,20 +568,7 @@ export class MediaService {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
         const media = await this.prisma.media.update({
           where: { id: existing.id },
-          data: {
-            files: { create: file },
-            ...(promoted
-              ? {
-                  path: fileData.path,
-                  hash,
-                  thumbnailPath: assets.thumbnailPath,
-                  capturedAt: asStoredMetadata(existing.metadata).captureDateEdited
-                    ? existing.capturedAt
-                    : assets.resolvedCapturedAt,
-                  metadata: withAssetMetadata(existing.metadata, assets.metadata),
-                }
-              : {}),
-          },
+          data: { files: { create: file }, ...(promoted && main) },
           select,
         });
 
@@ -575,18 +577,7 @@ export class MediaService {
 
       try {
         const media = await this.prisma.media.create({
-          data: {
-            path: fileData.path,
-            hash,
-            stemKey,
-            thumbnailPath: assets?.thumbnailPath ?? null,
-            capturedAt: assets?.resolvedCapturedAt ?? capturedAt ?? createdAt,
-            createdAt,
-            metadata: withAssetMetadata(null, assets?.metadata),
-            ownerId,
-            shelfId,
-            files: { create: file },
-          },
+          data: { ...main, stemKey, createdAt, ownerId, shelfId, files: { create: file } },
           select,
         });
 
@@ -662,24 +653,12 @@ export class MediaService {
       : null;
     const media =
       existing?.media ?? (await this.prisma.media.findUniqueOrThrow({ where: { id: input.mediaId }, select }));
-    const { assets, fileData } = await this.prepareAttachment(input, media.capturedAt);
+    const { assets, fileData, main } = await this.prepareAttachment(input, media);
     const isMain = existing
       ? media.path === existing.path
       : media.hash === input.hash || (!media.thumbnailPath && !media.derivativeDueAt);
     const role = storedComponentRole(input.originalName, isMain);
-    const mediaData: Prisma.MediaUpdateInput = isMain
-      ? {
-          path: fileData.path,
-          hash: input.hash,
-          stemKey: input.stemKey,
-          thumbnailPath: assets?.thumbnailPath ?? null,
-          derivativeDueAt: null,
-          capturedAt: asStoredMetadata(media.metadata).captureDateEdited
-            ? media.capturedAt
-            : (assets?.resolvedCapturedAt ?? media.capturedAt),
-          metadata: withAssetMetadata(media.metadata, assets?.metadata),
-        }
-      : {};
+    const mediaData = isMain ? { ...main, stemKey: input.stemKey, derivativeDueAt: null } : {};
     await this.prisma.$transaction([
       input.existingFileId
         ? this.prisma.mediaFile.update({ where: { id: input.existingFileId }, data: { ...fileData, role } })

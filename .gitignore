@@ -15,7 +15,6 @@ dist
 # Expo and native builds
 /apps/native/android/
 /apps/native/ios/
-expo-env.d.ts
 .metro-health-check*
 .kotlin/
 .cxx/

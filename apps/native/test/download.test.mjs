@@ -27,7 +27,6 @@ const item = { serverId: 's', shelfId: 'g', name: 'one.txt', uri: 'dir/one.txt' 
 
 vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
 vi.mock('expo-constants', () => ({ default: {} }));
-vi.mock('../src/components/layout', () => ({}));
 vi.mock('react-i18next');
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@tanstack/react-query', () => ({
@@ -49,16 +48,10 @@ vi.mock('@repo/shared/native', async () => ({
     },
   },
   ...(await import('./theme.mjs')),
-  Button: (props) => {
-    view.button = props;
-    return null;
-  },
+  Button: captureButton,
 }));
 vi.mock('../src/components/dropdowns/PageOptions.dropdown', () => ({
-  MenuAction: (props) => {
-    view.button = props;
-    return null;
-  },
+  MenuAction: captureButton,
 }));
 vi.mock('styled-components/native');
 vi.mock('../src/components/modals/FileName.modal', () => ({}));
@@ -91,6 +84,16 @@ const fileSystem = {
   },
 };
 
+function captureButton(props) {
+  view.button = props;
+  return null;
+}
+
+function press(button = view.button) {
+  button.onPress();
+  return view.pending;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   onTestFinished(stubNativeModule('expo-sharing', { isAvailableAsync: async () => true, shareAsync: share }));
@@ -113,8 +116,7 @@ it.each([
     };
     act(() => root.render(createElement(ViewerFileActions, { media, iconOnly: true })));
     for (let attempt = 1; attempt <= 2; attempt++) {
-      view.button.onPress();
-      await view.pending;
+      await press();
       expect(share).toHaveBeenCalledTimes(attempt);
       expect(share).toHaveBeenLastCalledWith(sharedUri, { mimeType: 'image/jpeg', dialogTitle: 'downloads.saveShare' });
     }
@@ -131,13 +133,11 @@ it('shows a native error over the photo viewer and shares the streamed original 
   const download = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(bytes));
   const media = { name: 'original.jpg', mimeType: 'image/jpeg', download };
   act(() => root.render(createElement(ViewerFileActions, { media, iconOnly: true })));
-  view.button.onPress();
-  await view.pending;
+  await press();
   expect(removeDirectory).toHaveBeenCalled();
   expect(share).not.toHaveBeenCalled();
   expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'viewer.downloadFailed');
-  view.button.onPress();
-  await view.pending;
+  await press();
   expect(write.mock.lastCall[0]).toEqual(bytes);
   expect(share).toHaveBeenCalledWith('cache/original.jpg', {
     mimeType: 'image/jpeg',
@@ -154,8 +154,7 @@ it('downloads a file or a folder ZIP from the read-only dropdown on web', async 
     const file = isDirectory ? { ...item, name: 'dir', uri: 'dir', isDirectory } : item;
     act(() => root.render(createElement(FileOptionsDropdown, { file, canEdit: false })));
     expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloads.zip' : 'download']);
-    view.menu[1].onPress();
-    await view.pending;
+    await press(view.menu[1]);
     expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
   }
   expect(link.click).toHaveBeenCalledTimes(2);
@@ -172,12 +171,9 @@ it('streams ZIPs to the web save picker and skips the request when cancelled', a
     .mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
     .mockResolvedValueOnce({ createWritable: () => new WritableStream({ write: output }) });
   act(() => root.render(createElement(ArchiveButton, { items: [item] })));
-  files.archive.mockClear();
-  view.button.onPress();
-  await view.pending;
+  await press();
   expect(files.archive).not.toHaveBeenCalled();
-  view.button.onPress();
-  await view.pending;
+  await press();
   expect(window.showSaveFilePicker).toHaveBeenCalledWith({ suggestedName: 'files.zip' });
   expect(output.mock.lastCall[0]).toEqual(new TextEncoder().encode('zip bytes'));
 });
@@ -190,8 +186,7 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
   const render = (other) => act(() => root.render(createElement(ArchiveButton, { items: [first, other] })));
   render(second);
   expect(view.button.disabled).toBe(false);
-  view.button.onPress();
-  await view.pending;
+  await press();
   expect(files.archive).toHaveBeenLastCalledWith({
     shelfId: 'g',
     source: 'files',

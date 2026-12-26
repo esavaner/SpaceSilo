@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/_client';
-import { insideSelection, moveProblem, transferItems } from '../src/utils/file-transfers';
-import { crossesShelves, shelfLabel } from '../src/utils/shelf-transfers';
+import { moveProblem, transferItems } from '../src/utils/file-transfers';
+import { shelfLabel } from '../src/utils/shelf-transfers';
 
 const folder = { serverId: 'home', shelfId: 'family', name: 'work', uri: 'work', isDirectory: true };
 const file = { ...folder, name: 'file.txt', uri: 'file.txt', isDirectory: false };
@@ -24,12 +24,7 @@ it('validates the entire drop against exact writable identities and path boundar
 it('allows mixed servers and excludes only the selected subtree in its own shelf', () => {
   expect(moveProblem([folder, { ...file, serverId: 'other' }], target)).toBeUndefined();
   expect(moveProblem([folder], { ...target, serverId: 'away', path: 'work' })).toBeUndefined();
-  expect(insideSelection([folder, file], { ...target, path: 'work' })).toBe(true);
-  expect(insideSelection([folder, file], { ...target, path: 'work/child' })).toBe(true);
-  expect(insideSelection([folder, file], target)).toBe(false);
-  expect(insideSelection([folder, file], { ...target, path: 'work/child', shelfId: 'other' })).toBe(false);
-  expect(crossesShelves([folder, file], target)).toBe(false);
-  expect(crossesShelves([folder, { ...file, shelfId: 'other' }], target)).toBe(true);
+  expect(moveProblem([folder, file], { ...target, path: 'work/child', shelfId: 'other' })).toBeUndefined();
   const shelves = ['one', 'two'].map((id) => ({ serverId: 'home', id, name: 'Shared' }));
   expect(shelfLabel(shelves[0], shelves)).toBe('Shared (one)');
 });

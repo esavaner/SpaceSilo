@@ -1,12 +1,4 @@
-import {
-  ApiClient,
-  ApiError,
-  ClientStatus,
-  buildQuery,
-  parseApiResponse,
-  type ApiClientOptions,
-  type UploadRequestOptions,
-} from './_client';
+import { ApiClient, ApiError, ClientStatus, buildQuery, parseApiResponse, type UploadRequestOptions } from './_client';
 import {
   ALBUM_PATH,
   DEVICE_MEDIA_PATH,
@@ -14,6 +6,8 @@ import {
   GALLERY_TRANSFER_PATH,
   FILE_DOWNLOAD_PATH,
   DEFAULT_MIME_TYPE,
+  mediaDerivativePath,
+  mediaFilePath,
   mediaPath,
   resourcePath,
   PHOTO_PATH,
@@ -24,11 +18,6 @@ import { Platform } from 'react-native';
 
 const uploadPath = `${DEVICE_MEDIA_PATH}/upload`;
 const shelfPath = (id: string) => resourcePath('/shelves', id);
-
-type Options = ApiClientOptions & {
-  email?: string;
-  password?: string;
-};
 
 export type FileUploadSource = globalThis.File | ExpoFile;
 
@@ -51,11 +40,6 @@ export class CoreApiClient extends ApiClient {
   private unsavedRefreshToken = false;
   public serverName = '';
 
-  constructor({ email, password, ...options }: Options) {
-    super(options);
-    if (email && password) void this.startLogin(() => this.login(email, password));
-  }
-
   private async syncRefreshToken() {
     if (this.unsavedRefreshToken) {
       await this.callbacks.saveRefreshToken(this.refreshToken);
@@ -65,24 +49,23 @@ export class CoreApiClient extends ApiClient {
     if (this.callbacks.loadRefreshToken) this.refreshToken = await this.callbacks.loadRefreshToken();
   }
 
-  private authPost<T>(path: string, body: unknown) {
-    return this.rawRequest<T>(path, { method: 'POST', body: JSON.stringify(body) }, 'auth');
+  private authPost(path: string, body: Api.LoginRequest | Api.RefreshRequest) {
+    return this.rawRequest<Api.AuthResponse>(path, { method: 'POST', body: JSON.stringify(body) }, 'auth');
   }
 
-  private async login(email: string, password: string) {
-    await this.applyAuthResponse(await this.authPost<Api.AuthResponse>('/auth/login', { email, password }));
+  public login({ email, password }: Api.LoginRequest) {
+    return this.adoptAuthResponse(this.authPost('/auth/login', { email, password }));
   }
 
-  private setSessionCredentials(result: Api.AuthResponse | null | undefined, errorMessage: string) {
+  private async saveCredentials(result: Api.AuthResponse, errorMessage: string) {
     if (
       !result ||
       typeof result.accessToken !== 'string' ||
       !result.accessToken ||
       typeof result.refreshToken !== 'string' ||
       !result.refreshToken ||
-      typeof result.user !== 'object' ||
-      !result.user ||
-      typeof result.user.id !== 'string' ||
+      typeof result.user?.id !== 'string' ||
+      !result.user.id ||
       typeof result.user.email !== 'string' ||
       typeof result.user.role !== 'string'
     ) {
@@ -91,18 +74,28 @@ export class CoreApiClient extends ApiClient {
     this.accessToken = result.accessToken;
     this.refreshToken = result.refreshToken;
     this.account = result.user;
-    if (result.user.role !== 'owner') this.setServerDisabled(false);
-    return result.refreshToken;
+    // Persist the rotated token before any other operation that could fail.
+    this.unsavedRefreshToken = true;
+    await this.syncRefreshToken();
+    return result;
   }
 
-  private async applyAuthResponse(result: Api.AuthResponse) {
-    const refreshToken = this.setSessionCredentials(result, 'Invalid auth response');
-    await this.callbacks.saveRefreshToken(refreshToken);
-    await this.serverState.get();
+  private async connected({ server, user }: Api.AuthResponse) {
+    await this.applyServerState(server);
+    this.loginError = undefined;
+    this.setStatus(ClientStatus.LOGGED_IN);
+    return user;
   }
 
-  public adoptAuthResponse(result: Api.AuthResponse) {
-    return this.startLogin(() => this.applyAuthResponse(result));
+  public async adoptAuthResponse(result: Api.AuthResponse | Promise<Api.AuthResponse>) {
+    try {
+      const session = await this.saveCredentials(await result, 'Invalid auth response');
+      return await this.connected(session);
+    } catch (error) {
+      this.loginError = error instanceof Error ? error : new Error('Login failed');
+      this.setStatus(ClientStatus.ERROR);
+      throw this.loginError;
+    }
   }
 
   public override async reconnect() {
@@ -114,10 +107,7 @@ export class CoreApiClient extends ApiClient {
             await super.logout();
             return false;
           }
-          await this.refreshTokens();
-          await this.serverState.get();
-          this.loginError = undefined;
-          this.setStatus(ClientStatus.LOGGED_IN);
+          await this.connected(await this.refreshTokens(this.refreshToken));
           return true;
         } catch (error) {
           this.loginError = error instanceof Error ? error : new Error('Refresh failed');
@@ -135,15 +125,9 @@ export class CoreApiClient extends ApiClient {
     return this.reconnectPromise;
   }
 
-  private async refreshTokens() {
-    const refreshToken = this.refreshToken;
-    if (!refreshToken) return false;
-    const refreshed = await this.authPost<Api.AuthResponse | null>('/auth/refresh', { refreshToken });
-    const nextRefreshToken = this.setSessionCredentials(refreshed, 'Invalid refresh response');
-    this.unsavedRefreshToken = true;
-    await this.callbacks.saveRefreshToken(nextRefreshToken);
-    this.unsavedRefreshToken = false;
-    return true;
+  private async refreshTokens(refreshToken: string) {
+    const refreshed = await this.authPost('/auth/refresh', { refreshToken });
+    return this.saveCredentials(refreshed, 'Invalid refresh response');
   }
 
   public override async logout() {
@@ -157,7 +141,7 @@ export class CoreApiClient extends ApiClient {
           if (error instanceof ApiError && error.status === 401) return false;
           throw error;
         };
-        const refresh = () => this.refreshTokens().catch(expired);
+        const refresh = () => this.refreshToken && this.refreshTokens(this.refreshToken).catch(expired);
         const revoke = () => this.rawRequest<void>('/auth/logout', { method: 'POST' }).then(() => true, expired);
         const current = this.accessToken && previousToken === this.refreshToken;
         if (current || (await refresh())) {
@@ -340,21 +324,15 @@ export class CoreApiClient extends ApiClient {
     search: (dto: Api.SearchFilesRequest, signal?: AbortSignal) =>
       this.get<Api.FileSearchResponse[]>(buildQuery('/files/search', dto), signal),
     createFile: (
-      dto: Api.UploadFileRequest,
+      { newPath, name, shelfId, conflict }: Api.UploadFileRequest,
       file: FileUploadSource,
-      fileName: string,
       options: UploadRequestOptions = {}
     ) =>
       this.uploadFile<Api.FileUploadResponse>(
         '/files',
-        {
-          newPath: dto.newPath,
-          name: dto.name,
-          shelfId: dto.shelfId,
-          ...(dto.conflict ? { conflict: dto.conflict } : {}),
-        },
+        { newPath, name, shelfId, ...(conflict && { conflict }) },
         file,
-        fileName,
+        name,
         options
       ),
     createFolder: this.mutation<Api.CreateEntryRequest, Api.FileActionResponse>('/files/folder'),
@@ -408,8 +386,7 @@ export class CoreApiClient extends ApiClient {
     leave: (id: string) => this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/leave`),
     transferOwnership: (id: string, dto: Api.ShelfUserRequest) =>
       this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/transfer_ownership`, dto),
-    findUserShelves: () => this.get<Api.ShelfListResponse[]>('/shelves'),
-    findAll: () => this.get<Api.ShelfListResponse[]>('/shelves/all'),
+    findAll: () => this.get<Api.ShelfListResponse[]>('/shelves'),
     findOne: (id: string) => this.get<Api.ShelfResponse>(shelfPath(id)),
     remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', shelfPath(id)),
   };
@@ -516,20 +493,20 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly photo = {
-    thumbnailUrl: (id: string) => this.buildApiUrl(`${mediaPath(id)}/thumbnail`),
+    thumbnailUrl: (id: string) => this.buildApiUrl(mediaDerivativePath(id, 'thumbnail')),
     info: (id: string, signal?: AbortSignal) => this.get<Api.MediaInfoResponse>(`${mediaPath(id)}/info`, signal),
     changeCaptureDate: this.mutation<Api.ChangeCaptureDateRequest, { count: number }>(
       `${PHOTO_PATH}/capture-date`,
       'PATCH'
     ),
     fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
-      this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
+      this.buildApiUrl(buildQuery(mediaFilePath(id, fileId), { viewerToken })),
     previewUrl: (id: string, revision?: number, viewerToken?: string) =>
-      this.buildApiUrl(buildQuery(`${mediaPath(id)}/preview`, { v: revision, viewerToken })),
+      this.buildApiUrl(buildQuery(mediaDerivativePath(id, 'preview', revision), { viewerToken })),
     viewerToken: (id: string, fileId?: string) =>
       this.send<Api.ViewerTokenResponse>('POST', `${mediaPath(id, fileId)}/viewer-token`),
-    download: (id: string, fileId?: string) => this.downloadResponse(`${mediaPath(id, fileId)}/file`),
-    downloadText: (id: string, fileId?: string) => this.getText(`${mediaPath(id, fileId)}/file`),
+    download: (id: string, fileId?: string) => this.downloadResponse(mediaFilePath(id, fileId)),
+    downloadText: (id: string, fileId?: string) => this.getText(mediaFilePath(id, fileId)),
     uploadFile: (
       shelfId: string,
       file: FileUploadSource,

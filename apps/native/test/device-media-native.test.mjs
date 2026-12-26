@@ -144,7 +144,7 @@ describe('device media library access', () => {
       granted: false,
     });
 
-    const { permission } = await listDeviceMediaPage({ scope: 'camera-roll', resolveDetails: false });
+    const { permission } = await listDeviceMediaPage({ scope: 'camera-roll' });
     expect(permission).toMatchObject({ status: 'undetermined', granted: false, canAskAgain: true });
     expect(getAssetsAsync).not.toHaveBeenCalled();
     expect(requestPermissionsAsync).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe('device media library access', () => {
         { id: 'media:' + os + ':one', assetId: 'one', time: taken, mainSize: 42 },
         { id: 'media:' + os + ':old', assetId: 'old', time: 1 },
       ]);
-      const options = { scope: 'camera-roll', companions, cameraRollIds: ['one'], resolveDetails: false };
+      const options = { scope: 'camera-roll', companions, cameraRollIds: ['one'] };
       const page = await listDeviceMediaPage(options);
       expect(page.items).toMatchObject([{ platformAssetId: 'one', components: [{ role: 'main' }, { role: 'raw' }] }]);
       expect(native.cameraRollMembers).toHaveBeenCalledExactlyOnceWith(['one', 'raw']);
@@ -218,7 +218,7 @@ describe('device media library access', () => {
       const end = Number(after) + first;
       return { assets: assets.slice(Number(after), end), hasNextPage: end < assets.length, endCursor: String(end) };
     });
-    const options = { limit, scope: { albumId: 'camera' }, resolveDetails: false };
+    const options = { limit, scope: { albumId: 'camera' } };
     const page = await listDeviceMediaPage(options);
     const next = await listDeviceMediaPage({ ...options, cursor: page.nextCursor, companions: page.companions });
     const items = [...page.items, ...next.items];
@@ -250,7 +250,7 @@ describe('device media library access', () => {
       row('E', 'one.jpg'),
     ];
     getAssetsAsync.mockResolvedValue({ assets, hasNextPage: false });
-    const { items } = await listDeviceMediaPage({ resolveDetails: false });
+    const { items } = await listDeviceMediaPage({ scope: { albumId: 'mixed' } });
     expect(items.map((item) => item.components.map((c) => c.platformAssetId))).toEqual([
       ['A/one.jpg'],
       ['B/one.jpg', 'B/one.JPG.XMP'],
@@ -282,7 +282,7 @@ describe('device media library access', () => {
         requireOptionalNativeModule: () => ({ companionCandidates }),
       })
     );
-    const options = { scope: { albumId: 'favorites' }, resolveDetails: false, limit: 1 };
+    const options = { scope: { albumId: 'favorites' }, limit: 1 };
     const first = await listDeviceMediaPage(options);
     const next = await listDeviceMediaPage({ ...options, cursor: first.nextCursor, companions: first.companions });
     expect(first.items).toHaveLength(0);
@@ -303,9 +303,14 @@ describe('device media library access', () => {
     const asset = photo(os, creationTime);
     getAssetsAsync.mockResolvedValue({ assets: [asset], hasNextPage: false });
     const libraryChanges = async () => ({ token: 'next', assets: [asset] });
-    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({ libraryChanges }) }));
+    onTestFinished(
+      stubNativeModule('expo', {
+        requireOptionalNativeModule: () => ({ libraryChanges }),
+        requireNativeModule: () => ({ getAssets: getAssetsAsync }),
+      })
+    );
 
-    const page = await listDeviceMediaPage({ resolveDetails: false });
+    const page = await listDeviceMediaPage({ scope: { albumId: 'camera' } });
     const changes = await deviceMediaHistory()('previous', null);
     for (const [item] of [page.items, changes.items]) {
       expect(item).toMatchObject({ creationTime: expected, modificationTime: asset.modificationTime });
@@ -373,7 +378,7 @@ describe('device media library access', () => {
     members[2].uri = members[3].uri;
     const cameraRollMembers = vi.fn().mockResolvedValueOnce(members).mockRejectedValueOnce(new Error('offline'));
     onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({ cameraRollMembers }) }));
-    const options = { scope: 'camera-roll', resolveDetails: false };
+    const options = { scope: 'camera-roll' };
     const page = await listDeviceMediaPage(options);
     expect(cameraRollMembers).toHaveBeenCalledExactlyOnceWith(assets.map((asset) => asset.id));
     expect(page.items).toHaveLength(40);
@@ -492,39 +497,18 @@ describe('device media library access', () => {
       assets: Array.from({ length: count }, (_, id) => libraryPhoto(id, { uri: `file:///${id}.jpg` })),
       hasNextPage: false,
     });
-    const page = await listDeviceMediaPage();
+    const page = await listDeviceMediaPage({ scope: { albumId: 'camera' } });
     expect(page.error).toBeUndefined();
     expect(page.items).toHaveLength(count);
     expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
-  it('bounds concurrent iOS metadata reads', async () => {
+  it('uses PhotoKit page metadata without exporting files until an item is opened', async () => {
     mockedPlatform.OS = 'ios';
-    getAssetsAsync.mockResolvedValue({
-      assets: Array.from({ length: 30 }, (_, id) => libraryPhoto(id, { creationTime: id, modificationTime: id })),
-      hasNextPage: false,
-    });
-    let active = 0;
-    let maxActive = 0;
-    getAssetInfoAsync.mockImplementation(async (id) => {
-      active += 1;
-      maxActive = Math.max(maxActive, active);
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      active -= 1;
-      return libraryPhoto(id, { creationTime: 1, modificationTime: 1 });
-    });
-
-    await listDeviceMediaPage();
-
-    expect(maxActive).toBeGreaterThan(1);
-    expect(maxActive).toBeLessThanOrEqual(12);
-  });
-
-  it('uses page metadata directly for fast library browsing', async () => {
-    getAssetsAsync.mockResolvedValue({
+    const getAssets = vi.fn().mockResolvedValue({
       assets: [
-        libraryPhoto('1', { albumId: 'camera', creationTime: 1, modificationTime: 1 }),
+        libraryPhoto('photo', { albumId: 'camera', creationTime: 1, modificationTime: 2 }),
         libraryPhoto('live', {
           albumId: 'camera',
           creationTime: 2,
@@ -536,22 +520,15 @@ describe('device media library access', () => {
       hasNextPage: false,
     });
 
-    const page = await listDeviceMediaPage({ resolveDetails: false });
-
-    expect(page.items[0]).toMatchObject({
-      id: 'media:android:1',
-      uri: 'ph://1',
-      components: [{ detailsResolved: true }],
-    });
-    expect(page.items.find((item) => item.id === 'live-photo:android:live')).toMatchObject({
+    onTestFinished(stubNativeModule('expo', { requireNativeModule: () => ({ getAssets }) }));
+    const { items } = await listDeviceMediaPage({ scope: 'camera-roll' });
+    expect(items[0]).toMatchObject({ uri: 'ph://photo', components: [{ detailsResolved: false }] });
+    expect(items[1]).toMatchObject({
+      id: 'live-photo:ios:live',
       availability: 'available',
-      components: [{ detailsResolved: true }, { detailsResolved: true }],
+      components: [{ detailsResolved: false }, { detailsResolved: false }],
     });
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
-  });
-
-  it('resolves deferred iOS details before the item is used', async () => {
-    mockedPlatform.OS = 'ios';
     getAssetInfoAsync.mockResolvedValue(
       libraryPhoto('photo', {
         albumId: 'camera',
@@ -560,9 +537,7 @@ describe('device media library access', () => {
         localUri: 'file:///photo.jpg',
       })
     );
-    const item = { ...deferredPhoto, id: 'media:ios:photo', components: [{ ...deferredMain }] };
-
-    await expect(resolveDeviceMediaItemDetails(item)).resolves.toMatchObject({
+    await expect(resolveDeviceMediaItemDetails(items[0])).resolves.toMatchObject({
       uri: 'file:///photo.jpg',
       components: [{ detailsResolved: true }],
     });
@@ -632,7 +607,10 @@ describe('device media library access', () => {
     });
 
     expect(await readDeviceMediaPermission()).toMatchObject({ status: 'denied', granted: false });
-    expect(await listDeviceMediaPage()).toMatchObject({ error: 'permission-denied', items: [] });
+    expect(await listDeviceMediaPage({ scope: 'camera-roll' })).toMatchObject({
+      error: 'permission-denied',
+      items: [],
+    });
     expect((await listDeviceMediaAlbums()).albums).toEqual([]);
     expect(getAlbumsAsync).not.toHaveBeenCalled();
     expect(getAssetsAsync).not.toHaveBeenCalled();

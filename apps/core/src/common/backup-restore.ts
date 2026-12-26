@@ -1,4 +1,4 @@
-import { isNonNegativeSafeInteger, isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isRecord, isSha256, transferChunkLength } from '@repo/shared/common';
 import type {
   Backup,
   BackupBrowseResponse,
@@ -86,7 +86,7 @@ async function readChunk(backup: Backup, snapshot: string, path: string, offset:
   if (!stats.isFile() || offset >= stats.size) throw invalidCopy();
   await using file = await fs.open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
   assertSameEntry(stats, await file.stat());
-  const bytes = Buffer.allocUnsafe(Math.min(transferChunkSize, stats.size - offset));
+  const bytes = Buffer.allocUnsafe(transferChunkLength(stats.size, offset));
   const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
   return bytes.subarray(0, bytesRead);
 }
@@ -190,7 +190,7 @@ async function download(
   let offset = 0;
   while (offset < entry.size) {
     const bytes = await call<Buffer>('restore.chunk', { snapshot, path: entry.path, offset });
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > Math.min(transferChunkSize, entry.size - offset))
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > transferChunkLength(entry.size, offset))
       throw invalidCopy();
     await file.writeFile(bytes);
     offset += bytes.length;

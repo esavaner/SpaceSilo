@@ -3,7 +3,6 @@ import type { ShelfLocation } from '@/utils/shelf-transfers';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import {
   hasShelfAccess,
-  hasServerWideAccess,
   effectiveShelfAccess,
   ShelfAccessLevel,
   type ShelfListResponse,
@@ -72,9 +71,7 @@ export const useShelfList = ({
     queryFn: async (server) => {
       const account = server.client.account;
       const observedAt = Date.now();
-      const shelves = hasServerWideAccess(account?.role)
-        ? await server.client.shelves.findAll()
-        : await server.client.shelves.findUserShelves();
+      const shelves = await server.client.shelves.findAll();
       if (account && server.client.account?.id === account.id) {
         void observeServerMedia({ serverId: server.id, accountId: account.id }, observedAt, {
           shelves: shelves.map((shelf) => shelf.id),

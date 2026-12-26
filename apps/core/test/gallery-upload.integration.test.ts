@@ -101,10 +101,16 @@ it('archives only the selected Gallery originals and rejects missing or deleted 
   const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
   expect(Object.keys(entries).sort()).toEqual(['one.jpg', 'two.jpg']);
   expect(strFromU8(entries['one.jpg']!)).toBe('photo one');
-  await prisma.mediaFile.updateMany({ where: { mediaId: second.id }, data: { originalName: 'one.jpg' } });
+  // Some filesystems normalize Unicode on extraction. Both originals need distinct names there too.
+  await prisma.mediaFile.updateMany({ where: { mediaId: first.id }, data: { originalName: 'café.jpg' } });
+  await prisma.mediaFile.updateMany({ where: { mediaId: second.id }, data: { originalName: 'cafe\u0301.jpg' } });
   const renamed = await expectStatus(200, archive([first.id, second.id]));
   const duplicates = unzipSync(new Uint8Array(await renamed.arrayBuffer()));
-  expect(Object.keys(duplicates).sort()).toEqual(['one (1).jpg', 'one.jpg']);
+  expect(
+    Object.keys(duplicates)
+      .map((name) => name.normalize())
+      .sort()
+  ).toEqual(['café (1).jpg', 'café.jpg']);
   expect(
     Object.values(duplicates)
       .map((bytes) => strFromU8(bytes))

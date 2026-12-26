@@ -377,7 +377,6 @@ export const useDeviceMediaGallery = ({ enabled, server, viewerId, wanted, check
             limit: LIBRARY_PAGE_SIZE,
             companions: companions.current,
             shouldContinue: () => operation === operationRef.current,
-            resolveDetails: false,
           }));
         if (!current()) return;
         if (direct && page.permission.accessPrivileges !== companions.current?.access) {
@@ -405,7 +404,6 @@ export const useDeviceMediaGallery = ({ enabled, server, viewerId, wanted, check
             scope: 'camera-roll',
             cameraRollIds: [viewed.platformAssetId],
             companions: page.companions,
-            resolveDetails: false,
           });
           if (!current()) return;
           if (refreshed.permission.accessPrivileges !== page.permission.accessPrivileges) {

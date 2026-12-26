@@ -23,7 +23,7 @@ export const FormModal = ({
   destructive = false,
   loading = false,
   confirmDisabled = false,
-  disableClickOutside,
+  disableClickOutside = loading,
   onConfirm,
 }: Props & { loading?: boolean; disableClickOutside?: boolean }) => {
   const { t } = useTranslation();
@@ -68,5 +68,5 @@ export const ConfirmModal = ({ onConfirm, ...props }: Props) => {
     closeModal();
   };
 
-  return <FormModal {...props} onConfirm={handleConfirm} loading={submitting} disableClickOutside={submitting} />;
+  return <FormModal {...props} onConfirm={handleConfirm} loading={submitting} />;
 };

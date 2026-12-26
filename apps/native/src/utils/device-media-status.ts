@@ -1,7 +1,6 @@
 import type { DeviceMediaStatus } from '@repo/shared/common';
 import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
-export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
 export type DeviceMediaGalleryBadgeStatus = Exclude<DeviceMediaStatus, 'unchecked' | 'checking'> | 'failed' | 'moved';
 
 export const getDeviceMediaGalleryBadgeStatus = (
@@ -13,13 +12,7 @@ export const getDeviceMediaGalleryBadgeStatus = (
   return status === 'unchecked' || status === 'checking' ? undefined : status;
 };
 
-export const resolveDeviceMediaCapability = (
-  platform: string,
-  appOwnership: string | null,
-  isTv = false
-): DeviceMediaCapability => {
-  if (isTv || (platform !== 'ios' && platform !== 'android')) {
-    return 'unsupported';
-  }
+export const resolveDeviceMediaCapability = (platform: string, appOwnership: string | null, isTv = false) => {
+  if (isTv || (platform !== 'ios' && platform !== 'android')) return 'unsupported';
   return appOwnership === 'expo' ? 'expo-go' : 'available';
 };

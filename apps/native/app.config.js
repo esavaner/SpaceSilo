@@ -1,8 +1,9 @@
 const en = require('./src/i18n/locales/en.json');
+const { darkColors, lightColors } = require('../shared/src/config/colors.ts');
 
 const appId = 'com.stowfinch.app';
 const slug = 'stowfinch';
-const brandBackground = '#f0efeb';
+const icon = './src/assets/images/icon.png';
 
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -22,20 +23,20 @@ module.exports = () => {
       slug,
       version: '0.0.1',
       orientation: isTV ? 'landscape' : 'default',
-      icon: './src/assets/images/icon.png',
+      icon,
       scheme: slug,
       userInterfaceStyle: 'automatic',
       ios: {
         bundleIdentifier: appId,
         supportsTablet: true,
         icon: {
-          light: './src/assets/images/icon.png',
+          light: icon,
           dark: './src/assets/images/icon-dark.png',
         },
       },
       android: {
         adaptiveIcon: {
-          backgroundColor: brandBackground,
+          backgroundColor: lightColors.surface.default,
           foregroundImage: './src/assets/images/android-icon-foreground.png',
           monochromeImage: './src/assets/images/android-icon-monochrome.png',
         },
@@ -67,10 +68,10 @@ module.exports = () => {
             image: './src/assets/images/splash.png',
             imageWidth: 144,
             resizeMode: 'contain',
-            backgroundColor: brandBackground,
+            backgroundColor: lightColors.surface.default,
             dark: {
               image: './src/assets/images/splash-dark.png',
-              backgroundColor: '#0f0f0f',
+              backgroundColor: darkColors.surface.default,
             },
           },
         ],

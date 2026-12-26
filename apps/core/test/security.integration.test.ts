@@ -27,6 +27,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { startCore, expectJson, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
 
 type NoteVersion = { id: string; updatedAt: string };
+const fileTransfers = [
+  ['/files', 'PATCH'],
+  ['/files/copy', 'POST'],
+] as const;
 
 let prisma: import('../src/common/prisma.service').PrismaService;
 let authService: import('../src/services/auth.service').AuthService;
@@ -97,6 +101,11 @@ function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheck
   });
 }
 
+const inviteToSharedShelf = (inviter: Account, invitee: Account, access: 'read' | 'edit') =>
+  expectRequest(200, '/shelves/shared-shelf/add_members', inviter, 'PATCH', {
+    members: [{ userId: invitee.user.id, access }],
+  });
+
 async function shelfInvite(account: Account, shelfId: string) {
   const invites: ShelfInviteResponse[] = await requestJson(200, '/shelves/invites', account);
   const invite = invites.find((item) => item.shelfId === shelfId);
@@ -137,6 +146,9 @@ async function fileViewerQuery(shelfId: string, fileUri: string) {
   const { token } = await requestJson(201, '/files/viewer-token', reader, 'POST', { shelfId, fileUri });
   return new URLSearchParams({ shelfId, fileUri, viewerToken: token });
 }
+
+const viewerRange = (status: number, query: URLSearchParams, range: string) =>
+  expectRequest(status, '/files/download?' + query, undefined, 'GET', undefined, { Range: 'bytes=' + range });
 
 async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Account> {
   const created = await requestJson(201, '/users', serverOwner, 'POST', {
@@ -228,8 +240,8 @@ describe('backend permissions', () => {
   });
 
   it('lists shelf access and counts without exposing member profiles until opening the shelf', async () => {
-    const shared = async (account: Account, path = '/shelves') => {
-      const shelves = await requestJson(200, path, account);
+    const shared = async (account: Account) => {
+      const shelves = await requestJson(200, '/shelves', account);
       return shelves.find(({ id }: { id: string }) => id === 'shared-shelf');
     };
     for (const [actor, access] of [
@@ -237,15 +249,14 @@ describe('backend permissions', () => {
       [editor, 'edit'],
       [shelfAdmin, 'admin'],
       [owner, 'owner'],
+      [serverAdmin, 'owner'],
+      [serverOwner, 'owner'],
     ] as const) {
       const shelf = await shared(actor);
       expect(shelf).toMatchObject({ name: 'Shared', ownerId: owner.user.id, access, memberCount: 3 });
       expect(shelf).not.toHaveProperty('members');
     }
     expect(await shared(outsider)).toBeUndefined();
-    const all = await shared(serverAdmin, '/shelves/all');
-    expect(all).toMatchObject({ access: 'owner', memberCount: 3 });
-    expect(all).not.toHaveProperty('members');
 
     const detail = await requestJson(200, '/shelves/shared-shelf', owner);
     expect(detail.members).toHaveLength(3);
@@ -302,10 +313,7 @@ describe('backend permissions', () => {
     const invitee = await createAuthorizedAccount('invite-accept');
     const decliningInvitee = await createAuthorizedAccount('invite-decline');
 
-    await expectRequest(200, '/shelves/shared-shelf/add_member', owner, 'PATCH', {
-      userId: invitee.user.id,
-      access: 'edit',
-    });
+    await inviteToSharedShelf(owner, invitee, 'edit');
     expect(await membership(invitee)).toBeNull();
 
     const pendingInvite = await shelfInvite(invitee, 'shared-shelf');
@@ -316,10 +324,7 @@ describe('backend permissions', () => {
     expect(await membership(invitee)).toMatchObject({ access: 'edit' });
     await expectRequest(404, `/shelves/invites/${pendingInvite.id}/accept`, invitee, 'POST');
 
-    await expectRequest(200, '/shelves/shared-shelf/add_member', shelfAdmin, 'PATCH', {
-      userId: decliningInvitee.user.id,
-      access: 'read',
-    });
+    await inviteToSharedShelf(shelfAdmin, decliningInvitee, 'read');
     const declineInvite = await shelfInvite(decliningInvitee, 'shared-shelf');
     await expectRequest(200, `/shelves/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
     expect(await membership(decliningInvitee)).toBeNull();
@@ -334,9 +339,8 @@ describe('backend permissions', () => {
   it('does not allow other members or pending invites in personal shelves', async () => {
     const personal = await findPersonalShelf(owner);
 
-    await expectRequest(403, `/shelves/${personal.id}/add_member`, owner, 'PATCH', {
-      userId: outsider.user.id,
-      access: 'read',
+    await expectRequest(403, `/shelves/${personal.id}/add_members`, owner, 'PATCH', {
+      members: [{ userId: outsider.user.id, access: 'read' }],
     });
     expect(
       await prisma.shelfInvite.findUnique({
@@ -357,10 +361,7 @@ describe('backend permissions', () => {
 
   it('allows members to leave and transfers ownership to an existing member', async () => {
     const leavingMember = await createAuthorizedAccount('leaving-member');
-    await request('/shelves/shared-shelf/add_member', owner, 'PATCH', {
-      userId: leavingMember.user.id,
-      access: 'read',
-    });
+    await inviteToSharedShelf(owner, leavingMember, 'read');
     await acceptShelfInvite(leavingMember, 'shared-shelf');
 
     await expectRequest(200, '/shelves/shared-shelf/leave', leavingMember, 'POST');
@@ -371,10 +372,7 @@ describe('backend permissions', () => {
     await expectRequest(201, '/shelves', owner, 'POST', {
       id: 'transfer-ownership-shelf',
       name: 'Transfer ownership',
-    });
-    await expectRequest(200, '/shelves/transfer-ownership-shelf/add_member', owner, 'PATCH', {
-      userId: nextOwner.user.id,
-      access: 'admin',
+      members: [{ userId: nextOwner.user.id, access: 'admin' }],
     });
     await acceptShelfInvite(nextOwner, 'transfer-ownership-shelf');
 
@@ -391,12 +389,6 @@ describe('backend permissions', () => {
     ).toMatchObject({ access: 'admin' });
     await expectRequest(200, '/shelves/transfer-ownership-shelf/leave', owner, 'POST');
     await expectRequest(403, '/shelves/transfer-ownership-shelf/leave', nextOwner, 'POST');
-  });
-
-  it('allows server owners and admins to list all shelves', async () => {
-    await expectRequest(200, '/shelves/all', serverOwner);
-    await expectRequest(200, '/shelves/all', serverAdmin);
-    await expectRequest(403, '/shelves/all', owner);
   });
 
   it('scopes file search to selected readable shelves before limiting results', async () => {
@@ -513,17 +505,13 @@ describe('backend permissions', () => {
     await expectRequest(200, `/files/download?${viewerQuery}`, { accessToken: 'invalid' });
     await expectRequest(401, `/files/download?${viewerQuery}`, outsider);
     await expectRequest(401, `/files/info?${viewerQuery}`);
-    const partial = await expectRequest(206, `/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
-      Range: 'bytes=3-6',
-    });
+    const partial = await viewerRange(206, viewerQuery, '3-6');
     expect(partial.headers.get('content-range')).toBe('bytes 3-6/10');
     expect(partial.headers.get('cache-control')).toContain('no-store');
     expect(partial.headers.get('content-length')).toBe('4');
     expect(await partial.text()).toBe('3456');
 
-    const unsatisfiable = await expectRequest(416, `/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
-      Range: 'bytes=99-',
-    });
+    const unsatisfiable = await viewerRange(416, viewerQuery, '99-');
     expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10');
 
     const wrongFile = new URLSearchParams(viewerQuery);
@@ -630,12 +618,16 @@ describe('backend permissions', () => {
         });
       }
 
+      const ownerSession = {
+        user: { id: serverOwner.user.id, role: 'owner' },
+        server: { disabled: true, serverName: 'Test Stowfinch' },
+      };
       await expect(
         authService.login({ email: serverOwner.user.email, password: 'Test-password1' })
-      ).resolves.toMatchObject({ user: { id: serverOwner.user.id, role: 'owner' } });
-      await expect(authService.refresh({ refreshToken: serverOwner.refreshToken })).resolves.toMatchObject({
-        user: { id: serverOwner.user.id, role: 'owner' },
-      });
+      ).resolves.toMatchObject(ownerSession);
+      await expect(authService.refresh({ refreshToken: serverOwner.refreshToken })).resolves.toMatchObject(
+        ownerSession
+      );
 
       expect(await requestJson(503, `/files/download?${viewerQuery}`)).toMatchObject({ message: 'api.serverDisabled' });
     } finally {
@@ -726,9 +718,7 @@ describe('backend permissions', () => {
     const { token, ...webMetadata } = await requestJson(201, '/files/viewer-token', reader, 'POST', target);
     expect(webMetadata).toEqual(metadata);
     query.set('viewerToken', token);
-    const partial = await expectRequest(206, '/files/download?' + query, undefined, 'GET', undefined, {
-      Range: 'bytes=1-3',
-    });
+    const partial = await viewerRange(206, query, '1-3');
     expect(await partial.text()).toBe('rig');
     const liveQuery = await fileViewerQuery(shelfId, fileUri);
     liveQuery.set('trashId', entry.id);
@@ -841,9 +831,7 @@ describe('backend permissions', () => {
       await expectStatus(403, createNote(account, 'Unauthorized note'));
     }
 
-    const editorNote = await createNote(editor, 'Editor matrix note');
-    expect(editorNote.status).toBe(201);
-    const { id, updatedAt } = (await editorNote.json()) as NoteVersion;
+    const { id, updatedAt }: NoteVersion = await expectJson(201, createNote(editor, 'Editor matrix note'));
     await expectStatus(200, updateNote(editor, id, updatedAt));
     await expectRequest(403, '/notes/' + id, reader, 'DELETE');
     await expectRequest(200, '/notes/' + id, editor, 'DELETE');
@@ -2160,8 +2148,8 @@ describe('backend permissions', () => {
       newPath: 'outside-link',
       name: 'forbidden',
     });
-    for (const endpoint of ['/files', '/files/copy']) {
-      await expectRequest(400, endpoint, owner, endpoint === '/files' ? 'PATCH' : 'POST', {
+    for (const [endpoint, method] of fileTransfers) {
+      await expectRequest(400, endpoint, owner, method, {
         shelfId,
         fileUri: 'source.txt',
         newPath: 'outside-link',
@@ -2266,10 +2254,7 @@ describe('backend permissions', () => {
     await symlink(join(tempDir, 'storage'), join(source, 'link'), linkType);
     await symlink(source, join(target, 'link'), linkType);
     try {
-      for (const [endpoint, method] of [
-        ['/files', 'PATCH'],
-        ['/files/copy', 'POST'],
-      ]) {
+      for (const [endpoint, method] of fileTransfers) {
         const dto = { shelfId, destinationShelfId, fileUri: 'unsafe-tree', name: 'unsafe-tree', newPath: '' };
         await expectRequest(403, endpoint, reader, method, { ...dto, destinationShelfId: 'personal-reader' });
         await expectRequest(403, endpoint, reader, method, {
@@ -2304,10 +2289,7 @@ describe('backend permissions', () => {
     await writeFile(join(root, 'original.txt'), 'original');
     await writeFile(join(root, 'incoming.txt'), 'incoming');
     const dto = { shelfId, fileUri: 'choices/incoming.txt', newPath: 'choices', name: 'original.txt' };
-    for (const [endpoint, method] of [
-      ['/files', 'PATCH'],
-      ['/files/copy', 'POST'],
-    ]) {
+    for (const [endpoint, method] of fileTransfers) {
       expect(await requestJson(409, endpoint, editor, method, dto)).toMatchObject({
         message: 'api.filesUploadCollision',
       });
@@ -2487,14 +2469,9 @@ describe('backend permissions', () => {
     const shelfId = 'shared-shelf';
     const folder = join(tempDir, 'files', shelfId, 'self');
     await mkdir(folder);
-    for (const endpoint of ['/files', '/files/copy']) {
+    for (const [endpoint, method] of fileTransfers) {
       const transfer = (fileUri: string, newPath: string, name = 'item') =>
-        expectRequest(400, endpoint, editor, endpoint === '/files' ? 'PATCH' : 'POST', {
-          shelfId,
-          fileUri,
-          newPath,
-          name,
-        });
+        expectRequest(400, endpoint, editor, method, { shelfId, fileUri, newPath, name });
       await transfer('.', '');
       await transfer('self', 'self');
       await transfer('self', 'self\\nested/deep');
@@ -2550,10 +2527,7 @@ describe('backend permissions', () => {
 
   it('rejects edits and deletes of an owned note after shelf access is removed', async () => {
     const formerEditor = await createAuthorizedAccount('former-editor');
-    await expectRequest(200, '/shelves/shared-shelf/add_member', owner, 'PATCH', {
-      userId: formerEditor.user.id,
-      access: 'edit',
-    });
+    await inviteToSharedShelf(owner, formerEditor, 'edit');
     await acceptShelfInvite(formerEditor, 'shared-shelf');
     const body: NoteVersion = await requestJson(201, '/notes', formerEditor, 'POST', {
       shelfId: 'shared-shelf',

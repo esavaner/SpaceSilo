@@ -47,7 +47,7 @@ export async function createArchive(
 
   try {
     if (gallery) {
-      const entryName = createArchiveNamer((name) => name.toLowerCase());
+      const entryName = createArchiveNamer();
       for (const { path, originalName } of selection.originals) {
         if (!path.startsWith(shelfId + '/') || originalName.includes('/')) throw invalidPath();
         await visit(path.slice(shelfId.length + 1), entryName(originalName));

@@ -52,7 +52,6 @@ it.each(['files', 'gallery'])(
     vi.stubGlobal('fetch', async (url, options) => {
       const { hostname, pathname, searchParams } = new URL(url);
       expect(options.headers.Authorization).toBe('Bearer ' + hostname);
-      if (pathname === '/api/server/state') return Response.json({ disabled: false, serverName: hostname });
       const part = pathname.split('/').pop();
       expect(pathname).toBe('/api/' + (['prepare', 'write'].includes(part) ? 'files' : kind) + '/transfer/' + part);
       routes.push([hostname, part]);
@@ -94,11 +93,11 @@ it.each(['files', 'gallery'])(
         ['from.test', 'to.test'].map(async (host) => {
           const client = new CoreApiClient({ baseUrl: 'https://' + host, saveRefreshToken: vi.fn() });
           await client.adoptAuthResponse({
+            server: { disabled: false, serverName: host },
             accessToken: host,
             refreshToken: host + '-refresh',
             user: { id: host, email: 'member@' + host, role: 'user' },
           });
-          await client.waitForLogin();
           return kind === 'gallery' ? client.galleryTransfer : client.fileTransfer;
         })
       );
@@ -161,15 +160,17 @@ it('resumes acknowledged bytes, reconciles a lost publication reply and retries 
   source.complete.mockRejectedValueOnce(offline);
   await expect(run()).rejects.toThrow('offline');
   expect(update).toHaveBeenLastCalledWith({ status: 'cleaning', progress: 100, filePath: receipt.filePath });
-  destination.commit.mockResolvedValueOnce({ ...receipt, digest: 'changed' });
-  await expect(run()).rejects.toThrow('api.file.verificationFailed');
+  for (const invalid of [{ digest: 'changed' }, { signature: '' }]) {
+    destination.commit.mockResolvedValueOnce({ ...receipt, ...invalid });
+    await expect(run()).rejects.toThrow('api.file.verificationFailed');
+  }
   expect(source.complete).toHaveBeenCalledTimes(1);
   await run();
   expect(source.complete).toHaveBeenLastCalledWith({ ticket: 'ticket', signature: 'proof' }, expect.any(AbortSignal));
   expect(source.snapshot).toHaveBeenCalledOnce();
   expect(destination.start).toHaveBeenCalledOnce();
   expect(destination.write).toHaveBeenCalledTimes(3);
-  expect(destination.commit).toHaveBeenCalledTimes(5);
+  expect(destination.commit).toHaveBeenCalledTimes(6);
   expect(check).toHaveBeenCalledOnce();
   expect(update).toHaveBeenLastCalledWith({ status: 'moved' });
 });

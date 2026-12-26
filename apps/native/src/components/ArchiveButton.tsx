@@ -17,17 +17,20 @@ export function ArchiveButton({ items }: Props) {
   const { serverId, shelfId } = first;
   const server = servers.find((item) => item.id === serverId);
   const mixed = crossesShelves(items, first);
-  const { DownloadIcon } = download;
   return (
     <>
       <MenuAction
         label={download.zipLabel}
-        icon={DownloadIcon}
+        icon={download.DownloadIcon}
         disabled={download.isPending || mixed || !server}
         onPress={() => {
           if (!server || mixed) return;
           download.mutate(
-            archiveDownload(server.client, { shelfId, source: 'files', items: items.map((file) => file.uri) })
+            archiveDownload(
+              server.client,
+              shelfId,
+              items.map((file) => file.uri)
+            )
           );
         }}
       />

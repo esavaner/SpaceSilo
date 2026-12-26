@@ -1,9 +1,10 @@
 import { FILENAME_SEGMENT } from '../constants/files';
 import { SHA256_HEX } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
-import { ArrayMaxSize, ArrayMinSize, IsInt, IsOptional, IsString, Length, Max, Matches, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, Matches, Min } from 'class-validator';
 import {
-  NestedArray,
+  BoundedString,
+  NestedBatch,
   NonNegativeInt,
   OptionalBoolean,
   OptionalDate,
@@ -33,30 +34,23 @@ export class DeviceMediaManifestComponent {
 }
 
 class DeviceMediaAssetId {
-  @IsString()
-  @Length(1, 256)
+  @BoundedString(256)
   sourceId!: string;
 
-  @IsString()
-  @Length(1, 256)
+  @BoundedString(256)
   assetId!: string;
 }
 
 export class DeviceMediaAssetCheckRequest extends DeviceMediaAssetId {
-  @NestedArray(() => DeviceMediaManifestComponent)
-  @ArrayMinSize(1)
-  @ArrayMaxSize(DEVICE_MEDIA_COMPONENT_MAX)
+  @NestedBatch(() => DeviceMediaManifestComponent, DEVICE_MEDIA_COMPONENT_MAX)
   components!: DeviceMediaManifestComponent[];
 }
 
 export class DeviceMediaHashCheckRequest {
-  @IsString()
-  @Length(1, 128)
+  @BoundedString(128)
   installationId!: string;
 
-  @NestedArray(() => DeviceMediaAssetCheckRequest)
-  @ArrayMinSize(1)
-  @ArrayMaxSize(DEVICE_MEDIA_CHECK_BATCH_MAX)
+  @NestedBatch(() => DeviceMediaAssetCheckRequest, DEVICE_MEDIA_CHECK_BATCH_MAX)
   assets!: DeviceMediaAssetCheckRequest[];
 }
 
@@ -82,8 +76,7 @@ export interface DeviceMediaHashCheckResponse {
 }
 
 class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
-  @IsString()
-  @Length(1, DEVICE_MEDIA_FILENAME_MAX)
+  @BoundedString(DEVICE_MEDIA_FILENAME_MAX)
   @Matches(FILENAME_SEGMENT)
   filename!: string;
 
@@ -97,17 +90,13 @@ class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
 }
 
 export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
-  @IsString()
-  @Length(1, 128)
+  @BoundedString(128)
   clientUploadId!: string;
 
-  @IsString()
-  @Length(1, 128)
+  @BoundedString(128)
   installationId!: string;
 
-  @NestedArray(() => DeviceMediaUploadComponentRequest)
-  @ArrayMinSize(1)
-  @ArrayMaxSize(DEVICE_MEDIA_COMPONENT_MAX)
+  @NestedBatch(() => DeviceMediaUploadComponentRequest, DEVICE_MEDIA_COMPONENT_MAX)
   components!: DeviceMediaUploadComponentRequest[];
 
   @OptionalDate()

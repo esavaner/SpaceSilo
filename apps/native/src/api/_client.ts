@@ -102,11 +102,6 @@ type ClientCallbacks = {
   onServerDisabledChange?: (disabled: boolean) => void;
 };
 
-export type ApiClientOptions = ClientCallbacks & {
-  baseUrl: string;
-  refreshToken?: string;
-};
-
 export abstract class ApiClient {
   public readonly baseUrl: string;
   public status: ClientStatus = ClientStatus.INITIALIZING;
@@ -118,11 +113,8 @@ export abstract class ApiClient {
   protected refreshToken?: string;
   protected readonly callbacks: ClientCallbacks;
 
-  private initializationPromise?: Promise<boolean>;
-
-  constructor({ baseUrl, refreshToken, ...callbacks }: ApiClientOptions) {
+  constructor({ baseUrl, ...callbacks }: ClientCallbacks & { baseUrl: string }) {
     this.baseUrl = normalizeServerUrl(baseUrl);
-    this.refreshToken = refreshToken;
     this.callbacks = callbacks;
   }
 
@@ -143,29 +135,6 @@ export abstract class ApiClient {
 
   protected buildApiUrl(path: string) {
     return `${this.baseUrl}${API_PREFIX_PATH}${path.startsWith('/') ? '' : '/'}${path}`;
-  }
-
-  protected startLogin(login: () => Promise<void>) {
-    this.status = ClientStatus.INITIALIZING;
-    this.loginError = undefined;
-    this.initializationPromise = (async () => {
-      try {
-        await login();
-        this.setStatus(ClientStatus.LOGGED_IN);
-        return true;
-      } catch (error) {
-        this.loginError = error instanceof Error ? error : new Error('Login failed');
-        this.setStatus(ClientStatus.ERROR);
-        return false;
-      }
-    })();
-    return this.initializationPromise;
-  }
-
-  public async waitForLogin() {
-    if (!(await this.initializationPromise)) {
-      throw this.loginError ?? new Error('Login failed');
-    }
   }
 
   public async logout() {
@@ -220,51 +189,30 @@ export abstract class ApiClient {
     }
   }
 
-  protected rawFormDataRequest<Res>(path: string, body: FormData, { signal, onProgress }: UploadRequestOptions) {
-    return new Promise<Res>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      const abort = () => xhr.abort();
-      const cleanup = () => signal?.removeEventListener('abort', abort);
-      const abortError = () => {
-        const error = new Error('Upload canceled');
-        error.name = 'AbortError';
-        return error;
-      };
-
-      xhr.open('POST', this.buildApiUrl(path));
-      Object.entries(this.getAuthHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
-      xhr.upload.onprogress = (event) => {
-        onProgress?.({ loaded: event.loaded, total: event.lengthComputable ? event.total : 0 });
-      };
-      xhr.onerror = () => {
-        cleanup();
-        reject(new Error('Upload failed'));
-      };
-      xhr.onabort = () => {
-        cleanup();
-        reject(abortError());
-      };
-      xhr.onload = () => {
-        cleanup();
-        try {
-          resolve(parseApiResponse<Res>(xhr.status, xhr.responseText));
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      if (signal?.aborted) {
-        cleanup();
-        reject(abortError());
-        return;
-      }
-      signal?.addEventListener('abort', abort, { once: true });
-      xhr.send(body);
-    });
+  protected async rawFormDataRequest<Res>(path: string, body: FormData, { signal, onProgress }: UploadRequestOptions) {
+    const canceled = () => Object.assign(new Error('Upload canceled'), { name: 'AbortError' });
+    if (signal?.aborted) throw canceled();
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open('POST', this.buildApiUrl(path));
+    for (const [name, value] of Object.entries(this.getAuthHeaders())) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = ({ loaded, lengthComputable, total }) =>
+      onProgress?.({ loaded, total: lengthComputable ? total : 0 });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        xhr.onerror = () => reject(new Error('Upload failed'));
+        xhr.onabort = () => reject(canceled());
+        xhr.onload = () => resolve();
+        signal?.addEventListener('abort', abort, { once: true });
+        xhr.send(body);
+      });
+      return parseApiResponse<Res>(xhr.status, xhr.responseText);
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
   }
 
   protected async authenticatedRequest<Res>(requestAction: () => Promise<Res>) {
-    if (this.initializationPromise) await this.initializationPromise;
     const requestToken = this.accessToken;
     const accountId = this.account?.id;
     const retry = (error: ApiError) => {

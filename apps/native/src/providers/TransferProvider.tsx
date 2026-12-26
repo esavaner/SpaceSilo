@@ -1,7 +1,7 @@
 import { invalidateTrash } from '@/utils/list-state';
 import type { TransferAction } from '@repo/shared/common';
-import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { useRequiredContext } from '../hooks/useRequiredContext';
+import { useEffect, useRef, useState } from 'react';
+import { createProvider } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/toast';
@@ -260,10 +260,4 @@ function useTransferQueue() {
   return { jobs: visible, enqueue, cancel, retry, dismiss, collision: prompt, resolveCollision };
 }
 
-const TransferContext = createContext<ReturnType<typeof useTransferQueue> | null>(null);
-export const useTransfers = () => useRequiredContext(TransferContext, 'TransferProvider');
-
-export function TransferProvider({ children }: PropsWithChildren) {
-  const value = useTransferQueue();
-  return <TransferContext value={value}>{children}</TransferContext>;
-}
+export const [TransferProvider, useTransfers] = createProvider('TransferProvider', useTransferQueue);

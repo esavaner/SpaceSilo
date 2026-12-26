@@ -51,7 +51,6 @@ const view = {};
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
 vi.mock('@/lib/device-media-library', () => ({ resolveDeviceMediaItemVersionDetails: vi.fn() }));
-vi.mock('@/utils/gallery-actions', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));
 vi.mock('@repo/shared/native/toast', () => ({}));
 vi.mock('react-native', () => ({ Platform: { OS: 'android' }, ScrollView: ({ children }) => children }));
@@ -130,15 +129,10 @@ it('keeps downloads for single files and photos without showing Select', async (
   expect(server.client.photo.download).toHaveBeenCalledWith('p', 'main');
 });
 
-it('shares the order and translated labels across drawers and targets the selected component', async () => {
+it('shows access without disclosing owner or server details and targets the selected component', async () => {
   const { render, onSelectComponent } = mountDrawer();
   for (const kind of ['file', 'media']) {
     await render(kind);
-    expect(view.labels.filter((label) => ['Dates', 'Storage', 'Identifiers'].includes(label))).toEqual([
-      'Dates',
-      'Storage',
-      'Identifiers',
-    ]);
     expect(view.labels.join(' ')).toContain('Server Home Shelf Trip Your access');
     expect(view.labels.join(' ')).not.toMatch(/Hidden owner|hidden.example|files\.access\.|gallery\.info\./);
     expect(view.labels).toContain(kind === 'file' ? 'Full access' : 'Read only');

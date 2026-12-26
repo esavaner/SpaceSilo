@@ -1,4 +1,4 @@
-import type { MediaJobAction, SettingsResponse, MediaJobResponse, MediaStorageStats } from '@repo/shared/common';
+import type { GalleryStatsResponse, MediaJobAction, SettingsResponse, MediaJobResponse } from '@repo/shared/common';
 import fs from 'node:fs';
 import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -30,7 +30,8 @@ const request = (path = '', method = 'GET', body?: object) =>
   httpRequest(url + '/settings' + path, { token, method, body });
 const getSettings = (): Promise<SettingsResponse> => expectJson(200, request());
 const state = (): Promise<MediaJobResponse> => expectJson(200, request('/media/jobs'));
-const storage = (): Promise<MediaStorageStats> => expectJson(200, request('/media/storage'));
+const stats = (): Promise<GalleryStatsResponse> => expectJson(200, httpRequest(url + '/gallery/stats', { token }));
+const storage = async () => (await stats()).derivatives!;
 const hasPreviews = () => expectJson(200, request('/media/has-previews'));
 const save = (settings: SettingsResponse) => expectStatus(200, request('', 'PATCH', settings));
 const start = (action: MediaJobAction) => request('/media/jobs', 'POST', { action });
@@ -82,12 +83,6 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
   const old = await read(photo.id, 'thumbnail');
   expect(await sharp(old).metadata()).toMatchObject({ width: 150, height: 300 });
-  expect(await storage()).toEqual({
-    originals: { count: 1, bytes: original.length },
-    thumbnails: { count: 1, bytes: old.length },
-    previews: { count: 1, bytes: original.length },
-  });
-  const stats = () => expectJson(200, httpRequest(url + '/gallery/stats', { token }));
   const derivatives = { thumbnails: { count: 1, bytes: old.length }, previews: { count: 1, bytes: original.length } };
   expect(await stats()).toMatchObject({
     shelves: [{ shelfId: photo.shelfId, files: { count: 1, bytes: original.length }, trash: { count: 0, bytes: 0 } }],
@@ -187,7 +182,11 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   await expectStatus(200, changePhotos(url, token, 'trash', photo.shelfId, ids));
   expect((await storage()).previews.count).toBe(2);
   await expectStatus(200, changePhotos(url, token, 'purge', photo.shelfId, ids));
-  for (const total of Object.values(await storage())) expect(total).toEqual({ count: 0, bytes: 0 });
+  const empty = { count: 0, bytes: 0 };
+  expect(await stats()).toMatchObject({
+    shelves: [{ shelfId: photo.shelfId, files: empty, trash: empty }],
+    derivatives: { thumbnails: empty, previews: empty },
+  });
 }, 30_000);
 
 it('shares cached file totals and moves nested content between Files and Trash', async () => {

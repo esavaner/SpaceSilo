@@ -23,7 +23,6 @@ import { Image, type ImageRef } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import {
-  forwardRef,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -69,12 +68,15 @@ type ResolvedMedia = ViewerFile & {
   readText: () => Promise<string>;
 };
 
-type MediaViewerProps = {
+type PagerProps = {
   items: MediaViewerSource[];
-  index: number | null;
+  index: number;
   onIndexChange: (index: number) => void;
+};
+
+type MediaViewerProps = PagerProps & {
   onLoadMore?: () => void;
-  onClose?: () => void;
+  onClose: () => void;
   presentation?: 'screen' | 'modal';
 };
 
@@ -395,14 +397,14 @@ const useResolvedMedia = (sources: MediaViewerSource[], neighbor = false) => {
   });
 };
 
-function ViewerMessage({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
+function ViewerMessage({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   return (
     <ViewerCard>
       <Row>
         <Icon.TriangleExclamationPoint color={colors.error.default} size={24} aria-hidden />
-        <Text.H3>{title}</Text.H3>
+        <Text.H3>{t('viewer.unavailable')}</Text.H3>
       </Row>
       <Text color={theme.colors.text.secondary}>{message}</Text>
       {onRetry ? (
@@ -416,45 +418,47 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
   );
 }
 
-function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string }) {
+function FileFallback({ media, reason }: { media: ResolvedMedia; reason: string }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const extension = fileExtensionLabel(media.name);
   const type = media.mimeType || extension || '-';
 
   return (
-    <ViewerCard>
-      <Row>
-        <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
-        <Text.H3 numberOfLines={2} style={{ flex: 1 }}>
-          {media.name}
-        </Text.H3>
-      </Row>
-      {reason ? <Text color={theme.colors.text.secondary}>{reason}</Text> : null}
-      <CompactStack>
-        <DetailRow>
-          <Text.S color={theme.colors.text.secondary}>{t('name')}</Text.S>
-          <DetailValue>
-            <Text.S numberOfLines={2}>{media.name}</Text.S>
-          </DetailValue>
-        </DetailRow>
-        {!media.gallery && (
+    <Centered>
+      <ViewerCard>
+        <Row>
+          <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
+          <Text.H3 numberOfLines={2} style={{ flex: 1 }}>
+            {media.name}
+          </Text.H3>
+        </Row>
+        <Text color={theme.colors.text.secondary}>{reason}</Text>
+        <CompactStack>
           <DetailRow>
-            <Text.S color={theme.colors.text.secondary}>{t('size')}</Text.S>
-            <Text.S>{fileSize(media.size)}</Text.S>
-          </DetailRow>
-        )}
-        {media.kind !== 'fallback' ? (
-          <DetailRow>
-            <Text.S color={theme.colors.text.secondary}>{t('type')}</Text.S>
+            <Text.S color={theme.colors.text.secondary}>{t('name')}</Text.S>
             <DetailValue>
-              <Text.S numberOfLines={2}>{type}</Text.S>
+              <Text.S numberOfLines={2}>{media.name}</Text.S>
             </DetailValue>
           </DetailRow>
-        ) : null}
-      </CompactStack>
-      <ViewerFileActions media={media} />
-    </ViewerCard>
+          {!media.gallery && (
+            <DetailRow>
+              <Text.S color={theme.colors.text.secondary}>{t('size')}</Text.S>
+              <Text.S>{fileSize(media.size)}</Text.S>
+            </DetailRow>
+          )}
+          {media.kind !== 'fallback' ? (
+            <DetailRow>
+              <Text.S color={theme.colors.text.secondary}>{t('type')}</Text.S>
+              <DetailValue>
+                <Text.S numberOfLines={2}>{type}</Text.S>
+              </DetailValue>
+            </DetailRow>
+          ) : null}
+        </CompactStack>
+        <ViewerFileActions media={media} />
+      </ViewerCard>
+    </Centered>
   );
 }
 
@@ -601,7 +605,6 @@ function GalleryImageRenderer({
       {error && loadPreview && (
         <Centered style={{ position: 'absolute', inset: 0 }}>
           <ViewerMessage
-            title={t('viewer.unavailable')}
             message={t('viewer.imageFailed')}
             onRetry={() => {
               setAttempt((value) => value + 1);
@@ -629,13 +632,7 @@ function ImageRenderer({ media, uri }: { media: ResolvedMedia; uri: string }) {
     [authorization, uri]
   );
 
-  if (failed) {
-    return (
-      <Centered>
-        <FileActions media={media} reason={t('viewer.imageFailed')} />
-      </Centered>
-    );
-  }
+  if (failed) return <FileFallback media={media} reason={t('viewer.imageFailed')} />;
 
   return (
     <ViewerStage>
@@ -647,10 +644,7 @@ function ImageRenderer({ media, uri }: { media: ResolvedMedia; uri: string }) {
           onLoad={photo.onLoad}
           onLoadStart={() => setLoading(true)}
           onLoadEnd={() => setLoading(false)}
-          onError={() => {
-            setFailed(true);
-            setLoading(false);
-          }}
+          onError={() => setFailed(true)}
           {...viewerImageLabel(media.name)}
           style={{ width: '100%', height: '100%' }}
         />
@@ -678,21 +672,16 @@ type TvPlayback = {
   onFailure: () => void;
 };
 
-function PlaybackRenderer({
-  media,
-  audio,
-  slideshowActive,
-  onPlaybackEnd,
-  tv,
-}: {
-  media: ResolvedMedia;
-  audio: boolean;
+type PlaybackProps = {
   slideshowActive: boolean;
   onPlaybackEnd: () => void;
   tv?: TvPlayback;
-}) {
+};
+
+function PlaybackRenderer({ media, slideshowActive, onPlaybackEnd, tv }: PlaybackProps & { media: ResolvedMedia }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const audio = media.kind === 'audio';
   const headers = media.getHeaders();
   const player = useVideoPlayer(
     {
@@ -739,13 +728,7 @@ function PlaybackRenderer({
     } else player.pause();
   }, [player, playing, failed, tvVideo]);
 
-  if (failed) {
-    return (
-      <Centered>
-        <FileActions media={media} reason={t('viewer.playbackFailed')} />
-      </Centered>
-    );
-  }
+  if (failed) return <FileFallback media={media} reason={t('viewer.playbackFailed')} />;
 
   return (
     <PlayerShell $audio={audio}>
@@ -769,7 +752,7 @@ function PlaybackRenderer({
   );
 }
 
-function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markdown?: boolean }) {
+function TextRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
   const text = useQuery({
     queryKey: ['viewer-text', media.serverId, media.key],
@@ -777,26 +760,14 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
     enabled: media.size <= MAX_TEXT_PREVIEW_SIZE,
   });
 
-  if (media.size > MAX_TEXT_PREVIEW_SIZE) {
-    return (
-      <Centered>
-        <FileActions media={media} reason={t('viewer.textTooLarge')} />
-      </Centered>
-    );
-  }
+  if (media.size > MAX_TEXT_PREVIEW_SIZE) return <FileFallback media={media} reason={t('viewer.textTooLarge')} />;
   if (text.isLoading) return <ViewerLoader />;
-  if (text.isError) {
-    return (
-      <Centered>
-        <FileActions media={media} reason={t('viewer.textFailed')} />
-      </Centered>
-    );
-  }
+  if (text.isError) return <FileFallback media={media} reason={t('viewer.textFailed')} />;
 
   return (
     <TextScroll>
       <TextPage>
-        {markdown ? (
+        {media.kind === 'markdown' ? (
           <MarkdownContent markdown={text.data ?? ''} />
         ) : (
           <Text selectable style={{ fontFamily: 'monospace' }}>
@@ -808,55 +779,29 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
   );
 }
 
-function PdfRenderer({ media }: { media: ResolvedMedia }) {
-  const { t } = useTranslation();
-
-  if (Platform.OS !== 'web') {
-    return (
-      <Centered>
-        <FileActions media={media} reason={t('viewer.pdf')} />
-      </Centered>
-    );
-  }
-  return <iframe title={media.name} src={media.uri} style={{ width: '100%', height: '100%', border: 0 }} />;
-}
-
 type ResolvedMediaResult = ReturnType<typeof useResolvedMedia>[number];
 
 function ViewerContent({
   resolved,
   loadPreview = true,
   onPreviewDisplay,
-  slideshowActive,
-  onPlaybackEnd,
-  tv,
-}: {
+  ...playback
+}: PlaybackProps & {
   resolved: ResolvedMediaResult;
   loadPreview?: boolean;
   onPreviewDisplay?: (key: string) => void;
-  slideshowActive: boolean;
-  onPlaybackEnd: () => void;
-  tv?: TvPlayback;
 }) {
   const { t } = useTranslation();
   const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
   const showOriginals = useShowOriginals();
 
   if (resolved.poster) return <ViewerPlaceholder thumbHash={resolved.poster.thumbHash} />;
-  if (serverUnavailable) {
-    return (
-      <Centered>
-        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.noServer')} />
-      </Centered>
-    );
-  }
   if (isLoading) return <ViewerLoader />;
-  if (isError || !media) {
+  if (serverUnavailable || isError || !media) {
     return (
       <Centered>
         <ViewerMessage
-          title={t('viewer.unavailable')}
-          message={t('viewer.loadFailed')}
+          message={t(serverUnavailable ? 'viewer.noServer' : 'viewer.loadFailed')}
           onRetry={refetch && (() => void refetch())}
         />
       </Centered>
@@ -881,29 +826,19 @@ function ViewerContent({
       );
     }
     case 'video':
-      return (
-        <PlaybackRenderer
-          media={media}
-          audio={false}
-          slideshowActive={slideshowActive}
-          onPlaybackEnd={onPlaybackEnd}
-          tv={tv}
-        />
-      );
     case 'audio':
-      return <PlaybackRenderer media={media} audio slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />;
+      return <PlaybackRenderer media={media} {...playback} tv={media.kind === 'video' ? playback.tv : undefined} />;
     case 'pdf':
-      return <PdfRenderer media={media} />;
+      return Platform.OS === 'web' ? (
+        <iframe title={media.name} src={media.uri} style={{ width: '100%', height: '100%', border: 0 }} />
+      ) : (
+        <FileFallback media={media} reason={t('viewer.pdf')} />
+      );
     case 'markdown':
-      return <TextRenderer media={media} markdown />;
     case 'text':
       return <TextRenderer media={media} />;
     default:
-      return (
-        <Centered>
-          <FileActions media={media} reason={t('viewer.unsupported')} />
-        </Centered>
-      );
+      return <FileFallback media={media} reason={t('viewer.unsupported')} />;
   }
 }
 
@@ -915,23 +850,17 @@ function ViewerPager({
   onSwipePastEnd,
   onImagePress,
   interactive,
-  animated,
   imageActive,
   slideshowActive,
   onPlaybackEnd,
-}: {
-  items: MediaViewerSource[];
-  index: number;
-  resolved: ResolvedMediaResult;
-  onIndexChange: (index: number) => void;
-  onSwipePastEnd?: () => void;
-  onImagePress: () => void;
-  interactive: boolean;
-  animated: boolean;
-  imageActive: boolean;
-  slideshowActive: boolean;
-  onPlaybackEnd: () => void;
-}) {
+}: PagerProps &
+  Omit<PlaybackProps, 'tv'> & {
+    resolved: ResolvedMediaResult;
+    onSwipePastEnd?: () => void;
+    onImagePress: () => void;
+    interactive: boolean;
+    imageActive: boolean;
+  }) {
   const window = useWindowDimensions();
   const [{ width, height }, setViewport] = useState({ width: window.width, height: window.height });
   const position = useSharedValue(index);
@@ -987,13 +916,13 @@ function ViewerPager({
     targetIndexRef.current = targetIndex;
     const step = targetIndex - previousIndex;
     cancelAnimation(position);
-    if (samePhoto || !animated || Math.abs(step) !== 1 || width <= 0) {
+    if (samePhoto || Math.abs(step) !== 1 || width <= 0) {
       position.value = targetIndex;
       return;
     }
 
     position.value = withTiming(targetIndex, { duration: 220, easing: Easing.out(Easing.cubic) });
-  }, [activeKey, animated, index, items.length, position, width]);
+  }, [activeKey, index, items.length, position, width]);
 
   const trackStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -position.value * width }],
@@ -1110,10 +1039,6 @@ function ViewerPager({
   );
 }
 
-type MediaViewerShellHandle = {
-  requestClose: () => void;
-};
-
 type TvRemoteEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
 
 function TvEventBridge({ onEvent }: { onEvent: (event: TvRemoteEvent) => void }) {
@@ -1121,27 +1046,28 @@ function TvEventBridge({ onEvent }: { onEvent: (event: TvRemoteEvent) => void })
   return null;
 }
 
-const MediaViewerShell = forwardRef<
-  MediaViewerShellHandle,
-  Omit<MediaViewerProps, 'items' | 'index'> & {
-    items: MediaViewerSource[];
-    index: number;
-    presentation: 'screen' | 'modal';
-  }
->(function MediaViewerShell({ items: originals, index, onIndexChange, onLoadMore, onClose, presentation }, ref) {
+function MediaViewerShell({
+  items: originals,
+  index,
+  onIndexChange,
+  onLoadMore,
+  onClose,
+  presentation = 'screen',
+}: MediaViewerProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const original = originals[index];
+  const originalKey = mediaViewerSourceKey(original);
   const [component, setComponent] = useState<{ key: string; fileId: string }>();
   const items = useMemo(() => {
-    if (!component || original.kind !== 'media' || component.key !== mediaViewerSourceKey(original)) return originals;
+    if (!component || original.kind !== 'media' || component.key !== originalKey) return originals;
     const pages = [...originals];
     pages[index] = { ...original, fileId: component.fileId };
     return pages;
-  }, [originals, index, original, component]);
+  }, [originals, index, original, originalKey, component]);
   const source = items[index];
-  const currentKey = source ? mediaViewerSourceKey(source) : '';
+  const currentKey = source === original ? originalKey : mediaViewerSourceKey(source);
   const [resolved] = useResolvedMedia([source]);
   const media = resolved.data;
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -1172,16 +1098,12 @@ const MediaViewerShell = forwardRef<
         ? fileBasename(source.fileUri) || source.fileUri
         : t('nav.viewer'));
 
-  const exitFullscreen = useCallback(() => {
-    if (Platform.OS !== 'web' || !document.fullscreenElement) return;
-    void document.exitFullscreen().catch((error) => console.error('Failed to exit viewer fullscreen', error));
-  }, []);
-
   const stopSlideshow = useCallback(() => {
     setSlideshowActive(false);
     setWaitingForNext(null);
-    exitFullscreen();
-  }, [exitFullscreen]);
+    if (Platform.OS !== 'web' || !document.fullscreenElement) return;
+    void document.exitFullscreen().catch((error) => console.error('Failed to exit viewer fullscreen', error));
+  }, []);
 
   const startSlideshow = useCallback(() => {
     if (!slideshowAvailable) return;
@@ -1212,7 +1134,7 @@ const MediaViewerShell = forwardRef<
 
   const closeViewer = useCallback(() => {
     stopSlideshow();
-    onClose?.();
+    onClose();
   }, [onClose, stopSlideshow]);
 
   const navigate = useCallback(
@@ -1244,29 +1166,18 @@ const MediaViewerShell = forwardRef<
   const handleEscapeOrBack = useCallback(() => {
     if (infoOpen) {
       setInfoOpen(false);
-      return true;
-    }
-    if (Platform.isTV && controlsVisible) {
+    } else if (Platform.isTV && controlsVisible) {
       setControlsVisible(false);
       setControlsFocused(false);
-      return true;
-    }
-    if (Platform.isTV && playing) {
+    } else if (Platform.isTV && playing) {
       setTvPlayback(false);
-      return true;
-    }
-    if (Platform.OS === 'web' && (!controlsVisible || slideshowActive)) {
+    } else if (Platform.OS === 'web' && (!controlsVisible || slideshowActive)) {
       setControlsVisible(true);
       setControlsFocused(false);
       stopSlideshow();
-      return true;
-    }
-    if (onClose) {
-      closeViewer();
-      return true;
-    }
-    return false;
-  }, [closeViewer, controlsVisible, infoOpen, onClose, playing, setTvPlayback, slideshowActive, stopSlideshow]);
+    } else closeViewer();
+    return true;
+  }, [closeViewer, controlsVisible, infoOpen, playing, setTvPlayback, slideshowActive, stopSlideshow]);
 
   const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
 
@@ -1297,12 +1208,6 @@ const MediaViewerShell = forwardRef<
     },
     [canNext, canPrevious, controlsFocused, tvContent, navigate, playing, seek, setTvPlayback, toggleControls, tvVideo]
   );
-
-  useImperativeHandle(ref, () => ({
-    requestClose: () => {
-      handleEscapeOrBack();
-    },
-  }));
 
   useEffect(() => {
     setInfoOpen(false);
@@ -1483,11 +1388,9 @@ const MediaViewerShell = forwardRef<
               >
                 <Icon.Info size={18} aria-hidden />
               </Button>
-              {onClose ? (
-                <Button isIcon variant="tertiary" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
-                  <Icon.X size={18} aria-hidden />
-                </Button>
-              ) : null}
+              <Button isIcon variant="tertiary" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
+                <Icon.X size={18} aria-hidden />
+              </Button>
             </ControlButtons>
           ) : null}
         </TopControls>
@@ -1523,7 +1426,6 @@ const MediaViewerShell = forwardRef<
             onSwipePastEnd={!hasNext && onLoadMore ? goNext : undefined}
             onImagePress={toggleControls}
             interactive={mobile && !infoOpen}
-            animated
             imageActive={media?.kind === 'image' && !infoOpen}
             slideshowActive={slideshowActive}
             onPlaybackEnd={goNext}
@@ -1571,7 +1473,7 @@ const MediaViewerShell = forwardRef<
                 )
               }
               onSelectComponent={(fileId) => {
-                setComponent(fileId ? { key: mediaViewerSourceKey(original), fileId } : undefined);
+                setComponent(fileId ? { key: originalKey, fileId } : undefined);
                 setInfoOpen(false);
               }}
             />
@@ -1581,44 +1483,21 @@ const MediaViewerShell = forwardRef<
     </Root>
   );
 
-  return content;
-});
-
-export function MediaViewer({
-  items,
-  index,
-  onClose,
-  onIndexChange,
-  onLoadMore,
-  presentation = 'screen',
-}: MediaViewerProps) {
-  const shellRef = useRef<MediaViewerShellHandle>(null);
-  const activeIndex = index !== null && index >= 0 && index < items.length ? index : null;
-  if (activeIndex === null) return null;
-
-  const content = (
-    <MediaViewerShell
-      ref={shellRef}
-      items={items}
-      index={activeIndex}
-      onIndexChange={onIndexChange}
-      onLoadMore={onLoadMore}
-      onClose={onClose}
-      presentation={presentation}
-    />
-  );
-
   return presentation === 'modal' ? (
     <Modal
       visible
       transparent
-      animationType={mediaViewerSourceKey(items[activeIndex]).startsWith('device:') ? 'none' : 'fade'}
+      animationType={originalKey.startsWith('device:') ? 'none' : 'fade'}
       statusBarTranslucent
-      onRequestClose={() => shellRef.current?.requestClose()}
+      onRequestClose={() => void handleEscapeOrBack()}
     >
       <GestureHandlerRootView style={{ flex: 1 }}>{content}</GestureHandlerRootView>
     </Modal>
   ) : (
     content
   );
+}
+
+export function MediaViewer(props: MediaViewerProps) {
+  return props.items[props.index] ? <MediaViewerShell {...props} /> : null;
 }

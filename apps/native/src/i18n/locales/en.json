@@ -244,8 +244,7 @@
       "noInvite": "This invitation is no longer available.",
       "notFound": "This shelf is unavailable.",
       "ownerLeave": "Choose a new owner before leaving this shelf.",
-      "personal": "You can't invite people to your personal shelf.",
-      "resource": "You don't have access to this item."
+      "personal": "You can't invite people to your personal shelf."
     },
     "upload": {
       "busy": "The server is busy. Try again in a moment.",

@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDate,
@@ -8,6 +10,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Length,
   Max,
   Min,
   ValidateIf,
@@ -34,6 +37,9 @@ export const OriginalValue = () => Transform(({ obj, key }) => (obj as Record<st
 export const NestedArray = (item: () => new () => object) =>
   combine(IsArray(), ValidateNested({ each: true }), Type(item));
 
+export const NestedBatch = (item: () => new () => object, max: number) =>
+  combine(NestedArray(item), ArrayMinSize(1), ArrayMaxSize(max));
+export const BoundedString = (max: number) => combine(IsString(), Length(1, max));
 export const StrictPositiveInt = (max: number) => combine(OriginalValue(), IsInt(), Min(1), Max(max));
 export const OptionalString = () => combine(IsOptional(), IsString());
 export const NonEmptyString = () => combine(IsString(), IsNotEmpty());

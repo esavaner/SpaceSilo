@@ -19,12 +19,10 @@ import {
   hasComponentVersions,
   isFreshDeviceMediaStatus,
   saveDeviceMediaStatusCache,
+  type DeviceMediaTarget,
 } from '../utils/device-media-status-cache';
 
-export type VerificationTarget = {
-  serverId: string;
-  accountId: string;
-  installationId: string;
+export type VerificationTarget = DeviceMediaTarget & {
   signal?: AbortSignal;
   check: CoreApiClient['gallery']['checkDeviceMedia'];
 };
@@ -83,21 +81,11 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
       movedTo.shelfId !== response.personalShelfId &&
       movedTo.contentVersion;
     return [
-      {
-        item,
-        installationId,
-        status,
-        mediaId,
-        shelfId,
-        contentVersion,
-        receiptId,
-        creationKey,
-        movedTo: moved ? movedTo : undefined,
-      },
+      { item, status, mediaId, shelfId, contentVersion, receiptId, creationKey, movedTo: moved ? movedTo : undefined },
     ];
   });
   if (!records.length) return new Map<string, DeviceMediaStatusRow>();
-  await saveDeviceMediaStatusCache(serverId, accountId, records, checkedAt);
+  await saveDeviceMediaStatusCache(target, records, checkedAt);
   // A transfer can commit while HTTP is pending. Publish the winning SQLite row.
   return readDeviceMediaStatuses(
     serverId,

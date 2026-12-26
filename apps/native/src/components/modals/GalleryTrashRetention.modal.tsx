@@ -44,7 +44,6 @@ export function GalleryTrashRetentionModal({
       confirmDisabled={invalid || next === current || (shortens && !confirmed)}
       destructive={shortens}
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={() => mutate(next)}
     >
       <Switch

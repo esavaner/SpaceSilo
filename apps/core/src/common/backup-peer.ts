@@ -202,5 +202,5 @@ export async function receivePeer(
   if (result.length > maxBytes + maxMetadata) throw invalid();
   res.set('X-Backup-Kind', kind);
   res.set('X-Backup-Signature', sign(key, 'receipt', signature, kind, hash(result)));
-  res.type('application/octet-stream').status(200).send(result);
+  res.type(DEFAULT_MIME_TYPE).status(200).send(result);
 }

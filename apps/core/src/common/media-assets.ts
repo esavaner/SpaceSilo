@@ -82,6 +82,17 @@ export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = '
   return hash.digest('hex');
 }
 
+export const MEDIA_ORIGINAL_SELECT = {
+  path: true,
+  hash: true,
+  updatedAt: true,
+  thumbnailPath: true,
+  files: {
+    where: { available: true, role: 'main' },
+    select: { path: true, hash: true, size: true, fileVersion: true },
+  },
+} as const;
+
 // Never share or cache a replacement under the old original's identity. Removing a temporary
 // hard link can change ctime, so check the bytes when the indexed version no longer matches.
 export async function verifiedMediaVersion(
@@ -194,7 +205,7 @@ export function getUploadDirectory(shelfId: string, capturedAt: Date) {
   return resolveStorageShelfPath(shelfId, '_media', ...mediaDateParts(capturedAt));
 }
 
-export type DerivativeAssetPath = {
+type DerivativeAssetPath = {
   shelfId: string;
   capturedAt: Date;
   hash: string;

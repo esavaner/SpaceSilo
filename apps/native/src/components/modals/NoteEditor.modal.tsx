@@ -55,7 +55,6 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
       confirmLabel={isEditing ? t('save') : t('create')}
       loading={isPending}
       confirmDisabled={!selectedShelf}
-      disableClickOutside={isPending}
       onConfirm={handleSubmit}
     >
       <Input

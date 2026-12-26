@@ -1,14 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import {
-  appendToGroup,
-  deviceMediaObservationKey,
-  isRecord,
-  type DeviceMediaResolvedStatus,
-} from '@repo/shared/common';
+import { appendToGroup, deviceMediaObservationKey, isRecord } from '@repo/shared/common';
 import {
   Prisma,
-  type DeviceMediaAssetCheckRequest,
   type DeviceMediaDeletionMarker,
   type DeviceMediaHashCheckRequest,
   type DeviceMediaHashCheckResponse,
@@ -115,24 +109,6 @@ function indexManifests(entries: { key: string; manifest: Manifest }[]) {
     get: (key: string) => [...matches.get(key)!],
   };
 }
-
-const resultFor = (
-  asset: Pick<DeviceMediaAssetCheckRequest, 'sourceId' | 'assetId'>,
-  status: DeviceMediaResolvedStatus,
-  requiredComponents: number,
-  verifiedComponents = 0,
-  ids: Pick<
-    DeviceMediaHashCheckResult,
-    'receiptId' | 'mediaId' | 'creationKey' | 'shelfId' | 'contentVersion' | 'movedTo'
-  > = {}
-): DeviceMediaHashCheckResult => ({
-  sourceId: asset.sourceId,
-  assetId: asset.assetId,
-  status,
-  requiredComponents,
-  verifiedComponents,
-  ...ids,
-});
 
 @Injectable()
 export class DeviceMediaService {
@@ -322,15 +298,22 @@ export class DeviceMediaService {
     const hashChecks = new Map<string, Promise<boolean>>();
     const results: DeviceMediaHashCheckResult[] = [];
     for (const { asset, manifest, key } of assets) {
+      const { sourceId, assetId } = asset;
+      const result = { sourceId, assetId, requiredComponents: manifest.length, verifiedComponents: 0 };
       const matchingReceipts = receiptsByKey.get(key) ?? [];
       const receipt = matchingReceipts[0];
+      const matched = (candidate?: CandidateVerification) => ({
+        ...result,
+        ...(receipt && { receiptId: receipt.id }),
+        ...(candidate && { verifiedComponents: candidate.verifiedComponents, ...match(candidate.media) }),
+      });
       // Strict upload/replay checks never consume a Gallery match.
       const movedTo =
         !strict && receipt?.movedToId && receipt.state !== 'active'
           ? await this.verifyMove(receipt, destinations.get(receipt.movedToId), manifest, fileChecks)
           : undefined;
       if (markerKeys.has(key) || receipt?.state === 'purged') {
-        results.push(resultFor(asset, 'deleted-on-server', manifest.length, 0, { receiptId: receipt?.id, movedTo }));
+        results.push({ ...result, status: 'deleted-on-server', receiptId: receipt?.id, movedTo });
         continue;
       }
 
@@ -358,13 +341,7 @@ export class DeviceMediaService {
           ? complete[0]
           : undefined;
       if (receipt?.state === 'trashed') {
-        results.push(
-          resultFor(asset, 'in-server-trash', manifest.length, selected?.verifiedComponents ?? 0, {
-            receiptId: receipt.id,
-            movedTo,
-            ...(selected && match(selected.media)),
-          })
-        );
+        results.push({ ...matched(selected), status: 'in-server-trash', movedTo });
         continue;
       }
 
@@ -375,24 +352,22 @@ export class DeviceMediaService {
         const origin = matchingReceipts.find(
           (row) =>
             row.installationId === dto.installationId &&
-            row.sourceId === asset.sourceId &&
-            row.assetId === asset.assetId &&
+            row.sourceId === sourceId &&
+            row.assetId === assetId &&
             row.mediaId === selected.media.id &&
             row.state === 'active'
         );
         if (receipt && (receipt.mediaId !== selected.media.id || selected.media.deletedAt)) {
           if (!(await this.updateReceiptBinding(receipt, selected.media))) {
-            results.push(resultFor(asset, 'unknown', manifest.length));
+            results.push({ ...result, status: 'unknown' });
             continue;
           }
         }
-        results.push(
-          resultFor(asset, status, manifest.length, selected.verifiedComponents, {
-            creationKey: status === 'on-server' ? (origin?.creationKey ?? undefined) : undefined,
-            ...(receipt ? { receiptId: receipt.id } : {}),
-            ...match(selected.media),
-          })
-        );
+        results.push({
+          ...matched(selected),
+          status,
+          creationKey: status === 'on-server' ? (origin?.creationKey ?? undefined) : undefined,
+        });
         continue;
       }
 
@@ -402,17 +377,12 @@ export class DeviceMediaService {
           partial = candidate;
       }
       if (partial) {
-        results.push(
-          resultFor(asset, 'partially-backed-up', manifest.length, partial.verifiedComponents, {
-            ...(receipt ? { receiptId: receipt.id } : {}),
-            ...match(partial.media),
-          })
-        );
+        results.push({ ...matched(partial), status: 'partially-backed-up' });
         continue;
       }
 
       const uncertain = verifications.some((verification) => verification.uncertain);
-      results.push(resultFor(asset, receipt || uncertain ? 'unknown' : 'local-only', manifest.length));
+      results.push({ ...result, status: receipt || uncertain ? 'unknown' : 'local-only' });
     }
 
     return { personalShelfId, results };

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { stubNativeModule } from './native-module.mjs';
+import { expoDatabase, stubNativeModule } from './native-module.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -109,15 +109,11 @@ let stopExecution;
 const directory = mkdtempSync(join(tmpdir(), 'stowfinch-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
-const runAsync = vi.fn(async (sql, ...params) => db.prepare(sql).run(...params));
-const getAllAsync = vi.fn(async (sql, ...params) => db.prepare(sql).all(...params));
+const database = expoDatabase(db);
+const runAsync = vi.spyOn(database, 'runAsync');
+const getAllAsync = vi.spyOn(database, 'getAllAsync');
 const readsOf = (table) => getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM ' + table));
-openDatabase.mockResolvedValue({
-  execAsync: async (sql) => db.exec(sql),
-  getAllAsync,
-  runAsync,
-  closeAsync: async () => db.close(),
-});
+openDatabase.mockResolvedValue(database);
 afterAll(() => {
   db.close();
   unlinkSync(path);
@@ -169,20 +165,13 @@ beforeEach(async () => {
 });
 
 const target = { serverId: 'server', accountId: 'account', installationId: 'installation' };
-async function cacheVerifiedDeviceMediaItems(records) {
-  const groups = Object.groupBy(records, ({ serverId, accountId }) => JSON.stringify([serverId, accountId]));
-  for (const group of Object.values(groups)) {
-    const { serverId, accountId } = group[0];
-    await saveDeviceMediaStatusCache(
-      serverId,
-      accountId,
-      group.map((record) => ({ ...record, status: 'on-server' }))
-    );
-  }
-}
+const cacheVerified = (records, accountId = target.accountId) =>
+  saveDeviceMediaStatusCache(
+    { ...target, accountId },
+    records.map((record) => ({ ...record, status: 'on-server' }))
+  );
 
-const loadStatus = (item, server = target.serverId, account = target.accountId) =>
-  loadRoutineDeviceMediaStatusCache(server, account, [item]);
+const loadStatus = (item, overrides) => loadRoutineDeviceMediaStatusCache({ ...target, ...overrides }, [item]);
 
 it('restores per-version counts across handoff and retries without using them as verification evidence', async () => {
   const profile = createDefaultSyncProfile(target);
@@ -321,7 +310,7 @@ it('restores only fresh complete SQLite pairs for this installation, source and 
   const [main, raw, other] = galleryFixture(3);
   const full = { ...main, components: [...main.components, { ...raw.components[0], role: 'raw' }] };
   const light = { ...full, components: full.components.map((part) => ({ ...part, size: null })) };
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: full, mediaId: 'remote' }]);
+  await cacheVerified([{ item: full, mediaId: 'remote' }]);
   const restore = (item = light, context = {}, active = () => true) =>
     restoreGalleryPairs({ ...target, ...context }, [item], active);
   expect(await restore()).toMatchObject({ [main.id]: { status: 'on-server', mediaId: 'remote' } });
@@ -342,8 +331,8 @@ it('restores only fresh complete SQLite pairs for this installation, source and 
   await vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
   expect(await restore(full)).toEqual({});
   for (const status of ['in-server-trash', 'deleted-on-server', 'partially-backed-up', 'on-server']) {
-    await saveDeviceMediaStatusCache('server', 'account', [
-      { ...target, item: full, status, mediaId: status === 'on-server' ? null : 'remote' },
+    await saveDeviceMediaStatusCache(target, [
+      { item: full, status, mediaId: status === 'on-server' ? null : 'remote' },
     ]);
     expect(await restore(full)).toEqual({});
   }
@@ -352,7 +341,7 @@ it('restores only fresh complete SQLite pairs for this installation, source and 
 
 it('shares a pending size lookup between page restoration and a visible check', async () => {
   const [item] = galleryFixture(1);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'remote' }]);
+  await cacheVerified([{ item, mediaId: 'remote' }]);
   const light = { ...item, components: [{ ...item.components[0], uri: 'content://1', size: null }] };
   const slow = Promise.withResolvers();
   contentSize.mockReturnValueOnce(slow.promise);
@@ -374,7 +363,7 @@ it('overlaps a bounded number of pair reads and drops invalidated or interrupted
     ...item,
     components: [{ ...item.components[0], uri: 'content://' + item.platformAssetId }],
   }));
-  await cacheVerifiedDeviceMediaItems(items.map((item) => ({ ...target, item, mediaId: item.id })));
+  await cacheVerified(items.map((item) => ({ item, mediaId: item.id })));
   const light = items.map((item) => ({ ...item, components: [{ ...item.components[0], size: null }] }));
   const slow = Promise.withResolvers();
   const rest = Promise.withResolvers();
@@ -398,7 +387,7 @@ it('overlaps a bounded number of pair reads and drops invalidated or interrupted
 it('publishes the known pair in a page without waiting for a different file to resolve', async () => {
   const [first, other] = galleryFixture(2);
   const slow = { ...first, components: [{ ...first.components[0], uri: 'content://first' }] };
-  await cacheVerifiedDeviceMediaItems([slow, other].map((item) => ({ ...target, item, mediaId: item.id })));
+  await cacheVerified([slow, other].map((item) => ({ item, mediaId: item.id })));
   const delayed = Promise.withResolvers();
   contentSize.mockReturnValueOnce(delayed.promise);
   const ready = vi.fn();
@@ -532,7 +521,7 @@ it('keeps the viewed Camera Roll photo mounted on return from sharing until the 
 it('keeps already paged phone items open while reconnect restores a pair with a slow size read', async () => {
   const [first, second] = galleryFixture(2);
   const full = { ...second, components: [{ ...second.components[0], uri: 'content://second' }] };
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: full, mediaId: 'remote' }]);
+  await cacheVerified([{ item: full, mediaId: 'remote' }]);
   const light = { ...full, components: [{ ...full.components[0], size: null }] };
   const delayed = Promise.withResolvers();
   contentSize.mockReturnValueOnce(delayed.promise);
@@ -562,7 +551,7 @@ it('drops the old Gallery match and digest when only the separately listed compa
   const [main, raw] = galleryFixture(2);
   const item = { ...main, components: [main.components[0], { ...raw.components[0], role: 'raw', filename: '0.dng' }] };
   await hashDeviceMediaItem(item);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'old' }]);
+  await cacheVerified([{ item, mediaId: 'old' }]);
   const page = async () => ({ permission: { granted: true }, items: [{ ...item }], nextCursor: null });
   const { renderHook, useDeviceMediaGallery, server, check, changed } = await mountDeviceGallery(page);
   let state;
@@ -612,7 +601,7 @@ it('looks up Gallery matches and updates affected assets without scanning every 
 it('leaves deleted, inaccessible, changed and out-of-scope originals visible on the server', async () => {
   const items = galleryFixture(8);
   const ids = items.map((item, index) => 'm' + index);
-  await cacheVerifiedDeviceMediaItems(items.map((item, i) => ({ ...target, item, mediaId: ids[i] })));
+  await cacheVerified(items.map((item, i) => ({ item, mediaId: ids[i] })));
   const member = (id, fields = {}) => ({
     id,
     uri: 'file:///sdcard/DCIM/Camera/' + id + '.jpg',
@@ -711,8 +700,8 @@ it('rechecks a suppressed receipt when returning from Trash even after the desti
       movedTo,
     })),
   }));
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { ...target, item, status: 'in-server-trash', receiptId: 'receipt', mediaId: 'personal-photo' },
+  await saveDeviceMediaStatusCache(target, [
+    { item, status: 'in-server-trash', receiptId: 'receipt', mediaId: 'personal-photo' },
   ]);
   const session = gallerySession({ check });
   session.update([item]);
@@ -726,7 +715,7 @@ it('rechecks a suppressed receipt when returning from Trash even after the desti
 
 it('keeps an off-page server photo visible after a same-size edit to its companion', async () => {
   const item = withCompanion('raw', 'other');
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'copy' }]);
+  await cacheVerified([{ item, mediaId: 'copy' }]);
   const members = item.components.map(({ platformAssetId: id, filename, size, modificationTime, changeVersion }) => ({
     id,
     uri: 'file:///sdcard/DCIM/Camera/' + filename,
@@ -788,7 +777,7 @@ it('drops late Gallery reservations after a permission change, invalidation or a
     modificationTime: 42,
     changeVersion: first.changeVersion,
   };
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: later, mediaId: 'copy' }]);
+  await cacheVerified([{ item: later, mediaId: 'copy' }]);
   const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
   const photos = [{ id: 'copy', type: 'photo', serverId: target.serverId }];
   const device = { items: [first], hasMore: true, permission: { granted: true }, statuses: {}, mediaIds: {} };
@@ -842,7 +831,7 @@ it('drops late Gallery reservations after a permission change, invalidation or a
 
 it('releases unrelated rows before membership finishes and keeps a candidate until its check settles', async () => {
   const [first, later] = galleryFixture(2);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: later, mediaId: 'known' }]);
+  await cacheVerified([{ item: later, mediaId: 'known' }]);
   const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockReturnValueOnce(delayed.promise);
@@ -1042,7 +1031,7 @@ it('releases failed candidates under limited access without immediately repeatin
 it('lets the next Camera Roll page paint while an earlier pair is restoring', async () => {
   const [first, second] = galleryFixture(2);
   const full = { ...first, components: [{ ...first.components[0], uri: 'content://first' }] };
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: full, mediaId: 'match' }]);
+  await cacheVerified([{ item: full, mediaId: 'match' }]);
   const delayed = Promise.withResolvers();
   contentSize.mockReturnValueOnce(delayed.promise);
   const light = { ...full, components: [{ ...full.components[0], size: null }] };
@@ -1090,7 +1079,7 @@ it('keeps the same verified prefix across independently delayed server and Camer
     serverId: target.serverId,
     createdAt: new Date(500 - i),
   }));
-  await cacheVerifiedDeviceMediaItems(originals.map((item, i) => ({ ...target, item, mediaId: cloud[i].id })));
+  await cacheVerified(originals.map((item, i) => ({ item, mediaId: cloud[i].id })));
   const delayed = Promise.withResolvers();
   cameraRollMembers.mockImplementation(async (ids) => ids.map(member)).mockReturnValueOnce(delayed.promise);
   const page = vi.fn(async (options) => libraryPage(originals, options));
@@ -1277,13 +1266,13 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   expect(frames.at(-1)).toEqual([first.id]);
   const painted = frames.slice(frames.findIndex((frame) => frame.length));
   expect(painted.every((frame) => frame.length === 1 && frame[0] === first.id)).toBe(true);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
+  await cacheVerified([{ item: second, mediaId: 'later' }]);
   await act(async () => state.loadMore());
   expect(frames.at(-1)).toEqual([first.id, second.id]);
   photos.push(remote('later'));
   await render({ key: 'warm' });
   await visible(second.id);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
+  await cacheVerified([{ item: second, mediaId: 'later' }]);
   await act(async () => refresh.publishDeviceMediaStatuses(target, [second.platformAssetId]));
   await advance(100);
   expect(frames.at(-1)).toEqual([first.id, second.id]);
@@ -1303,7 +1292,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   expect(state.mediaIds[first.id]).toBeUndefined();
 
   // Expiry can happen offscreen, before a visible job has a chance to publish.
-  await cacheVerifiedDeviceMediaItems([{ ...target, accountId: 'other', item: first, mediaId: 'media' }]);
+  await cacheVerified([{ item: first, mediaId: 'media' }], 'other');
   await render({ key: 'other' });
   expect(state.statuses[first.id]).toBe('on-server');
   await advance(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
@@ -1314,7 +1303,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
 
 it('keeps a verified pair visible through manual refresh and releases it on a changed answer', async () => {
   const [item] = galleryFixture(1);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'media' }]);
+  await cacheVerified([{ item, mediaId: 'media' }]);
   const { renderHook, useDeviceMediaGallery, server, check } = await mountDeviceGallery(async () => ({
     permission: { granted: true },
     items: [item],
@@ -1385,7 +1374,7 @@ it('reads only affected visible assets for a burst and drops a delayed check aft
   await vi.advanceTimersByTimeAsync(100);
   getAllAsync.mockClear();
   for (const item of items) {
-    await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'new-' + item.id }]);
+    await cacheVerified([{ item, mediaId: 'new-' + item.id }]);
     await session.reload([item.platformAssetId]);
   }
   expect(readsOf('statuses').map((args) => JSON.parse(args.at(-1)))).toEqual([['0'], ['1'], ['2'], ['3']]);
@@ -1413,9 +1402,7 @@ it('keeps failed cache reads and unavailable photos out of local-only results', 
 
 it('hides provisional evidence during detail reads and keeps stale reasons offline or after a failure', async () => {
   const [item, other] = galleryFixture(2);
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { item, installationId: 'installation', status: 'in-server-trash' },
-  ]);
+  await saveDeviceMediaStatusCache(target, [{ item, status: 'in-server-trash' }]);
   item.components[0].size = null;
   const offline = gallerySession({ online: false });
   offline.update([item, other]);
@@ -1478,7 +1465,7 @@ it('refreshes only affected matches on Trash, preserving unrelated accounts and 
   const session = gallerySession();
   session.update([one, two]);
   await vi.advanceTimersByTimeAsync(100);
-  await cacheVerifiedDeviceMediaItems([{ ...target, accountId: 'other', item: one, mediaId: 'media' }]);
+  await cacheVerified([{ item: one, mediaId: 'media' }], 'other');
   await invalidateDeviceMediaMatches('server', 'account', ['media']);
   session.check.mockImplementationOnce(async ({ assets }) => response(assets, 'in-server-trash'));
   await session.reload();
@@ -1497,15 +1484,15 @@ it('refreshes only affected matches on Trash, preserving unrelated accounts and 
 it('drops only contradicted matches on content changes, Trash, restore and lost shelf access', async () => {
   const items = galleryFixture(5);
   const records = items.map((item, index) => ({
-    ...target,
     item,
     mediaId: 'm' + index,
     shelfId: index === 4 ? 'shared' : 'personal',
     contentVersion: 'same',
     receiptId: 'receipt',
   }));
-  await cacheVerifiedDeviceMediaItems([...records, { ...records[0], accountId: 'other' }]);
-  await saveDeviceMediaStatusCache('server', 'account', [{ ...records[3], status: 'in-server-trash' }]);
+  await cacheVerified(records);
+  await cacheVerified([records[0]], 'other');
+  await saveDeviceMediaStatusCache(target, [{ ...records[3], status: 'in-server-trash' }]);
   const reconcile = (evidence, at = Date.now()) => reconcileServerMedia('server', 'account', at, evidence);
   const photo = (id, contentVersion = 'same') => ({ id, type: 'photo', contentVersion, shelfId: 'personal' });
   const changed = { items: [photo('m0', 'different'), { ...photo('m1'), version: 'date-edit' }] };
@@ -1533,9 +1520,9 @@ it('reconciles an interrupted batch without invalidating concurrent commits, edi
     { item: success, status: 'on-server', mediaId: 'committed', receiptId: 'receipt' },
     { item: changed, status: 'local-only' },
     { item: trash, status: 'in-server-trash' },
-  ].map((row) => ({ ...row, installationId: target.installationId }));
-  await saveDeviceMediaStatusCache(target.serverId, target.accountId, records);
-  await saveDeviceMediaStatusCache(target.serverId, 'other', records);
+  ];
+  await saveDeviceMediaStatusCache(target, records);
+  await saveDeviceMediaStatusCache({ ...target, accountId: 'other' }, records);
   const ids = await reconcileUnconfirmedUploads(target, [partial, success, photo({ id: '2', size: 4 }), trash]);
   expect(ids).toEqual(['0']);
   const rows = await readDeviceMediaStatuses('server', 'account', ['0', '1', '2', '3']);
@@ -1674,7 +1661,7 @@ it('ignores a detached check, incomplete matches and a late local-only answer af
     () => true
   );
   await vi.advanceTimersByTimeAsync(50);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'committed' }]);
+  await cacheVerified([{ item, mediaId: 'committed' }]);
   later.resolve();
   expect((await pending).get(item.id)).toMatchObject({ status: 'on-server', mediaId: 'committed' });
 });
@@ -1729,19 +1716,23 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
     const result = await run({
       ...options,
       baseline,
-      uploadBatch: (batch, _scope, prepared) =>
-        runDeviceMediaUploadBatch(batch, async (item) => {
-          const transfer = await transferDeviceMediaItem({
-            ...options,
-            baseline,
-            item,
-            hashed: prepared.get(item.id),
-            clientUploadId: item.id,
-          });
-          const { mediaId } = transfer;
-          await cacheVerifiedDeviceMediaItems([{ ...target, item: transfer.hashed.item, mediaId }]);
-          return { item, mediaId, status: 'uploaded', result: 'uploaded' };
-        }),
+      uploadBatch: (batch, _scope, prepared, workers) =>
+        runDeviceMediaUploadBatch(
+          batch,
+          async (item) => {
+            const transfer = await transferDeviceMediaItem({
+              ...options,
+              baseline,
+              item,
+              hashed: prepared.get(item.id),
+              clientUploadId: item.id,
+            });
+            const { mediaId } = transfer;
+            await cacheVerified([{ item: transfer.hashed.item, mediaId }]);
+            return { item, mediaId, status: 'uploaded', result: 'uploaded' };
+          },
+          workers
+        ),
     });
     expect(result.completed).toBe(true);
     expect(result.summary.uploaded).toBe(cold ? 100 : 0);
@@ -2037,7 +2028,7 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
   const result = { item, status: 'on-server', mediaId: 'media', receiptId: 'receipt' };
   const keys = ['a', 'b', 'c'].map((album) => placementKey('m-' + album, album));
   for (const key of keys.slice(0, 2)) {
-    await saveDeviceMediaStatusCache('server', 'account', [{ ...result, placementMappingIds: [key] }]);
+    await saveDeviceMediaStatusCache(target, [{ ...result, placementMappingIds: [key] }]);
   }
   const row = { assetId: item.platformAssetId, version: getDeviceMediaStatusVersion(item), mediaId: 'media' };
   await writeDeviceMediaPlacements('server', 'account', [row], keys[2]);
@@ -2051,8 +2042,9 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
     placementMappingIds: keys,
     lastVerifiedAt: expect.any(Number),
   });
-  expect((await loadStatus(item, 'another-server')).size).toBe(0);
-  expect((await loadStatus(item, 'server', 'another-account')).size).toBe(0);
+  expect((await loadStatus(item, { serverId: 'another-server' })).size).toBe(0);
+  expect((await loadStatus(item, { accountId: 'another-account' })).size).toBe(0);
+  expect((await loadStatus(item, { installationId: 'other' })).size).toBe(0);
   const history = (await loadStatus(item)).get(item.id).placementMappingIds;
   expect(acknowledgedPlacement(history, { id: 'm-a', targetAlbumId: 'a' })).toBe(true);
   expect(acknowledgedPlacement(history, { id: 'new-mapping', targetAlbumId: 'a' })).toBe(false);
@@ -2088,24 +2080,6 @@ it('keeps upload sessions across connections without storing transient percentag
   } finally {
     other.close();
   }
-});
-
-it('reuses an unchanged lightweight iOS status without resolving per-asset details', async () => {
-  const item = photo();
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { item, status: 'on-server', mediaId: 'media', receiptId: 'receipt' },
-  ]);
-  const lightweight = {
-    ...item,
-    platform: 'ios',
-    components: item.components.map((component) => ({
-      ...component,
-      platform: 'ios',
-      detailsResolved: false,
-    })),
-  };
-
-  await expect(loadStatus(lightweight)).resolves.toHaveProperty('size', 1);
 });
 
 function placedPhoto(item) {
@@ -2254,7 +2228,7 @@ it('measures a 40-photo page with 18 visible before backup, on reopen and after 
   const { run, change, checkDeviceMedia, uploadBatch, libraryChanges } = phoneLibrary(rows);
   const measure = async () => {
     vi.clearAllMocks();
-    const { items } = await library.listDeviceMediaPage({ scope: 'camera-roll', limit: 40, resolveDetails: false });
+    const { items } = await library.listDeviceMediaPage({ scope: 'camera-roll', limit: 40 });
     const pairs = await restoreGalleryPairs(target, items, () => true);
     const session = gallerySession({ check: checkDeviceMedia });
     session.update(items.slice(0, 18));
@@ -2307,7 +2281,7 @@ it('hands a fresh local-only Gallery digest to backup without another read or ch
   galleryFixture(0);
   const { run, checkDeviceMedia, uploadBatch } = phoneLibrary([providerRow('waiting.jpg', 'new')]);
   checkDeviceMedia.mockImplementation(async ({ assets }) => response(assets, 'local-only'));
-  const { items } = await library.listDeviceMediaPage({ scope: 'camera-roll', resolveDetails: false });
+  const { items } = await library.listDeviceMediaPage({ scope: 'camera-roll' });
   const session = gallerySession({ check: checkDeviceMedia });
   session.update(items);
   await vi.advanceTimersByTimeAsync(150);
@@ -2384,13 +2358,15 @@ it('restores a full PhotoKit Live Photo from batch evidence and rechecks both re
       getPermissionsAsync: async () => ({ status: 'granted', accessPrivileges: 'all' }),
     })
   );
-  const page = async () => (await library.listDeviceMediaPage({ scope: 'camera-roll', resolveDetails: false })).items;
+  const page = async () => (await library.listDeviceMediaPage({ scope: 'camera-roll' })).items;
   const digest = async () => (await library.hashDeviceMediaItems(await page(), { fromListing: true }))[0];
   const cold = await digest();
   expect(cold.complete).toBe(true);
-  await cacheVerifiedDeviceMediaItems([{ ...target, item: cold.item, mediaId: 'remote' }]);
+  await cacheVerified([{ item: cold.item, mediaId: 'remote' }]);
   vi.clearAllMocks();
-  expect(Object.keys(await restoreGalleryPairs(target, await page(), () => true))).toEqual([cold.item.id]);
+  const lightweight = await page();
+  expect((await loadStatus(lightweight[0])).size).toBe(1);
+  expect(Object.keys(await restoreGalleryPairs(target, lightweight, () => true))).toEqual([cold.item.id]);
   expect((await digest()).componentResults.map(({ result }) => result.status)).toEqual(['cached', 'cached']);
   expect(getAssetInfoAsync).not.toHaveBeenCalled();
   expect(readInfo).not.toHaveBeenCalled();
@@ -2420,7 +2396,6 @@ it('verifies a non-adjacent manifest once across Gallery, manual upload, resumed
       limit: 40,
       cursor: page?.nextCursor,
       companions: page?.companions,
-      resolveDetails: false,
     });
     gallery.push(...page.items);
   } while (page.nextCursor);
@@ -2567,7 +2542,7 @@ it.each(['android', 'ios'])('matches a full scan after changes, a gap and interr
   const uploadBatch = async (batch, _, hashes) => {
     queue.push(...batch.map((item) => item.platformAssetId));
     for (const item of batch) uploaded.add(hashes.get(item.id).componentResults[0].result.sha256);
-    await cacheVerifiedDeviceMediaItems(batch.map((item) => ({ ...target, item, mediaId: 'media' })));
+    await cacheVerified(batch.map((item) => ({ item, mediaId: 'media' })));
     if (token === '2') active = false;
     return batch.map((item) => ({ item, status: 'uploaded', result: 'uploaded', mediaId: 'media' }));
   };
@@ -2643,10 +2618,8 @@ it('replays a late stale batch without double counting, and isolates account and
     changedIds: [],
   }));
   await saveDeviceMediaStatusCache(
-    'server',
-    'account',
+    target,
     items.map((item, i) => ({
-      ...target,
       item,
       status: i === 0 ? 'in-server-trash' : i === 1 ? 'deleted-on-server' : 'on-server',
       mediaId: String(i),
@@ -2745,7 +2718,7 @@ it('keeps mapped membership live across overlap, expiry, server invalidation and
 
 async function warmScan() {
   const items = galleryFixture(205);
-  await cacheVerifiedDeviceMediaItems(items.map((item) => ({ ...target, item, mediaId: item.platformAssetId })));
+  await cacheVerified(items.map((item) => ({ item, mediaId: item.platformAssetId })));
   const lightweight = items.map((item) =>
     photo({ id: item.platformAssetId, uri: 'content://' + item.platformAssetId, size: null })
   );
@@ -2852,11 +2825,11 @@ it('resumes a paused warm page from durable versions without counting late match
 
 it('keeps mixed warm page counts separate from exclusions, changed versions and queued transfers', async () => {
   const { run, open, checkDeviceMedia, uploadBatch, items, lightweight } = await warmScan();
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { ...target, item: items[0], status: 'in-server-trash' },
-    { ...target, item: items[1], status: 'local-only' },
-    { ...target, item: items[2], status: 'partially-backed-up' },
-    { ...target, item: items[200], status: 'deleted-on-server' },
+  await saveDeviceMediaStatusCache(target, [
+    { item: items[0], status: 'in-server-trash' },
+    { item: items[1], status: 'local-only' },
+    { item: items[2], status: 'partially-backed-up' },
+    { item: items[200], status: 'deleted-on-server' },
   ]);
   lightweight[1] = items[1];
   lightweight[2] = items[2];
@@ -2915,9 +2888,8 @@ function mappedRunner(items) {
     }));
     for (const { item, mediaId, receiptId } of results) {
       links.add(mediaId);
-      await cacheVerifiedDeviceMediaItems([
+      await cacheVerified([
         {
-          ...target,
           item,
           mediaId,
           receiptId,
@@ -2945,10 +2917,8 @@ it.each([1, 205])(
   async (count) => {
     const items = localPhotos(count);
     await saveDeviceMediaStatusCache(
-      'server',
-      'account',
+      target,
       items.map((item) => ({
-        ...target,
         item,
         status: 'local-only',
       }))
@@ -3001,16 +2971,14 @@ it('uses fresh upload results only for their own target and keeps a failed place
   const items = [photo({ id: 'one' }), photo({ id: 'two' })];
   for (const item of items) bytesByUri.set(item.uri, Buffer.from('abc'));
   await saveDeviceMediaStatusCache(
-    'server',
-    'account',
-    items.map((item) => ({ ...target, item, status: 'local-only' }))
+    target,
+    items.map((item) => ({ item, status: 'local-only' }))
   );
   const { reconcile, syncMembership, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
   const first = albumMapping('first');
   const second = albumMapping('second');
   uploadBatch.mockImplementationOnce(async () => {
     const results = items.map((item, index) => ({
-      ...target,
       item,
       status: 'uploaded',
       mediaId: item.platformAssetId,
@@ -3018,7 +2986,7 @@ it('uses fresh upload results only for their own target and keeps a failed place
       placement: index ? 'not-in-target-album' : 'placed',
       placementMappingIds: index ? [] : [placementKey(first.id, 'first')],
     }));
-    await cacheVerifiedDeviceMediaItems(results);
+    await cacheVerified(results);
     return results;
   });
   const result = await reconcile([first, second]);
@@ -3041,14 +3009,14 @@ it('uses fresh upload results only for their own target and keeps a failed place
 it('deduplicates media IDs while keeping acknowledgements specific to each account, target and version', async () => {
   const items = [photo({ id: 'one' }), photo({ id: 'two' })];
   const mapping = albumMapping();
-  const records = items.map((item) => ({ ...target, item, mediaId: 'media', receiptId: 'receipt' }));
+  const records = items.map((item) => ({ item, mediaId: 'media', receiptId: 'receipt' }));
   const history = [placementKey(mapping.id, mapping.targetAlbumId)];
-  await cacheVerifiedDeviceMediaItems([
-    { ...records[0], accountId: 'other', placementMappingIds: history },
+  await cacheVerified([{ ...records[0], placementMappingIds: history }], 'other');
+  await cacheVerified([
     { ...records[0], placementMappingIds: [placementKey(mapping.id, 'different')] },
     { ...records[1], item: photo({ id: 'two', size: 2 }), placementMappingIds: history },
   ]);
-  await cacheVerifiedDeviceMediaItems(records);
+  await cacheVerified(records);
   const { reconcile, syncMembership, addPhotos, uploadBatch } = mappedRunner(items);
   expect((await reconcile([mapping])).summary.attention).toBe(0);
   expect(syncMembership.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([['media']]);
@@ -3084,10 +3052,8 @@ it('keeps verified items and only acknowledges confirmed links after a cross-she
   const items = ['present', 'moved', 'trash'].map((id) => photo({ id }));
   const mapping = albumMapping();
   await saveDeviceMediaStatusCache(
-    'server',
-    'account',
+    target,
     items.map((item) => ({
-      ...target,
       item,
       mediaId: item.platformAssetId,
       receiptId: 'receipt',
@@ -3110,7 +3076,7 @@ it('keeps verified items and only acknowledges confirmed links after a cross-she
 it('rechecks an interrupted add before retrying and respects an unlink after a status refresh', async () => {
   const item = photo();
   const mapping = albumMapping();
-  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'media', receiptId: 'receipt' }]);
+  await cacheVerified([{ item, mediaId: 'media', receiptId: 'receipt' }]);
   const { reconcile, links, addPhotos, uploadBatch, onScopeComplete } = mappedRunner([item]);
   addPhotos.mockImplementationOnce(async () => {
     links.add('media');
@@ -3122,7 +3088,7 @@ it('rechecks an interrupted add before retrying and respects an unlink after a s
   expect((await reconcile([mapping])).summary.attention).toBe(0);
   expect(placementWrites()).toHaveLength(1);
   links.clear();
-  await saveDeviceMediaStatusCache('server', 'account', [{ ...target, item, status: 'on-server', mediaId: 'media' }]);
+  await saveDeviceMediaStatusCache(target, [{ item, status: 'on-server', mediaId: 'media' }]);
   expect((await reconcile([mapping])).summary.missingPlacements).toBe(1);
   expect(addPhotos).toHaveBeenCalledOnce();
   expect(uploadBatch).not.toHaveBeenCalled();
@@ -3147,9 +3113,9 @@ it('retains older Live Photo hashes, unrelated rows and queued sessions across s
   };
   const cold = await measure();
   await hashDeviceMediaItem(outside);
-  const record = { installationId: target.installationId, ...placedPhoto(live) };
-  await saveDeviceMediaStatusCache('server', 'account', [record, { ...record, item: outside }]);
-  await saveDeviceMediaStatusCache('server', 'other', [{ ...record, mediaId: 'other-media' }]);
+  const record = placedPhoto(live);
+  await saveDeviceMediaStatusCache(target, [record, { ...record, item: outside }]);
+  await saveDeviceMediaStatusCache({ ...target, accountId: 'other' }, [{ ...record, mediaId: 'other-media' }]);
   const queued = { id: 'active', status: 'uploading', sessionId: 'session' };
   await writeDeviceMediaUploadQueue([queued], []);
   const older = Date.now() - 60000;
@@ -3227,7 +3193,7 @@ it('rechecks edits, role changes, additions and removals across mappings, hashin
 
 it('resolves lightweight companions before the cache accepts a verified result', async () => {
   const live = withCompanion('live-photo-video', 'one:live-photo-video');
-  await saveDeviceMediaStatusCache('server', 'account', [{ item: live, status: 'on-server' }]);
+  await saveDeviceMediaStatusCache(target, [{ item: live, status: 'on-server' }]);
   const lightweight = {
     ...live,
     components: live.components.map((component) => ({
@@ -3251,7 +3217,7 @@ it('resolves lightweight companions before the cache accepts a verified result',
 it('does not reuse a status or hash with an unknown companion modification time', async () => {
   const item = withCompanion('raw', 'raw', null);
   for (const component of item.components) bytesByUri.set(component.uri, new Uint8Array(component.size));
-  await saveDeviceMediaStatusCache('server', 'account', [{ item, status: 'on-server' }]);
+  await saveDeviceMediaStatusCache(target, [{ item, status: 'on-server' }]);
   await hashDeviceMediaItem(item);
   const hashed = await hashDeviceMediaItem(item);
   expect(hashed.componentResults.map(({ result }) => result.status)).toEqual(['cached', 'hashed']);
@@ -3262,7 +3228,7 @@ it('retains the ledger when scans are limited, incomplete, interrupted, resumed 
   const outside = photo({ id: 'outside' });
   bytesByUri.set(outside.uri, Uint8Array.of(1, 2, 3));
   await hashDeviceMediaItem(outside);
-  await saveDeviceMediaStatusCache('server', 'account', [{ item: outside, status: 'on-server' }]);
+  await saveDeviceMediaStatusCache(target, [{ item: outside, status: 'on-server' }]);
   const { run, page } = scopedRunner([], [{ sourceAlbumId: 'missing' }]);
   const limited = { items: [], permission: { granted: true, accessPrivileges: 'limited' } };
   page
@@ -3438,9 +3404,7 @@ async function interruptedRun() {
     { item: completed, status: 'uploaded', result: 'uploaded', collisionAction: 'rename' },
     { item, status: 'queued' },
   ]);
-  await cacheVerifiedDeviceMediaItems([
-    { ...target, item: completed, mediaId: 'existing', receiptId: 'existing-receipt' },
-  ]);
+  await cacheVerified([{ item: completed, mediaId: 'existing', receiptId: 'existing-receipt' }]);
   let task;
   let wifi;
   let connected = true;
@@ -3596,9 +3560,7 @@ it.each(['start', 'check', 'cache'])('recovers the 13th commit via %s before its
   const runId = prior.activeRunId;
   const progress = await openSyncProgress(prior, target.installationId, runId);
   await progress.record(saved.map((item) => ({ item, status: 'uploaded', result: 'uploaded' })));
-  await cacheVerifiedDeviceMediaItems(
-    [...saved, ...existing].map((item) => ({ ...target, item, mediaId: 'media-' + item.id }))
-  );
+  await cacheVerified([...saved, ...existing].map((item) => ({ item, mediaId: 'media-' + item.id })));
   page.mockImplementation(async ({ cursor }) => ({
     items: cursor ? items.slice(100) : items.slice(0, 100),
     permission: fullPermission,
@@ -3622,11 +3584,9 @@ it.each(['start', 'check', 'cache'])('recovers the 13th commit via %s before its
   // Stop before recording the result. Resume from only the profile, SQLite and server responses.
   if (path === 'cache') {
     const { mediaId, receiptId, creationKey } = transfer;
-    await cacheVerifiedDeviceMediaItems([{ ...target, item: lost, mediaId, receiptId, creationKey }]);
+    await cacheVerified([{ item: lost, mediaId, receiptId, creationKey }]);
   } else if (path === 'start') {
-    await saveDeviceMediaStatusCache(target.serverId, target.accountId, [
-      { ...target, item: lost, status: 'local-only' },
-    ]);
+    await saveDeviceMediaStatusCache(target, [{ item: lost, status: 'local-only' }]);
     const start = gallery.startDeviceMediaUpload.getMockImplementation();
     gallery.startDeviceMediaUpload.mockImplementation(async (dto) =>
       dto.assetId === lost.platformAssetId ? committed : start(dto)
@@ -3662,7 +3622,7 @@ it.each(['run', 'version'])(
       kind === 'run' ? 'earlier' : prior.activeRunId,
       getDeviceMediaStatusVersion(kind === 'version' ? photo({ id: item.platformAssetId, modificationTime: 41 }) : item)
     );
-    await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'earlier-copy', creationKey }]);
+    await cacheVerified([{ item, mediaId: 'earlier-copy', creationKey }]);
     expect(await task()).toBe(true);
     expect(profile().lastResult).toMatchObject({ uploaded: 1, deduplicated: 1, pending: 0 });
     expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
@@ -3756,7 +3716,7 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   });
 
   // Even if a later content check needs a transfer, start must not restore the old link.
-  await saveDeviceMediaStatusCache('server', 'account', [{ ...target, item: mapped, status: 'partially-backed-up' }]);
+  await saveDeviceMediaStatusCache(target, [{ item: mapped, status: 'partially-backed-up' }]);
   gallery.startDeviceMediaUpload.mockResolvedValueOnce({
     outcome: 'committed',
     mediaId: 'mapped-media',

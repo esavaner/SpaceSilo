@@ -61,7 +61,6 @@ export const DeviceMediaSyncSettingsModal = () => {
       message={t('sync.settings.help')}
       confirmLabel={t('save')}
       loading={saving}
-      disableClickOutside={saving}
       onConfirm={save}
     >
       <CompactStack>

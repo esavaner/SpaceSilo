@@ -1,3 +1,4 @@
+import type { AuthResponse } from '@repo/shared/common';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -62,12 +63,6 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 }, 60_000);
 
 describe('first-run setup', () => {
-  it('defaults the fresh server name to Stowfinch', async () => {
-    expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
-      serverName: 'Stowfinch',
-    });
-  });
-
   it('rejects a weak owner password before creating a user or storage', async () => {
     expect(
       await expectJson(
@@ -156,7 +151,10 @@ describe('first-run setup', () => {
     expect(await expectJson(409, setup('duplicate@example.test', 'Family Stowfinch'))).toMatchObject({
       message: 'api.authUserAlreadyExists',
     });
-    expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
+    expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({
+      state: 'unconfigured',
+      serverName: 'Stowfinch',
+    });
     expect(await prisma.session.count()).toBe(0);
     expect(await prisma.shelf.count()).toBe(0);
     expect(await shelfDirectories()).toEqual([]);
@@ -178,14 +176,9 @@ describe('first-run setup', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const winner = responses.findIndex((response) => response.status === 201);
     ownerEmail = emails[winner];
-    const success = responses[winner];
-    const auth = (await success.json()) as {
-      accessToken: string;
-      refreshToken: string;
-      user: { id: string; role: string };
-    };
+    const auth: AuthResponse = await responses[winner].json();
     expect(auth.user.role).toBe('owner');
-    expect(auth).not.toHaveProperty('password');
+    expect(auth.user).not.toHaveProperty('password');
 
     await expectStatus(
       200,
@@ -203,10 +196,8 @@ describe('first-run setup', () => {
       { id: shelf.id, ownerId: auth.user.id, personal: true, access: 'owner', memberCount: 0 },
     ]);
 
-    expect(await expectJson(200, request('/api/server/state'))).toEqual({
-      disabled: false,
-      serverName: 'Family Stowfinch',
-    });
+    expect(auth.server).toEqual({ disabled: false, serverName: 'Family Stowfinch' });
+    expect(await expectJson(200, request('/api/server/state'))).toEqual(auth.server);
   });
 
   it('allows the owner to read and update server settings while rejecting admins and users', async () => {
@@ -273,9 +264,12 @@ describe('first-run setup', () => {
 
     for (const rejected of [admin, user]) {
       await expectStatus(403, settings(undefined, rejected));
+      expect(await expectJson(200, request('/api/gallery/stats', { token: rejected }))).not.toHaveProperty(
+        'derivatives'
+      );
       for (const [method, suffix] of [
         ['GET', '/jobs'],
-        ['GET', '/storage'],
+        ['GET', '/has-previews'],
         ['POST', '/jobs'],
       ]) {
         await expectStatus(403, request('/api/settings/media' + suffix, { method, token: rejected }));

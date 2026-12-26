@@ -20,7 +20,6 @@ export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
       confirmLabel={t('trash.move')}
       destructive
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={() => mutate({ action: 'delete', id: note.id, serverId: note.serverId })}
     >
       <Text>{note.title?.trim() || notePreview(note.content, 48) || t('notes.untitled')}</Text>

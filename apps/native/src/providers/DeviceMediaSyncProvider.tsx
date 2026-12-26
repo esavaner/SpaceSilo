@@ -1,5 +1,5 @@
-import { createContext, useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { useRequiredContext } from '../hooks/useRequiredContext';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createProvider } from '../hooks/useRequiredContext';
 import { AppState, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -290,7 +290,7 @@ function useSyncState() {
 
   const addMapping = async (input: SyncMappingInput) => {
     if (store.profile.enabled) return false;
-    const mapping = createSyncMapping({ ...input, status: 'disabled' }, store.profile.revision + 1);
+    const mapping = createSyncMapping({ ...input, status: 'disabled' });
     setProfile(
       bumpSyncProfileRevision({
         ...store.profile,
@@ -449,10 +449,4 @@ function useSyncState() {
   };
 }
 
-const DeviceMediaSyncContext = createContext<ReturnType<typeof useSyncState> | null>(null);
-export const useDeviceMediaSync = () => useRequiredContext(DeviceMediaSyncContext, 'DeviceMediaSyncProvider');
-
-export function DeviceMediaSyncProvider({ children }: PropsWithChildren) {
-  const value = useSyncState();
-  return <DeviceMediaSyncContext value={value}>{children}</DeviceMediaSyncContext>;
-}
+export const [DeviceMediaSyncProvider, useDeviceMediaSync] = createProvider('DeviceMediaSyncProvider', useSyncState);

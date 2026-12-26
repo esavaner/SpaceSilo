@@ -17,11 +17,6 @@ export class SettingsController {
     return this.jobs.getState();
   }
 
-  @Get('media/storage')
-  getMediaStorage() {
-    return this.jobs.storage();
-  }
-
   @Get('media/has-previews')
   hasPreviews() {
     return this.jobs.hasPreviews();

@@ -58,7 +58,6 @@ function RemoveMemberModal({ shelf, member }: { shelf: ShelfDetail; member: Shel
       confirmLabel={t('remove')}
       destructive
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={() => removeMember({ id: shelf.id, serverId: shelf.serverId, userId: member.userId })}
     />
   );

@@ -257,9 +257,9 @@ async function createMedia({
   });
 }
 
-async function backedUpPhoto(main: string, installationId: string, assetId = main) {
-  const media = await createMedia({ main });
-  const asset = { sourceId: 'camera', assetId, components: manifestFor(main) };
+async function backedUpPhoto(main: string, installationId: string, assetId = main, pairedVideo?: string) {
+  const media = await createMedia({ main, pairedVideo });
+  const asset = { sourceId: 'camera', assetId, components: manifestFor(main, pairedVideo) };
   const receipt = await deviceMedia.commitReceipt({
     userId,
     installationId,
@@ -347,17 +347,7 @@ describe('Gallery Trash expiry', () => {
   });
 
   async function trashed(name: string) {
-    const companion = name + ' companion';
-    const media = await createMedia({ main: name, pairedVideo: companion });
-    const manifest = manifestFor(name, companion);
-    const receipt = await deviceMedia.commitReceipt({
-      userId,
-      installationId: 'expiry',
-      sourceId: 'camera',
-      assetId: name,
-      manifest,
-      mediaId: media.id,
-    });
+    const { media, receipt } = await backedUpPhoto(name, 'expiry', name, name + ' companion');
     await changePhoto(media.id, 'trash');
     const target = await prisma.media.update({ where: { id: media.id }, data: { deletedAt: old } });
     const paths = media.files

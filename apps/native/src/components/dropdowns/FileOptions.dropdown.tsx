@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { useServerContext } from '@/providers/ServerProvider';
-import { archiveDownload, fileDownload, useDownload } from '../../hooks/useDownload';
+import { fileDownload, useDownload } from '../../hooks/useDownload';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -46,11 +46,7 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       onPress: () => {
         if (download.isPending) return;
         const { shelfId, uri } = file;
-        download.mutate(
-          file.isDirectory
-            ? archiveDownload(server.client, { shelfId, source: 'files', items: [uri] }, file.name)
-            : fileDownload(server.client, { shelfId, fileUri: uri }, file)
-        );
+        download.mutate(fileDownload(server.client, { shelfId, fileUri: uri }, file));
       },
     });
   }

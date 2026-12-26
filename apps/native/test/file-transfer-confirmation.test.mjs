@@ -82,15 +82,6 @@ async function setup() {
   const enqueue = vi.fn();
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => ({ enqueue }) }));
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
-  vi.doMock('../src/components/layout', () => ({
-    CompactStack: container,
-    InsetPanel: container,
-    Row: container,
-    SecondaryText: capture,
-    Section: container,
-    WrappingGrid: container,
-    WrappingRow: container,
-  }));
   vi.doMock('../src/components/breadcrumb', () => ({ Breadcrumb: breadcrumb }));
   vi.doMock('../src/components/ServerErrors', () => ({ ServerErrors: empty }));
   vi.doMock('@/components/modals/UploadCollision.modal', () => ({ UploadCollisionModal: empty }));

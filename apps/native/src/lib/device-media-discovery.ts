@@ -19,6 +19,7 @@ import {
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
   hasComponentVersions,
   isFreshDeviceMediaStatus,
+  isRecentVerification,
 } from '../utils/device-media-status-cache';
 import type { DeviceMediaSyncRunnerOptions } from './device-media-sync-runner';
 import type { DeviceMediaSyncScope } from '../utils/device-media-sync-state';
@@ -116,7 +117,7 @@ export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scop
     scope.id,
     album,
     scope.mapping?.targetAlbumId,
-    scope.mapping?.revision,
+    scope.mapping ? options.profile.revision : undefined,
   ]);
   const start = Date.now();
   const previous = await readDiscoveryCheckpoint(key);
@@ -128,9 +129,7 @@ export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scop
   // Changed rows carry the same provider revision as full pages. Gallery may
   // already have verified that revision since the last backup checkpoint.
   let delta =
-    previous && start >= previous.scannedAt && start - previous.scannedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
-      ? planDelta(previous.members, current)
-      : undefined;
+    previous && isRecentVerification(previous.scannedAt, start) ? planDelta(previous.members, current) : undefined;
   const members = delta?.retained ?? [];
   const ids = new Set(members.flatMap(([id, , , , companions]) => [id, ...(companions ?? [])]));
   let covered = true;

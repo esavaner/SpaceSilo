@@ -61,7 +61,7 @@ export class SetupService {
         return this.authService.createSession(user, deviceLabel, tx);
       });
       this.settingsService.completeSetup(serverName);
-      return result;
+      return { ...result, server: this.settingsService.getServerState() };
     } catch (error) {
       await Promise.all([purgeFileShelf(shelfId), rm(storageShelfPath, { recursive: true, force: true })]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });

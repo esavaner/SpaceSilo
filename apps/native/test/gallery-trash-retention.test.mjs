@@ -19,7 +19,7 @@ async function setup(current) {
     Checkbox: confirm,
     Text: { S: () => null },
   }));
-  vi.doMock('@/components/layout', () => ({ SecondaryText: () => null }));
+  vi.doMock('styled-components/native');
   vi.doMock('@/components/modals/Confirm.modal', () => ({ FormModal: form }));
   vi.doMock('@/i18n/translate', () => ({ tApiErr: vi.fn() }));
   vi.doMock('@/lib/toast', () => ({ toast: { success: vi.fn() } }));

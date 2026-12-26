@@ -74,13 +74,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const submit = formSubmit(handleSubmit, create, isPending);
 
   return (
-    <FormModal
-      title={t('users.add')}
-      confirmLabel={t('create')}
-      loading={isPending}
-      disableClickOutside={isPending}
-      onConfirm={submit}
-    >
+    <FormModal title={t('users.add')} confirmLabel={t('create')} loading={isPending} onConfirm={submit}>
       <SecondaryText>{t('users.createHelp')}</SecondaryText>
       <FormInput
         control={control}
@@ -160,7 +154,6 @@ const DeleteUserModal = ({
       confirmLabel={t('users.delete')}
       destructive
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={() => remove()}
     >
       <Text.S>{t('users.deleteHelp', { name: user.name || user.email })}</Text.S>

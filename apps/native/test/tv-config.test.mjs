@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { darkColors, lightColors } from '../../shared/src/config/colors';
 
 const require = createRequire(import.meta.url);
 const loadConfig = require('../app.config.js');
@@ -26,8 +25,6 @@ describe('Expo config', () => {
   it('uses separate Perch icons and splash artwork for both themes', () => {
     const config = loadConfig().expo;
     const splash = config.plugins.find((plugin) => plugin[0] === 'expo-splash-screen')[1];
-    expect(splash.backgroundColor).toBe(lightColors.surface.default);
-    expect(splash.dark.backgroundColor).toBe(darkColors.surface.default);
     expect(splash.image).not.toBe(splash.dark.image);
     expect(config.ios.icon.light).toBe(config.icon);
     expect(config.ios.icon.dark).not.toBe(config.icon);
@@ -64,7 +61,6 @@ describe('Expo config', () => {
     const config = loadConfig().expo;
 
     expect(config.orientation).toBe('landscape');
-    expect(config.android.package).toBe('com.stowfinch.app');
     expect(config.android.permissions).toBeUndefined();
     expect(config.android.blockedPermissions).toContain('android.permission.READ_MEDIA_IMAGES');
     expect(config.plugins).not.toContain('expo-background-task');

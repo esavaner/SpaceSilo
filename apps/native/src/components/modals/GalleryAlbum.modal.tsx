@@ -173,7 +173,6 @@ export const GalleryCreateAlbumModal = ({
       confirmLabel={title}
       confirmDisabled={isLoadingAlbums || Boolean(albumsError)}
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={submit}
     >
       <CompactStack>
@@ -290,7 +289,6 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       confirmLabel={title}
       confirmDisabled={!isRename && (isLoadingAlbums || Boolean(albumsError))}
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={submit}
     >
       {isRename ? (
@@ -473,7 +471,6 @@ export function GalleryTrashModal(props: TrashProps) {
     <FormModal
       title={t(single ? 'albums.delete' : 'albums.trashSelection')}
       message={message}
-      disableClickOutside={isPending}
       loading={isPending}
       confirmLabel={t(single ? 'albums.trash' : 'trash.move')}
       destructive

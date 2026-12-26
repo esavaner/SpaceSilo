@@ -101,7 +101,6 @@ export function BackupFormModal({ servers, pair }: Props) {
       confirmLabel={pair ? t('save') : title}
       loading={saving}
       confirmDisabled={needsHttps || (reducesRetention && !acceptPruning)}
-      disableClickOutside={saving}
       onConfirm={save}
     >
       <WrappingGrid>

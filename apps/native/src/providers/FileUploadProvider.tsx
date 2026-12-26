@@ -1,6 +1,6 @@
 import { fileResources, galleryLists, galleryResources, invalidateServerQueries } from '@/utils/list-state';
-import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { useRequiredContext } from '../hooks/useRequiredContext';
+import { useEffect, useRef, useState } from 'react';
+import { createProvider } from '../hooks/useRequiredContext';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/lib/toast';
@@ -126,7 +126,7 @@ function useFileUploadQueue() {
           const photo = await client.photo.uploadFile(shelfId, source, name, options, conflict);
           updateItem(id, { status: 'uploaded', progress: 100, pendingPhotoId: albumId ? photo.id : undefined });
         } else {
-          const result = await client.files.createFile({ ...check, conflict }, source, name, options);
+          const result = await client.files.createFile({ ...check, conflict }, source, options);
           updateItem(id, { name: result.file.name, status: result.skipped ? 'skipped' : 'uploaded', progress: 100 });
         }
         return;
@@ -290,10 +290,4 @@ function useFileUploadQueue() {
   };
 }
 
-const FileUploadContext = createContext<ReturnType<typeof useFileUploadQueue> | null>(null);
-export const useFileUpload = () => useRequiredContext(FileUploadContext, 'FileUploadProvider');
-
-export function FileUploadProvider({ children }: PropsWithChildren) {
-  const value = useFileUploadQueue();
-  return <FileUploadContext value={value}>{children}</FileUploadContext>;
-}
+export const [FileUploadProvider, useFileUpload] = createProvider('FileUploadProvider', useFileUploadQueue);

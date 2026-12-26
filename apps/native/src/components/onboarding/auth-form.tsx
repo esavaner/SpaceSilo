@@ -1,7 +1,8 @@
 import { FormActions, Panel } from '@/components/layout';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
+import type { LoginRequest, SetupRequest } from '@repo/shared/common';
 import { BrandMark, Button, PasswordInput, Text, theme } from '@repo/shared/native';
-import { Controller, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
+import { Controller, useForm, type Control, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSyncExternalStore } from 'react';
 import { Keyboard, useWindowDimensions, View } from 'react-native';
@@ -11,11 +12,7 @@ import { z } from 'zod';
 import { useValidators } from '@/hooks/useValidators';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 
-type CredentialValues = FieldValues & {
-  serverUrl?: string;
-  email: string;
-  password: string;
-};
+type CredentialValues = LoginRequest & { serverUrl?: string };
 
 export function CredentialFields<T extends CredentialValues>({
   control,
@@ -108,13 +105,7 @@ function WelcomeImage({ setup }: { setup?: boolean }) {
   );
 }
 
-export type OnboardingFormValues = {
-  name?: string;
-  serverName: string;
-  serverUrl?: string;
-  email: string;
-  password: string;
-};
+export type OnboardingFormValues = SetupRequest & { serverUrl?: string };
 
 export function OnboardingAuthForm({
   setup,

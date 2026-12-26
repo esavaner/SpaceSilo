@@ -6,7 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 import { useWebScrollLock } from './component-utils';
-import { ModalBackdrop } from './modal-backdrop';
+import { ModalBackdrop, overlayModalProps } from './modal-backdrop';
 
 const Frame = styled.View`
   flex: 1;
@@ -109,11 +109,7 @@ const OverlayPanel = ({
   if (!visible) return null;
   return (
     <Modal
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      hardwareAccelerated
+      {...overlayModalProps}
       accessibilityLabel={accessibilityLabel}
       onRequestClose={dismiss}
       onShow={() => setShown(true)}

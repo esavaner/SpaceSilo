@@ -4,7 +4,7 @@ import {
   isNonNegativeSafeInteger,
   createArchiveNamer,
   FILENAME_SEGMENT,
-  transferChunkSize,
+  transferChunkLength,
   type GalleryArchiveEntry,
 } from '@repo/shared/common';
 // Use the worker-free entry point. Newer builds with dynamic codec imports fail to parse in Hermes.
@@ -21,7 +21,7 @@ function originalStream(entry: GalleryArchiveEntry, read: (offset: number) => Pr
     async pull(controller) {
       if (signal.aborted) throw signal.reason;
       const response = await read(offset);
-      const expected = Math.min(transferChunkSize, entry.size - offset);
+      const expected = transferChunkLength(entry.size, offset);
       if (response.headers.get('content-length') !== String(expected)) {
         await response.body?.cancel();
         throw new Error('Invalid chunk length');

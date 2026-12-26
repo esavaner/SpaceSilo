@@ -23,9 +23,7 @@ function outcomeOf(result: Result): Outcome {
     case 'skipped':
       return result.collisionAction === 'skip' ? 'collisionsSkipped' : 'excluded';
     case 'canceled':
-      return 'canceled';
     case 'failed':
-      return 'failed';
     case 'unavailable':
     case 'unsupported':
       return result.status;
@@ -96,13 +94,7 @@ export function createSyncProgress(
         const id = result.item.platformAssetId;
         const outcome = outcomeOf(result);
         // Lightweight observations need not have the final component sizes yet.
-        const provisional =
-          outcome === 'pending' ||
-          outcome === 'uncertain' ||
-          outcome === 'failed' ||
-          outcome === 'canceled' ||
-          outcome === 'unavailable' ||
-          outcome === 'unsupported';
+        const provisional = result.status !== 'uploaded' && result.status !== 'skipped';
         changes.push(['attempt:' + id, provisional ? outcome : 'resolved']);
         if (!provisional)
           changes.push([JSON.stringify([id, result.version ?? getDeviceMediaStatusVersion(result.item)]), outcome]);

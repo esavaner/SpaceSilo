@@ -22,12 +22,7 @@ export const recordDeviceMediaSyncScope = (
   ...profile,
   mappings: profile.mappings.map((mapping) =>
     mapping.id === mappingId
-      ? {
-          ...mapping,
-          status: result?.health ?? 'pending',
-          lastError: result?.error ?? null,
-          lastVerifiedAt: result?.health === 'healthy' ? Date.now() : mapping.lastVerifiedAt,
-        }
+      ? { ...mapping, status: result?.health ?? 'pending', lastError: result?.error ?? null }
       : mapping
   ),
 });

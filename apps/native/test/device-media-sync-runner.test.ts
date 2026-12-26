@@ -15,12 +15,11 @@ const mocks = vi.hoisted(() => ({
   writePlacements: vi.fn(),
 }));
 
-vi.mock('../src/lib/device-media-library', () => ({
+vi.mock('expo-file-system', () => ({}));
+vi.mock('react-native', () => ({}));
+vi.mock(import('../src/lib/device-media-library'), async (original) => ({
+  ...(await original()),
   deviceMediaHistory: () => undefined,
-  buildDeviceMediaHashCacheKey: (component: DeviceMediaItem['components'][number]) =>
-    JSON.stringify([component.platformAssetId, component.size, component.modificationTime]),
-  getDeviceMediaManifestRole: (component: { role: string }) => component.role,
-  getDeviceMediaSourceId: (item: DeviceMediaItem) => `${item.platform}:library`,
   hashDeviceMediaItems: mocks.hashItems,
   listDeviceMediaAlbums: mocks.listAlbums,
   listDeviceMediaPage: mocks.listPage,
@@ -30,11 +29,6 @@ vi.mock('../src/lib/device-media-store', () => ({
   writeDeviceMediaPlacements: mocks.writePlacements,
   readDeviceMediaStatuses: async () => mocks.statuses,
   writeDeviceMediaStatuses: mocks.saveStatuses,
-}));
-
-vi.mock('../src/lib/device-media-upload', () => ({
-  buildDeviceMediaUploadRequest: vi.fn(),
-  writeDeviceMediaChunk: vi.fn(),
 }));
 
 const permission = {
@@ -286,44 +280,21 @@ describe('device media sync runner', () => {
   });
 });
 
-it('runs at most three transfers and one video transfer at a time', async () => {
-  const items = [
-    photo('photo-a'),
-    { ...photo('video-a'), type: 'video' as const },
-    photo('photo-b'),
-    photo('photo-c'),
-    { ...photo('video-b'), type: 'video' as const },
-  ];
-  let active = 0;
-  let activeVideos = 0;
-  let maxActive = 0;
-  let maxVideos = 0;
-  const results = await runDeviceMediaUploadBatch(items, async (item) => {
-    active += 1;
-    if (item.type === 'video') activeVideos += 1;
-    maxActive = Math.max(maxActive, active);
-    maxVideos = Math.max(maxVideos, activeVideos);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    active -= 1;
-    if (item.type === 'video') activeVideos -= 1;
-    return item.id;
-  });
-
-  expect(maxActive).toBeLessThanOrEqual(3);
-  expect(maxVideos).toBe(1);
-  expect(results).toEqual(items.map((item) => item.id));
-});
-
 it('reports a failed upload even when another upload finishes in the same turn', async () => {
-  const batch = runDeviceMediaUploadBatch([photo('first'), photo('second')], async (item) => {
-    if (item.platformAssetId === 'second') throw new Error('upload failed');
-    return item.id;
-  });
+  const batch = runDeviceMediaUploadBatch(
+    [photo('first'), photo('second')],
+    async (item) => {
+      if (item.platformAssetId === 'second') throw new Error('upload failed');
+      return item.id;
+    },
+    2
+  );
   await expect(batch).rejects.toThrow('upload failed');
 });
 
 it('starts photos while video hashing is blocked, bounds a slow server and drains before completing', async () => {
   const video = { ...photo('video'), type: 'video' as const };
+  const secondVideo = { ...photo('second-video'), type: 'video' as const };
   const photos = Array.from({ length: 100 }, (_, i) => photo(String(i)));
   const videoHash = Promise.withResolvers<void>();
   const firstTransfer = Promise.withResolvers<void>();
@@ -339,7 +310,12 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
   let parallelPhotos = 0;
   let waitingOnVideo = false;
   mocks.listPage
-    .mockResolvedValueOnce({ items: [video, ...photos.slice(0, 99)], permission, hasMore: true, nextCursor: 'next' })
+    .mockResolvedValueOnce({
+      items: [video, secondVideo, ...photos.slice(0, 99)],
+      permission,
+      hasMore: true,
+      nextCursor: 'next',
+    })
     .mockResolvedValueOnce({ items: photos.slice(99), permission, hasMore: false });
   mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
     for (const item of items) {
@@ -367,7 +343,8 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
         async (item) => {
           expect(prepared.get(item.id)).toEqual(hashed(item));
           peakWorkers = Math.max(peakWorkers, ++activeWorkers);
-          if (item === video) {
+          if (item.type === 'video') {
+            expect(videoActive).toBe(false);
             videoActive = true;
             await videoTransfer.promise;
             videoActive = false;
@@ -394,8 +371,8 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
   expect(peakWorkers).toBe(3);
   expect(onScopeComplete).not.toHaveBeenCalled();
   videoTransfer.resolve();
-  expect(await run).toMatchObject({ completed: true, summary: { uploaded: 101, pending: 0 } });
-  expect(new Set(completed).size).toBe(101);
+  expect(await run).toMatchObject({ completed: true, summary: { uploaded: 102, pending: 0 } });
+  expect(new Set(completed).size).toBe(102);
   expect(completed.indexOf(video.id)).toBeGreaterThan(0);
   expect(checks.length).toBeLessThan(12);
   expect(onScopeComplete).toHaveBeenCalledOnce();

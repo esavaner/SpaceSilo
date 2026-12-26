@@ -18,7 +18,12 @@ describe('device media upload queue state', () => {
       albumId: 'album-original',
       sessionId: 'session-original',
     };
-    expect(restoreDeviceMediaUploadQueue([item])).toEqual([{ ...item, status: 'queued' }]);
+    const automatic = { ...item, automatic: { runId: 'old' } };
+    expect(restoreDeviceMediaUploadQueue([item, automatic, { ...automatic, status: 'uploaded' }])).toEqual([
+      { ...item, status: 'queued', progress: 0 },
+      { ...automatic, status: 'suspended', progress: 0 },
+      { ...automatic, status: 'uploaded', progress: 100 },
+    ]);
   });
 
   describe('combined upload summary', () => {

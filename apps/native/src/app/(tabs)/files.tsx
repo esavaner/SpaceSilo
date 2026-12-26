@@ -9,8 +9,8 @@ import { createFileDrag, createPaneTargets, type FileDrag, type PaneTargets } fr
 import { useFileSelection } from '@/hooks/useFileSelection';
 import { ArchiveButton } from '@/components/ArchiveButton';
 import { router, useIsFocused } from 'expo-router';
-import { useEffect, useEffectEvent, useState } from 'react';
-import { BackHandler, Dimensions, FlatList, Platform, useWindowDimensions, View } from 'react-native';
+import { useState } from 'react';
+import { Dimensions, FlatList, Platform, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
@@ -181,15 +181,6 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
     search.clearSearch();
     handlePathClick(path);
   };
-  const goUp = useEffectEvent(() => {
-    navigate(fileParentPath(currentPath));
-    return true;
-  });
-  useEffect(() => {
-    if (web || !focused || !active || currentModal || !currentPath || hasSelectedItems || searching) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => goUp());
-    return () => subscription.remove();
-  }, [active, currentModal, currentPath, focused, hasSelectedItems, searching]);
 
   const renderResult = ({ item: file }: { item: FileSearchItem }) => (
     <SearchResult
@@ -262,6 +253,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
         </>
       )}
       title={t('nav.files')}
+      back={currentPath ? { onPress: () => navigate(fileParentPath(currentPath)) } : undefined}
       split={split ? (first ? 'first' : 'second') : undefined}
       active={active}
       search={{

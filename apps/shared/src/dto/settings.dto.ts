@@ -1,4 +1,3 @@
-import type { StorageUsage } from './files.dto';
 import { IsBoolean, IsIn, Matches } from 'class-validator';
 import { MAX_DERIVATIVE_SIZE, mediaJobActions, type MediaJobAction } from '../constants/gallery';
 import { NonEmptyString, OriginalValue, StrictPositiveInt } from './validation';
@@ -30,8 +29,6 @@ export type MediaJob = {
 };
 
 export type MediaJobResponse = { job: MediaJob | null };
-
-export type MediaStorageStats = Record<'originals' | 'thumbnails' | 'previews', StorageUsage>;
 
 export class UpdateSettingsRequest extends MediaSettings {
   @StrictPositiveInt(Number.MAX_SAFE_INTEGER)

@@ -69,7 +69,6 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
       destructive
       loading={isPending}
       confirmDisabled={!canRemove}
-      disableClickOutside={isPending}
       onConfirm={() => {
         if (canRemove) remove();
       }}

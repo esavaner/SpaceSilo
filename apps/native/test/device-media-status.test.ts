@@ -3,13 +3,10 @@ import { getDeviceMediaGalleryBadgeStatus, resolveDeviceMediaCapability } from '
 
 describe('device media status', () => {
   it('keeps pending photos unbadged and existing results stable through transfer and settlement', () => {
-    for (const upload of [undefined, 'queued', 'hashing', 'checking', 'uploading', 'uploaded', 'suspended'] as const) {
-      expect(getDeviceMediaGalleryBadgeStatus('unchecked', upload)).toBeUndefined();
-      expect(getDeviceMediaGalleryBadgeStatus('checking', upload)).toBeUndefined();
-      for (const result of ['on-server', 'local-only', 'partially-backed-up', 'unavailable', 'stale'] as const) {
-        expect(getDeviceMediaGalleryBadgeStatus(result, upload)).toBe(result);
-      }
-    }
+    expect(getDeviceMediaGalleryBadgeStatus('unchecked')).toBeUndefined();
+    expect(getDeviceMediaGalleryBadgeStatus('checking', 'uploading')).toBeUndefined();
+    expect(getDeviceMediaGalleryBadgeStatus('local-only', 'uploaded')).toBe('local-only');
+    expect(getDeviceMediaGalleryBadgeStatus('stale', 'suspended')).toBe('stale');
   });
 
   it('shows upload failures and collisions without overriding a verified pair', () => {

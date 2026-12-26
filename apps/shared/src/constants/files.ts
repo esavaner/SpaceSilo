@@ -1,6 +1,7 @@
 import { compareText } from './common';
 
 export const transferChunkSize = 2 * 1024 * 1024;
+export const transferChunkLength = (size: number, offset: number) => Math.min(transferChunkSize, size - offset);
 
 // A single literal filename in an upload or ZIP entry, never a path.
 export const FILENAME_SEGMENT = /^(?!\.{1,2}$)[^/\\:\0]+$/;

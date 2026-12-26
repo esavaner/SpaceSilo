@@ -25,7 +25,6 @@ export const ShelfExitModal = ({ shelf, action, onSuccess }: Props) => {
       confirmLabel={leaving ? title : t('remove')}
       destructive
       loading={isPending}
-      disableClickOutside={isPending}
       onConfirm={() => confirm({ id: shelf.id, serverId: shelf.serverId }, { onSuccess })}
     >
       <Row>

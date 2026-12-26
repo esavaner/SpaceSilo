@@ -16,6 +16,7 @@ vi.mock('@repo/shared/native', async () => {
   const content = ({ children }) => children;
   return {
     ...(await import('./theme.mjs')),
+    useModal: () => ({}),
     Text: { S: content, L: content, H3: ({ children }) => createElement('h3', null, children) },
     Badge: ({ children }) => createElement('span', null, children),
     Button: ({ children, accessibilityLabel, isIcon }) => (isIcon ? accessibilityLabel : children),
@@ -35,7 +36,7 @@ it('links the entire summary in both groups and keeps card controls outside the 
     server('family', ClientStatus.LOGGED_OUT),
     server('archive', ClientStatus.LOGGED_IN, true),
   ];
-  const render = () => renderToStaticMarkup(createElement(ConnectionList, { busyServerId: null, onRemove: vi.fn() }));
+  const render = () => renderToStaticMarkup(createElement(ConnectionList));
   const html = render();
   const [online, others] = html.split('<h3>connections.otherServers</h3>');
   expect(online).toContain('<h3>connections.onlineServers</h3>');

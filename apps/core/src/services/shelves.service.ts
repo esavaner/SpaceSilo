@@ -124,23 +124,9 @@ export class ShelvesService {
     return shelf;
   }
 
-  async findAll(user: TokenPayload) {
-    if (!hasServerWideAccess(user.role)) {
-      throw Err.Unauthorized('api.shelvesResourceAccessDenied');
-    }
-    return this.list(user, { deletedAt: null });
-  }
-
-  findUserShelves(user: TokenPayload) {
-    return this.list(user, {
-      deletedAt: null,
-      OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
-    });
-  }
-
-  private async list(user: TokenPayload, where: Prisma.ShelfWhereInput): Promise<ShelfListResponse[]> {
+  async findAll(user: TokenPayload): Promise<ShelfListResponse[]> {
     const shelves = await this.prisma.shelf.findMany({
-      where,
+      where: this.shelfAccess.accessibleShelfFilter(user),
       select: {
         id: true,
         name: true,

@@ -71,22 +71,12 @@ export const Toaster = ({ offset, onPress, pressLabel }: ToasterProps) => {
   const themedStyle: ToastCssProperties = {
     fontFamily: theme.family.body,
     '--border-radius': theme.radius[300],
-    '--normal-bg': colors.surface.default,
-    '--normal-border': colors.neutral.base,
-    '--normal-text': colors.text.default,
-    '--success-bg': colors.surface.default,
-    '--success-border': colors.success.default,
-    '--success-text': colors.text.default,
-    '--info-bg': colors.surface.default,
-    '--info-border': colors.info.default,
-    '--info-text': colors.text.default,
-    '--warning-bg': colors.surface.default,
-    '--warning-border': colors.warning.default,
-    '--warning-text': colors.text.default,
-    '--error-bg': colors.surface.default,
-    '--error-border': colors.error.default,
-    '--error-text': colors.text.default,
   };
+  for (const tone of ['normal', 'success', 'info', 'warning', 'error'] as const) {
+    themedStyle[`--${tone}-bg`] = colors.surface.default;
+    themedStyle[`--${tone}-border`] = tone === 'normal' ? colors.neutral.base : colors[tone].default;
+    themedStyle[`--${tone}-text`] = colors.text.default;
+  }
 
   return (
     <ToastPressContext value={{ onPress, pressLabel }}>

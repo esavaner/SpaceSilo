@@ -31,6 +31,12 @@ export function checkTransfer(signal: AbortSignal) {
   if (signal.aborted) throw new LocalMessageError('transfers.status.canceled');
 }
 
+export const invalidTransfer = () => new LocalMessageError('api.file.verificationFailed');
+
+export function checkTransferReceipt(receipt: TransferReceipt, digest: string) {
+  if (!receipt?.filePath || !receipt.signature || receipt.digest !== digest) throw invalidTransfer();
+}
+
 type Relay = {
   id: string;
   destination: Pick<Endpoint, 'prepare' | 'write'>;
@@ -56,12 +62,11 @@ export class TransferRelay {
       if (previous !== value) update({ progress: value });
       previous = value;
     };
-    const invalid = () => new LocalMessageError('api.file.verificationFailed');
     for (const [index, entry] of entries.entries()) {
       checkTransfer(signal);
       const { path, sha256, size } = entry;
       let { offset } = await destination.prepare({ id, path, sha256, size }, signal);
-      if (!isNonNegativeSafeInteger(offset) || offset > size) throw invalid();
+      if (!isNonNegativeSafeInteger(offset) || offset > size) throw invalidTransfer();
       done += offset;
       report(index + 1);
       while (offset < size) {
@@ -69,9 +74,9 @@ export class TransferRelay {
         const bytes = await read(path, offset);
         try {
           checkTransfer(signal);
-          if (!bytes.size || offset + bytes.size > size) throw invalid();
+          if (!bytes.size || offset + bytes.size > size) throw invalidTransfer();
           const result = await destination.write({ id, path, offset }, bytes, signal);
-          if (result.offset !== offset + bytes.size) throw invalid();
+          if (result.offset !== offset + bytes.size) throw invalidTransfer();
           offset = result.offset;
           done += bytes.size;
           report(index + 1);
@@ -108,7 +113,7 @@ export class TransferRelay {
     if (!moveTicket) return;
     checkTransfer(signal);
     const result = await source.complete({ ticket: moveTicket, signature: receipt.signature }, signal);
-    if (!result.moved) throw new LocalMessageError('api.file.verificationFailed');
+    if (!result.moved) throw invalidTransfer();
     update({ status: 'moved' });
   }
 }

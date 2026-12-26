@@ -1,4 +1,4 @@
-import { getFileMimeType, type DownloadArchiveRequest, type FileLookupRequest } from '@repo/shared/common';
+import { getFileMimeType, type FileLookupRequest } from '@repo/shared/common';
 import { Icon } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation } from '@tanstack/react-query';
@@ -30,8 +30,9 @@ export type DownloadTarget = ViewerFile | StreamArchive;
 export function fileDownload(
   client: CoreApiClient,
   dto: FileLookupRequest,
-  file: { name: string; mimeType?: string }
+  file: { name: string; mimeType?: string; isDirectory?: boolean }
 ): ViewerFile {
+  if (file.isDirectory) return archiveDownload(client, dto.shelfId, [dto.fileUri], file.name);
   return {
     name: file.name,
     mimeType: file.mimeType ?? getFileMimeType(file.name),
@@ -39,12 +40,12 @@ export function fileDownload(
   };
 }
 
-export function archiveDownload(client: CoreApiClient, dto: DownloadArchiveRequest, folderName?: string): ViewerFile {
+export function archiveDownload(client: CoreApiClient, shelfId: string, items: string[], name = 'files'): ViewerFile {
   return {
-    name: (folderName ?? (dto.source === 'gallery' ? 'photos' : 'files')) + '.zip',
+    name: name + '.zip',
     mimeType: 'application/zip',
     archive: true,
-    download: () => client.files.archive(dto),
+    download: () => client.files.archive({ shelfId, source: 'files', items }),
   };
 }
 

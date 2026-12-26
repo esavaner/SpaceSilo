@@ -46,10 +46,8 @@ const mapping = z.object({
   sourceAlbumTitle: z.string(),
   targetAlbumId: id,
   targetAlbumName: z.string(),
-  revision: z.number().positive().refine(Number.isInteger).optional().catch(undefined),
   status: z.enum(['healthy', 'attention', 'disabled', 'pending']).catch('pending'),
   lastError: z.string().nullable().catch(null),
-  lastVerifiedAt: timestamp,
 });
 
 const profile = z
@@ -83,11 +81,7 @@ const profile = z
     activeRunId: id.nullable().catch(null),
     lastResult: z.transform((value) => (isRecord(value) ? normalizeSummary(value) : null)),
   })
-  .refine(({ enabled, serverId, accountId }) => !enabled || !!(serverId.trim() && accountId.trim()))
-  .transform((value) => ({
-    ...value,
-    mappings: value.mappings.map((entry) => ({ ...entry, revision: entry.revision ?? value.revision })),
-  }));
+  .refine(({ enabled, serverId, accountId }) => !enabled || !!(serverId.trim() && accountId.trim()));
 
 export type DeviceMediaSyncProfile = z.infer<typeof profile>;
 type SyncMapping = DeviceMediaSyncProfile['mappings'][number];
@@ -98,15 +92,12 @@ export type SyncMappingInput = Pick<
 >;
 
 export const createSyncMapping = (
-  input: SyncMappingInput & { status?: DeviceMediaSyncMappingHealth },
-  revision = 1
+  input: SyncMappingInput & { status?: DeviceMediaSyncMappingHealth }
 ): SyncMapping => ({
   ...input,
   id: createId(),
-  revision,
   status: input.status ?? 'pending',
   lastError: null,
-  lastVerifiedAt: null,
 });
 
 export const createDefaultSyncProfile = (bindings?: {
@@ -157,11 +148,7 @@ export const startSyncRun = (profile: DeviceMediaSyncProfile, runId: string, now
   };
 };
 
-export const bumpSyncProfileRevision = (profile: DeviceMediaSyncProfile): DeviceMediaSyncProfile => {
-  const revision = profile.revision + 1;
-  return {
-    ...profile,
-    revision,
-    mappings: profile.mappings.map((mapping) => ({ ...mapping, revision })),
-  };
-};
+export const bumpSyncProfileRevision = (profile: DeviceMediaSyncProfile): DeviceMediaSyncProfile => ({
+  ...profile,
+  revision: profile.revision + 1,
+});

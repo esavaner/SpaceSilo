@@ -14,24 +14,17 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
   useMutation: () => ({}),
 }));
-vi.mock('@repo/shared/native', () => ({
+vi.mock('@repo/shared/native', async () => ({
+  ...(await import('./theme.mjs')),
   Input: input,
   Switch: toggle,
   Button: () => null,
   LoadingState: () => null,
-  Icon: {},
+  Text: { S: () => null, H3: () => null },
 }));
 vi.mock('@repo/shared/native/toast', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));
 vi.mock('styled-components/native');
-vi.mock('../src/components/layout', () => {
-  const Stack = ({ children }) => children;
-  return { FormActions: Stack, CompactStack: Stack, Section: Stack, WrappingGrid: Stack, SecondaryText: () => null };
-});
-vi.mock('../src/components/settings-layout', () => ({
-  SettingsPanel: ({ children }) => children,
-  SettingsHeading: () => null,
-}));
 vi.mock('../src/components/server-media-settings', () => ({
   useMediaJob: () => ({ busy: false }),
   MediaJobControls: () => null,

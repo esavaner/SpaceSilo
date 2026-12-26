@@ -37,7 +37,12 @@ import { listChildren } from '@/common/file-operations';
 import { fileIdentity, listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/shelf-path';
-import { matchesThumbnail, requiresImageDerivative, verifiedMediaVersion } from '@/common/media-assets';
+import {
+  MEDIA_ORIGINAL_SELECT,
+  matchesThumbnail,
+  requiresImageDerivative,
+  verifiedMediaVersion,
+} from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { createStreamableFile } from '@/common/stream-file';
 import { ShelfAccessService } from './shelf-access.service';
@@ -311,16 +316,7 @@ export class SharesService {
         deletedAt: null,
         ...(kind === 'album' && { albums: { some: { id: target, shelfId, deletedAt: null } } }),
       },
-      select: {
-        path: true,
-        hash: true,
-        updatedAt: true,
-        thumbnailPath: true,
-        files: {
-          where: { available: true, role: 'main' },
-          select: { path: true, hash: true, size: true, fileVersion: true },
-        },
-      },
+      select: MEDIA_ORIGINAL_SELECT,
     });
     if (!media || !isSupportedMedia(media.path)) throw unavailable();
     if (selectedVersion !== undefined && selectedVersion !== media.updatedAt.toISOString()) {

@@ -70,16 +70,14 @@ export async function isDeviceMediaStatusVersionCurrent(version: string, item: D
   );
 }
 
-type StatusMatch = (item: DeviceMediaItem, row: DeviceMediaStatusRow) => void | Promise<void>;
+export type DeviceMediaTarget = { serverId: string; accountId: string; installationId: string };
 
 export async function loadRoutineDeviceMediaStatusCache(
-  serverId: string,
-  accountId: string,
+  { serverId, accountId, installationId }: DeviceMediaTarget,
   items: DeviceMediaItem[],
-  now = Date.now(),
-  installationId?: string,
-  onMatch?: StatusMatch
+  onMatch?: (item: DeviceMediaItem, row: DeviceMediaStatusRow) => void | Promise<void>
 ) {
+  const now = Date.now();
   const rows = await readDeviceMediaStatuses(
     serverId,
     accountId,
@@ -89,7 +87,7 @@ export async function loadRoutineDeviceMediaStatusCache(
   const resolve = async (item: DeviceMediaItem) => {
     const row = rows.get(item.platformAssetId);
     if (!row || row.modificationTime !== item.modificationTime) return;
-    if (installationId && row.observation !== deviceMediaObservation(installationId, item)) return;
+    if (row.observation !== deviceMediaObservation(installationId, item)) return;
     if (!isFreshDeviceMediaStatus(row, now)) return;
     if (!(await isDeviceMediaStatusVersionCurrent(row.version, item))) return;
     cache.set(item.id, row);
@@ -100,10 +98,8 @@ export async function loadRoutineDeviceMediaStatusCache(
   let localFiles = Promise.resolve();
   await Promise.all(
     items.map((item) => {
-      if (onMatch && item.platform === 'android' && item.components.every((part) => part.uri?.startsWith('file://'))) {
-        localFiles = localFiles.then(() => resolve(item));
-        return localFiles;
-      }
+      if (item.platform === 'android' && item.components.every((part) => part.uri?.startsWith('file://')))
+        return (localFiles = localFiles.then(() => resolve(item)));
       return resolve(item);
     })
   );
@@ -119,14 +115,12 @@ type StatusRecord = Pick<
   DeviceMediaStatusRow,
   'status' | 'mediaId' | 'shelfId' | 'contentVersion' | 'movedTo' | 'receiptId' | 'creationKey'
 > & {
-  installationId?: string;
   item: DeviceMediaItem;
   placementMappingIds?: string[];
 };
 
 export const saveDeviceMediaStatusCache = (
-  serverId: string,
-  accountId: string,
+  { serverId, accountId, installationId }: DeviceMediaTarget,
   records: StatusRecord[],
   checkedAt?: number
 ) => {
@@ -134,9 +128,9 @@ export const saveDeviceMediaStatusCache = (
   return writeDeviceMediaStatuses(
     serverId,
     accountId,
-    records.map(({ item, installationId, placementMappingIds = [], ...result }) => ({
+    records.map(({ item, placementMappingIds = [], ...result }) => ({
       ...result,
-      observation: installationId ? deviceMediaObservation(installationId, item) : null,
+      observation: deviceMediaObservation(installationId, item),
       assetId: item.platformAssetId,
       modificationTime: item.modificationTime,
       version: getDeviceMediaStatusVersion(item),
@@ -148,7 +142,7 @@ export const saveDeviceMediaStatusCache = (
 };
 
 export async function cacheCommittedUpload(
-  target: { serverId: string; accountId: string },
+  { serverId, accountId }: { serverId: string; accountId: string },
   installationId: string,
   transfer: DeviceMediaTransferResult,
   albumId?: string,
@@ -157,9 +151,8 @@ export async function cacheCommittedUpload(
   const { mediaId, shelfId, contentVersion, receiptId, creationKey, placement, collisionAction } = transfer;
   if (!mediaId) throw new Error('sync.failed');
   const placed = placement === 'placed' && albumId;
-  await saveDeviceMediaStatusCache(target.serverId, target.accountId, [
+  await saveDeviceMediaStatusCache({ serverId, accountId, installationId }, [
     {
-      installationId,
       status: 'on-server',
       item: transfer.hashed.item,
       mediaId,

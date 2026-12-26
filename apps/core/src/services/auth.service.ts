@@ -53,7 +53,7 @@ export class AuthService {
     { password: _password, ...user }: UserResponse & { password?: string },
     deviceLabel: string | undefined,
     client: Pick<Prisma.TransactionClient, 'session'>
-  ): Promise<AuthResponse> {
+  ) {
     const id = randomUUID();
     const { tokens, data } = this.issueTokens(user, id, new Date());
     await client.session.create({
@@ -76,7 +76,7 @@ export class AuthService {
     this.settingsService.assertServerAvailable(user.role);
 
     // Keep bcrypt outside the transaction. A reset during comparison must invalidate this sign-in too.
-    return this.prisma.$transaction(async (tx) => {
+    const session = await this.prisma.$transaction(async (tx) => {
       const [current] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "User" WHERE id = ${user.id} AND password = ${user.password}
           AND email = ${user.email} AND role::text = ${user.role}
@@ -84,6 +84,7 @@ export class AuthService {
       if (!current) throw Err.Unauthorized('api.authInvalidCredentials');
       return this.createSession(user, deviceLabel, tx);
     });
+    return { ...session, server: this.settingsService.getServerState() };
   }
 
   async refresh(dto: RefreshRequest): Promise<AuthResponse> {
@@ -138,7 +139,7 @@ export class AuthService {
       throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
-    return { ...tokens, user };
+    return { ...tokens, user, server: this.settingsService.getServerState() };
   }
 
   async listSessions(user: TokenPayload): Promise<SessionResponse[]> {

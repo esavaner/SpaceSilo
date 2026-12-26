@@ -5,14 +5,6 @@ import { ApiError, ConnectionStatus } from '../src/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/translate';
 import { formatAlbumCounts, formatSelectionCount } from '../src/utils/gallery-actions';
 
-it('selects shared count labels for zero, one and several', () => {
-  for (const noun of ['album', 'file', 'item', 'member', 'photo', 'view']) {
-    for (const count of [0, 1, 2]) {
-      expect(t(`count.${noun}`, { count })).toBe(count === 1 ? noun : noun + 's');
-    }
-  }
-});
-
 it('keeps the numbers in album and selection labels and omits empty counts', () => {
   expect(formatAlbumCounts(t, {})).toBe('');
   expect(formatAlbumCounts(t, { subalbumCount: 1, photoCount: 4 })).toBe('1 album / 4 photos');

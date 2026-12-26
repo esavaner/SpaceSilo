@@ -71,6 +71,7 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
     <FormModal
       title={title}
       confirmLabel={t(shelf ? 'save' : selected.length ? 'shelves.createAndInvite' : 'create')}
+      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!server}
       onConfirm={submit}

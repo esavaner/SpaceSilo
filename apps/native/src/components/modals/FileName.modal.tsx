@@ -69,6 +69,7 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
       title={t('files.createFolder')}
       message={folder ? undefined : t('files.folderHelp')}
       confirmLabel={t('create')}
+      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!!folder && !targetShelf}
       onConfirm={submit}
@@ -108,6 +109,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
     <FormModal
       title={t('files.rename')}
       confirmLabel={t('rename')}
+      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!canRename}
       onConfirm={submit}

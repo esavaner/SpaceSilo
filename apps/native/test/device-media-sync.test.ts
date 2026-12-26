@@ -52,10 +52,8 @@ describe('device media sync state', () => {
     const mapping = {
       id: 'mapping-a',
       ...albumBindings,
-      revision: 3,
       status: 'attention',
       lastError: 'target unavailable',
-      lastVerifiedAt: 123,
     };
     const parsed = parsePersistedSyncProfile({ version: 1, ...profileBindings, enabled: false, mappings: [mapping] });
 
@@ -81,21 +79,11 @@ describe('device media sync state', () => {
       uploaded: 2,
     });
   });
-
-  it('round-trips mapping settings without storing their placement history in the profile', () => {
-    const mapping = createSyncMapping(albumBindings);
-    const profile = { ...createDefaultSyncProfile(profileBindings), mappings: [mapping] };
-    expect(parsePersistedSyncProfile(serializeSyncProfile(profile))).toEqual(profile);
-
-    const legacy = { ...profile, mappings: [{ ...mapping, placementSourceIds: ['ios:asset-a:10:100'] }] };
-    expect(parsePersistedSyncProfile(legacy)).toEqual(profile);
-    expect(createSyncMapping(albumBindings).id).not.toBe(mapping.id);
-  });
 });
 
 describe('device media sync run results', () => {
-  it('records an incomplete scan without advancing its verification time', () => {
-    const mapping = { ...createSyncMapping({ ...albumBindings, status: 'healthy' }), lastVerifiedAt: 42 };
+  it('marks an album pending during its scan and reports incomplete results', () => {
+    const mapping = createSyncMapping({ ...albumBindings, status: 'healthy' });
     const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
     expect(recordDeviceMediaSyncScope(profile, mapping.id).mappings[0].status).toBe('pending');
     const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'read failed' }], false);

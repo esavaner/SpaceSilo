@@ -3,7 +3,7 @@ import { CaptureDateEditor, type CaptureDateChange } from '../gallery/CaptureDat
 import { galleryLists, invalidateServerQueries } from '@/utils/list-state';
 import { tApiErr } from '@/i18n/translate';
 import { toast } from '@/lib/toast';
-import { archiveDownload, fileDownload, type ViewerFile } from '../../hooks/useDownload';
+import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useServerContext } from '@/providers/ServerProvider';
 import { resolveDeviceMediaItemVersionDetails } from '@/lib/device-media-library';
@@ -253,12 +253,7 @@ export function MediaViewerInfo({
   if (local) {
     download = currentFile;
   } else if (server && lookup && file) {
-    const { shelfId, fileUri, trashId } = lookup;
-    if (!file.isDirectory) {
-      download = fileDownload(server.client, lookup, file);
-    } else if (!trashId) {
-      download = archiveDownload(server.client, { shelfId, source: 'files', items: [fileUri] }, file.name);
-    }
+    if (!file.isDirectory || !lookup.trashId) download = fileDownload(server.client, lookup, file);
   } else if (server && media && selectedFile?.available) {
     download = {
       name: selectedFile.originalName,

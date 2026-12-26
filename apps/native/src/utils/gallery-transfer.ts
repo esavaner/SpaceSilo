@@ -3,7 +3,13 @@ import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError } from '../i18n/translate';
 import { fileSize } from './common';
 import { sameShelf, type ShelfLocation } from './shelf-transfers';
-import { checkTransfer, TransferRelay, type UpdateTransfer } from './transfer-relay';
+import {
+  checkTransfer,
+  checkTransferReceipt,
+  invalidTransfer,
+  TransferRelay,
+  type UpdateTransfer,
+} from './transfer-relay';
 
 export type GalleryTransferItem = ShelfLocation & { mediaId: string; name: string; version: string };
 type Endpoint = CoreApiClient['galleryTransfer'];
@@ -26,7 +32,7 @@ export function galleryTransferTask(item: GalleryTransferItem, target: ShelfLoca
     );
     const { ticket, ...manifest } = snapshot;
     if (manifest.mediaId !== mediaId || !manifest.entries.length || (action === 'move' && !ticket))
-      throw new LocalMessageError('api.file.verificationFailed');
+      throw invalidTransfer();
     if (manifest.entries.some((entry) => entry.size > maxBytes)) {
       session = snapshot = undefined;
       throw new LocalMessageError('api.file.tooLarge', { limit: fileSize(maxBytes) });
@@ -47,8 +53,7 @@ export function galleryTransferTask(item: GalleryTransferItem, target: ShelfLoca
       .commit({ ...manifest, id, localShelfId: local ? shelfId : undefined }, signal)
       .catch(relay.onCommitError);
     if (receipt.duplicate) return update({ status: 'skipped', progress: 100 });
-    if (!receipt.filePath || receipt.digest !== manifest.digest || !receipt.signature)
-      throw new LocalMessageError('api.file.verificationFailed');
+    checkTransferReceipt(receipt, manifest.digest);
     await relay.finish(source, receipt, action === 'move' ? ticket : undefined, signal, update);
     snapshot = undefined;
   };
