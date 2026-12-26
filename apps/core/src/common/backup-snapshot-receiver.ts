@@ -1,10 +1,18 @@
-import { isNonNegativeSafeInteger, isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
+import {
+  isNonNegativeSafeInteger,
+  isRecord,
+  isSha256,
+  selectedBackupCategories,
+  transferChunkSize,
+  type BackupCategory,
+} from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Err } from './api-message';
+import { invalidCopy } from './api-message';
 import { environment } from './env.validation';
+import { ignoreMissing } from './utils';
 import {
   listSnapshots,
   pairDirectory,
@@ -15,12 +23,7 @@ import {
   type SnapshotEntry,
 } from './backup-snapshot-store';
 
-const invalid = () => Err.Conflict('api.file.verificationFailed');
 const emptyStats = () => ({ count: 0, sizeBytes: 0 });
-
-function categories(backup: Backup) {
-  return [backup.copyFiles && 'files', backup.copyNotes && 'notes', backup.copyPhotos && 'photos'].filter(Boolean);
-}
 
 // Both scans use sorted names within each directory (so a/b precedes a.txt).
 function comparePaths(a: string, b: string) {
@@ -34,24 +37,20 @@ function comparePaths(a: string, b: string) {
 
 async function storedVersion(file: string) {
   const stats = await fs.lstat(file, { bigint: true });
-  if (!stats.isFile()) throw invalid();
+  if (!stats.isFile()) throw invalidCopy();
   // Creating another hard link changes ctime even when content is unchanged.
   return [stats.dev, stats.ino, stats.birthtimeNs, stats.size, stats.mtimeNs].join(':');
 }
 
 async function partialSize(file: string) {
-  try {
-    const stats = await fs.lstat(file);
-    if (!stats.isFile()) throw invalid();
-    if (stats.nlink === 1) return stats.size;
-    // A restart after publication but before cleanup left a link into a
-    // committed generation. Never open that inode for writing.
-    await fs.unlink(file);
-    return 0;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
-    throw error;
-  }
+  const stats = await fs.lstat(file).catch(ignoreMissing);
+  if (!stats) return 0;
+  if (!stats.isFile()) throw invalidCopy();
+  if (stats.nlink === 1) return stats.size;
+  // A restart after publication but before cleanup left a link into a
+  // committed generation. Never open that inode for writing.
+  await fs.unlink(file).catch(ignoreMissing);
+  return 0;
 }
 
 type Pending = { entry: SnapshotEntry; file: string; offset: number };
@@ -73,6 +72,7 @@ class Incoming {
   readonly staging: string;
   readonly parts: string;
   private readonly digest = createHash('sha256');
+  private readonly categories: Set<string>;
   private readonly roots = new Set<string>();
   private readonly pending: Pending[] = [];
   private readonly page: SnapshotEntry[] = [];
@@ -85,6 +85,7 @@ class Incoming {
     private readonly sourceCreatedAt: string,
     private readonly previous?: string
   ) {
+    this.categories = new Set(selectedBackupCategories(backup));
     this.directory = pairDirectory(backup);
     this.staging = path.join(this.directory, '.pending');
     this.parts = path.join(this.directory, '.parts');
@@ -97,12 +98,12 @@ class Incoming {
   }
 
   async start() {
-    if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalid();
+    if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidCopy();
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
     await fs.rm(this.staging, { recursive: true, force: true });
     await fs.mkdir(this.staging);
     await fs.mkdir(this.parts, { recursive: true });
-    if (!(await fs.lstat(this.parts)).isDirectory()) throw invalid();
+    if (!(await fs.lstat(this.parts)).isDirectory()) throw invalidCopy();
     // Fail before requesting any payload if the mount cannot retain hard links.
     const manifest = path.join(this.staging, 'manifest.ndjson');
     const probe = path.join(this.staging, '.probe');
@@ -112,7 +113,7 @@ class Incoming {
   }
 
   private async flush() {
-    if (this.pending.length) throw invalid();
+    if (this.pending.length) throw invalidCopy();
     if (!this.page.length) return;
     let lines = '';
     for (const entry of this.page) {
@@ -124,7 +125,7 @@ class Incoming {
   }
 
   private parse(value: unknown): SnapshotEntry {
-    if (!isRecord(value)) throw invalid();
+    if (!isRecord(value)) throw invalidCopy();
     const { path, size, version, mtimeMs, directory } = value;
     if (
       typeof path !== 'string' ||
@@ -136,11 +137,11 @@ class Incoming {
       (directory && size !== 0) ||
       comparePaths(path, this.lastPath) <= 0
     )
-      throw invalid();
+      throw invalidCopy();
     const [root, child] = path.split('/');
-    if (!categories(this.backup).includes(root)) throw invalid();
+    if (!this.categories.has(root)) throw invalidCopy();
     if (!child) {
-      if (!directory) throw invalid();
+      if (!directory) throw invalidCopy();
       this.roots.add(root);
     }
     this.lastPath = path;
@@ -148,7 +149,7 @@ class Incoming {
   }
 
   async plan(entries: unknown, signal?: AbortSignal) {
-    if (!Array.isArray(entries) || !entries.length || entries.length > 128) throw invalid();
+    if (!Array.isArray(entries) || !entries.length || entries.length > 128) throw invalidCopy();
     await this.flush();
     const replies: (number | string | null)[] = [];
     const previous = this.previous && snapshotDirectory(this.backup, this.previous);
@@ -165,7 +166,7 @@ class Incoming {
           replies.push(null);
           continue;
         }
-        const category = entry.path.split('/')[0] as 'photos' | 'files' | 'notes';
+        const category = entry.path.split('/')[0] as BackupCategory;
         this.stats[category].sizeBytes += entry.size;
         this.stats.totalSizeBytes += entry.size;
         if (entry.path !== 'notes/manifest.json') {
@@ -186,9 +187,7 @@ class Incoming {
           isSha256(prior.sha256)
         ) {
           const retained = snapshotPath(previous, prior.path);
-          const current = await storedVersion(retained).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'ENOENT') throw error;
-          });
+          const current = await storedVersion(retained).catch(ignoreMissing);
           if (current && prior.stored === current) {
             await fs.link(retained, target);
             entry.stored = prior.stored;
@@ -224,22 +223,22 @@ class Incoming {
       current.offset !== data.offset ||
       bytes.length > transferChunkSize
     )
-      throw invalid();
+      throw invalidCopy();
     const { file, offset, entry } = current;
     const next = offset + bytes.length;
-    if (next > entry.size || (next !== entry.size && (!bytes.length || data.sha256 !== undefined))) throw invalid();
-    if ((await partialSize(file)) !== offset) throw invalid();
+    if (next > entry.size || (next !== entry.size && (!bytes.length || data.sha256 !== undefined))) throw invalidCopy();
+    if ((await partialSize(file)) !== offset) throw invalidCopy();
     await fs.appendFile(file, bytes);
     current.offset = next;
     if (next < entry.size) return false;
-    if (!isSha256(data.sha256)) throw invalid();
+    if (!isSha256(data.sha256)) throw invalidCopy();
     this.verification = { sha256: data.sha256, hash: createHash('sha256'), offset: 0 };
     return this.verify(signal);
   }
 
   async verify(signal?: AbortSignal) {
     const verification = this.verification;
-    if (!verification) throw invalid();
+    if (!verification) throw invalidCopy();
     const { entry, file } = this.pending[0];
     // Read the received bytes back from disk, including any previous partial.
     // Yield a signed progress response before the peer's request deadline.
@@ -250,7 +249,7 @@ class Incoming {
       while (verification.offset < entry.size) {
         signal?.throwIfAborted();
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, verification.offset);
-        if (!bytesRead) throw invalid();
+        if (!bytesRead) throw invalidCopy();
         verification.hash.update(buffer.subarray(0, bytesRead));
         verification.offset += bytesRead;
         if (Date.now() > until) return false;
@@ -258,7 +257,7 @@ class Incoming {
     }
     if (verification.hash.digest('hex') !== verification.sha256 || (await partialSize(file)) !== entry.size) {
       await fs.unlink(file);
-      throw invalid();
+      throw invalidCopy();
     }
     const modified = new Date(entry.mtimeMs);
     await fs.utimes(file, modified, modified);
@@ -272,7 +271,7 @@ class Incoming {
 
   async commit(digest: unknown, signal?: AbortSignal) {
     await this.flush();
-    if (this.roots.size !== categories(this.backup).length || this.digest.digest('hex') !== digest) throw invalid();
+    if (this.roots.size !== this.categories.size || this.digest.digest('hex') !== digest) throw invalidCopy();
     // Keep generation order unambiguous even across a clock adjustment.
     const [latest] = await listSnapshots(this.backup);
     const createdAt = new Date(Math.max(Date.now(), latest ? Date.parse(latest.createdAt) + 1 : 0)).toISOString();
@@ -297,7 +296,7 @@ function forget(id: string) {
 export async function receiveSnapshot(backup: Backup, op: string, data: unknown, bytes: Buffer, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (backup.pending || backup.unlinked || !isRecord(data) || (op !== 'snapshot.write' && bytes.length))
-    throw invalid();
+    throw invalidCopy();
   if (op === 'snapshot.begin') {
     const { sourceCreatedAt } = data;
     if (
@@ -305,7 +304,7 @@ export async function receiveSnapshot(backup: Backup, op: string, data: unknown,
       !Number.isFinite(Date.parse(sourceCreatedAt)) ||
       new Date(sourceCreatedAt).toISOString() !== sourceCreatedAt
     )
-      throw invalid();
+      throw invalidCopy();
     forget(backup.id);
     const incoming = new Incoming(backup, sourceCreatedAt, (await listSnapshots(backup))[0]?.id);
     try {
@@ -318,9 +317,9 @@ export async function receiveSnapshot(backup: Backup, op: string, data: unknown,
     return incoming.id;
   }
   const incoming = active.get(backup.id);
-  if (!incoming || incoming.id !== data.id) throw invalid();
+  if (!incoming || incoming.id !== data.id) throw invalidCopy();
   try {
-    if (!incoming.matches(backup)) throw invalid();
+    if (!incoming.matches(backup)) throw invalidCopy();
     incoming.expiry.refresh();
     switch (op) {
       case 'snapshot.plan':
@@ -333,7 +332,7 @@ export async function receiveSnapshot(backup: Backup, op: string, data: unknown,
         forget(backup.id);
         return await incoming.commit(data.digest, signal);
       default:
-        throw invalid();
+        throw invalidCopy();
     }
   } catch (error) {
     forget(backup.id);

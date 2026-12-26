@@ -25,28 +25,20 @@ export function UploadDropdown(props: Props) {
   const upload = files ? () => openModal(<UploadPickerModal kind="file" folder={props.folder} />) : props.onUpload;
   return (
     <PageOptionsDropdown kind="add" label={t('add')} compact={files && props.compact}>
-      {({ closeAndRun }) => (
-        <>
-          <MenuAction
-            label={t(files ? 'files.upload.title' : 'gallery.upload.title')}
-            icon={Icon.CloudUpload}
-            disabled={files ? !props.canAdd : !props.canUpload}
-            onPress={() => closeAndRun(upload)}
-          />
-          <MenuAction
-            label={t(files ? 'files.newFolder' : props.inAlbum ? 'albums.newSub' : 'albums.new')}
-            icon={Icon.Folder}
-            disabled={files ? !props.canAdd : !props.canCreateAlbum}
-            onPress={() => closeAndRun(create)}
-          />
-          <PageOptionsSeparator />
-          <MenuAction
-            label={t('uploads.queue')}
-            icon={Icon.Rows2}
-            onPress={() => closeAndRun(() => openModal(<UploadDetailsModal />))}
-          />
-        </>
-      )}
+      <MenuAction
+        label={t(files ? 'files.upload.title' : 'gallery.upload.title')}
+        icon={Icon.CloudUpload}
+        disabled={files ? !props.canAdd : !props.canUpload}
+        onPress={upload}
+      />
+      <MenuAction
+        label={t(files ? 'files.newFolder' : props.inAlbum ? 'albums.newSub' : 'albums.new')}
+        icon={Icon.Folder}
+        disabled={files ? !props.canAdd : !props.canCreateAlbum}
+        onPress={create}
+      />
+      <PageOptionsSeparator />
+      <MenuAction label={t('uploads.queue')} icon={Icon.Rows2} onPress={() => openModal(<UploadDetailsModal />)} />
     </PageOptionsDropdown>
   );
 }

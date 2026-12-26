@@ -346,6 +346,15 @@ export class MediaService {
     };
   }
 
+  // Trashed items still reserve their names. Organizing can keep the item's own stem.
+  async stemOccupied(shelfId: string, stemKey: string, exceptId?: string) {
+    const owner = await this.prisma.media.findUnique({
+      where: { shelfId_stemKey: { shelfId, stemKey } },
+      select: { id: true },
+    });
+    return !!owner && owner.id !== exceptId;
+  }
+
   async create(file: UploadedImageFile | undefined, dto: UploadMediaRequest, user: TokenPayload, signal: AbortSignal) {
     const suppliedName = file?.originalname ?? '';
     const originalName = path.win32.basename(path.posix.basename(suppliedName));
@@ -390,7 +399,6 @@ export class MediaService {
       ? await this.prisma.media.findUnique({
           where: { shelfId_stemKey: { shelfId, stemKey: target.stemKey } },
           select: {
-            id: true,
             files: {
               orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }],
               select: { originalName: true, displayable: true, hash: true },
@@ -413,10 +421,7 @@ export class MediaService {
       for (let index = 1; ; index += 1) {
         const candidateName = numberedFilename(originalName, index);
         const candidateStemKey = getStemKey(relativeDirectory, candidateName);
-        const exists = await this.prisma.media.findUnique({
-          where: { shelfId_stemKey: { shelfId, stemKey: candidateStemKey } },
-          select: { id: true },
-        });
+        const exists = await this.stemOccupied(shelfId, candidateStemKey);
         if (!exists && !fs.existsSync(path.join(target.directory, candidateName))) {
           originalName = candidateName;
           target = { ...target, stemKey: candidateStemKey };
@@ -899,12 +904,12 @@ export class MediaService {
     };
   }
 
-  async findImage(id: string, user: ViewerUser, response: Response, range?: string, fileId?: string) {
+  async findImage(id: string, user: ViewerUser, response: Response, fileId?: string) {
     const file = await this.resolveComponent(id, user, fileId);
     using scope = new FileScope(environment.storagePath);
     const entry = scope.storedFile(file.shelfId, file.path);
     assertViewerVersion(user, entry.stats);
-    return await createStreamableFile(entry.path, response, range, file.name);
+    return await createStreamableFile(entry.path, response, file.name);
   }
 
   async createViewerToken(id: string, user: TokenPayload, fileId?: string) {

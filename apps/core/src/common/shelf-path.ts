@@ -1,11 +1,9 @@
 import * as fs from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
-import { Err } from './api-message';
+import { invalidPath } from './api-message';
 import { environment } from './env.validation';
 import { ignoreMissing } from './utils';
-
-const invalidPath = () => Err.BadRequest('api.filesInvalidPath');
 
 function decodeForValidation(value: string): string {
   let decoded = value;
@@ -37,6 +35,10 @@ export function assertValidShelfId(shelfId: string): void {
   ) {
     throw invalidPath();
   }
+}
+
+export function assertFileName(name: string) {
+  if (!name.trim() || name === '.' || name === '..' || /[\\/]/.test(name)) throw invalidPath();
 }
 
 function resolveShelfTarget(rootPath: string, shelfId: string, segments: string[]) {
@@ -76,8 +78,8 @@ function throwInvalidSymlink(error: unknown): never {
   throw error;
 }
 
-function resolveRootShelfPath(rootPath: string, shelfId: string, segments: string[]): string {
-  const { shelfRoot, target, parts } = resolveShelfTarget(rootPath, shelfId, segments);
+function resolveRootShelfPath(shelfId: string, segments: string[]): string {
+  const { shelfRoot, target, parts } = resolveShelfTarget(environment.storagePath, shelfId, segments);
   let current = shelfRoot;
   for (const part of parts) {
     if (part) current = path.join(current, part);
@@ -104,8 +106,9 @@ function resolveRootShelfPath(rootPath: string, shelfId: string, segments: strin
   return target;
 }
 
-async function resolveRootShelfPathAsync(rootPath: string, shelfId: string, segments: string[]): Promise<string> {
-  const { shelfRoot, target, parts } = resolveShelfTarget(rootPath, shelfId, segments);
+export async function resolveStorageShelfPathAsync(shelfId: string, ...segments: string[]): Promise<string> {
+  assertValidShelfId(shelfId);
+  const { shelfRoot, target, parts } = resolveShelfTarget(environment.storagePath, shelfId, segments);
   let current = shelfRoot;
   for (const part of parts) {
     if (part) current = path.join(current, part);
@@ -136,12 +139,7 @@ async function resolveRootShelfPathAsync(rootPath: string, shelfId: string, segm
 
 export function resolveStorageShelfPath(shelfId: string, ...segments: string[]): string {
   assertValidShelfId(shelfId);
-  return resolveRootShelfPath(environment.storagePath, shelfId, segments);
-}
-
-export async function resolveStorageShelfPathAsync(shelfId: string, ...segments: string[]): Promise<string> {
-  assertValidShelfId(shelfId);
-  return resolveRootShelfPathAsync(environment.storagePath, shelfId, segments);
+  return resolveRootShelfPath(shelfId, segments);
 }
 
 export function resolveStorageNamespacePath(namespace: string, ...segments: string[]): string {
@@ -149,5 +147,5 @@ export function resolveStorageNamespacePath(namespace: string, ...segments: stri
     throw invalidPath();
   }
 
-  return resolveRootShelfPath(environment.storagePath, namespace, segments);
+  return resolveRootShelfPath(namespace, segments);
 }

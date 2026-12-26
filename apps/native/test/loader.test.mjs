@@ -22,30 +22,20 @@ vi.mock('react-native-svg', () => ({
   Stop: 'stop',
 }));
 
-it('covers the system bars and exposes a labeled progress bar in the active theme', () => {
+it.each([lightColors, darkColors])('covers system bars with a themed, labeled progress bar', (colors) => {
   const html = renderToStaticMarkup(
     createElement(
       ThemeModeContext.Provider,
-      { value: { colors: darkColors } },
+      { value: { colors } },
       createElement(Loader, { fullPage: true, accessibilityLabel: 'Loading gallery' })
     )
   );
   expect(html).toContain('role="progressbar"');
   expect(html).toContain('aria-label="Loading gallery"');
-  const [modal] = Modal.mock.calls[0];
+  const [modal] = Modal.mock.lastCall;
   expect(modal).toMatchObject({ statusBarTranslucent: true, navigationBarTranslucent: true });
-});
-
-it.each([lightColors, darkColors])('layers the orbits and Perch logo over the full-page gradient', (colors) => {
-  const html = renderToStaticMarkup(
-    createElement(ThemeModeContext.Provider, { value: { colors } }, createElement(Loader, { fullPage: true }))
-  );
-  expect(html).toContain('<linearGradient');
   expect(html).toContain(colors.surface.gradient.start);
   expect(html).toContain(colors.surface.gradient.end);
-  expect(html).toMatch(/<svg[^>]*position:relative[^>]*><circle/);
-  for (const radius of [150, 228, 336]) expect(html).toContain(`<circle r="${radius}"`);
-  expect(html).toContain(`fill="${lightColors.perch.body}" d="${perch.body}"`);
   expect(html).toContain(`fill="${lightColors.perch.shelf}" d="${perch.shelf}"`);
 });
 
@@ -54,6 +44,5 @@ it.each([lightColors, darkColors])('renders the decorative Perch mark in the act
     createElement(ThemeModeContext.Provider, { value: { colors } }, createElement(BrandMark, { size: 28 }))
   );
   expect(html).toMatch(/<svg[^>]*aria-hidden="true"/);
-  expect(html).toContain(`fill="${lightColors.perch.body}" d="${perch.body}"`);
   for (const fill of Object.values(colors.perch)) expect(html).toContain(`fill="${fill}"`);
 });

@@ -2,7 +2,7 @@ import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from
 import { afterEach, expect, it, vi } from 'vitest';
 import { darkColors } from '../../shared/src/config/colors';
 import { Icon, theme } from './theme.mjs';
-import { createTestRoot } from './react-root.mjs';
+import { createTestRoot, gestureBuilder } from './react-root.mjs';
 
 afterEach(() => vi.useRealTimers());
 
@@ -98,21 +98,13 @@ async function mountViewer({
   }));
   const gestures = {};
   const gesture = (name) => {
-    const callbacks = { enabled: true };
-    if (name !== 'pan') gestures[name] = callbacks;
-    const chain = new Proxy(
-      {},
-      {
-        get: (_, method) => (value) => {
-          if (method === 'numberOfTaps' && value === 2) gestures.doubleTap = callbacks;
-          if (method === 'activeOffsetX') gestures.swipe = callbacks;
-          if (method === 'onChange') gestures.pan = callbacks;
-          callbacks[method] = value;
-          return chain;
-        },
-      }
-    );
-    return chain;
+    const builder = gestureBuilder((method, value) => {
+      if (method === 'numberOfTaps' && value === 2) gestures.doubleTap = builder.callbacks;
+      if (method === 'activeOffsetX') gestures.swipe = builder.callbacks;
+      if (method === 'onChange') gestures.pan = builder.callbacks;
+    });
+    if (name !== 'pan') gestures[name] = builder.callbacks;
+    return builder;
   };
   vi.doMock('react-native-gesture-handler', () => ({
     Gesture: {

@@ -60,11 +60,15 @@ export const QueryStrings = () =>
     OptionalStrings()
   );
 export const PageSize = () => combine(IsOptional(), IsInt(), Min(1), Max(200));
-export const SearchLimit = () =>
-  combine(
-    IsOptional(),
-    Type(() => Number),
-    IsInt(),
-    Min(1),
-    Max(100)
-  );
+
+export class SearchRequest {
+  @NonEmptyString()
+  query!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}

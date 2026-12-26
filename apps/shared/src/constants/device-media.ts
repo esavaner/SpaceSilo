@@ -7,11 +7,16 @@ export type DeviceMediaResolvedStatus =
 export type DeviceMediaStatus =
   'unchecked' | 'checking' | 'stale' | 'unavailable' | 'unsupported' | DeviceMediaResolvedStatus;
 
+// Both states require explicit approval before a phone can back the item up again.
+export const isDeletedOnServer = (status?: DeviceMediaResolvedStatus) =>
+  status === 'in-server-trash' || status === 'deleted-on-server';
+export const isDeviceMediaSettled = (status?: DeviceMediaResolvedStatus) =>
+  status === 'on-server' || isDeletedOnServer(status);
+
 export const deviceMediaObservationKey = ({ sourceId, assetId }: { sourceId: string; assetId: string }) =>
   `${sourceId}\0${assetId}`;
 
 export const DEVICE_MEDIA_ROLE = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
-export const DEVICE_MEDIA_FILENAME = /^(?!\.{1,2}$)[^/\\:\0]+$/;
 export const DEVICE_MEDIA_FILENAME_MAX = 255;
 
 export const DEVICE_MEDIA_CHECK_BATCH_MAX = 100;

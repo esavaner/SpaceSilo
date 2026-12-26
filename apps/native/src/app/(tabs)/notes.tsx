@@ -70,16 +70,8 @@ export default function NotesPage() {
   const { openModal } = useModal();
   const { allServers, servers } = useServerContext();
   const isFocused = useIsFocused();
-  const {
-    shelves,
-    findShelf,
-    shelfErrors,
-    includedShelves,
-    isShelfIncluded,
-    isShelvesFetching,
-    handleToggleIncludedShelf,
-    resetShelfFilter,
-  } = useShelfList({ enabled: isFocused });
+  const shelfList = useShelfList({ enabled: isFocused });
+  const { shelves, findShelf, shelfErrors, includedShelves, isShelvesFetching, resetShelfFilter } = shelfList;
   const [query, setQuery] = useState('');
   const { notes: visibleNotes, isNotesFetching, noteErrors, loadMore } = useNoteList(isFocused, includedShelves, query);
   const serverErrors = mergeServerErrors(shelfErrors, noteErrors);
@@ -107,12 +99,7 @@ export default function NotesPage() {
       refreshing={listState === 'refreshing'}
       title={t('nav.notes')}
       search={{ label: t('notes.search'), value: query, onChangeText: setQuery }}
-      options={
-        <PageOptionsDropdown
-          label={t('nav.filters')}
-          shelfFilter={{ shelves, servers: allServers, isShelfIncluded, handleToggleIncludedShelf }}
-        />
-      }
+      options={<PageOptionsDropdown label={t('nav.filters')} shelfFilter={shelfList} />}
       action={<AddButton onPress={openCreateModal} label={t('notes.new')} disabled={!servers.length} />}
     >
       <ServerErrors

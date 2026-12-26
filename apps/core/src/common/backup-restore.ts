@@ -10,7 +10,7 @@ import { isHexColor } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, promises as fs } from 'node:fs';
 import { posix } from 'node:path';
-import { Err } from './api-message';
+import { Err, invalidPath, invalidCopy } from './api-message';
 import type { BackupCall } from './backup-peer';
 import {
   listSnapshots,
@@ -31,8 +31,6 @@ type Page = { entries: Entry[]; nextOffset?: number };
 type Published = (kind: 'files' | 'photos', shelfId: string, size: number) => void;
 const pageSize = 100;
 const maxNoteBytes = 4 * 1024 * 1024;
-const invalid = () => Err.BadRequest('api.filesInvalidPath');
-const corrupt = () => Err.Conflict('api.file.verificationFailed');
 const noteFile = /^notes\/data\/([a-zA-Z0-9_-]+)\.json$/;
 const scratchName = /^\.stowfinch-restore-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.part$/;
 
@@ -45,7 +43,7 @@ export async function cleanupInterruptedRestores() {
     const mounted = scope.root();
     if (!lstatSync(childPath(mounted.path, '_uploads'), { throwIfNoEntry: false })) continue;
     const uploads = scope.child(mounted, '_uploads');
-    if (!uploads.stats.isDirectory()) throw invalid();
+    if (!uploads.stats.isDirectory()) throw invalidPath();
     for await (const item of await fs.opendir(uploads.path)) {
       if (!item.isFile() || !scratchName.test(item.name)) continue;
       const location = childPath(uploads.path, item.name);
@@ -56,13 +54,13 @@ export async function cleanupInterruptedRestores() {
 }
 
 function checkPath(path: string) {
-  if (typeof path !== 'string') throw invalid();
+  if (typeof path !== 'string') throw invalidPath();
   if (!path) return;
   snapshotPath('.', path);
   const [kind, shelfId, ...parts] = path.split('/');
   if (kind === 'notes') {
-    if (path !== 'notes' && path !== 'notes/data' && !noteFile.test(path)) throw invalid();
-  } else if (shelfId && fileUri(shelfId, ...parts) !== parts.join('/')) throw invalid();
+    if (path !== 'notes' && path !== 'notes/data' && !noteFile.test(path)) throw invalidPath();
+  } else if (shelfId && fileUri(shelfId, ...parts) !== parts.join('/')) throw invalidPath();
 }
 
 function selected(path: string, target: string, recursive: boolean) {
@@ -75,17 +73,17 @@ function selected(path: string, target: string, recursive: boolean) {
 // Only leaves of published snapshots may have multiple links.
 async function readChunk(backup: Backup, snapshot: string, path: string, offset: number) {
   const parts = path.split('/');
-  if (parts.length < 3) throw invalid();
+  if (parts.length < 3) throw invalidPath();
   const name = parts.pop()!;
   using scope = new FileScope(environment.storagePath);
   let directory = scope.root();
   for (const part of ['_backups', backup.id, snapshot, ...parts]) {
     directory = scope.child(directory, part);
-    if (!directory.stats.isDirectory()) throw invalid();
+    if (!directory.stats.isDirectory()) throw invalidPath();
   }
   const location = childPath(directory.path, name);
   const stats = await fs.lstat(location);
-  if (!stats.isFile() || offset >= stats.size) throw corrupt();
+  if (!stats.isFile() || offset >= stats.size) throw invalidCopy();
   await using file = await fs.open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
   assertSameEntry(stats, await file.stat());
   const bytes = Buffer.allocUnsafe(Math.min(transferChunkSize, stats.size - offset));
@@ -97,13 +95,14 @@ export async function receiveRestore(backup: Backup, op: string, data: unknown):
   if (op === 'restore.list') {
     return (await listSnapshots(backup)).map(({ id, sourceCreatedAt }) => ({ id, createdAt: sourceCreatedAt }));
   }
-  if (!isRecord(data)) throw invalid();
+  if (!isRecord(data)) throw invalidPath();
   const { snapshot, path, offset } = data;
-  if (typeof snapshot !== 'string' || typeof path !== 'string' || !isNonNegativeSafeInteger(offset)) throw invalid();
+  if (typeof snapshot !== 'string' || typeof path !== 'string' || !isNonNegativeSafeInteger(offset))
+    throw invalidPath();
   snapshotDirectory(backup, snapshot);
   checkPath(path);
   if (op === 'restore.chunk') return readChunk(backup, snapshot, path, offset);
-  if (op !== 'restore.browse' && op !== 'restore.entries') throw invalid();
+  if (op !== 'restore.browse' && op !== 'restore.entries') throw invalidPath();
 
   // Use byte offsets into the immutable manifest. A large restore never
   // rescans earlier pages or sends the receiver's private file identities.
@@ -124,13 +123,13 @@ export async function receiveRestore(backup: Backup, op: string, data: unknown):
 async function page(call: BackupCall, snapshot: string, path: string, offset: number, recursive: boolean) {
   checkPath(path);
   const result = await call<Page>(recursive ? 'restore.entries' : 'restore.browse', { snapshot, path, offset });
-  if (!isRecord(result)) throw corrupt();
+  if (!isRecord(result)) throw invalidCopy();
   const { entries, nextOffset } = result;
-  if (!Array.isArray(entries) || entries.length > pageSize) throw corrupt();
+  if (!Array.isArray(entries) || entries.length > pageSize) throw invalidCopy();
   if (nextOffset !== undefined && (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || !entries.length))
-    throw corrupt();
+    throw invalidCopy();
   for (const entry of entries) {
-    if (!isRecord(entry)) throw corrupt();
+    if (!isRecord(entry)) throw invalidCopy();
     checkPath(entry.path);
     if (
       !entry.path ||
@@ -140,7 +139,7 @@ async function page(call: BackupCall, snapshot: string, path: string, offset: nu
       !Number.isFinite(new Date(entry.mtimeMs).getTime()) ||
       (entry.sha256 !== null && !isSha256(entry.sha256))
     )
-      throw corrupt();
+      throw invalidCopy();
   }
   return result;
 }
@@ -148,9 +147,9 @@ async function page(call: BackupCall, snapshot: string, path: string, offset: nu
 export async function browseSnapshots(call: BackupCall, dto: BrowseBackupRequest): Promise<BackupBrowseResponse> {
   if (!dto.snapshot) {
     const list = await call<unknown>('restore.list', {});
-    if (!Array.isArray(list)) throw corrupt();
+    if (!Array.isArray(list)) throw invalidCopy();
     const snapshots = list.map((item) => {
-      if (!isRecord(item)) throw corrupt();
+      if (!isRecord(item)) throw invalidCopy();
       const { id, createdAt } = item;
       if (
         typeof id !== 'string' ||
@@ -158,12 +157,12 @@ export async function browseSnapshots(call: BackupCall, dto: BrowseBackupRequest
         typeof createdAt !== 'string' ||
         !Number.isFinite(Date.parse(createdAt))
       )
-        throw corrupt();
+        throw invalidCopy();
       return { id, createdAt };
     });
     return { snapshots, entries: [] };
   }
-  if (!snapshotId.test(dto.snapshot)) throw invalid();
+  if (!snapshotId.test(dto.snapshot)) throw invalidPath();
   const result = await page(call, dto.snapshot, dto.path ?? '', dto.offset ?? 0, false);
   return {
     snapshots: [],
@@ -192,13 +191,13 @@ async function download(
   while (offset < entry.size) {
     const bytes = await call<Buffer>('restore.chunk', { snapshot, path: entry.path, offset });
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > Math.min(transferChunkSize, entry.size - offset))
-      throw corrupt();
+      throw invalidCopy();
     await file.writeFile(bytes);
     offset += bytes.length;
   }
   await file.utimes(new Date(), new Date(entry.mtimeMs));
   await file.sync();
-  if ((await hashFile(staging)) !== entry.sha256) throw corrupt();
+  if ((await hashFile(staging)) !== entry.sha256) throw invalidCopy();
   return staging;
 }
 
@@ -207,9 +206,9 @@ function parseNote(content: string, path: string) {
   try {
     note = JSON.parse(content);
   } catch {
-    throw corrupt();
+    throw invalidCopy();
   }
-  if (!isRecord(note)) throw corrupt();
+  if (!isRecord(note)) throw invalidCopy();
   const { id, shelfId, ownerId, title, color, pinned, createdAt, updatedAt } = note;
   if (
     typeof id !== 'string' ||
@@ -226,7 +225,7 @@ function parseNote(content: string, path: string) {
     typeof updatedAt !== 'string' ||
     !Number.isFinite(Date.parse(updatedAt))
   )
-    throw corrupt();
+    throw invalidCopy();
   assertValidShelfId(shelfId);
   return {
     id,
@@ -276,14 +275,14 @@ async function restoreEntry(
   const directory = entry.sha256 === null;
   if (kind === 'notes') {
     if (directory) return;
-    if (!noteFile.test(entry.path) || entry.size > maxNoteBytes) throw corrupt();
+    if (!noteFile.test(entry.path) || entry.size > maxNoteBytes) throw invalidCopy();
     using scope = new FileScope();
     await using cleanup = new AsyncDisposableStack();
     const staging = await download(call, dto.snapshot, entry, scope, cleanup);
     const note = parseNote(await fs.readFile(staging, 'utf8'), entry.path);
     return await restoreNote(prisma, note, dto.notes === 'replace', date);
   }
-  if (kind !== 'files' && kind !== 'photos') throw invalid();
+  if (kind !== 'files' && kind !== 'photos') throw invalidPath();
   if (!shelfId && directory) return;
   if (!shelfId || (!directory && !parts.length)) return false;
   if (!(await liveShelf(prisma, shelfId, date))) return directory ? undefined : false;

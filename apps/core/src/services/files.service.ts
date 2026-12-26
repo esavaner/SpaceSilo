@@ -36,6 +36,7 @@ import {
   prepareTransfer,
   publish,
   purge,
+  walkShelf,
   type RecordPublication,
 } from '@/common/file-operations';
 import * as path from 'path';
@@ -46,9 +47,9 @@ import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { ShelvesService } from './shelves.service';
 import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
-import { Err } from '@/common/api-message';
+import { Err, invalidPath, invalidCopy, sourceChanged } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
-import { assertValidShelfId, fileUri } from '@/common/shelf-path';
+import { assertFileName, assertValidShelfId, fileUri } from '@/common/shelf-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { reserve } from '@/common/utils';
@@ -148,10 +149,10 @@ export class FilesService {
   async readArchiveChunk({ shelfId, mediaId, fileId, offset }: ReadGalleryChunkRequest, user: TokenPayload) {
     await this.assertShelfAccess(shelfId, user);
     const [file] = await this.galleryOriginals(shelfId, [mediaId]);
-    if (!file || file.id !== fileId) throw Err.Conflict('api.file.sourceChanged');
+    if (!file || file.id !== fileId) throw sourceChanged();
     using scope = new FileScope(environment.storagePath);
     const { path: location, stats } = scope.storedFile(shelfId, file.path);
-    if (BigInt(stats.size) !== file.size) throw Err.Conflict('api.file.sourceChanged');
+    if (BigInt(stats.size) !== file.size) throw sourceChanged();
     if (!stats.size && !offset) return new StreamableFile(Buffer.alloc(0));
     return await readTransferChunk(location, stats.size, offset);
   }
@@ -169,12 +170,6 @@ export class FilesService {
     return { entry, uri };
   }
 
-  private assertValidName(name: string) {
-    if (!name.trim() || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
-      throw Err.BadRequest('api.filesInvalidPath');
-    }
-  }
-
   async createFile(
     dto: UploadFileRequest,
     file: Express.Multer.File | undefined,
@@ -187,11 +182,10 @@ export class FilesService {
     // FilesUploadInterceptor disposes the staging directory on success, skip or failure.
     await this.assertShelfAccess(dto.shelfId, user, 'edit');
     const name = dto.name;
-    this.assertValidName(name);
+    assertFileName(name);
 
     const stats = await fs.promises.stat(file.path);
-    const maxBytes = this.settingsService.getMaxUploadSize();
-    if (stats.size > maxBytes) throw Err.FileTooLarge(maxBytes);
+    this.settingsService.assertUploadSize(stats.size);
 
     const dir = fileUri(dto.shelfId, dto.newPath);
     fileUri(dto.shelfId, dir, name);
@@ -222,7 +216,7 @@ export class FilesService {
 
   async checkUpload(dto: CheckFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
     await this.assertShelfAccess(dto.shelfId, user, 'edit');
-    this.assertValidName(dto.name);
+    assertFileName(dto.name);
     fileUri(dto.shelfId, dto.newPath, dto.name);
     using scope = new FileScope();
     try {
@@ -242,7 +236,7 @@ export class FilesService {
 
   async createFolder(dto: CreateEntryRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertShelfAccess(dto.shelfId, user, 'edit');
-    this.assertValidName(dto.name);
+    assertFileName(dto.name);
     const folderDir = fileUri(dto.shelfId, dto.newPath, dto.name);
     using scope = new FileScope();
     scope.directory(dto.shelfId, folderDir, true);
@@ -282,9 +276,7 @@ export class FilesService {
 
   async search(dto: SearchFilesRequest, user: TokenPayload, signal: AbortSignal): Promise<FileSearchResponse[]> {
     const query = dto.query.trim().toLocaleLowerCase();
-    if (!query) {
-      return [];
-    }
+    if (!query) return [];
 
     const limit = dto.limit ?? 50;
     const matches = (uri: string) => `/${uri}`.toLocaleLowerCase().includes(query);
@@ -292,19 +284,11 @@ export class FilesService {
     const results: FileSearchResponse[] = [];
 
     for (const shelfId of shelfIds) {
-      const directories = [''];
-      while (directories.length) {
-        signal.throwIfAborted();
-        for await (const { name, uri, stats } of listEntries(shelfId, directories.pop()!, {
-          includeFile: matches,
-          signal,
-        })) {
-          const isDirectory = stats.isDirectory();
-          if (isDirectory) directories.push(uri);
-          if (!matches(uri)) continue;
-          results.push({ name, uri, isDirectory, shelfId, type: isDirectory ? '' : fileExtensionLabel(name) });
-          if (results.length >= limit) return results;
-        }
+      for await (const { name, uri, stats } of walkShelf(shelfId, { includeFile: matches, signal })) {
+        if (!matches(uri)) continue;
+        const isDirectory = stats.isDirectory();
+        results.push({ name, uri, isDirectory, shelfId, type: isDirectory ? '' : fileExtensionLabel(name) });
+        if (results.length >= limit) return results;
       }
     }
 
@@ -335,13 +319,13 @@ export class FilesService {
     };
   }
 
-  async download(dto: FileLookupRequest, user: ViewerUser, response: Response, range?: string) {
+  async download(dto: FileLookupRequest, user: ViewerUser, response: Response) {
     await this.assertShelfAccess(dto.shelfId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     assertViewerVersion(user, entry.stats);
-    return await createStreamableFile(entry.path, response, range, path.posix.basename(uri));
+    return await createStreamableFile(entry.path, response, path.posix.basename(uri));
   }
 
   async transfer(
@@ -360,13 +344,13 @@ export class FilesService {
     // Standalone shelf transfers confirm Keep both up front. Mixed server
     // batches collect a choice for each collision, including local entries.
     const conflict = acrossShelves && !record ? 'rename' : dto.conflict;
-    this.assertValidName(name);
+    assertFileName(name);
     const uri = fileUri(shelfId, dto.fileUri);
     const destination = fileUri(destinationShelfId, dto.newPath);
     fileUri(destinationShelfId, destination, name);
     const relative = path.relative(uri, destination);
     if (!uri || (!acrossShelves && relative !== '..' && !relative.startsWith('..' + path.sep))) {
-      throw Err.BadRequest('api.filesInvalidPath');
+      throw invalidPath();
     }
 
     using scope = new FileScope();
@@ -374,7 +358,7 @@ export class FilesService {
     const parent = scope.directory(shelfId, dir);
     const source = childPath(parent.path, base);
     const stats = inspect(parent, base);
-    if (version && listingVersion(stats) !== version) throw Err.Conflict('api.file.sourceChanged');
+    if (version && listingVersion(stats) !== version) throw sourceChanged();
     const target = scope.directory(destinationShelfId, destination, true);
     const targetPath = childPath(target.path, name);
     const existing = fs.lstatSync(targetPath, { throwIfNoEntry: false });
@@ -384,7 +368,7 @@ export class FilesService {
     const replaced = existing && conflict === 'replace' ? inspect(target, name) : undefined;
     if (replaced) {
       if (!stats.isFile() || !replaced.isFile()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
-      if (stats.dev === replaced.dev && stats.ino === replaced.ino) throw Err.BadRequest('api.filesInvalidPath');
+      if (stats.dev === replaced.dev && stats.ino === replaced.ino) throw invalidPath();
     }
     await using cleanup = new AsyncDisposableStack();
     const delta = { count: 0, bytes: 0 };
@@ -440,7 +424,7 @@ export class FilesService {
   ): Promise<FileActionResponse> {
     await this.assertShelfAccess(dto.shelfId, user, 'edit');
     const originalPath = fileUri(dto.shelfId, dto.fileUri);
-    if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
+    if (!originalPath) throw invalidPath();
     const id = verifiedMove?.trashId ?? randomUUID();
     using _claim = reserve(this.changingTrash, id, 'api.commonConflict');
     using scope = new FileScope();
@@ -453,7 +437,7 @@ export class FilesService {
           previous.originalPath !== originalPath ||
           previous.deletedBy !== user.sub
         )
-          throw Err.Conflict('api.file.verificationFailed');
+          throw invalidCopy();
         // A lost reply must not send a replacement to Trash. A crash between
         // the database insert and rename leaves only a reservation to retry.
         if (fs.lstatSync(childPath(trash.path, id), { throwIfNoEntry: false }))
@@ -472,8 +456,7 @@ export class FilesService {
         const entry = check.child(parent, base);
         if (stat.isDirectory()) reserveDirectoryForMove(entry);
         const current = await fileManifest(entry, verifiedMove.signal);
-        if (current.revision !== verifiedMove.revision || current.digest !== verifiedMove.digest)
-          throw Err.Conflict('api.file.sourceChanged');
+        if (current.revision !== verifiedMove.revision || current.digest !== verifiedMove.digest) throw sourceChanged();
         await this.assertShelfAccess(dto.shelfId, user, 'edit');
         verifiedMove.signal.throwIfAborted();
       }
@@ -493,7 +476,7 @@ export class FilesService {
       if (verifiedMove) {
         verifiedMove.signal.throwIfAborted();
         assertSameEntry(parent.stats, scope.directory(dto.shelfId, dir).stats);
-        if (fileVersion(current) !== fileVersion(stat)) throw Err.Conflict('api.file.sourceChanged');
+        if (fileVersion(current) !== fileVersion(stat)) throw sourceChanged();
       }
       if (!moveExclusive(childPath(parent.path, base), childPath(trash.path, id))) {
         throw Err.Conflict('api.commonConflict');

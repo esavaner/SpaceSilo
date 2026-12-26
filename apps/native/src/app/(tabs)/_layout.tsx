@@ -8,10 +8,10 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
 
-export const unstable_settings = { anchor: routes.gallery };
+export const unstable_settings = { anchor: 'gallery' };
 
 // Expo Router 58 renders only explicitly declared tabs, including routes reached outside the drawer.
-const tabScreens = [...Object.values(routes), 'index', 'shelf/[shelfId]', 'connections/[serverId]'].map((name) => (
+const tabScreens = [...routes, 'index', 'shelf/[shelfId]', 'connections/[serverId]'].map((name) => (
   <Tabs.Screen key={name} name={name} />
 ));
 
@@ -105,8 +105,8 @@ function RegularTabLayout() {
 function TvTabLayout() {
   const pathname = usePathname();
   const { allServers, servers } = useServerContext();
-  const galleryHref = routeHref(routes.gallery);
-  const connectionsHref = routeHref(routes.connections);
+  const galleryHref = routeHref('gallery');
+  const connectionsHref = routeHref('connections');
   const needsConnection = allServers.length > 0 && servers.length === 0 && !pathname.startsWith(connectionsHref);
   const destination =
     allServers.length === 0

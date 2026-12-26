@@ -1,7 +1,6 @@
 import type { GroupBy } from '@/utils/dates';
 import type { GalleryViewMode } from '@repo/shared/common';
-import { Icon, Switch, theme } from '@repo/shared/native';
-import { Fragment } from 'react';
+import { Icon, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Breadcrumb, type BreadcrumbItem } from '../breadcrumb';
@@ -9,7 +8,7 @@ import {
   MenuAction,
   OptionSection,
   PageOptionsDropdown,
-  PageOptionsSection,
+  MenuSwitch,
   PageOptionsSeparator,
   type LabelledOption,
   type PageOptionsShelfFilter,
@@ -56,35 +55,23 @@ export function GalleryOptions({
       active={viewMode !== 'photos-and-albums'}
       shelfFilter={shelfFilter}
     >
-      {({ close, closeAndRun }) => (
+      <OptionSection
+        label={t('gallery.view.title')}
+        options={galleryViewModeOptions}
+        value={viewMode}
+        onChange={onViewModeChange}
+      />
+      <PageOptionsSeparator />
+      <OptionSection
+        label={t('gallery.groupBy.title')}
+        options={groupByOptions}
+        value={groupBy}
+        onChange={onGroupByChange}
+      />
+      {showDeviceMediaToggle && (
         <>
-          <OptionSection
-            label={t('gallery.view.title')}
-            options={galleryViewModeOptions}
-            value={viewMode}
-            onChange={onViewModeChange}
-            close={close}
-          />
           <PageOptionsSeparator />
-          <OptionSection
-            label={t('gallery.groupBy.title')}
-            options={groupByOptions}
-            value={groupBy}
-            onChange={onGroupByChange}
-            close={close}
-          />
-          {showDeviceMediaToggle && (
-            <Fragment key="camera-roll">
-              <PageOptionsSeparator />
-              <PageOptionsSection>
-                <Switch
-                  label={t('phone.toggle')}
-                  checked={showDeviceMedia}
-                  onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange(show))}
-                />
-              </PageOptionsSection>
-            </Fragment>
-          )}
+          <MenuSwitch label={t('phone.toggle')} checked={showDeviceMedia} onChange={onShowDeviceMediaChange} />
         </>
       )}
     </PageOptionsDropdown>
@@ -118,18 +105,9 @@ export function AlbumTrail({
       <Breadcrumb items={items} />
       {canEdit && (
         <PageOptionsDropdown kind="overflow" label={t('albums.actions')}>
-          {({ closeAndRun }) => (
-            <>
-              <MenuAction icon={Icon.Pencil} label={t('albums.rename')} onPress={() => closeAndRun(onRename)} />
-              <MenuAction icon={Icon.FolderInput} label={t('albums.move')} onPress={() => closeAndRun(onMove)} />
-              <MenuAction
-                icon={Icon.Trash}
-                destructive
-                label={t('albums.delete')}
-                onPress={() => closeAndRun(onDelete)}
-              />
-            </>
-          )}
+          <MenuAction icon={Icon.Pencil} label={t('albums.rename')} onPress={onRename} />
+          <MenuAction icon={Icon.FolderInput} label={t('albums.move')} onPress={onMove} />
+          <MenuAction icon={Icon.Trash} destructive label={t('albums.delete')} onPress={onDelete} />
         </PageOptionsDropdown>
       )}
     </Trail>

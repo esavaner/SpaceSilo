@@ -4,21 +4,17 @@ import { access, constants, open, readdir, type FileHandle } from 'node:fs/promi
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
-import { Err } from './api-message';
+import { Err, invalidPath } from './api-message';
 import { FileScope } from './file-scope';
 import { environment } from './env.validation';
 import { fileVersion } from './file-manifest';
-import { createArchiveNamer } from '@repo/shared/common';
+import { createArchiveNamer, FILENAME_SEGMENT } from '@repo/shared/common';
 
 type Entry = { path: string; name: string; stats: Stats };
 
 function validate(path: string) {
-  if (
-    /[\\:\0]/.test(path) ||
-    path.split('/').some((part) => !part || part === '.' || part === '..') ||
-    Buffer.byteLength(path) >= 65535
-  ) {
-    throw Err.BadRequest('api.filesInvalidPath');
+  if (Buffer.byteLength(path) >= 65535 || path.split('/').some((part) => !FILENAME_SEGMENT.test(part))) {
+    throw invalidPath();
   }
 }
 
@@ -39,7 +35,7 @@ export async function createArchive(
     if (entries.has(path)) return;
     using scope = new FileScope(root);
     const { path: resolved, stats } = scope.entry(shelfId, path);
-    if (!stats.isFile() && (gallery || !stats.isDirectory())) throw Err.BadRequest('api.filesInvalidPath');
+    if (!stats.isFile() && (gallery || !stats.isDirectory())) throw invalidPath();
     await access(resolved, constants.R_OK);
     entries.set(path, { path, name, stats });
     if (stats.isDirectory()) {
@@ -53,7 +49,7 @@ export async function createArchive(
     if (gallery) {
       const entryName = createArchiveNamer((name) => name.toLowerCase());
       for (const { path, originalName } of selection.originals) {
-        if (!path.startsWith(shelfId + '/') || originalName.includes('/')) throw Err.BadRequest('api.filesInvalidPath');
+        if (!path.startsWith(shelfId + '/') || originalName.includes('/')) throw invalidPath();
         await visit(path.slice(shelfId.length + 1), entryName(originalName));
       }
     } else {

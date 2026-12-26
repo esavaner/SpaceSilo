@@ -148,15 +148,12 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
     comparator,
     currentPath,
     findShelf,
-    shelves,
-    handleToggleIncludedShelf,
     handleSort,
     handlePathClick,
     handleClearSelection,
     handleSelectAll,
     hasSelectedAll,
     hasSelectedItems,
-    isShelfIncluded,
     listState,
     items,
     selectedItems,
@@ -277,18 +274,15 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
         <PageOptionsDropdown
           label={t(folder ? 'files.sort' : 'files.sortFilter')}
           compact={split}
-          shelfFilter={folder ? undefined : { shelves, servers, isShelfIncluded, handleToggleIncludedShelf }}
+          shelfFilter={folder ? undefined : list}
         >
-          {({ close }) => (
-            <OptionSection
-              label={t('files.sort')}
-              options={fileSortFields.map((value) => ({ value, label: t(value) }))}
-              value={comparator.sort}
-              onChange={handleSort}
-              close={close}
-              selectedIcon={<Direction size={18} aria-hidden />}
-            />
-          )}
+          <OptionSection
+            label={t('files.sort')}
+            options={fileSortFields.map((value) => ({ value, label: t(value) }))}
+            value={comparator.sort}
+            onChange={handleSort}
+            selectedIcon={<Direction size={18} aria-hidden />}
+          />
         </PageOptionsDropdown>
       }
       action={<UploadDropdown kind="files" folder={folder} canAdd={canAdd} compact={split} />}
@@ -299,44 +293,34 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
               onClear: handleClearSelection,
               actions: (
                 <PageOptionsDropdown kind="actions" label={t('actions')}>
-                  {({ closeAndRun }) => (
-                    <>
-                      <ArchiveButton items={selectedItems} closeAndRun={closeAndRun} />
-                      {canEditSelection && (
-                        <MenuAction
-                          icon={Icon.Share}
-                          label={t('sharing.create')}
-                          disabled={mixedShelves}
-                          hint={mixedShelves ? t('sharing.oneShelf') : undefined}
-                          onPress={() => closeAndRun(() => openModal(<FileShareModal files={selectedItems} />))}
-                        />
-                      )}
-                      <MenuAction
-                        icon={Icon.Copy}
-                        label={t('files.moveCopy')}
-                        disabled={!canTransferSelection}
-                        onPress={() =>
-                          closeAndRun(() =>
-                            openModal(
-                              <FileMoveCopyModal selectedItems={selectedItems} onSuccess={handleClearSelection} />
-                            )
-                          )
-                        }
-                      />
-                      {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
-                      <MenuAction
-                        icon={Icon.Trash}
-                        label={t('trash.move')}
-                        destructive
-                        disabled={!canEditSelection}
-                        onPress={() =>
-                          closeAndRun(() =>
-                            openModal(<FileRemoveModal files={selectedItems} onSuccess={handleClearSelection} />)
-                          )
-                        }
-                      />
-                    </>
+                  <ArchiveButton items={selectedItems} />
+                  {canEditSelection && (
+                    <MenuAction
+                      icon={Icon.Share}
+                      label={t('sharing.create')}
+                      disabled={mixedShelves}
+                      hint={mixedShelves ? t('sharing.oneShelf') : undefined}
+                      onPress={() => openModal(<FileShareModal files={selectedItems} />)}
+                    />
                   )}
+                  <MenuAction
+                    icon={Icon.Copy}
+                    label={t('files.moveCopy')}
+                    disabled={!canTransferSelection}
+                    onPress={() =>
+                      openModal(<FileMoveCopyModal selectedItems={selectedItems} onSuccess={handleClearSelection} />)
+                    }
+                  />
+                  {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
+                  <MenuAction
+                    icon={Icon.Trash}
+                    label={t('trash.move')}
+                    destructive
+                    disabled={!canEditSelection}
+                    onPress={() =>
+                      openModal(<FileRemoveModal files={selectedItems} onSuccess={handleClearSelection} />)
+                    }
+                  />
                 </PageOptionsDropdown>
               ),
             }

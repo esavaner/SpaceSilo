@@ -24,23 +24,21 @@ import { Err } from '@/common/api-message';
 import { checkFileShelf, purgeFileShelf } from '@/common/file-operations';
 import { resolveStorageShelfPath } from '@/common/shelf-path';
 
+export const userResponseSelect = {
+  id: true,
+  name: true,
+  color: true,
+  email: true,
+  role: true,
+  settings: true,
+  createdAt: true,
+  updatedAt: true,
+  disabledAt: true,
+  deletedAt: true,
+} satisfies Prisma.UserSelect;
+
 @Injectable()
 export class UsersService {
-  private readonly options = {
-    select: {
-      id: true,
-      name: true,
-      color: true,
-      email: true,
-      role: true,
-      settings: true,
-      createdAt: true,
-      updatedAt: true,
-      disabledAt: true,
-      deletedAt: true,
-    },
-  };
-
   constructor(
     private readonly shelvesService: ShelvesService,
     private readonly prisma: PrismaService
@@ -73,17 +71,14 @@ export class UsersService {
         role: resolvedRole,
         settings: settings === null ? Prisma.DbNull : settings,
       },
-      ...this.options,
+      select: userResponseSelect,
     });
     await this.shelvesService.create({ id: shelfId, name: 'Personal', personal: true }, caller, user.id);
     return user;
   }
 
-  async findAll() {
-    return this.prisma.user.findMany({
-      where: { deletedAt: null },
-      ...this.options,
-    });
+  findAll() {
+    return this.prisma.user.findMany({ where: { deletedAt: null }, select: userResponseSelect });
   }
 
   async findOne(id: string, caller: TokenPayload) {
@@ -91,23 +86,17 @@ export class UsersService {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 
-    const user = await this.prisma.user.findFirst({
-      where: { id, deletedAt: null },
-      ...this.options,
-    });
-
+    const user = await this.prisma.user.findFirst({ where: { id, deletedAt: null }, select: userResponseSelect });
     if (!user) throw Err.NotFound('api.usersErrorNotFound');
 
     return user;
   }
 
-  async findByEmail(email: string) {
-    return this.prisma.user.findUnique({
-      where: { email },
-    });
+  findByEmail(email: string) {
+    return this.prisma.user.findUnique({ where: { email }, select: { ...userResponseSelect, password: true } });
   }
 
-  async search(query: string) {
+  search(query: string) {
     return this.prisma.user.findMany({
       where: {
         deletedAt: null,
@@ -158,7 +147,7 @@ export class UsersService {
           ...(disabled !== undefined ? { disabledAt: disabled ? new Date() : null } : {}),
           settings: settings === null ? Prisma.DbNull : settings,
         },
-        ...this.options,
+        select: userResponseSelect,
       });
       if (shouldRevokeSessions) {
         await tx.session.deleteMany({ where: { userId: id } });
@@ -167,14 +156,11 @@ export class UsersService {
     });
   }
 
-  async updateMe(dto: UpdateProfileRequest, caller: TokenPayload) {
+  updateMe({ name, color }: UpdateProfileRequest, caller: TokenPayload) {
     return this.prisma.user.update({
       where: { id: caller.sub },
-      data: {
-        name: dto.name,
-        color: dto.color,
-      },
-      ...this.options,
+      data: { name, color },
+      select: userResponseSelect,
     });
   }
 
@@ -251,7 +237,7 @@ export class UsersService {
       const removed = await tx.user.update({
         where: { id },
         data: { disabledAt: deletedAt, deletedAt },
-        ...this.options,
+        select: userResponseSelect,
       });
       await tx.session.deleteMany({ where: { userId: id } });
       return removed;

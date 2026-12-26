@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   Header,
-  Headers,
   HttpCode,
   Req,
   Patch,
@@ -115,10 +114,9 @@ export class FilesController {
   download(
     @Query() dto: ViewerDownloadFileRequest,
     @User() user: TokenPayload,
-    @Res({ passthrough: true }) response: Response,
-    @Headers('range') range?: string
+    @Res({ passthrough: true }) response: Response
   ) {
-    return this.filesService.download(dto, user, response, range);
+    return this.filesService.download(dto, user, response);
   }
 
   @Post('/viewer-token')

@@ -2,6 +2,9 @@ import { compareText } from './common';
 
 export const transferChunkSize = 2 * 1024 * 1024;
 
+// A single literal filename in an upload or ZIP entry, never a path.
+export const FILENAME_SEGMENT = /^(?!\.{1,2}$)[^/\\:\0]+$/;
+
 // API paths use forward slashes and an empty string for the root.
 export const childFileUri = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
 

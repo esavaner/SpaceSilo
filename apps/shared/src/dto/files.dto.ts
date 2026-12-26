@@ -11,7 +11,7 @@ import {
   OptionalString,
   PageSize,
   QueryStrings,
-  SearchLimit,
+  SearchRequest,
   OptionalConflict,
   type UploadConflict,
 } from './validation';
@@ -140,15 +140,9 @@ export class FindAllFilesRequest {
   directoriesOnly?: boolean;
 }
 
-export class SearchFilesRequest {
-  @NonEmptyString()
-  query!: string;
-
+export class SearchFilesRequest extends SearchRequest {
   @QueryStrings()
   shelfIds?: string[];
-
-  @SearchLimit()
-  limit?: number;
 }
 
 export interface FileSearchResponse {

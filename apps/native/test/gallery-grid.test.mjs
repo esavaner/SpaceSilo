@@ -1,5 +1,5 @@
 import { act, createElement, useLayoutEffect } from 'react';
-import { advance, createTestRoot } from './react-root.mjs';
+import { advance, createTestRoot, gestureBuilder } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
 const local = (id) => ({
@@ -90,15 +90,7 @@ async function mountGrid(os = 'android') {
   };
   const styled = Object.assign(() => () => Container, { View: () => Container, Pressable: () => Pressable });
   const pan = {};
-  const gesture = new Proxy(
-    {},
-    {
-      get: (_, method) => (callback) => {
-        if (method === 'onStart' || method === 'onFinalize' || method === 'onUpdate') pan[method] ??= callback;
-        return gesture;
-      },
-    }
-  );
+  const Pan = () => gestureBuilder((method, value) => (pan[method] ??= value));
   vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
     AppState: { addEventListener: () => ({ remove() {} }) },
@@ -106,7 +98,7 @@ async function mountGrid(os = 'android') {
     Platform: { OS: os },
     View: Container,
   }));
-  vi.doMock('react-native-gesture-handler', () => ({ Gesture: gesture, GestureDetector: Container }));
+  vi.doMock('react-native-gesture-handler', () => ({ Gesture: { Pan }, GestureDetector: Container }));
   vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
@@ -464,15 +456,22 @@ it.each(['android', 'ios', 'web'])(
   }
 );
 
-it('keeps the first hold selected when release also reports a press', async () => {
-  const { render, props, pan, tiles } = await mountGrid();
-  const item = { ...remote('0'), name: '0' };
-  props.isSelectionMode = false;
-  props.scrollViewRef = { current: null };
-  props.onToggleItemSelection = vi.fn();
-  props.onSelectPhoto = vi.fn();
+async function mountSelectionGrid() {
+  const grid = await mountGrid();
+  grid.props.scrollViewRef = { current: null };
+  grid.props.onToggleItemSelection = vi.fn();
+  grid.props.onSelectPhoto = vi.fn();
   vi.stubGlobal('requestAnimationFrame', () => 1);
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  return grid;
+}
+
+const scrollView = { getNativeScrollRef: () => ({ measureInWindow: (cb) => cb(0, 0, 300, 700) }) };
+
+it('keeps the first hold selected when release also reports a press', async () => {
+  const { render, props, pan, tiles } = await mountSelectionGrid();
+  const item = { ...remote('0'), name: '0' };
+  props.isSelectionMode = false;
   render([item]);
   act(() => {
     pan.onStart({ absoluteX: 50, absoluteY: 50 });
@@ -484,15 +483,11 @@ it('keeps the first hold selected when release also reports a press', async () =
 });
 
 it('adds on reversal from a selected tile, consumes release, and still toggles on the next tap', async () => {
-  const { render, props, pan, tiles } = await mountGrid();
+  const { render, props, pan, tiles } = await mountSelectionGrid();
   const items = Array.from({ length: 60 }, (_, i) => ({ ...remote(String(i)), name: String(i) }));
   props.isSelectionMode = true;
   props.selectedItemKeys = new Set(['server:0', 'server:2']);
-  props.scrollViewRef = { current: { getNativeScrollRef: () => ({ measureInWindow: (cb) => cb(0, 0, 300, 700) }) } };
-  props.onToggleItemSelection = vi.fn();
-  props.onSelectPhoto = vi.fn();
-  vi.stubGlobal('requestAnimationFrame', () => 1);
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  props.scrollViewRef.current = scrollView;
   render(items);
   act(() => {
     pan.onStart({ absoluteX: 50, absoluteY: 50 });
@@ -510,15 +505,13 @@ it('adds on reversal from a selected tile, consumes release, and still toggles o
 });
 
 it('uses current rows after Camera Roll disappears above a held server photo', async () => {
-  const { renderGroups, props, pan, scroll } = await mountGrid();
-  props.scrollViewRef = { current: { getNativeScrollRef: () => ({ measureInWindow: (cb) => cb(0, 0, 300, 700) }) } };
-  props.onToggleItemSelection = vi.fn();
+  const { renderGroups, props, pan, scroll } = await mountSelectionGrid();
+  props.scrollViewRef.current = scrollView;
   let frame;
   vi.stubGlobal('requestAnimationFrame', (callback) => {
     frame = callback;
     return 1;
   });
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const photos = Array.from({ length: 60 }, (_, i) => remote(String(i)));
   const day = { key: 'server', label: 'Yesterday', items: photos };
   renderGroups([day, { key: 'local', label: 'Older', items: [local('a')] }]);
@@ -543,13 +536,9 @@ it('uses current rows after Camera Roll disappears above a held server photo', a
 });
 
 it('retains the active long press while auto-scrolling beyond overscan, then releases it', async () => {
-  const { render, scroll, images, props, pan } = await mountGrid();
+  const { render, scroll, images, props, pan } = await mountSelectionGrid();
   props.isSelectionMode = true;
-  props.scrollViewRef = { current: null };
-  props.onToggleItemSelection = vi.fn();
   props.onTouchEnd = vi.fn();
-  vi.stubGlobal('requestAnimationFrame', () => 1);
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   render(Array.from({ length: 120 }, (_, i) => local(String(i))));
   const first = images.get('content://0').source;
   act(() => pan.onStart({ absoluteX: 50, absoluteY: 50 }));

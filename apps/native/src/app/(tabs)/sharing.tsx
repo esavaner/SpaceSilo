@@ -92,15 +92,7 @@ export default function SharingPage() {
       options={
         !showingLinks && (
           <PageOptionsDropdown label={t('nav.filters')} active={filter !== 'all'}>
-            {({ close }) => (
-              <OptionSection
-                label={t('shelves.filter.show')}
-                options={filters}
-                value={filter}
-                onChange={setFilter}
-                close={close}
-              />
-            )}
+            <OptionSection label={t('shelves.filter.show')} options={filters} value={filter} onChange={setFilter} />
           </PageOptionsDropdown>
         )
       }

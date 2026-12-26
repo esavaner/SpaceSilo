@@ -88,7 +88,6 @@ function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'lo
 }
 
 const hashed = (item: DeviceMediaItem) => ({
-  itemId: item.id,
   item,
   complete: true,
   availability: 'available' as const,
@@ -313,6 +312,14 @@ it('runs at most three transfers and one video transfer at a time', async () => 
   expect(maxActive).toBeLessThanOrEqual(3);
   expect(maxVideos).toBe(1);
   expect(results).toEqual(items.map((item) => item.id));
+});
+
+it('reports a failed upload even when another upload finishes in the same turn', async () => {
+  const batch = runDeviceMediaUploadBatch([photo('first'), photo('second')], async (item) => {
+    if (item.platformAssetId === 'second') throw new Error('upload failed');
+    return item.id;
+  });
+  await expect(batch).rejects.toThrow('upload failed');
 });
 
 it('starts photos while video hashing is blocked, bounds a slow server and drains before completing', async () => {

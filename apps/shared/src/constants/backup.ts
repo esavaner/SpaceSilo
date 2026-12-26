@@ -2,9 +2,11 @@ import type { BackupSettings, UpdateBackupRequest } from '../dto/backup.dto';
 
 export const MAX_BACKUP_RETENTION = 365;
 export const backupPeriods = ['daily', 'weekly', 'monthly'] as const;
-export const backupMedia = ['copyPhotos', 'copyFiles', 'copyNotes'] as const;
-
-export const hasBackupMedia = (settings: BackupSettings) => backupMedia.some((key) => settings[key]);
+export const backupOption = { photos: 'copyPhotos', files: 'copyFiles', notes: 'copyNotes' } as const;
+export type BackupCategory = keyof typeof backupOption;
+export const backupCategories = Object.keys(backupOption) as readonly BackupCategory[];
+export const selectedBackupCategories = (settings: BackupSettings) =>
+  backupCategories.filter((category) => settings[backupOption[category]]);
 
 // Only these settings travel between peers. Pairing keys and server identities stay separate.
 export function backupSettings(input: UpdateBackupRequest, previous?: BackupSettings): BackupSettings {

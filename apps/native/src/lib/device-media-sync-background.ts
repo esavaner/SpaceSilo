@@ -133,22 +133,14 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
           },
         });
         if (transfer.outcome === 'committed') {
-          await cacheCommittedUpload(
+          const result = await cacheCommittedUpload(
             profile,
             installationId,
             transfer,
             scope.mapping?.targetAlbumId,
             scope.mapping?.id
           );
-          return {
-            item: transfer.hashed.item,
-            status: 'uploaded',
-            result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
-            placement: transfer.placement,
-            collisionAction: transfer.collisionAction,
-            mediaId: transfer.mediaId,
-            receiptId: transfer.receiptId,
-          };
+          return { item: transfer.hashed.item, ...result };
         }
         if (transfer.outcome === 'suspended') return { item, status: 'suspended' };
         if (transfer.outcome === 'canceled') return { item, status: 'canceled' };

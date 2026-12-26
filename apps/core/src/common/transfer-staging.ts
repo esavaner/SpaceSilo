@@ -2,7 +2,7 @@ import type { StartFileTransferRequest, StartGalleryTransferRequest } from '@rep
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Err } from './api-message';
+import { Err, invalidPath, invalidCopy } from './api-message';
 import { fileIdentity } from './file-manifest';
 import { purge } from './file-operations';
 import { childPath, FileScope, type FileEntry } from './file-scope';
@@ -17,7 +17,7 @@ const busy = new Set<string>();
 const lifetime = 24 * 60 * 60 * 1000;
 
 export function checkedPath(shelfId: string, value: string) {
-  if (fileUri(shelfId, value) !== value) throw Err.BadRequest('api.filesInvalidPath');
+  if (fileUri(shelfId, value) !== value) throw invalidPath();
   return value;
 }
 
@@ -29,7 +29,7 @@ export function stagedEntry(scope: FileScope, session: FileEntry, relative: stri
   let parent = session;
   for (const part of parts) {
     parent = scope.child(parent, part);
-    if (!parent.stats.isDirectory()) throw Err.BadRequest('api.filesInvalidPath');
+    if (!parent.stats.isDirectory()) throw invalidPath();
   }
   return { parent, name, location: childPath(parent.path, name) };
 }
@@ -93,7 +93,7 @@ export class TransferStaging {
     const { shelfId, newPath } = this.fileTarget;
     const filePath = path.posix.join(newPath, intent.name);
     const entry = scope.entry(shelfId, filePath);
-    if (fileIdentity(entry.stats) !== intent.identity) throw Err.Conflict('api.file.verificationFailed');
+    if (fileIdentity(entry.stats) !== intent.identity) throw invalidCopy();
     return { filePath, entry };
   }
 

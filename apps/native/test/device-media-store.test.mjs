@@ -1954,7 +1954,7 @@ it('rejects native failures and malformed digests without poisoning a retry', as
   for (let i = 0; i < 4; i++) {
     expect(await hashDeviceMediaItem(item)).toMatchObject({
       complete: false,
-      componentResults: [{ result: { status: 'unresolvable', reason: 'read-error' } }],
+      componentResults: [{ result: { status: 'unresolvable' } }],
     });
     expect(await readDeviceMediaHashes(['photo'])).toHaveProperty('size', 0);
   }
@@ -1969,7 +1969,7 @@ it('requires both local Live Photo components and reuses the cached main photo',
   expect((await hashDeviceMediaItem(item)).complete).toBe(false);
   bytesByUri.set(video.uri, Uint8Array.of(4, 5, 6, 7));
   video.inCloud = true;
-  expect((await hashDeviceMediaItem(item)).componentResults[1].result.reason).toBe('in-cloud');
+  expect((await hashDeviceMediaItem(item)).componentResults[1].result.status).toBe('unavailable');
   expect(nativeHash).toHaveBeenCalledTimes(1);
   video.inCloud = false;
   expect(await hashDeviceMediaItem(item)).toMatchObject({
@@ -2061,7 +2061,7 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
   for (const size of [4, null]) expect((await loadStatus(photo({ size }))).size).toBe(0);
 });
 
-it('keeps durable queue checkpoints across connections without storing transient percentages', async () => {
+it('keeps upload sessions across connections without storing transient percentages', async () => {
   await writeDeviceMediaUploadQueue(
     [
       {
@@ -2069,7 +2069,6 @@ it('keeps durable queue checkpoints across connections without storing transient
         progress: 49,
         status: 'uploading',
         sessionId: 'session',
-        checkpoint: { componentId: 'component', bytesReceived: 200 },
       },
     ],
     []
@@ -2083,7 +2082,6 @@ it('keeps durable queue checkpoints across connections without storing transient
       id: 'transfer',
       status: 'uploading',
       sessionId: 'session',
-      checkpoint: { componentId: 'component', bytesReceived: 200 },
     });
     await writeDeviceMediaUploadQueue([], ['transfer']);
     expect(other.prepare('SELECT item FROM upload_queue').get()).toBeUndefined();
@@ -2430,7 +2428,7 @@ it('verifies a non-adjacent manifest once across Gallery, manual upload, resumed
   expect(gallery).toHaveLength(202);
   const item = gallery.find((i) => i.filename === main.filename);
   const hash = await hashDeviceMediaItem(item);
-  const manual = buildDeviceMediaUploadRequest(item, hash, { clientUploadId: 'manual', installationId: 'phone' });
+  const manual = buildDeviceMediaUploadRequest(hash, { clientUploadId: 'manual', installationId: 'phone' });
   expect(manual.components).toHaveLength(manifest.length);
   for (const part of manifest) expect(manual.components).toContainEqual(expect.objectContaining(part));
   let live = true;
@@ -3130,7 +3128,7 @@ it('rechecks an interrupted add before retrying and respects an unlink after a s
   expect(uploadBatch).not.toHaveBeenCalled();
 });
 
-it('retains older Live Photo hashes, unrelated rows and queue checkpoints across scoped runs and expiry', async () => {
+it('retains older Live Photo hashes, unrelated rows and queued sessions across scoped runs and expiry', async () => {
   const live = withCompanion('live-photo-video', 'one:live-photo-video');
   const outside = photo({ id: 'outside' });
   for (const component of [...live.components, ...outside.components]) {
@@ -3152,7 +3150,7 @@ it('retains older Live Photo hashes, unrelated rows and queue checkpoints across
   const record = { installationId: target.installationId, ...placedPhoto(live) };
   await saveDeviceMediaStatusCache('server', 'account', [record, { ...record, item: outside }]);
   await saveDeviceMediaStatusCache('server', 'other', [{ ...record, mediaId: 'other-media' }]);
-  const queued = { id: 'active', status: 'uploading', sessionId: 'session', checkpoint: { bytesReceived: 2 } };
+  const queued = { id: 'active', status: 'uploading', sessionId: 'session' };
   await writeDeviceMediaUploadQueue([queued], []);
   const older = Date.now() - 60000;
   db.prepare('UPDATE statuses SET lastVerifiedAt = ?').run(older);
@@ -3977,7 +3975,6 @@ for (const owner of ['foreground', 'headless']) {
       deviceItem: photo({ id: 'manual-photo' }),
       status: 'suspended',
       sessionId: 'manual-session',
-      checkpoint: { componentId: 'main', bytesReceived: 2 },
     };
     await writeDeviceMediaUploadQueue([manual], []);
     const { start, profile, prior, gallery, files } = await restoredBackup(owner);
@@ -4299,8 +4296,11 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   const unavailable = Promise.withResolvers();
   const finalize = Promise.withResolvers();
   let acknowledgedAt;
+  const queueWrites = () => runAsync.mock.calls.filter(([sql]) => sql.includes('INSERT INTO upload_queue')).length;
+  let writesAtUpload;
   gallery.uploadDeviceMediaChunk.mockReturnValueOnce(stalled.promise).mockImplementationOnce(async () => {
     acknowledgedAt = Date.now();
+    writesAtUpload = queueWrites();
     return { bytesReceived: 3 };
   });
   gallery.finalizeDeviceMediaUpload.mockReturnValueOnce(finalize.promise);
@@ -4330,7 +4330,8 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   await advance(1);
   expect(acknowledgedAt - reconnectedAt).toBe(1200);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(2);
-  expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
+  expect(view.uploads.items[0].progress).toBe(100);
+  expect(queueWrites()).toBe(writesAtUpload);
   expect(view.status).toBe('sync.status.running');
   expect(view.progress).toContain('uploaded=0');
   expect(profile()).toMatchObject({ activeRunId: original.activeRunId, lastRunAt: original.lastRunAt });
@@ -4409,7 +4410,7 @@ it('samples a missed Wi-Fi return and reconciles a lost finalize reply without r
   const { gallery, view, render, setWifi, queryClient } = await mountInterruptedRun({ fresh: true });
   gallery.finalizeDeviceMediaUpload.mockReturnValueOnce(new Promise(() => {}));
   await render();
-  expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ sessionId: 'session' }]);
   await act(async () => setWifi(false));
   await advance(2000);
   expect(view.status).toBe('sync.status.waiting');
@@ -4532,7 +4533,7 @@ it('retries a failed launch connection, waits for access and reconciles a lost c
   expect(profile().activeRunId).toBe(prior.activeRunId);
   expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
 
-  // The server already has every byte, but the queue missed the last checkpoint.
+  // Core has every byte even though the last chunk response was lost.
   gallery.startDeviceMediaUpload
     .mockResolvedValueOnce({
       outcome: 'upload',

@@ -9,7 +9,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire, Module } from 'node:module';
+import { createRequire } from 'node:module';
+import { stubNativeModule } from '../../native/test/native-module.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -122,13 +123,7 @@ async function hash(_id, uri, size) {
 }
 
 function stubModule(name, exports) {
-  const path = nativeRequire.resolve(name);
-  const original = nativeRequire.cache[path];
-  nativeRequire.cache[path] = Object.assign(new Module(path), { loaded: true, exports });
-  onTestFinished(() => {
-    if (original) nativeRequire.cache[path] = original;
-    else delete nativeRequire.cache[path];
-  });
+  onTestFinished(stubNativeModule(name, exports));
 }
 
 export function mountDevice(dir, assets) {

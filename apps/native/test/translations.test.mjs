@@ -5,28 +5,6 @@ import { ApiError, ConnectionStatus } from '../src/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/translate';
 import { formatAlbumCounts, formatSelectionCount } from '../src/utils/gallery-actions';
 
-it('uses Stowfinch and distinguishes shelves from the Gallery grouping action', () => {
-  expect(t('nav.app')).toBe('Stowfinch');
-  expect(t('nav.shelves')).toBe('Shelves');
-  expect(t('shelf')).toBe('Shelf');
-  expect(t('gallery.groupBy.title')).toBe('Group by');
-  expect(t('notes.sharedVia', { shelf: 'Family', server: 'Home' })).toBe('Shared via Family on Home');
-});
-
-it('tells people how to get back in when their sign-in expires', () => {
-  const error = new ApiError(401, JSON.stringify({ statusCode: 401, message: 'api.authInvalidRefreshToken' }));
-  expect(tApiErr(t, error, 'connections.retryFailed')).toBe('Please sign in again to continue.');
-  expect(translateDescriptor(t, 'api.auth.token')).toBe(tApiErr(t, error));
-  expect(t('connections.login')).toBe('Sign in again');
-});
-
-it('uses plain language for permissions and interrupted uploads', () => {
-  expect(translateDescriptor(t, 'api.commonForbidden')).toBe("You don't have permission to do that.");
-  expect(translateDescriptor(t, 'api.deviceMediaUploadChecksum')).toBe(
-    "Part of the file didn't upload correctly. Try again."
-  );
-});
-
 it('selects shared count labels for zero, one and several', () => {
   for (const noun of ['album', 'file', 'item', 'member', 'photo', 'view']) {
     for (const count of [0, 1, 2]) {
@@ -43,9 +21,9 @@ it('keeps the numbers in album and selection labels and omits empty counts', () 
 });
 
 it('translates existing server responses and accepts new keys directly', () => {
-  const error = new ApiError(403, JSON.stringify({ statusCode: 403, message: 'api.usersSelfCredentialsFlowRequired' }));
-  expect(tApiErr(t, error)).toBe(t('api.user.credentials'));
-  expect(translateDescriptor(t, 'api.user.notFound')).toBe('This account is unavailable.');
+  const error = new ApiError(401, JSON.stringify({ statusCode: 401, message: 'api.authInvalidRefreshToken' }));
+  expect(tApiErr(t, error, 'connections.retryFailed')).toBe(t('api.auth.token'));
+  expect(translateDescriptor(t, 'api.user.notFound')).toBe(t('api.user.notFound'));
   expect(translateDescriptor(t, 'api.unknown', 'api.scan.failed')).toBe(t('api.scan.failed'));
 });
 

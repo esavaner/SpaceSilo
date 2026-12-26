@@ -1,8 +1,10 @@
-import { getShelfKey, type ShelfListItem } from '@/hooks/useShelfList';
+import { getShelfKey, type ShelfListItem, type useShelfList } from '@/hooks/useShelfList';
+import { useRequiredContext } from '@/hooks/useRequiredContext';
+import { useServerContext } from '@/providers/ServerProvider';
 import { appendToGroup } from '@repo/shared/common';
 import { shelfLabel } from '@/utils/shelf-transfers';
 import { shelfOption } from '../ShelfBadge';
-import { Fragment, type ReactNode } from 'react';
+import { createContext, Fragment, type ReactNode } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -21,18 +23,19 @@ import {
 
 export type LabelledOption<T extends string> = { label: string; value: T };
 
-export type PageOptionsShelfFilter = {
-  shelves: ShelfListItem[];
-  servers: { id: string; label: string }[];
-  isShelfIncluded: (shelf: ShelfListItem) => boolean;
-  handleToggleIncludedShelf: (shelf: ShelfListItem) => void;
-};
+const MenuContext = createContext<DropdownState | null>(null);
+const usePageMenu = () => useRequiredContext(MenuContext, 'PageOptionsDropdown');
+
+export type PageOptionsShelfFilter = Pick<
+  ReturnType<typeof useShelfList>,
+  'shelves' | 'isShelfIncluded' | 'handleToggleIncludedShelf'
+>;
 
 type Props = {
-  children?: ReactNode | ((state: DropdownState) => ReactNode);
+  children?: ReactNode;
   disabled?: boolean;
   shelfFilter?: PageOptionsShelfFilter;
-  label?: string;
+  label: string;
   kind?: 'filter' | 'add' | 'actions' | 'overflow';
   active?: boolean;
   compact?: boolean;
@@ -43,7 +46,7 @@ const PageOptionsContent = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-export const PageOptionsSection = styled.View`
+const PageOptionsSection = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
@@ -71,16 +74,15 @@ export function OptionSection<T extends string>({
   options,
   value,
   onChange,
-  close,
   selectedIcon = <Icon.Check size={18} aria-hidden />,
 }: {
   label: string;
   options: LabelledOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  close: () => void;
   selectedIcon?: ReactNode;
 }) {
+  const { close } = usePageMenu();
   return (
     <PageOptionsSection>
       <PageOptionsLabel>{label}</PageOptionsLabel>
@@ -101,12 +103,26 @@ export function OptionSection<T extends string>({
   );
 }
 
-const ShelfFilterSection = ({
-  shelves,
-  servers,
-  isShelfIncluded,
-  handleToggleIncludedShelf,
-}: PageOptionsShelfFilter) => {
+export function MenuSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const { closeAndRun } = usePageMenu();
+  return (
+    <PageOptionsSection>
+      <Switch label={label} checked={checked} onValueChange={(value) => closeAndRun(() => onChange(value))} />
+    </PageOptionsSection>
+  );
+}
+
+const ShelfFilterSection = ({ list }: { list: PageOptionsShelfFilter }) => {
+  const { shelves, isShelfIncluded, handleToggleIncludedShelf } = list;
+  const { allServers } = useServerContext();
   const { t } = useTranslation();
   const colors = useThemeColors();
   const serverShelves = new Map<string, ShelfListItem[]>();
@@ -118,7 +134,7 @@ const ShelfFilterSection = ({
       {[...serverShelves].map(([serverId, items]) => (
         <Fragment key={serverId}>
           <ServerLabel color={colors.text.secondary}>
-            {servers.find((server) => server.id === serverId)?.label ?? t('connections.current')}
+            {allServers.find((server) => server.id === serverId)?.label ?? t('connections.current')}
           </ServerLabel>
           {items.map((shelf) => {
             const { value, label, content } = shelfOption(shelf, getShelfKey(shelf), shelfLabel(shelf, items));
@@ -157,12 +173,13 @@ export function MenuAction({
   disabled?: boolean;
   destructive?: boolean;
 }) {
+  const { closeAndRun } = usePageMenu();
   const colors = useThemeColors();
   const color = disabled ? colors.text.disabled : destructive ? colors.text.error : colors.text.default;
   return (
     <DropdownOption
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => closeAndRun(onPress)}
       accessibilityLabel={hint ? `${label}. ${hint}` : label}
       style={hint ? { minHeight: 40, opacity: 1 } : { minHeight: 40 }}
     >
@@ -185,7 +202,6 @@ export const PageOptionsDropdown = ({
   compact,
 }: Props) => {
   const { t } = useTranslation();
-  const menuLabel = label ?? t('options');
   const small = useWindowDimensions().width < theme.breakpointNumbers.sm || compact;
   const showLabel = kind === 'actions' || ((kind === 'add' || kind === 'filter') && !small) || Platform.isTV;
   const filtered = active || shelfFilter?.shelves.some((shelf) => !shelfFilter.isShelfIncluded(shelf));
@@ -193,7 +209,7 @@ export const PageOptionsDropdown = ({
 
   return (
     <Dropdown
-      label={menuLabel}
+      label={label}
       style={{ alignSelf: 'center' }}
       closeLabel={t('close')}
       disabled={disabled}
@@ -203,28 +219,20 @@ export const PageOptionsDropdown = ({
           isIcon={!showLabel}
           variant={kind === 'add' || filtered ? 'primary' : 'tertiary'}
           size="large"
-          title={menuLabel}
+          title={label}
         >
           <TriggerIcon size={20} aria-hidden />
-          {showLabel && menuLabel}
+          {showLabel && label}
         </Button>
       )}
     >
-      {(state) => {
-        const content = typeof children === 'function' ? children(state) : children;
-
-        return (
-          <PageOptionsContent>
-            <Fragment key="options">{content}</Fragment>
-            {shelfFilter ? (
-              <Fragment key="shelves">
-                {content && <PageOptionsSeparator />}
-                <ShelfFilterSection {...shelfFilter} />
-              </Fragment>
-            ) : null}
-          </PageOptionsContent>
-        );
-      }}
+      {(state) => (
+        <PageOptionsContent>
+          <MenuContext value={state}>{children}</MenuContext>
+          {shelfFilter && children && <PageOptionsSeparator />}
+          {shelfFilter && <ShelfFilterSection list={shelfFilter} />}
+        </PageOptionsContent>
+      )}
     </Dropdown>
   );
 };

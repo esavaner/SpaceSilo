@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { UsersService } from '@/services/users.service';
+import { userResponseSelect, UsersService } from '@/services/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { fitsPasswordLimit } from '@repo/shared/common';
 import {
@@ -30,20 +30,23 @@ export class AuthService {
     private readonly settingsService: SettingsService
   ) {}
 
-  private signTokens({ email, id: sub, role }: UserResponse, sid: string, now: Date) {
-    const claims = { email, sub, role, sid, iat: Math.floor(now.getTime() / 1000) } satisfies Omit<TokenPayload, 'typ'>;
+  private issueTokens({ email, id: sub, role }: UserResponse, sid: string, now: Date) {
+    const iat = Math.floor(now.getTime() / 1000);
+    const claims = { email, sub, role, sid, iat } satisfies Omit<TokenPayload, 'typ'>;
+    const accessToken = this.jwtService.sign({ ...claims, typ: 'access' });
+    const refreshToken = this.jwtService.sign(
+      { ...claims, typ: 'refresh', jti: randomUUID() },
+      { expiresIn: REFRESH_LIFETIME_SECONDS }
+    );
 
     return {
-      accessToken: this.jwtService.sign({ ...claims, typ: 'access' }),
-      refreshToken: this.jwtService.sign(
-        { ...claims, typ: 'refresh', jti: randomUUID() },
-        { expiresIn: REFRESH_LIFETIME_SECONDS }
-      ),
+      tokens: { accessToken, refreshToken },
+      data: {
+        tokenHash: hashToken(refreshToken),
+        lastUsedAt: now,
+        expiresAt: new Date((iat + REFRESH_LIFETIME_SECONDS) * 1000),
+      },
     };
-  }
-
-  private expiresAt(now: Date) {
-    return new Date((Math.floor(now.getTime() / 1000) + REFRESH_LIFETIME_SECONDS) * 1000);
   }
 
   async createSession(
@@ -52,17 +55,9 @@ export class AuthService {
     client: Pick<Prisma.TransactionClient, 'session'>
   ): Promise<AuthResponse> {
     const id = randomUUID();
-    const now = new Date();
-    const tokens = this.signTokens(user, id, now);
+    const { tokens, data } = this.issueTokens(user, id, new Date());
     await client.session.create({
-      data: {
-        id,
-        userId: user.id,
-        tokenHash: hashToken(tokens.refreshToken),
-        deviceLabel: deviceLabel?.trim().slice(0, 200) || null,
-        lastUsedAt: now,
-        expiresAt: this.expiresAt(now),
-      },
+      data: { id, userId: user.id, deviceLabel: deviceLabel?.trim().slice(0, 200) || null, ...data },
     });
     return { ...tokens, user };
   }
@@ -110,7 +105,7 @@ export class AuthService {
 
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sid },
-      include: { user: true },
+      include: { user: { select: userResponseSelect } },
     });
     if (!session || session.userId !== payload.sub || session.user.disabledAt || session.user.deletedAt) {
       throw Err.Unauthorized('api.authInvalidRefreshToken');
@@ -128,11 +123,11 @@ export class AuthService {
     }
     this.settingsService.assertServerAvailable(session.user.role);
 
-    const { password: _password, ...user } = session.user;
-    const tokens = this.signTokens(user, session.id, now);
+    const { user } = session;
+    const { tokens, data } = this.issueTokens(user, session.id, now);
     const updated = await this.prisma.session.updateMany({
       where: { id: session.id, userId: user.id, tokenHash, expiresAt: { gt: now } },
-      data: { tokenHash: hashToken(tokens.refreshToken), lastUsedAt: now, expiresAt: this.expiresAt(now) },
+      data,
     });
 
     if (updated.count !== 1) {

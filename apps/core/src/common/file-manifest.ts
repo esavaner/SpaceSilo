@@ -1,7 +1,7 @@
 import { childFileUri, compareText, type TransferEntry, type TransferManifest } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { Err } from './api-message';
+import { invalidPath, sourceChanged } from './api-message';
 import { holdChild, type FileEntry } from './file-scope';
 import { hashFile } from './media-assets';
 
@@ -25,7 +25,7 @@ export async function fileManifest(root: FileEntry, signal?: AbortSignal): Promi
   async function visit(entry: FileEntry, path: string) {
     signal?.throwIfAborted();
     const version = fileVersion(entry.stats);
-    if (versions.has(path)) throw Err.BadRequest('api.filesInvalidPath');
+    if (versions.has(path)) throw invalidPath();
     versions.set(path, version);
     if (entry.stats.isFile()) {
       const sha256 = await hashFile(entry.path, 'sha256', signal);
@@ -35,11 +35,11 @@ export async function fileManifest(root: FileEntry, signal?: AbortSignal): Promi
       for await (const { name } of await fs.promises.opendir(entry.path)) {
         await using handles = new AsyncDisposableStack();
         const child = await holdChild(handles, entry, name, { required: true });
-        if (!child) throw Err.Conflict('api.file.sourceChanged');
+        if (!child) throw sourceChanged();
         await visit(child, childFileUri(path, name));
       }
     }
-    if (fileVersion(await fs.promises.stat(entry.path)) !== version) throw Err.Conflict('api.file.sourceChanged');
+    if (fileVersion(await fs.promises.stat(entry.path)) !== version) throw sourceChanged();
   }
   await visit(root, '');
   // Directory iteration order and filesystem identities differ across hosts.

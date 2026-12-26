@@ -22,7 +22,7 @@ import { mediaContentVersion, resolveStoredMediaPath, verifiedMediaVersion } fro
 import { PrismaService } from '@/common/prisma.service';
 import { ShelfAccessService } from './shelf-access.service';
 
-type Manifest = { role: string; sha256: string }[];
+type Manifest = ReturnType<typeof normalizeManifest>;
 
 const componentKey = ({ role, sha256 }: DeviceMediaManifestComponent) => `${role}\0${sha256}`;
 
@@ -61,7 +61,7 @@ type CommitReceiptInput = ReceiptSource & {
   creationKey?: string;
 };
 
-export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest => {
+export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]) => {
   const components = manifest.map(({ role, sha256 }) => ({ role, sha256: sha256.toLowerCase() }));
   if (new Set(components.map(componentKey)).size !== components.length)
     throw Err.BadRequest('api.deviceMediaInvalidManifest');

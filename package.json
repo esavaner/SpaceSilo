@@ -5,7 +5,6 @@
     "db:up": "docker compose -f compose.dev.yml up --wait",
     "db:down": "docker compose -f compose.dev.yml down",
     "build": "pnpm --filter @repo/core build",
-    "build:core": "pnpm build",
     "benchmark:device-media": "pnpm build && pnpm --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs",
     "reset": "pnpm --filter @repo/shared reset",
     "start:core": "pnpm build && pnpm --filter @repo/core start",

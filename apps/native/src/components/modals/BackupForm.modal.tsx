@@ -8,7 +8,13 @@ import { ApiError } from '@/api/_client';
 import { SecondaryText, Section, WrappingGrid } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { backupMedia, backupPeriods, backupSettings, hasBackupMedia, MAX_BACKUP_RETENTION } from '@repo/shared/common';
+import {
+  backupOption,
+  backupPeriods,
+  backupSettings,
+  selectedBackupCategories,
+  MAX_BACKUP_RETENTION,
+} from '@repo/shared/common';
 import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
 
 const initial = { schedule: '0 2 * * *' };
@@ -47,7 +53,7 @@ export function BackupFormModal({ servers, pair }: Props) {
   }));
   const schedule = settings.schedule.trim();
   const scheduleError = !schedule || schedule === invalidSchedule;
-  const mediaError = !hasBackupMedia(settings);
+  const mediaError = !selectedBackupCategories(settings).length;
   const retentionError = backupPeriods.some(
     (key) => !/^\d+$/.test(retention[key]) || Number(retention[key]) > MAX_BACKUP_RETENTION
   );
@@ -124,7 +130,7 @@ export function BackupFormModal({ servers, pair }: Props) {
       {needsHttps && <InputInfo error>{t('api.backup.https')}</InputInfo>}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>
-        {backupMedia.map((key) => (
+        {Object.values(backupOption).map((key) => (
           <Checkbox
             key={key}
             checked={settings[key]}

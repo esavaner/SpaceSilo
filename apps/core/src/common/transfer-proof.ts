@@ -9,10 +9,10 @@ import type {
 } from '@repo/shared/server';
 import { createPublicKey, randomUUID, sign, verify } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { Err } from './api-message';
+import { invalidCopy, sourceChanged } from './api-message';
 
 export async function readTransferChunk(location: string, size: number, offset: number) {
-  if (offset >= size) throw Err.Conflict('api.file.sourceChanged');
+  if (offset >= size) throw sourceChanged();
   const handle = await fs.open(location, 'r');
   const end = Math.min(size, offset + transferChunkSize) - 1;
   return new StreamableFile(handle.createReadStream({ start: offset, end }), { length: end - offset + 1 });
@@ -62,5 +62,5 @@ export function verifyTransfer<T extends SnapshotRequest>(
   } catch {
     // Malformed keys, expired tickets and mismatched proofs have the same public error.
   }
-  throw Err.Conflict('api.file.verificationFailed');
+  throw invalidCopy();
 }

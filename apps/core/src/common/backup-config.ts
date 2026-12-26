@@ -1,7 +1,7 @@
 import {
   isNonNegativeSafeInteger,
   backupSettings,
-  hasBackupMedia,
+  selectedBackupCategories,
   isRecord,
   parseServerBaseUrl,
   readApiMessage,
@@ -36,7 +36,7 @@ export function backupOptions(dto: UpdateBackupRequest, previous?: Backup) {
   const settings = backupSettings(dto, previous);
   settings.schedule = requireText(settings.schedule, 'api.backupsInvalidSchedule');
   nextRun(settings.schedule);
-  if (!hasBackupMedia(settings)) throw Err.BadRequest('api.backupsSelectMediaType');
+  if (!selectedBackupCategories(settings).length) throw Err.BadRequest('api.backupsSelectMediaType');
   return settings;
 }
 

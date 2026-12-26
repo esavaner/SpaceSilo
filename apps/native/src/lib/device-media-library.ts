@@ -11,9 +11,9 @@ import {
   compareText,
   componentExtensions,
   DEVICE_MEDIA_COMPONENT_MAX,
-  DEVICE_MEDIA_FILENAME,
   DEVICE_MEDIA_FILENAME_MAX,
   DEVICE_MEDIA_ROLE,
+  FILENAME_SEGMENT,
   filenameExtension,
   getMediaFileStem,
   isSha256,
@@ -143,14 +143,11 @@ export type DeviceMediaPage = {
 
 type DeviceMediaHashStatus = 'hashed' | 'cached' | 'unavailable' | 'unresolvable';
 
-type DeviceMediaHashReason = 'in-cloud' | 'missing-local-file' | 'no-uri' | 'file-info' | 'read-error';
-
 type DeviceMediaHashResult = {
   status: DeviceMediaHashStatus;
   cacheKey: string;
   sha256?: string;
   size?: number;
-  reason?: DeviceMediaHashReason;
 };
 
 type DeviceMediaComponentHashResult = {
@@ -160,7 +157,6 @@ type DeviceMediaComponentHashResult = {
 };
 
 export type DeviceMediaItemHashResult = {
-  itemId: string;
   item: DeviceMediaItem;
   complete: boolean;
   componentResults: DeviceMediaComponentHashResult[];
@@ -362,7 +358,7 @@ function createDeviceMediaItem(
       (part) =>
         !DEVICE_MEDIA_ROLE.test(getDeviceMediaManifestRole(part)) ||
         part.filename.length > DEVICE_MEDIA_FILENAME_MAX ||
-        !DEVICE_MEDIA_FILENAME.test(part.filename)
+        !FILENAME_SEGMENT.test(part.filename)
     );
 
   return {
@@ -939,6 +935,10 @@ export function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem, requ
   return lookup;
 }
 
+function withComponents(item: DeviceMediaItem, components: DeviceMediaComponent[]) {
+  return { ...item, components, size: components.find((component) => component.role === 'main')?.size ?? null };
+}
+
 async function readVersionDetails(item: DeviceMediaItem, requireTimestamp: boolean): Promise<DeviceMediaItem> {
   const resolved = await resolveDeviceMediaItemDetails(item);
   if (resolved !== item) return resolved;
@@ -949,13 +949,13 @@ async function readVersionDetails(item: DeviceMediaItem, requireTimestamp: boole
         : component
     )
   );
-  return { ...resolved, components, size: components.find((component) => component.role === 'main')?.size ?? null };
+  return withComponents(resolved, components);
 }
 
 const hashOutcome = (
   asset: DeviceMediaAsset,
   status: DeviceMediaHashStatus,
-  extra: Partial<Pick<DeviceMediaHashResult, 'sha256' | 'size' | 'reason'>> = {}
+  extra?: { sha256: string; size: number }
 ): DeviceMediaHashResult => ({ status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra });
 
 type HashOptions = {
@@ -997,18 +997,17 @@ async function hashAssetWithCache(
   snapshot: number
 ): Promise<DeviceMediaHashResult> {
   const { uri } = asset;
-  if (asset.inCloud) return hashOutcome(asset, 'unavailable', { reason: 'in-cloud' });
-  if (asset.availability === 'unavailable') return hashOutcome(asset, 'unavailable', { reason: 'missing-local-file' });
+  if (asset.inCloud || asset.availability === 'unavailable') return hashOutcome(asset, 'unavailable');
   if (!isSupportedDevicePlatform() || asset.detailsResolved === false || asset.availability === 'unresolvable') {
-    return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
+    return hashOutcome(asset, 'unresolvable');
   }
-  if (!uri || !isLocalUri(uri)) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
+  if (!uri || !isLocalUri(uri)) return hashOutcome(asset, 'unresolvable');
 
   const versioned = Boolean(asset.changeVersion) && Number.isFinite(asset.modificationTime);
   const { size, availability } =
     options.fromListing && versioned && asset.size !== null ? asset : await inspectHashSource(asset);
-  if (availability === 'unavailable') return hashOutcome(asset, 'unavailable', { reason: 'missing-local-file' });
-  if (size === null || !Number.isSafeInteger(size)) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
+  if (availability === 'unavailable') return hashOutcome(asset, 'unavailable');
+  if (size === null || !Number.isSafeInteger(size)) return hashOutcome(asset, 'unresolvable');
 
   const resolved = { ...asset, size };
   const key = buildDeviceMediaHashCacheKey(resolved);
@@ -1036,7 +1035,7 @@ async function hashAssetWithCache(
     if (hashReads.get(key)?.readers === readers) hashReads.delete(key);
     return false;
   };
-  if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
+  if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable');
   const read = { readers, result: readDigest(resolved, uri, size, { ...options, shouldContinue }) };
   owned.set(key, read);
   hashReads.set(key, read);
@@ -1056,7 +1055,7 @@ async function readDigest(
     const native = mediaHashModule();
     const id = ++nextHashId;
     if (shouldContinue) {
-      if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
+      if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable');
       // Existing Gallery generations and headless profile changes can invalidate a read mid-file.
       timer = setInterval(() => {
         if (shouldContinue()) return;
@@ -1076,7 +1075,7 @@ async function readDigest(
   } finally {
     clearInterval(timer);
   }
-  return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
+  return hashOutcome(resolved, 'unresolvable');
 }
 
 export async function hashDeviceMediaItems(
@@ -1130,18 +1129,8 @@ export async function hashDeviceMediaItems(
         components.push(result.size === undefined ? component : { ...component, size: result.size });
       }
       results.push({
-        itemId: resolvedItem.id,
-        item: {
-          ...resolvedItem,
-          components,
-          size: components.find((component) => component.role === 'main')?.size ?? null,
-        },
-        complete:
-          componentResults.length > 0 &&
-          componentResults.every(
-            (componentResult) =>
-              componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
-          ),
+        item: withComponents(resolvedItem, components),
+        complete: componentResults.length > 0 && componentResults.every(({ result }) => result.sha256),
         componentResults,
       });
       await options.onResult?.(results[results.length - 1]);

@@ -8,7 +8,7 @@ import type {
   TokenPayload,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import { ShelvesService } from './shelves.service';
+import { ShelvesService, visibleInvites } from './shelves.service';
 
 type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
 
@@ -72,13 +72,7 @@ export class NotificationsService {
     await this.prisma.$transaction([
       this.prisma.notification.updateMany({ where: { ...visibleOutcomes(user), id, read: !read }, data: { read } }),
       this.prisma.shelfInvite.updateMany({
-        where: {
-          id: id?.replace(/^invite:/, ''),
-          inviteeId: user.sub,
-          status: 'pending',
-          shelf: { deletedAt: null, personal: false },
-          read: !read,
-        },
+        where: { ...visibleInvites(user), id: id?.replace(/^invite:/, ''), read: !read },
         data: { read },
       }),
     ]);

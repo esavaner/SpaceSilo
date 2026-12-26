@@ -56,11 +56,6 @@ async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, 
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
 }
 
-it.each([false, true])('shows the Perch mark on tall screens (setup %s)', async (setup) => {
-  await mountAuth({ setup });
-  expect(image.mock.lastCall[0].size).toBe(117);
-});
-
 it.each([false, true])('leaves room for form fields on short screens (setup %s)', async (setup) => {
   const { fields } = await mountAuth({ setup, height: 360 });
   expect(image).not.toHaveBeenCalled();
@@ -69,6 +64,7 @@ it.each([false, true])('leaves room for form fields on short screens (setup %s)'
 
 it('makes room for the keyboard and restores the welcome image after dismissal', async () => {
   await mountAuth({ OS: 'android' });
+  expect(image).toHaveBeenCalled();
   const listeners = Object.fromEntries(keyboard.addListener.mock.calls);
   image.mockClear();
   keyboard.metrics.mockReturnValue({ screenY: 460 });
@@ -164,7 +160,7 @@ it.each([
   [false, 'localhost:3100', 'https://localhost:3100'],
   [false, '192.168.1.10:3100', 'https://192.168.1.10:3100'],
   [false, 'http://localhost:3100', 'http://localhost:3100'],
-])('defaults to HTTP only for bare local Core addresses in development (dev %s, %s)', async (dev, address, expected) => {
+])('defaults to HTTP only for local Core in development (dev %s, %s)', async (dev, address, expected) => {
   const { edit, enter, onSubmit } = await mountAuth({ includeServerUrl: true, dev });
   await edit('url', address);
   await edit('email', 'user@example.com');

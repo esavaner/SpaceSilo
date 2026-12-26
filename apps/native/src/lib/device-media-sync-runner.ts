@@ -1,8 +1,9 @@
 import {
   isNonNegativeSafeInteger,
+  isDeletedOnServer,
+  isDeviceMediaSettled,
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   totalFileSize,
-  type DeviceMediaResolvedStatus,
   type DeviceMediaUploadResult,
   type UploadConflict,
 } from '@repo/shared/common';
@@ -49,7 +50,6 @@ import {
 } from '../utils/device-media-sync-run';
 
 type DeviceMediaTransferControl = 'continue' | 'suspend' | 'cancel';
-type DeviceMediaTransferState = 'hashing' | 'checking' | 'uploading';
 
 // React Native's Promise fallback calls the finally handler unconditionally.
 // Restored and headless runs have no in-memory timing probe.
@@ -76,11 +76,11 @@ export type DeviceMediaTransferOptions = {
     suggestedName: string;
     canReplace: boolean;
   }) => Promise<UploadConflict | 'cancel'>;
-  onState?: (state: DeviceMediaTransferState) => void;
+  onState?: (state: 'hashing' | 'checking') => void;
   onHashed?: (hashed: DeviceMediaItemHashResult) => void;
   onSession?: (sessionId: string) => Promise<void> | void;
   onProgress?: (progress: number) => void;
-  onCheckpoint?: (checkpoint: { componentId: string; bytesReceived: number }) => Promise<void> | void;
+  onChunkAcknowledged?: () => void;
 };
 
 export type DeviceMediaTransferResult = DeviceMediaUploadResult & {
@@ -116,7 +116,7 @@ async function resolveTransferHash(options: DeviceMediaTransferOptions) {
   const prepared = options.hashed;
   if (
     prepared?.complete &&
-    prepared.itemId === source.id &&
+    prepared.item.id === source.id &&
     prepared.componentResults.length === source.components.length
   ) {
     // Still inspect every source just before start, even for an in-memory handoff.
@@ -131,7 +131,6 @@ async function resolveTransferHash(options: DeviceMediaTransferOptions) {
         const { componentId, role, result } = prepared.componentResults[index];
         return (
           component.detailsResolved !== false &&
-          !component.inCloud &&
           component.uri &&
           component.identity === componentId &&
           component.role === role &&
@@ -164,17 +163,15 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     return { outcome: initialControl === 'cancel' ? 'canceled' : 'suspended', hashed };
   }
 
-  const request = buildDeviceMediaUploadRequest(hashed.item, hashed, {
+  const version = getDeviceMediaStatusVersion(hashed.item);
+  const request = buildDeviceMediaUploadRequest(hashed, {
     clientUploadId: options.clientUploadId,
     installationId: options.installationId,
-    albumId:
-      options.placedVersion && options.placedVersion === getDeviceMediaStatusVersion(hashed.item)
-        ? undefined
-        : options.albumId,
+    albumId: options.placedVersion && options.placedVersion === version ? undefined : options.albumId,
     allowDeletionOverride: options.allowDeletionOverride,
   });
   if (!request) throw new LocalMessageError('phone.upload.missing');
-  const creationKey = options.runId && syncCreationKey(options.runId, getDeviceMediaStatusVersion(hashed.item));
+  const creationKey = options.runId && syncCreationKey(options.runId, version);
 
   options.onState?.('checking');
   const gallery = options.client.gallery;
@@ -206,7 +203,6 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
   };
   await options.onSession?.(sessionId);
-  options.onState?.('uploading');
   const total = totalFileSize(request.components);
   let transferred = started.session.components.reduce((sum, component) => sum + component.bytesReceived, 0);
   let allowDirect = true;
@@ -256,7 +252,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         transferred += uploaded.bytesReceived - offset;
         offset = uploaded.bytesReceived;
         options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
-        await options.onCheckpoint?.({ componentId: serverComponent.id, bytesReceived: offset });
+        options.onChunkAcknowledged?.();
         options.onProgress?.(Math.round((transferred / total) * 100));
       } catch (error) {
         // A reverse proxy may still limit request bodies to the previous chunk size.
@@ -295,7 +291,6 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   }
   if (finalized?.outcome !== 'committed' && finalized?.outcome !== 'skipped') throw new DeviceMediaUnavailable();
   if (finalized.outcome === 'committed') options.baseline?.committed(isDeviceMediaVideo(hashed.item));
-  // The queue clears both fields in the same durable write as the terminal result.
   return {
     ...uploadReceipt(finalized),
     outcome: finalized.outcome,
@@ -350,7 +345,7 @@ type DeviceMediaSyncRunnerResult = {
 
 type PlacementRecord = {
   item: ScopeOutcome['item'];
-  status?: DeviceMediaResolvedStatus | 'failed';
+  status?: DeviceMediaStatusRow['status'];
   mediaId?: string;
   version: string;
   placementMappingIds: string[];
@@ -358,12 +353,10 @@ type PlacementRecord = {
 };
 type SeenDeviceMedia = PlacementRecord & { item: DeviceMediaItem; result: DeviceMediaSyncUploadResult };
 
-const suppressedStatuses = new Set<DeviceMediaResolvedStatus>(['in-server-trash', 'deleted-on-server']);
-
-const failedResult = (item: DeviceMediaItem, error = 'sync.failed'): DeviceMediaSyncUploadResult => ({
+const uncertainResult = (item: DeviceMediaItem): DeviceMediaSyncUploadResult => ({
   item,
-  status: 'failed',
-  error,
+  status: 'uncertain',
+  error: 'sync.failed',
 });
 
 const outcomeFromCheckedStatus = <T extends ScopeOutcome['item']>(
@@ -385,7 +378,7 @@ const outcomeFromCheckedStatus = <T extends ScopeOutcome['item']>(
       receiptId: row.receiptId ?? undefined,
     };
   }
-  if (suppressedStatuses.has(status)) {
+  if (isDeletedOnServer(status)) {
     return { item, status: 'skipped', result: 'excluded', error: 'sync.excluded' };
   }
   return { item, status: 'uncertain', error: 'sync.failed' };
@@ -416,7 +409,7 @@ async function loadCachedPage(
   }
 
   function match(item: DeviceMediaItem, row: DeviceMediaStatusRow) {
-    if (closed || (row.status !== 'on-server' && !suppressedStatuses.has(row.status))) return;
+    if (closed || !isDeviceMediaSettled(row.status)) return;
     const mediaId = row.mediaId ?? undefined;
     const result = outcomeFromCheckedStatus(item, row, options.runId, progress);
     const { status, version, placementMappingIds } = row;
@@ -587,14 +580,14 @@ async function processPage(
     readAhead();
     const resultsByItem = new Map((await pending).map((result) => [result.item.id, result]));
     if (!options.shouldContinue()) return;
-    const results = items.map((item) => resultsByItem.get(item.id) ?? { ...failedResult(item), status: 'uncertain' });
+    const results = items.map((item) => resultsByItem.get(item.id) ?? uncertainResult(item));
     await progress.record(results);
     for (const result of results) {
       const version = getDeviceMediaStatusVersion(result.item);
       const previous = statuses.get(result.item.id);
       records.set(result.item.id, {
         item: result.item,
-        status: result.status === 'uploaded' ? 'on-server' : 'failed',
+        status: result.status === 'uploaded' ? 'on-server' : undefined,
         mediaId: result.mediaId,
         version,
         placementMappingIds: previous?.version === version ? previous.placementMappingIds : [],
@@ -637,10 +630,10 @@ async function processPage(
             ? { item, status: 'unsupported', error: 'phone.upload.unsupported' }
             : !hash.complete
               ? { item, status: 'unavailable', error: 'phone.upload.missing' }
-              : { ...failedResult(item), status: 'uncertain' };
+              : uncertainResult(item);
         records.set(item.id, {
           item,
-          status: row?.status ?? 'failed',
+          status: row?.status,
           mediaId: result.mediaId,
           version: row?.version ?? getDeviceMediaStatusVersion(item),
           placementMappingIds: row?.placementMappingIds ?? [],
@@ -658,7 +651,7 @@ async function processPage(
     await uploading;
     if (videos.length) await video;
     if (!(await eligible())) return;
-    const prepared = new Map(hashes.map((hash) => [hash.itemId, hash]));
+    const prepared = new Map(hashes.map((hash) => [hash.item.id, hash]));
     if (videos.length) {
       video = upload(videos, prepared, 1)
         .catch(fail)
@@ -950,29 +943,26 @@ export async function runDeviceMediaUploadBatch<T>(
   workers: 1 | 2 | 3 = 3
 ) {
   const results = new Array<T>(items.length);
-  const pending = items.map((item, index) => ({ item, index }));
-  const active = new Map<number, Promise<void>>();
-  while (pending.length || active.size) {
-    while (active.size < workers) {
-      const videoActive = [...active.keys()].some((index) => isDeviceMediaVideo(items[index]));
-      const nextIndex = pending.findIndex(({ item }) => !isDeviceMediaVideo(item) || !videoActive);
-      if (nextIndex < 0) break;
-      const [{ item, index }] = pending.splice(nextIndex, 1);
-      const task = upload(item)
-        .then((result) => {
-          results[index] = result;
-        })
-        .finally(() => active.delete(index));
-      active.set(index, task);
-    }
-    if (active.size) {
+  const pending = items.map((item, index) => ({ item, index, video: isDeviceMediaVideo(item) }));
+  let videoActive = false;
+  let failure: { error: unknown } | undefined;
+  async function work() {
+    while (!failure) {
+      const next = pending.findIndex(({ video }) => !video || !videoActive);
+      if (next < 0) return;
+      const [{ item, index, video }] = pending.splice(next, 1);
+      if (video) videoActive = true;
       try {
-        await Promise.race(active.values());
+        results[index] = await upload(item);
       } catch (error) {
-        await Promise.allSettled(active.values());
-        throw error;
+        // Stop dispatching and let the other in-flight uploads settle.
+        failure ??= { error };
+      } finally {
+        if (video) videoActive = false;
       }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, work));
+  if (failure) throw failure.error;
   return results;
 }

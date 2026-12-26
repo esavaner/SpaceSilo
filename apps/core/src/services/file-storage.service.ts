@@ -1,18 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { FileStorageResponse, FileStorageStats, StorageUsage } from '@repo/shared/server';
-import { listEntries } from '@/common/file-operations';
+import { walkShelf } from '@/common/file-operations';
 
 async function measure(shelfId: string, trash = false): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
-  const directories = [''];
-  while (directories.length) {
-    for await (const { stats, uri } of listEntries(shelfId, directories.pop()!, { trash })) {
-      if (stats.isDirectory()) directories.push(uri);
-      else {
-        usage.count++;
-        usage.bytes += stats.size;
-      }
-    }
+  for await (const { stats } of walkShelf(shelfId, { trash })) {
+    if (stats.isDirectory()) continue;
+    usage.count++;
+    usage.bytes += stats.size;
   }
   return usage;
 }

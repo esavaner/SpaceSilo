@@ -26,14 +26,7 @@ type UploadPickerModalProps = {
   kind: 'file' | 'gallery';
 };
 
-type SelectedFile = {
-  id: string;
-  source: FileUploadSource;
-  name: string;
-  size?: number;
-  previewUri?: string;
-  previewObjectUrl: boolean;
-};
+const selectedFile = (source: FileUploadSource) => ({ id: createId(), source, name: source.name, size: source.size });
 
 const Preview = styled.View`
   width: ${theme.spacing[1000]};
@@ -45,30 +38,32 @@ const Preview = styled.View`
   background-color: ${theme.colors.surface.weak};
 `;
 
-const getImagePreview = (source: FileUploadSource) => {
-  if (Platform.OS === 'web' && source instanceof Blob && source.type.startsWith('image/')) {
-    return { uri: URL.createObjectURL(source), objectUrl: true };
-  }
-  if (
-    Platform.OS !== 'web' &&
-    source instanceof ExpoFile &&
-    /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i.test(source.name)
-  ) {
-    return { uri: source.uri, objectUrl: false };
-  }
-  return { uri: undefined, objectUrl: false };
-};
-
-function selectedFile(source: FileUploadSource, gallery: boolean): SelectedFile {
-  const preview = gallery ? getImagePreview(source) : { uri: undefined, objectUrl: false };
-  return {
-    id: createId(),
-    source,
-    name: source.name,
-    size: source.size,
-    previewUri: preview.uri,
-    previewObjectUrl: preview.objectUrl,
-  };
+function UploadPreview({ source }: { source: FileUploadSource }) {
+  const colors = useThemeColors();
+  const [uri, setUri] = useState(() => {
+    if (
+      Platform.OS !== 'web' &&
+      source instanceof ExpoFile &&
+      /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)$/i.test(source.name)
+    )
+      return source.uri;
+  });
+  // Only keep object URLs for the visible page of the picker.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !(source instanceof Blob) || !source.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(source);
+    setUri(url);
+    return () => URL.revokeObjectURL(url);
+  }, [source]);
+  return (
+    <Preview>
+      {uri ? (
+        <Image source={{ uri }} contentFit="cover" cachePolicy="memory" style={{ width: '100%', height: '100%' }} />
+      ) : (
+        <Icon.FileText size={20} color={colors.text.secondary} aria-hidden />
+      )}
+    </Preview>
+  );
 }
 
 export const UploadPickerModal = ({
@@ -83,12 +78,10 @@ export const UploadPickerModal = ({
   const { closeModal } = useModal();
   const { startUploads } = useFileUpload();
   const colors = useThemeColors();
-  const [files, setFiles] = useState(() => initialFiles.map((file) => selectedFile(file, false)));
+  const [files, setFiles] = useState(() => initialFiles.map(selectedFile));
   const hasSelection = files.length > 0;
   const [submitted, setSubmitted] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const filesRef = useRef(files);
-  filesRef.current = files;
   const gallery = kind === 'gallery';
   const translationPrefix = gallery ? 'gallery.upload' : 'files.upload';
   const destination = useUploadDestination({
@@ -99,18 +92,9 @@ export const UploadPickerModal = ({
     includeAlbums: gallery,
   });
 
-  useEffect(
-    () => () => {
-      filesRef.current
-        .filter((file) => file.previewObjectUrl && file.previewUri)
-        .forEach((file) => URL.revokeObjectURL(file.previewUri!));
-    },
-    []
-  );
-
   const addFiles = (selected: FileUploadSource[]) => {
     if (selected.length === 0) return;
-    const additions = selected.map((file) => selectedFile(file, gallery));
+    const additions = selected.map(selectedFile);
     setFiles((current) => [...current, ...additions]);
   };
 
@@ -131,29 +115,18 @@ export const UploadPickerModal = ({
     }
   };
 
-  const removeFile = (file: SelectedFile) => {
-    if (file.previewObjectUrl && file.previewUri) URL.revokeObjectURL(file.previewUri);
-    setFiles((current) => current.filter((item) => item.id !== file.id));
-  };
-
   const upload = () => {
     setSubmitted(true);
-    if (!destination.targetShelf || destination.isShelvesLoading || files.length === 0) return;
+    const { targetShelf, isShelvesLoading, requestedAlbumId } = destination;
+    if (!targetShelf || isShelvesLoading || !hasSelection) return;
     startUploads(
       files.map((file) => file.source),
-      gallery
-        ? {
-            kind: 'gallery',
-            serverId: destination.targetShelf.serverId,
-            shelfId: destination.targetShelf.id,
-            ...(destination.requestedAlbumId ? { albumId: destination.requestedAlbumId } : {}),
-          }
-        : {
-            kind: 'file',
-            serverId: destination.targetShelf.serverId,
-            shelfId: destination.targetShelf.id,
-            path: folder?.path ?? '',
-          }
+      {
+        kind,
+        serverId: targetShelf.serverId,
+        shelfId: targetShelf.id,
+        ...(gallery ? { albumId: requestedAlbumId || undefined } : { path: folder?.path ?? '' }),
+      }
     );
     closeModal();
   };
@@ -207,18 +180,7 @@ export const UploadPickerModal = ({
         {(file) => (
           <Row key={file.id}>
             {gallery ? (
-              <Preview>
-                {file.previewUri ? (
-                  <Image
-                    source={{ uri: file.previewUri }}
-                    contentFit="cover"
-                    cachePolicy="memory"
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                ) : (
-                  <Icon.FileText size={20} color={colors.text.secondary} aria-hidden />
-                )}
-              </Preview>
+              <UploadPreview source={file.source} />
             ) : (
               <Icon.FileText size={18} color={colors.text.secondary} aria-hidden />
             )}
@@ -232,7 +194,7 @@ export const UploadPickerModal = ({
               isIcon
               variant="tertiary"
               accessibilityLabel={t('removeNamed', { name: file.name })}
-              onPress={() => removeFile(file)}
+              onPress={() => setFiles((current) => current.filter((item) => item !== file))}
             >
               <Icon.X size={16} aria-hidden />
             </Button>

@@ -4,11 +4,10 @@ import fs from 'node:fs';
 import { constants } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { Err } from './api-message';
+import { Err, invalidPath } from './api-message';
 import { environment } from './env.validation';
-import { assertValidShelfId, fileUri, isWithin } from './shelf-path';
+import { fileUri, isWithin } from './shelf-path';
 
-const invalid = () => Err.BadRequest('api.filesInvalidPath');
 const missing = () => Err.NotFound('api.filesFileErrorNotFound');
 const kernel = process.platform === 'win32' ? koffi.load('kernel32.dll') : undefined;
 const createFile = kernel?.func('intptr_t CreateFileW(str16, uint32, uint32, void *, uint32, uint32, intptr_t)');
@@ -27,7 +26,7 @@ export function childPath(parent: string, name: string) {
     /[\\/\0]/.test(name) ||
     (kernel && (/:|[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)))
   )
-    throw invalid();
+    throw invalidPath();
   return path.join(parent, name);
 }
 
@@ -86,7 +85,7 @@ export function checkStorageRoots({
 
 function mountId(info: string) {
   const id = /^mnt_id:\s*(\d+)$/m.exec(info)?.[1];
-  if (!id) throw invalid();
+  if (!id) throw invalidPath();
   return id;
 }
 
@@ -126,7 +125,7 @@ const supported = (stat: fs.Stats) => stat.isDirectory() || (stat.isFile() && st
 
 function checkWindowsHandle(handle: number) {
   const info = Buffer.alloc(52); // BY_HANDLE_FILE_INFORMATION
-  if (!fileInfo!(handle, info) || info.readUInt32LE() & 0x400) throw invalid();
+  if (!fileInfo!(handle, info) || info.readUInt32LE() & 0x400) throw invalidPath();
 }
 
 // The parent stays pinned until the child and all work using it have closed.
@@ -144,7 +143,7 @@ export async function holdChild(
       if (handle === -1) {
         if (!required) return;
         await fs.promises.lstat(location);
-        throw invalid();
+        throw invalidPath();
       }
       handles.defer(() => closeHandle!(handle));
       checkWindowsHandle(handle);
@@ -152,10 +151,10 @@ export async function holdChild(
     } else {
       const handle = handles.use(await fs.promises.open(location, pinFlags));
       const mount = mountId(await fs.promises.readFile('/proc/self/fdinfo/' + handle.fd, 'utf8'));
-      if (mount !== parent.mount) throw invalid();
+      if (mount !== parent.mount) throw invalidPath();
       entry = { path: '/proc/self/fd/' + handle.fd, stats: await handle.stat(), mount };
     }
-    if (!supported(entry.stats)) throw invalid();
+    if (!supported(entry.stats)) throw invalidPath();
     if (!metadataOnly && entry.stats.isDirectory()) {
       trackDirectory(handles, entry);
       // On Linux the directory could have moved between opening the handle
@@ -194,7 +193,7 @@ export class FileScope {
       const handle = createFile(path.toNamespacedPath(location), ...windowsFlags);
       if (handle === -1) {
         if (!fs.lstatSync(location, { throwIfNoEntry: false })) throw missing();
-        throw invalid();
+        throw invalidPath();
       }
       this.handles.defer(() => closeHandle!(handle));
       checkWindowsHandle(handle);
@@ -210,13 +209,13 @@ export class FileScope {
     }
     this.handles.defer(() => fs.closeSync(fd));
     const mount = mountId(fs.readFileSync('/proc/self/fdinfo/' + fd, 'utf8'));
-    if (parent && mount !== parent.mount) throw invalid();
+    if (parent && mount !== parent.mount) throw invalidPath();
     return { path: '/proc/self/fd/' + fd, stats: fs.fstatSync(fd), mount };
   }
 
   child(parent: FileEntry, name: string) {
     const entry = this.hold(childPath(parent.path, name), parent);
-    if (!supported(entry.stats)) throw invalid();
+    if (!supported(entry.stats)) throw invalidPath();
     trackDirectory(this.handles, entry);
     return entry;
   }
@@ -225,7 +224,7 @@ export class FileScope {
     const root = path.resolve(this.rootPath);
     if (create) fs.mkdirSync(root, { recursive: true });
     const entry = this.hold(root);
-    if (!entry.stats.isDirectory()) throw invalid();
+    if (!entry.stats.isDirectory()) throw invalidPath();
     return entry;
   }
 
@@ -239,7 +238,7 @@ export class FileScope {
     }
     const directory = this.child(parent, name);
     if (!directory.stats.isDirectory() || (kernel && path.basename(fs.realpathSync.native(directory.path)) !== name)) {
-      throw invalid();
+      throw invalidPath();
     }
     return directory;
   }
@@ -253,9 +252,9 @@ export class FileScope {
   }
 
   directory(shelfId: string, uri = '', create = false, trash = false) {
-    assertValidShelfId(shelfId);
+    const parts = fileUri(shelfId, uri).split('/').filter(Boolean);
     let parent = trash ? this.trash(create) : this.root(create);
-    for (const name of [shelfId, ...fileUri(shelfId, uri).split('/').filter(Boolean)]) {
+    for (const name of [shelfId, ...parts]) {
       parent = this.subdirectory(parent, name, create);
     }
     return parent;
@@ -270,9 +269,9 @@ export class FileScope {
   // Gallery paths in the index include the shelf. Never let a stored path select its own shelf.
   storedFile(shelfId: string, storedPath: string) {
     const uri = storedPath.slice(shelfId.length + 1);
-    if (!storedPath.startsWith(shelfId + '/') || !uri || fileUri(shelfId, uri) !== uri) throw invalid();
+    if (!storedPath.startsWith(shelfId + '/') || !uri || fileUri(shelfId, uri) !== uri) throw invalidPath();
     const entry = this.entry(shelfId, uri);
-    if (!entry.stats.isFile()) throw invalid();
+    if (!entry.stats.isFile()) throw invalidPath();
     return entry;
   }
 }

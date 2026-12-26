@@ -443,13 +443,7 @@ export class GalleryService {
 
       const mainMove = moves[media.files.indexOf(mainFile)];
       const stemKey = getStemKeyForStoredPath(mainMove.targetStoredPath, shelfId);
-      const stemOwner = await this.prisma.media.findUnique({
-        where: { shelfId_stemKey: { shelfId, stemKey } },
-        select: { id: true },
-      });
-      if (stemOwner && stemOwner.id !== media.id) {
-        continue;
-      }
+      if (await this.mediaService.stemOccupied(shelfId, stemKey, media.id)) continue;
 
       return {
         collisionRenamed: collisionIndex > 0,

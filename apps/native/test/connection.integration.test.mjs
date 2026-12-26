@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
+import { Platform } from 'react-native';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/_client';
@@ -67,7 +68,27 @@ const input = {
   email: 'member@example.test',
   password: 'test-password',
 };
-const loginClient = (email = input.email) => new CoreApiClient({ ...input, email, saveRefreshToken: vi.fn() });
+
+const firstInput = { ...input, baseUrl: 'http://first.test' };
+const secondInput = { ...input, baseUrl: 'http://second.test' };
+
+async function signedInClient(email = input.email) {
+  const client = new CoreApiClient({ ...input, email, saveRefreshToken: vi.fn() });
+  await client.waitForLogin();
+  return client;
+}
+
+function refreshOptions(refreshToken = 'refresh-0') {
+  return {
+    baseUrl: input.baseUrl,
+    refreshToken,
+    loadRefreshToken: async () => refreshToken,
+    saveRefreshToken: vi.fn(async (token) => {
+      refreshToken = token;
+    }),
+  };
+}
+
 const member = { id: 'member-id', email: input.email, role: 'user' };
 const setupAuth = {
   user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
@@ -112,13 +133,10 @@ function stubWebLocks(onRequest = () => {}) {
     locks: {
       request: (name, action) => {
         onRequest(name);
-        const result = (locks.get(name) ?? Promise.resolve()).then(action);
+        const result = (locks.get(name) ?? Promise.resolve()).then(() => action());
         locks.set(
           name,
-          result.then(
-            () => undefined,
-            () => undefined
-          )
+          result.catch(() => undefined)
         );
         return result;
       },
@@ -168,6 +186,7 @@ function stubRotatingServer() {
 
 beforeEach(() => {
   onTestFinished(() => vi.unstubAllGlobals());
+  Platform.OS = 'web';
   stored.clear();
   storageControl.failNextWrite = false;
 });
@@ -336,7 +355,7 @@ describe('server connections', () => {
 
   it('marks a stable login error and does not persist disabled availability', async () => {
     stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
-    const client = loginClient();
+    const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
 
     await expect(client.waitForLogin()).rejects.toMatchObject({
       status: 503,
@@ -371,9 +390,7 @@ describe('server connections', () => {
 
   it('marks stable API errors and clears on an authoritative enabled state', async () => {
     stubServer({ '/api/shelves': () => apiError(503, 'api.serverDisabled') });
-    const client = loginClient();
-
-    await client.waitForLogin();
+    const client = await signedInClient();
     await expect(client.shelves.findUserShelves()).rejects.toMatchObject({
       status: 503,
       responseBody: { message: 'api.serverDisabled' },
@@ -397,8 +414,7 @@ describe('server connections', () => {
       },
       setupAuth.user
     );
-    const client = loginClient(setupAuth.user.email);
-    await client.waitForLogin();
+    const client = await signedInClient(setupAuth.user.email);
 
     expect(client.serverDisabled).toBe(true);
     await expect(client.serverState.get()).resolves.toEqual({ disabled: true, serverName: 'Home' });
@@ -423,8 +439,7 @@ describe('server connections', () => {
       },
       setupAuth.user
     );
-    const client = loginClient(setupAuth.user.email);
-    await client.waitForLogin();
+    const client = await signedInClient(setupAuth.user.email);
     await expect(client.settings.get()).resolves.toEqual(initial);
     expect(client.serverDisabled).toBe(true);
     fetchMock.mockClear();
@@ -617,8 +632,8 @@ describe('server connections', () => {
     });
     const context = serverContext();
     const [first, second] = await Promise.all([
-      context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test' }),
-      context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' }),
+      context.loginAndSaveServer(firstInput),
+      context.loginAndSaveServer(secondInput),
     ]);
 
     await expect(Promise.all([first.client.reconnect(), second.client.reconnect()])).resolves.toEqual([true, true]);
@@ -717,9 +732,8 @@ describe('server connections', () => {
       }
     });
     const context = serverContext();
-    const firstInput = { ...input, baseUrl: 'http://first.test' };
     const first = await context.loginAndSaveServer(firstInput);
-    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' });
+    const second = await context.loginAndSaveServer(secondInput);
 
     await expect(first.client.shelves.findUserShelves()).rejects.toMatchObject({ status: 401 });
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
@@ -768,28 +782,17 @@ describe('server connections', () => {
   });
 
   it('saves a rotated token before retrying after a storage failure', async () => {
-    let storedToken = 'refresh-0';
-    let failSave = true;
     const received = stubRotatingServer();
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      refreshToken: storedToken,
-      loadRefreshToken: async () => storedToken,
-      saveRefreshToken: async (token) => {
-        if (failSave) {
-          failSave = false;
-          throw new Error('Storage unavailable');
-        }
-        storedToken = token;
-      },
-    });
+    const options = refreshOptions();
+    options.saveRefreshToken.mockRejectedValueOnce(new Error('Storage unavailable'));
+    const client = new CoreApiClient(options);
 
     expect(await client.reconnect()).toBe(false);
     expect(client.status).toBe(ClientStatus.ERROR);
-    expect(storedToken).toBe('refresh-0');
+    expect(await options.loadRefreshToken()).toBe('refresh-0');
     expect(await client.reconnect()).toBe(true);
     expect(received).toEqual(['refresh-0', 'refresh-1']);
-    expect(storedToken).toBe('refresh-2');
+    expect(await options.loadRefreshToken()).toBe('refresh-2');
   });
 
   it('can revoke a rotated session even when saving the token failed', async () => {
@@ -797,16 +800,13 @@ describe('server connections', () => {
       '/api/auth/refresh': () => loginResponse(member, 'new-access', 'new-refresh'),
       '/api/auth/logout': () => new Response(null, { status: 204 }),
     });
-    let storedToken = 'previous-refresh';
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      refreshToken: storedToken,
-      loadRefreshToken: async () => storedToken,
-      saveRefreshToken: async (token) => {
-        if (token) throw new Error('Storage unavailable');
-        storedToken = token;
-      },
+    const options = refreshOptions('previous-refresh');
+    const save = options.saveRefreshToken.getMockImplementation();
+    options.saveRefreshToken.mockImplementation(async (token) => {
+      if (token) throw new Error('Storage unavailable');
+      await save(token);
     });
+    const client = new CoreApiClient(options);
 
     expect(await client.reconnect()).toBe(false);
     await client.logout();
@@ -814,7 +814,7 @@ describe('server connections', () => {
       '/api/auth/refresh',
       '/api/auth/logout',
     ]);
-    expect(storedToken).toBeUndefined();
+    expect(await options.loadRefreshToken()).toBeUndefined();
     expect(client.status).toBe(ClientStatus.LOGGED_OUT);
   });
 
@@ -831,8 +831,8 @@ describe('server connections', () => {
       if (url.endsWith('/auth/sessions')) return Response.json([{ id: 'session-id', isCurrent: false }]);
     });
     const context = serverContext();
-    const first = await context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test' });
-    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' });
+    const first = await context.loginAndSaveServer(firstInput);
+    const second = await context.loginAndSaveServer(secondInput);
 
     await expect(first.client.logout()).rejects.toMatchObject({ status: 503 });
     expect(savedRefreshToken(first.id)).toBe('first-refresh');
@@ -849,22 +849,13 @@ describe('server connections', () => {
   it('serializes refreshes across browser tabs and reads the latest stored token', async () => {
     stubWebLocks();
     const received = stubRotatingServer();
-    let storedToken = 'refresh-0';
-    const options = {
-      baseUrl: input.baseUrl,
-      refreshToken: storedToken,
-      loadRefreshToken: async () => storedToken,
-      saveRefreshToken: async (token) => {
-        storedToken = token;
-      },
-      getRefreshLockKey: () => 'same-connection',
-    };
+    const options = { ...refreshOptions(), getRefreshLockKey: () => 'same-connection' };
     const first = new CoreApiClient(options);
     const second = new CoreApiClient(options);
 
     await expect(Promise.all([first.reconnect(), second.reconnect()])).resolves.toEqual([true, true]);
     expect(received).toEqual(['refresh-0', 'refresh-1']);
-    expect(storedToken).toBe('refresh-2');
+    expect(await options.loadRefreshToken()).toBe('refresh-2');
   });
 });
 
@@ -874,14 +865,13 @@ it('never replays a pending device upload under a different account after reconn
     '/api/gallery/device-media/upload': start,
     '/api/auth/refresh': () => loginResponse({ ...member, id: 'other' }, 'other-access', 'other-refresh'),
   });
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   await expect(client.gallery.startDeviceMediaUpload({})).rejects.toMatchObject({ status: 401 });
   expect(client.account.id).toBe('other');
   expect(start).toHaveBeenCalledOnce();
 });
 
-it('keeps custom IDs intact across shelf and membership requests', async () => {
+it('keeps IDs in one URL segment across resource and membership requests', async () => {
   const id = 'Family#2';
   const path = '/api/shelves/Family%232';
   const respond = () => Response.json({ id });
@@ -890,9 +880,11 @@ it('keeps custom IDs intact across shelf and membership requests', async () => {
     [path + '/add_members']: respond,
     [path + '/update_member']: respond,
     [path + '/remove_member']: respond,
+    '/api/users/Family%232': respond,
+    '/api/notes/Family%232/trash': respond,
+    '/api/gallery/album/Family%232/photos': respond,
   });
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   const member = { userId: 'friend', access: 'read' };
   await client.shelves.findOne(id);
   await client.shelves.update(id, { name: 'Family' });
@@ -900,21 +892,18 @@ it('keeps custom IDs intact across shelf and membership requests', async () => {
   await client.shelves.updateMember(id, { ...member, access: 'edit' });
   await client.shelves.removeMember(id, { userId: member.userId });
   await client.shelves.remove(id);
+  await client.users.findOne(id);
+  await client.notes.findTrashed(id);
+  await client.album.addPhotos(id, { photoIds: ['photo'] });
 });
 
 it('streams the authenticated original photo through native fetch', async () => {
-  const { Platform } = await import('react-native');
-  const previous = Platform.OS;
   Platform.OS = 'android';
-  onTestFinished(() => {
-    Platform.OS = previous;
-  });
   const response = new Response('original');
   const fetch = vi.fn(async () => response);
   onTestFinished(stubNativeModule('expo/fetch', { fetch }));
   stubServer();
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   expect(await client.photo.download('photo')).toBe(response);
   expect(response.bodyUsed).toBe(false);
   expect(fetch).toHaveBeenCalledWith('http://stowfinch.test/api/gallery/photo/photo/file', {
@@ -924,8 +913,7 @@ it('streams the authenticated original photo through native fetch', async () => 
 
 it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
   stubServer();
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   const release = vi.fn();
   const file = {
     createUploadTask: vi.fn(() => ({
@@ -958,19 +946,13 @@ it('ties automatic native chunks to the current process and preserves manual bac
 });
 
 it.each(['android', 'web'])('opens a trashed file with a single metadata request on %s', async (os) => {
-  const { Platform } = await import('react-native');
-  const previous = Platform.OS;
   Platform.OS = os;
-  onTestFinished(() => {
-    Platform.OS = previous;
-  });
   const file = { name: 'clip 1.mp4', size: 300 };
   const fetch = stubServer({
     '/api/files': () => Response.json(file),
     '/api/files/viewer-token': () => Response.json({ ...file, token: 'viewer' }),
   });
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   fetch.mockClear();
   const dto = { shelfId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
   const result = await client.files.viewer(dto, new AbortController().signal);
@@ -988,8 +970,7 @@ it.each(['android', 'web'])('opens a trashed file with a single metadata request
 
 it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {
   stubServer();
-  const client = loginClient();
-  await client.waitForLogin();
+  const client = await signedInClient();
   const file = new File(['image'], 'photo.jpg');
   const fields = vi.spyOn(client, 'rawFormDataRequest').mockImplementation(async (path, data) => {
     expect(data.get('file').name).toBe(file.name);

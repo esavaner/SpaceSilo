@@ -4,7 +4,7 @@ import {
   OptionalNonEmptyString,
   OptionalString,
   OptionalStrings,
-  SearchLimit,
+  SearchRequest,
   StringArray,
 } from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
@@ -49,13 +49,7 @@ export class FindAlbumsRequest {
   shelfId?: string;
 }
 
-export class SearchAlbumsRequest {
-  @NonEmptyString()
-  query!: string;
-
-  @SearchLimit()
-  limit?: number;
-
+export class SearchAlbumsRequest extends SearchRequest {
   @OptionalString()
   shelfId?: string;
 }

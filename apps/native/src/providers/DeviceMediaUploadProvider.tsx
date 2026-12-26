@@ -76,7 +76,6 @@ export type DeviceMediaUploadItem = DeviceMediaUploadTarget &
     accountId: string;
     deviceItem: DeviceMediaItem;
     sessionId?: string;
-    checkpoint?: { componentId: string; bytesReceived: number };
     name: string;
     size: number;
     progress: number;
@@ -238,19 +237,12 @@ function useDeviceUploadQueue() {
         onHashed: ({ item: deviceItem }) =>
           updateItem(id, { deviceItem, size: totalFileSize(deviceItem.components) }, false),
         onSession: async (sessionId) => {
-          updateItem(id, {
-            sessionId,
-            checkpoint: item.sessionId === sessionId ? item.checkpoint : undefined,
-            status: 'uploading',
-          });
+          // Resume always uses Core's confirmed offsets for this session.
+          updateItem(id, { sessionId, status: 'uploading' });
           if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },
         onProgress: (progress) => updateItem(id, { progress }, false),
-        onCheckpoint: async (checkpoint) => {
-          run?.acknowledged();
-          updateItem(id, { checkpoint });
-          if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
-        },
+        onChunkAcknowledged: run?.acknowledged,
         resolveCollision: (collision) => awaitCollision(item, collision),
       };
       let transfer = await transferDeviceMediaItem(transferOptions);
@@ -302,23 +294,26 @@ function useDeviceUploadQueue() {
         updateItem(id, { status: 'canceled', error: undefined });
         return;
       }
+      const finished = { progress: 100, error: undefined, sessionId: undefined };
       if (transfer.outcome === 'committed') {
         refresh.schedule(item);
-        await cacheCommittedUpload(item, installationId, transfer, item.albumId, item.automatic?.mappingId);
+        const result = await cacheCommittedUpload(
+          item,
+          installationId,
+          transfer,
+          item.albumId,
+          item.automatic?.mappingId
+        );
         publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
+        updateItem(id, { ...finished, ...result });
+      } else {
+        updateItem(id, {
+          ...finished,
+          status: 'skipped',
+          result: 'excluded',
+          collisionAction: transfer.collisionAction,
+        });
       }
-      updateItem(id, {
-        status: transfer.outcome === 'committed' ? 'uploaded' : 'skipped',
-        progress: 100,
-        error: undefined,
-        placement: transfer.placement,
-        mediaId: transfer.mediaId,
-        receiptId: transfer.receiptId,
-        sessionId: undefined,
-        checkpoint: undefined,
-        collisionAction: transfer.collisionAction,
-        result: transfer.outcome === 'committed' ? (transfer.deduplicated ? 'deduplicated' : 'uploaded') : 'excluded',
-      });
     } catch (error) {
       const current = itemsRef.current.find((candidate) => candidate.id === id);
       const aborted = isRecord(error) && error.name === 'AbortError';

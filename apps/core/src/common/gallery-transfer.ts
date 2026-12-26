@@ -1,4 +1,5 @@
 import {
+  FILENAME_SEGMENT,
   getMediaFileStem,
   numberedFilename,
   storedComponentRole,
@@ -8,7 +9,7 @@ import {
 } from '@repo/shared/common';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import { Err } from './api-message';
+import { Err, invalidCopy, sourceChanged } from './api-message';
 import { asStoredMetadata } from './captured-at';
 import { fileVersion } from './file-manifest';
 import { childPath, moveExclusive } from './file-scope';
@@ -25,8 +26,6 @@ import { resolveStorageShelfPath } from './shelf-path';
 type Item = Media & { files: MediaFile[] };
 type Manifest = Pick<CommitGalleryTransferRequest, 'mediaId' | 'capturedAt' | 'captureDateEdited' | 'entries'>;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-export const invalidCopy = () => Err.Conflict('api.file.verificationFailed');
-export const changed = () => Err.Conflict('api.file.sourceChanged');
 const incomplete = () => Err.Conflict('api.photo.transferIncomplete');
 
 export function galleryDigest({ mediaId, capturedAt, captureDateEdited, entries }: Manifest) {
@@ -80,7 +79,7 @@ export async function verifyMedia(item: Item, dto: Manifest, signal: AbortSignal
   for (const [index, location] of locations.entries()) {
     if ((await hashFile(location, 'sha256', signal)) !== manifest.entries[index].sha256) throw invalidCopy();
   }
-  if (describeMedia(item).revision !== revision) throw changed();
+  if (describeMedia(item).revision !== revision) throw sourceChanged();
   return revision;
 }
 
@@ -97,7 +96,7 @@ export async function publishMedia(
   const { entries } = dto;
   if (new Set(entries.map((entry) => entry.path)).size !== entries.length) throw incomplete();
   const originals = entries.map(({ name, role }, index) => {
-    if (isIgnoredFile(name) || /[\\/:\0]/.test(name) || (index === 0) !== (role === 'main')) throw incomplete();
+    if (isIgnoredFile(name) || !FILENAME_SEGMENT.test(name) || (index === 0) !== (role === 'main')) throw incomplete();
     return name;
   });
   const suffixes = componentSuffixes(originals, incomplete);

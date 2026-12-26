@@ -1,5 +1,5 @@
 import { act, Children, createElement, useEffect, useImperativeHandle } from 'react';
-import { advance, createTestRoot } from './react-root.mjs';
+import { advance, createTestRoot, stubDragEvents } from './react-root.mjs';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 async function setupGallery(platform = 'android') {
@@ -509,8 +509,7 @@ function selectServerItems(grid) {
 
 function galleryAction(layout, label) {
   const { actions } = layout().selection;
-  const menu = actions.props.children({ closeAndRun: (action) => action() });
-  return Children.toArray(menu.props.children).find((child) => child.props.label === label)?.props;
+  return Children.toArray(actions.props.children).find((child) => child.props.label === label)?.props;
 }
 
 it('warns once for multiple shelves on a server with automatic expiry', async () => {
@@ -634,10 +633,7 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
   const { buttons, checks, shelves, items, layout, openModal, rows, server, show, viewer } = await setupTrash();
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
-  vi.stubGlobal('requestAnimationFrame', (tick) => setTimeout(() => tick(performance.now()), 16));
-  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  vi.stubGlobal('window', Object.assign(new EventTarget(), window));
-  vi.stubGlobal('document', new EventTarget());
+  stubDragEvents();
   server.client.trash.change = vi.fn(async () => ({ count: 1 }));
   shelves.push({ id: 'shared', serverId: 's', name: 'Shared', access: 'read' });
   const file = {
@@ -691,21 +687,12 @@ it('previews files and notes, sweeps only editable rows and restores one item wi
   expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, false]);
   await sweep(4, 3);
   expect(checks.map((check) => check.checked)).toEqual([true, false, true, true, true]);
+  const restore = { action: 'restore', ids: ['a'], shelfIds: ['personal'] };
   await act(async () => restores()[2].onPress());
-  expect(server.client.trash.change).toHaveBeenCalledExactlyOnceWith({
-    action: 'restore',
-    kind: 'note',
-    ids: ['a'],
-    shelfIds: ['personal'],
-  });
+  expect(server.client.trash.change).toHaveBeenCalledExactlyOnceWith({ ...restore, kind: 'note' });
   expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, true]);
   await act(async () => restores()[0].onPress());
-  expect(server.client.trash.change).toHaveBeenLastCalledWith({
-    action: 'restore',
-    kind: 'file',
-    ids: ['a'],
-    shelfIds: ['personal'],
-  });
+  expect(server.client.trash.change).toHaveBeenLastCalledWith({ ...restore, kind: 'file' });
   expect(checks.map((check) => check.checked)).toEqual([false, false, true, false, true]);
 });
 

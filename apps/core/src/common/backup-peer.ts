@@ -20,6 +20,7 @@ import type { Backup } from '@repo/shared/server';
 import { Err } from './api-message';
 import { environment } from './env.validation';
 import type { PrismaService } from './prisma.service';
+import { readBody } from './utils';
 
 export type BackupCall = <T>(op: string, data: unknown, bytes?: Buffer) => Promise<T>;
 
@@ -100,17 +101,6 @@ function check(actual: string | null | undefined, expected: string) {
   }
 }
 
-async function readBody(message: IncomingMessage, limit: number) {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of message) {
-    size += chunk.length;
-    if (size > limit) throw invalid();
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
-}
-
 export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
   const key = pairKey(backup);
   const url = new URL(backup.destinationServerBaseUrl + route);
@@ -152,7 +142,7 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
         req.on('error', reject);
         req.end(body);
       });
-      const result = await readBody(res, maxBytes + maxMetadata);
+      const result = await readBody(res, maxBytes + maxMetadata, invalid);
       if (res.statusCode !== 200) throw invalid();
       const kind = String(res.headers['x-backup-kind']);
       check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, hash(result)));
@@ -198,7 +188,7 @@ export async function receivePeer(
   });
   if (!claim.count) throw invalid();
   const timer = setTimeout(() => req.destroy(), 120_000);
-  const body = await readBody(req, Number(length) + maxBytes).finally(() => clearTimeout(timer));
+  const body = await readBody(req, Number(length) + maxBytes, invalid).finally(() => clearTimeout(timer));
   check(digest, hash(body));
   let data: unknown;
   try {

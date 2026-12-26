@@ -105,14 +105,15 @@ export function sameSyncRun(current: DeviceMediaSyncProfile, binding: DeviceMedi
   );
 }
 
+const digest = (parts: unknown[]) => bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(parts))));
+
 // A resume can change scope or reuse an older upload session. Count the
 // resolved version once per run, independently of the transport identity.
 export function syncCreationKey(runId: string, version: string) {
-  return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([runId, version]))));
+  return digest([runId, version]);
 }
 
 // Preserve the headless identity on handoff. Restored queue rows keep their stored ID.
 export function syncUploadId(runId: string, revision: number, scope: string, item: DeviceMediaItem) {
-  const identity = JSON.stringify([runId, revision, scope, item.id, deviceMediaUploadComponents(item)]);
-  return 'sync-' + bytesToHex(sha256(new TextEncoder().encode(identity)));
+  return 'sync-' + digest([runId, revision, scope, item.id, deviceMediaUploadComponents(item)]);
 }

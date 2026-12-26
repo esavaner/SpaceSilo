@@ -154,19 +154,28 @@ export async function cacheCommittedUpload(
   albumId?: string,
   mappingId?: string
 ) {
-  if (!transfer.mediaId) throw new Error('sync.failed');
-  const placed = transfer.placement === 'placed' && albumId;
+  const { mediaId, shelfId, contentVersion, receiptId, creationKey, placement, collisionAction } = transfer;
+  if (!mediaId) throw new Error('sync.failed');
+  const placed = placement === 'placed' && albumId;
   await saveDeviceMediaStatusCache(target.serverId, target.accountId, [
     {
       installationId,
       status: 'on-server',
       item: transfer.hashed.item,
-      mediaId: transfer.mediaId,
-      shelfId: transfer.shelfId,
-      contentVersion: transfer.contentVersion,
-      receiptId: transfer.receiptId,
-      creationKey: transfer.creationKey,
+      mediaId,
+      shelfId,
+      contentVersion,
+      receiptId,
+      creationKey,
       placementMappingIds: placed && mappingId ? [placementKey(mappingId, placed)] : [],
     },
   ]);
+  return {
+    status: 'uploaded',
+    result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
+    mediaId,
+    receiptId,
+    placement,
+    collisionAction,
+  } as const;
 }

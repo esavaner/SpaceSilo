@@ -171,7 +171,7 @@ it('streams ZIPs to the web save picker and skips the request when cancelled', a
     .fn()
     .mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
     .mockResolvedValueOnce({ createWritable: () => new WritableStream({ write: output }) });
-  act(() => root.render(createElement(ArchiveButton, { closeAndRun: (run) => run(), items: [item] })));
+  act(() => root.render(createElement(ArchiveButton, { items: [item] })));
   files.archive.mockClear();
   view.button.onPress();
   await view.pending;
@@ -187,8 +187,7 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
   const root = createTestRoot();
   const first = { ...item, id: '1' };
   const second = { ...item, uri: 'dir/two.txt', id: '2' };
-  const render = (other) =>
-    act(() => root.render(createElement(ArchiveButton, { closeAndRun: (run) => run(), items: [first, other] })));
+  const render = (other) => act(() => root.render(createElement(ArchiveButton, { items: [first, other] })));
   render(second);
   expect(view.button.disabled).toBe(false);
   view.button.onPress();

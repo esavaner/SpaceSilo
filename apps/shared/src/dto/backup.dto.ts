@@ -1,4 +1,4 @@
-import { MAX_BACKUP_RETENTION } from '../constants/backup';
+import { MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
 import { IsIn, IsString, IsUrl, Max } from 'class-validator';
 import { NonEmptyString, OptionalBoolean, OptionalCount, OptionalString } from './validation';
@@ -98,15 +98,7 @@ export interface BackupRestoreResponse {
   skipped: number;
 }
 
-type BackupMediaStatsResponse = {
-  count: number;
-  sizeBytes: number;
-};
-
-export type BackupStatsResponse = {
-  photos: BackupMediaStatsResponse;
-  files: BackupMediaStatsResponse;
-  notes: BackupMediaStatsResponse;
+export type BackupStatsResponse = Record<BackupCategory, { count: number; sizeBytes: number }> & {
   totalCount: number;
   totalSizeBytes: number;
 };

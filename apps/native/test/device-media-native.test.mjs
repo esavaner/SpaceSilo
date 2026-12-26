@@ -63,7 +63,7 @@ describe('device media upload request', () => {
   ];
 
   it('preserves component order and sends normalized roles and timestamps', () => {
-    expect(buildDeviceMediaUploadRequest(item, { complete: true, componentResults }, options)).toEqual({
+    expect(buildDeviceMediaUploadRequest({ item, complete: true, componentResults }, options)).toEqual({
       ...options,
       assetId: 'asset',
       sourceId: 'camera',
@@ -76,14 +76,13 @@ describe('device media upload request', () => {
   });
 
   it('does not upload incomplete or mismatched manifests', () => {
-    expect(buildDeviceMediaUploadRequest(item, { complete: false, componentResults }, options)).toBeNull();
+    expect(buildDeviceMediaUploadRequest({ item, complete: false, componentResults }, options)).toBeNull();
     for (const results of [componentResults.slice(0, 1), [componentResults[0], componentResults[0]]]) {
-      expect(buildDeviceMediaUploadRequest(item, { complete: true, componentResults: results }, options)).toBeNull();
+      expect(buildDeviceMediaUploadRequest({ item, complete: true, componentResults: results }, options)).toBeNull();
     }
     expect(
       buildDeviceMediaUploadRequest(
-        { ...item, components: item.components.slice(0, 1) },
-        { complete: true, componentResults },
+        { item: { ...item, components: item.components.slice(0, 1) }, complete: true, componentResults },
         options
       )
     ).toBeNull();
@@ -314,8 +313,7 @@ describe('device media library access', () => {
         { componentId: item.components[0].identity, result: { sha256: 'a'.repeat(64), size: 42 } },
       ];
       const request = buildDeviceMediaUploadRequest(
-        item,
-        { complete: true, componentResults },
+        { item, complete: true, componentResults },
         { clientUploadId: 'upload', installationId: 'installation' }
       );
       expect(request.capturedAt).toEqual(expected === null ? undefined : new Date(expected));

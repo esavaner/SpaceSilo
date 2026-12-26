@@ -196,8 +196,8 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
     .withExif({ IFD2: { DateTimeOriginal: '2021:02:14 12:00:00' } })
     .jpeg()
     .toBuffer();
-  const responses = await Promise.all([upload('winter.jpg', photo), upload('winter.jpg', photo)]);
-  const [first, second] = await Promise.all(responses.map((response) => response.json()));
+  const original = () => expectJson(201, upload('winter.jpg', photo));
+  const [first, second] = await Promise.all([original(), original()]);
   expect(first.id).toBeDefined();
   expect(second.id).toBe(first.id);
   const hash = createHash('sha256').update(photo).digest('hex');
@@ -205,10 +205,11 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
   expect(files).toHaveLength(1);
   expect(files[0].path).toBe(`${first.shelfId}/_media/2021/02/winter.jpg`);
   expect(await expectJson(201, upload('winter.jpg.xmp', 'metadata'))).toMatchObject({ id: first.id, sidecarCount: 1 });
-  const conflict = await expectStatus(409, upload('winter.jpg', 'other'));
-  expect(await conflict.json()).toMatchObject({ message: 'api.photosUploadCollision' });
+  expect(await expectJson(409, upload('winter.jpg', 'other'))).toMatchObject({ message: 'api.photosUploadCollision' });
   await expectStatus(409, upload('winter.jpg', 'other', { conflict: 'replace' }));
-  await expectStatus(201, upload('winter.jpg', 'other', { conflict: 'rename' }));
+  const renamed = await expectJson(201, upload('winter.jpg', 'other', { conflict: 'rename' }));
+  expect(renamed.id).not.toBe(first.id);
+  expect(await original()).toMatchObject({ id: first.id });
   expect(await readFile(join(storage, files[0].path))).toEqual(photo);
   expect(await readFile(join(storage, first.shelfId, '_media/2021/02/winter (1).jpg'), 'utf8')).toBe('other');
   expect(await readdir(staging)).toEqual(['unrelated']);

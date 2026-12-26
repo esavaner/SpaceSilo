@@ -18,12 +18,13 @@ import type {
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Request } from 'express';
-import { Err } from '@/common/api-message';
+import { Err, invalidCopy, sourceChanged } from '@/common/api-message';
 import { fileManifest, fileVersion, listingVersion } from '@/common/file-manifest';
 import { publish } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, reserveDirectoryForMove } from '@/common/file-scope';
-import { assertValidShelfId, fileUri } from '@/common/shelf-path';
+import { assertFileName, assertValidShelfId, fileUri } from '@/common/shelf-path';
 import { hashFile } from '@/common/media-assets';
+import { readBody } from '@/common/utils';
 import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
 import {
   checkedPath,
@@ -39,7 +40,6 @@ import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
 
 const audience = 'stowfinch-file-transfer';
-const invalid = () => Err.Conflict('api.file.verificationFailed');
 
 @Injectable()
 export class FileTransferService implements OnModuleInit, OnModuleDestroy {
@@ -68,15 +68,10 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     return this.access.assert(user, shelfId, action === 'copy' ? 'read' : 'edit');
   }
 
-  private limit(size: number) {
-    const max = this.settings.getMaxUploadSize();
-    if (size > max) throw Err.FileTooLarge(max);
-  }
-
   async start(dto: StartFileTransferRequest, user: TokenPayload) {
     await this.check(user, dto.shelfId);
     const dir = checkedPath(dto.shelfId, dto.newPath);
-    if (!dto.name.trim() || path.posix.basename(dto.name) !== dto.name) throw Err.BadRequest('api.filesInvalidPath');
+    assertFileName(dto.name);
     fileUri(dto.shelfId, dir, dto.name);
     using scope = new FileScope();
     const parent = scope.directory(dto.shelfId, dir, !dir);
@@ -89,7 +84,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     await this.check(user, shelfId, action);
     using scope = new FileScope();
     const entry = scope.entry(shelfId, checkedPath(shelfId, uri));
-    if (dto.version && listingVersion(entry.stats) !== dto.version) throw Err.Conflict('api.file.sourceChanged');
+    if (dto.version && listingVersion(entry.stats) !== dto.version) throw sourceChanged();
     const manifest = await fileManifest(entry, signal);
     await this.check(user, shelfId, action);
     return { ...manifest, ...transferChallenge(this.jwt, audience, dto, user, manifest) };
@@ -99,7 +94,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     await this.check(user, dto.shelfId, dto.action);
     using scope = new FileScope();
     const file = scope.entry(dto.shelfId, checkedPath(dto.shelfId, dto.fileUri));
-    if (!file.stats.isFile()) throw Err.Conflict('api.file.sourceChanged');
+    if (!file.stats.isFile()) throw sourceChanged();
     return await readTransferChunk(file.path, file.stats.size, dto.offset);
   }
 
@@ -113,7 +108,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   prepare(dto: PrepareTransferEntryRequest, user: TokenPayload, signal: AbortSignal) {
     return this.receive(dto.id, user, async (session) => {
       session.assertOpen();
-      this.limit(dto.size);
+      this.settings.assertUploadSize(dto.size);
       using scope = new FileScope();
       const { name, location, parent } = stagedEntry(
         scope,
@@ -127,7 +122,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
         return { offset: 0 };
       }
       const entry = scope.child(parent, name);
-      if (entry.stats.isDirectory() !== directory) throw invalid();
+      if (entry.stats.isDirectory() !== directory) throw invalidCopy();
       if (directory) return { offset: 0 };
       const offset = entry.stats.size;
       // Only a private partial can be reset. A full but corrupt file cannot
@@ -147,17 +142,12 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
       const { name, parent } = stagedEntry(scope, session.folder, checkedPath(session.target.shelfId, dto.path));
       const entry = scope.child(parent, name);
       if (!entry.stats.isFile() || entry.stats.size !== dto.offset) throw Err.Conflict('api.upload.offset');
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of request) {
-        size += chunk.length;
-        if (size > transferChunkSize) throw Err.BadRequest('api.upload.chunkSize');
-        chunks.push(chunk);
-      }
-      if (!size) throw Err.BadRequest('api.upload.noChunk');
-      this.limit(size + dto.offset);
-      await fs.promises.appendFile(entry.path, Buffer.concat(chunks));
-      return { offset: dto.offset + size };
+      const bytes = await readBody(request, transferChunkSize, () => Err.BadRequest('api.upload.chunkSize'));
+      if (!bytes.length) throw Err.BadRequest('api.upload.noChunk');
+      const offset = dto.offset + bytes.length;
+      this.settings.assertUploadSize(offset);
+      await fs.promises.appendFile(entry.path, bytes);
+      return { offset };
     });
   }
 
@@ -176,14 +166,14 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
           // A cleanup retry must verify the published tree again.
           if (previous.entry.stats.isDirectory()) reserveDirectoryForMove(previous.entry);
           const current = await fileManifest(previous.entry, signal);
-          if (current.digest !== dto.digest) throw invalid();
+          if (current.digest !== dto.digest) throw invalidCopy();
           await this.check(user, shelfId);
           verified = { filePath: previous.filePath, version: fileVersion(previous.entry.stats) };
         }
       }
       if (verified) {
         filePath = verified.filePath;
-        if (fileVersion(scope.entry(shelfId, filePath).stats) !== verified.version) throw invalid();
+        if (fileVersion(scope.entry(shelfId, filePath).stats) !== verified.version) throw invalidCopy();
       } else {
         const parent = scope.directory(shelfId, newPath);
         const delta = { count: 0, bytes: 0 };
@@ -193,11 +183,11 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
           const item = check.child(session.folder, 'item');
           directory = item.stats.isDirectory();
           const manifest = await fileManifest(item, signal);
-          if (manifest.digest !== dto.digest) throw invalid();
+          if (manifest.digest !== dto.digest) throw invalidCopy();
           await this.check(user, shelfId);
           for (const entry of manifest.entries) {
             if (entry.sha256 === null) continue;
-            this.limit(entry.size);
+            this.settings.assertUploadSize(entry.size);
             delta.count++;
             delta.bytes += entry.size;
           }

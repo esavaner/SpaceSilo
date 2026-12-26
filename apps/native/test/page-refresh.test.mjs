@@ -1,10 +1,10 @@
-import { onlineManager, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
-import { act, createElement } from 'react';
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClientStatus } from '../src/api/_client';
 import { useFileStorage } from '../src/hooks/useFileStorage';
 import { refreshPage } from '../src/lib/page-refresh';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 const unsubscribes = [];
@@ -117,29 +117,24 @@ it('only measures Files on Calculate or Overview refresh, without a second cache
   const storage = vi.fn(async () => ({ shelves: null }));
   const refreshStorage = vi.fn(async () => ({ shelves: [{ shelfId: 'mine' }] }));
   home.client.files = { storage, refreshStorage };
-  const root = createTestRoot();
+  const { client, renderHook } = createQueryRoot();
   let files;
-  function Overview({ visible }) {
+  const render = renderHook(({ visible }) => {
     files = useFileStorage(home, visible);
-    return null;
-  }
-  const render = (visible) =>
-    act(async () => {
-      root.render(createElement(QueryClientProvider, { client }, createElement(Overview, { visible })));
-    });
+  });
   const target = { page: 'server', serverId: home.id };
   const queryKey = ['server-file-storage', home.id];
-  await render(true);
+  await render({ visible: true });
   expect(storage).toHaveBeenCalledTimes(1);
-  await render(false);
+  await render({ visible: false });
   await refreshPage(client, [home], target, vi.fn());
   await client.invalidateQueries({ queryKey });
-  await render(true);
+  await render({ visible: true });
   expect(storage).toHaveBeenCalledTimes(2);
   expect(refreshStorage).not.toHaveBeenCalled();
 
   await act(async () => files.calculate());
-  await render(true);
+  await render({ visible: true });
   expect(files.shelves).toEqual([{ shelfId: 'mine' }]);
   expect(refreshStorage).toHaveBeenCalledTimes(1);
   await act(async () => refreshPage(client, [home], { ...target, refreshFileStorage: files.calculate }, vi.fn()));

@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { useShelfActions } from '../src/hooks/useShelfActions';
 import { useUserSearch } from '../src/hooks/useUserSearch';
@@ -17,17 +17,16 @@ vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal: vi.fn() }
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 it('searches and creates on the selected server without sending server IDs or falling back to another account', async () => {
-  const { render } = createQueryRoot({ fakeTimers: true });
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   let actions;
   let search;
-  function Probe({ serverId }) {
+  const render = renderHook(({ serverId }) => {
     actions = useShelfActions();
     search = useUserSearch(serverId);
-    return null;
-  }
+  });
   const find = servers[1].client.users.search;
   find.mockResolvedValueOnce([{ id: 'sam' }]);
-  await render(createElement(Probe, { serverId: 'work' }));
+  await render({ serverId: 'work' });
   await act(async () => search.setQuery('s'));
   await advance(200);
   await act(async () => search.setQuery(' sam '));
@@ -48,7 +47,7 @@ it('searches and creates on the selected server without sending server IDs or fa
   expect(servers[1].client.shelves.create).toHaveBeenCalledExactlyOnceWith(shelf);
   expect(servers[0].client.shelves.create).not.toHaveBeenCalled();
 
-  await render(createElement(Probe, { serverId: 'disconnected' }));
+  await render({ serverId: 'disconnected' });
   await act(async () => search.setQuery('sam'));
   await advance(300);
   expect(servers[0].client.users.search).not.toHaveBeenCalled();

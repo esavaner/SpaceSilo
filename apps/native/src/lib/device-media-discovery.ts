@@ -1,4 +1,4 @@
-import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '@repo/shared/common';
+import { DEVICE_MEDIA_CHECK_BATCH_MAX, isDeviceMediaSettled } from '@repo/shared/common';
 import {
   deviceMediaHistory,
   getDeviceMediaFilenameStem,
@@ -25,7 +25,6 @@ import type { DeviceMediaSyncScope } from '../utils/device-media-sync-state';
 
 type History = NonNullable<ReturnType<typeof deviceMediaHistory>>;
 type Snapshot = NonNullable<Awaited<ReturnType<History>>>;
-const settled = new Set(['on-server', 'deleted-on-server', 'in-server-trash']);
 
 // Only remember potential companion stems. A collision merely requests a full
 // page scan. Do not copy filenames, URIs or upload manifests into discovery.
@@ -65,7 +64,7 @@ async function readVerifiedBatch(options: DeviceMediaSyncRunnerOptions, batch: D
       row.version !== version ||
       row.observation !== JSON.stringify([options.installationId, source, id]) ||
       !isFreshDeviceMediaStatus(row) ||
-      !settled.has(row.status)
+      !isDeviceMediaSettled(row.status)
     )
       return;
     cached.push(row);
@@ -158,14 +157,14 @@ export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scop
       remaining -= size;
       return rows;
     },
-    collect(records: { item: DeviceMediaItem; version: string; status?: string }[]) {
+    collect(records: { item: DeviceMediaItem; version: string; status?: DeviceMediaStatusRow['status'] }[]) {
       for (const { item, version, status } of records) {
         const entry = member(item, version);
         for (const id of [entry[0], ...(entry[4] ?? [])]) {
           if (ids.has(id)) duplicate = true;
           ids.add(id);
         }
-        if (!status || !settled.has(status) || !hasComponentVersions(item)) covered = false;
+        if (!isDeviceMediaSettled(status) || !hasComponentVersions(item)) covered = false;
         members.push(entry);
       }
     },

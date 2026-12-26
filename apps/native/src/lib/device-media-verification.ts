@@ -1,6 +1,7 @@
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   deviceMediaObservationKey,
+  isDeletedOnServer,
   type DeviceMediaAssetCheckRequest,
 } from '@repo/shared/common';
 import { deviceMediaRequest } from './device-media-request';
@@ -45,6 +46,9 @@ export function matchesObservation(row: DeviceMediaStatusRow, item: DeviceMediaI
   );
 }
 
+export const isFreshMatch = (row: DeviceMediaStatusRow, item: DeviceMediaItem, installationId: string) =>
+  isFreshDeviceMediaStatus(row) && hasComponentVersions(item) && matchesObservation(row, item, installationId);
+
 async function checkBatch(target: VerificationTarget, batch: Check[]) {
   const { serverId, accountId, installationId } = target;
   const checkedAt = Date.now();
@@ -72,7 +76,7 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
       return [];
     const { status, mediaId, shelfId, contentVersion, receiptId, creationKey, movedTo } = result;
     const moved =
-      (status === 'in-server-trash' || status === 'deleted-on-server') &&
+      isDeletedOnServer(status) &&
       movedTo?.mediaId &&
       movedTo.mediaId !== mediaId &&
       movedTo.shelfId &&
@@ -139,14 +143,8 @@ export async function verifyDeviceMedia(
       if (existing && wanted(existing.check)) {
         existing.check.consumers.push(consumer);
         joined.push(existing.result.then((answer) => publish(item, answer)));
-      } else if (
-        !force &&
-        row &&
-        isFreshDeviceMediaStatus(row) &&
-        hasComponentVersions(item) &&
-        matchesObservation(row, item, installationId)
-      ) {
-        publish(item, row);
+      } else if (!force && row && isFreshMatch(row, item, installationId)) {
+        answers.set(item.id, row);
       } else {
         batch.push({ item, asset, key, consumers: [consumer] });
       }

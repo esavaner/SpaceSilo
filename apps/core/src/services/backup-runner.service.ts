@@ -5,7 +5,7 @@ import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { NotificationsService } from './notifications.service';
 import { PrismaService } from '@/common/prisma.service';
-import { Err } from '@/common/api-message';
+import { Err, invalidPath } from '@/common/api-message';
 import { nextRun, backupStats } from '@/common/backup-config';
 import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
@@ -156,7 +156,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       });
       if (!page.length) break;
       for (const note of page) {
-        if (!/^[\w-]+$/.test(note.id)) throw Err.BadRequest('api.filesInvalidPath');
+        if (!/^[\w-]+$/.test(note.id)) throw invalidPath();
         await writeFile(join(data, note.id + '.json'), JSON.stringify(note, null, 2), { flag: 'wx', signal });
       }
       noteCount += page.length;

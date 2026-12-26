@@ -1,6 +1,6 @@
 import { act, createContext, createElement, useContext, useEffect, useImperativeHandle, useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { advance } from './react-root.mjs';
+import { advance, gestureBuilder, stubDragEvents } from './react-root.mjs';
 import { createQueryRoot } from './query-root.mjs';
 import { getFileKey } from '../src/utils/file-pages';
 
@@ -9,10 +9,7 @@ vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
 async function setup(os = 'android') {
   vi.resetModules();
   const { client, render: mountView } = createQueryRoot({ fakeTimers: true });
-  vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
-  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
-  vi.stubGlobal('window', Object.assign(new EventTarget(), window));
-  vi.stubGlobal('document', new EventTarget());
+  stubDragEvents();
   vi.stubGlobal(
     'HTMLElement',
     class extends EventTarget {
@@ -97,27 +94,8 @@ async function setup(os = 'android') {
   vi.doMock('react-native-gesture-handler', () => ({
     PointerType: { MOUSE: 2 },
     Gesture: {
-      Race: (hold, mouse) => Object.assign(hold, { mouse }),
-      Pan() {
-        const pan = {};
-        for (const name of [
-          'runOnJS',
-          'maxPointers',
-          'activateAfterLongPress',
-          'onBegin',
-          'onStart',
-          'onUpdate',
-          'onFinalize',
-          'manualActivation',
-          'onTouchesMove',
-        ]) {
-          pan[name] = (value) => {
-            pan[name] = value;
-            return pan;
-          };
-        }
-        return pan;
-      },
+      Race: (hold, mouse) => ({ ...hold.callbacks, mouse: mouse.callbacks }),
+      Pan: gestureBuilder,
     },
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => true }));
@@ -172,7 +150,7 @@ async function setup(os = 'android') {
   vi.doMock('@/components/ArchiveButton', () => ({ ArchiveButton: empty }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
   const menu = () => ({
-    PageOptionsDropdown: ({ children }) => children({ closeAndRun: (action) => action() }),
+    PageOptionsDropdown: ({ children }) => children,
     MenuAction: ({ label, onPress }) => {
       useContext(context)[label] = onPress;
       return null;

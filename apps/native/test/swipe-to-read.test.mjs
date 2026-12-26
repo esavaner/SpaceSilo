@@ -1,9 +1,9 @@
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { SwipeToRead } from '../src/components/SwipeToRead';
-import { createTestRoot } from './react-root.mjs';
+import { createTestRoot, gestureBuilder } from './react-root.mjs';
 
-const gesture = {};
+let gesture;
 const offset = { value: 0 };
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
@@ -12,24 +12,11 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('react-native-gesture-handler', () => ({
   PointerType: { MOUSE: 2 },
-  GestureDetector: ({ children, touchAction }) => {
-    gesture.touchAction = touchAction;
+  GestureDetector: ({ children, touchAction, gesture: pan }) => {
+    gesture = { ...pan.callbacks, touchAction };
     return children;
   },
-  Gesture: {
-    Pan() {
-      const pan = new Proxy(
-        {},
-        {
-          get: (_, method) => (value) => {
-            gesture[method] = value;
-            return pan;
-          },
-        }
-      );
-      return pan;
-    },
-  },
+  Gesture: { Pan: () => gestureBuilder() },
 }));
 vi.mock('react-native-reanimated', () => ({
   default: { View: ({ children }) => children },

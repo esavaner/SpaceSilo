@@ -484,15 +484,14 @@ export class SharesService {
     return await read({ ...source, gallery });
   }
 
-  content(link: Link, item: string, mode: 'preview' | 'thumbnail' | 'download', response: Response, range?: string) {
-    return this.withFile(link, item, (file) => this.sendFile(file, mode, response, range));
+  content(link: Link, item: string, mode: 'preview' | 'thumbnail' | 'download', response: Response) {
+    return this.withFile(link, item, (file) => this.sendFile(file, mode, response));
   }
 
   private async sendFile(
     { entry, name, gallery, thumbnailPath }: SharedFile,
     mode: 'preview' | 'thumbnail' | 'download',
-    response: Response,
-    range?: string
+    response: Response
   ) {
     const download = mode === 'download';
     const thumbnail = mode === 'thumbnail';
@@ -532,6 +531,6 @@ export class SharesService {
       if (preview !== 'audio' && preview !== 'video') throw unavailable();
     }
     response.vary('Cookie');
-    return createStreamableFile(entry.path, response, range, name, download ? 'attachment' : 'inline');
+    return createStreamableFile(entry.path, response, name, download ? 'attachment' : 'inline');
   }
 }

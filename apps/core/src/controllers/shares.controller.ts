@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   Header,
-  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -134,12 +133,11 @@ export class GuestSharesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: ShareItemRequest,
     @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-    @Headers('range') range?: string
+    @Res({ passthrough: true }) response: Response
   ) {
     const item = query.item ?? '';
     const link = await this.shares.authorize(id, readGrant(request), item);
     const mode = /\/download\/?$/i.test(request.path) ? 'download' : 'preview';
-    return this.shares.content(link, item, mode, response, range);
+    return this.shares.content(link, item, mode, response);
   }
 }

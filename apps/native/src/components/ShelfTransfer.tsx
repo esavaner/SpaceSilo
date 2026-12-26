@@ -53,7 +53,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
   const { closeModal, isClosing } = useModal();
   const submitting = useRef(false);
   const { servers, filteredServers } = useServerContext();
-  const { shelves, shelfErrors, isFetchingShelvesOn } = shelfList;
+  const { shelves, shelvesByKey: byKey, shelfErrors, isFetchingShelvesOn } = shelfList;
   const [requestedServerId, setServerId] = useState('');
   const serverId = target?.serverId ?? requestedServerId;
   const [attempt, setAttempt] = useState<TransferAction>();
@@ -64,7 +64,6 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
     if (source) source.count++;
     else sources.set(key, { item, count: 1 });
   }
-  const byKey = new Map(shelves.map((shelf) => [getShelfKey(shelf), shelf]));
   const serverNames = new Map(servers.map((server) => [server.id, serverLabel(server, servers)]));
   const dropTargets = files?.dropTargets;
   const destinations = filteredServers.filter(

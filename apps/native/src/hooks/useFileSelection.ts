@@ -12,8 +12,8 @@ import { Gesture, PointerType } from 'react-native-gesture-handler';
 import type { useFileList } from './useFileList';
 import type { useTrashSection } from './useTrashSection';
 import { createEdgeScroll, startFileMove, type FileDrag, type PaneTargets } from './file-drag';
+import { guardWebDrag, HOLD_MS } from './selection-drag';
 
-const HOLD_MS = 320;
 const DRAG_DISTANCE = 10;
 const web = Platform.OS === 'web';
 type Origin = { index: number; key: string; selected: boolean };
@@ -99,7 +99,7 @@ function createSelection(
     const scroll = createEdgeScroll();
     let previous = performance.now();
     const tick = (now: number) => {
-      const elapsed = Math.max(0, Math.min(32, now - previous));
+      const elapsed = Math.max(0, now - previous);
       previous = now;
       if (moving) {
         moving.update(point, moved ? elapsed : 0);
@@ -181,7 +181,7 @@ function createSelection(
       },
       options
     );
-    window.addEventListener('blur', cancel, { signal: controller.signal });
+    guardWebDrag(controller.signal, cancel, () => suppressPress);
     window.addEventListener(
       'keydown',
       (event) => {
@@ -191,14 +191,7 @@ function createSelection(
     );
     document.addEventListener('visibilitychange', cancel, options);
     // The browser can start dragging a selection before our movement threshold.
-    const preventBrowserDrag = (event: Event) => event.preventDefault();
-    document.addEventListener('dragstart', preventBrowserDrag, options);
-    document.addEventListener('selectstart', preventBrowserDrag, options);
-    const preventDefault = (event: Event) => {
-      if (suppressPress && event.cancelable) event.preventDefault();
-    };
-    document.addEventListener('touchmove', preventDefault, { ...options, passive: false });
-    document.addEventListener('contextmenu', preventDefault, options);
+    document.addEventListener('selectstart', (event) => event.preventDefault(), options);
   }
 
   function nativeGesture() {

@@ -23,6 +23,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { getShelfKey } from '@/hooks/useShelfList';
+import { guardWebDrag, HOLD_MS, selectionScrollDelta } from '@/hooks/selection-drag';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
@@ -330,10 +331,38 @@ type DragPoint = {
   y: number;
 };
 
-const LONG_PRESS_DELAY_MS = 320;
-const AUTO_SCROLL_EDGE_PX = 72;
-const AUTO_SCROLL_MAX_PX_PER_SECOND = 720;
-const AUTO_SCROLL_FRAME_DELTA_MS = 32;
+type SelectionDrag = {
+  sourceKey: string;
+  startPoint: DragPoint;
+  lastPoint?: DragPoint;
+  targetScrollY: number;
+  root?: DragPoint & { offsetY: number };
+  viewport?: { top: number; bottom: number };
+  visitedKeys: Set<string>;
+  frameId?: number;
+  restoreWebSelection?: () => void;
+};
+
+function guardGalleryDrag(cancel: () => void) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const previous = document.body.style.userSelect;
+  document.body.style.userSelect = 'none';
+  window.getSelection()?.removeAllRanges();
+  guardWebDrag(signal, cancel);
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState !== 'visible') cancel();
+    },
+    { signal }
+  );
+  return () => {
+    controller.abort();
+    document.body.style.userSelect = previous;
+  };
+}
 
 function useSupportsHoverSelection() {
   const [query] = useState(() =>
@@ -477,7 +506,7 @@ function GalleryTileContent({
         .enabled(isSelectable)
         .runOnJS(true)
         .maxPointers(1)
-        .activateAfterLongPress(LONG_PRESS_DELAY_MS)
+        .activateAfterLongPress(HOLD_MS)
         .onStart((event) => {
           suppressPressRef.current = true;
           const point = { x: event.absoluteX, y: event.absoluteY };
@@ -949,153 +978,72 @@ export const GalleryGrid = memo(function GalleryGrid({
     [after, onScrollToOffset, reportVisible, scrollMetricsRef, viewportStep, windowed]
   );
 
-  const selectedItemKeysRef = useRef(selectedItemKeys);
   // Press handlers need the latest mode. Only the controls, not every thumbnail,
   // subscribe to mode changes when the first or last item is toggled.
   const selectionModeRef = useRef(isSelectionMode);
   selectionModeRef.current = isSelectionMode;
-  const touchCallbacks = useRef({ onTouchStart, onTouchEnd });
-  touchCallbacks.current = { onTouchStart, onTouchEnd };
-  const toggleItemSelectionRef = useRef(onToggleItemSelection);
-  const scrollToOffsetRef = useRef(onScrollToOffset);
-  const savedBodyUserSelectRef = useRef<string | null>(null);
-  const dragStateRef = useRef({
-    active: false,
-    frameId: null as number | null,
-    hasRootMeasurement: false,
-    hasViewportMeasurement: false,
-    startPoint: { x: 0, y: 0 },
-    lastPoint: null as DragPoint | null,
-    previousFrameAt: null as number | null,
-    rootX: 0,
-    rootY: 0,
-    sourceKey: null as string | null,
-    startScrollY: 0,
-    targetScrollY: 0,
-    viewportHeight: 0,
-    viewportTop: 0,
-    visitedKeys: new Set<string>(),
-  });
-
-  selectedItemKeysRef.current = selectedItemKeys;
-  toggleItemSelectionRef.current = onToggleItemSelection;
-  scrollToOffsetRef.current = onScrollToOffset;
-
-  const setWebSelectionProtection = useCallback((enabled: boolean) => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') {
-      return;
-    }
-
-    if (enabled) {
-      if (savedBodyUserSelectRef.current === null) {
-        savedBodyUserSelectRef.current = document.body.style.userSelect;
-        document.body.style.userSelect = 'none';
-        window.getSelection()?.removeAllRanges();
-      }
-      return;
-    }
-
-    if (savedBodyUserSelectRef.current !== null) {
-      document.body.style.userSelect = savedBodyUserSelectRef.current;
-      savedBodyUserSelectRef.current = null;
-    }
-  }, []);
+  const callbacks = { onTouchStart, onTouchEnd, selectedItemKeys, onToggleItemSelection, onScrollToOffset };
+  const latest = useRef(callbacks);
+  latest.current = callbacks;
+  const dragStateRef = useRef<SelectionDrag | null>(null);
 
   const endSelectionDrag = useCallback(
     (sourceKey?: string) => {
       const state = dragStateRef.current;
-      if (!state.active || (sourceKey && state.sourceKey !== sourceKey)) {
-        return;
-      }
-
-      state.active = false;
-      touchCallbacks.current.onTouchEnd?.();
-      state.sourceKey = null;
+      if (!state || (sourceKey && state.sourceKey !== sourceKey)) return;
+      dragStateRef.current = null;
+      latest.current.onTouchEnd?.();
       // Drop the pinned gesture owner even when no more scroll events arrive.
       if (windowed && state.lastPoint) setViewport({ ...scrollMetricsRef.current });
-      state.lastPoint = null;
-      state.previousFrameAt = null;
-      state.hasRootMeasurement = false;
-      state.hasViewportMeasurement = false;
-      state.visitedKeys.clear();
-
-      if (state.frameId !== null) {
-        cancelAnimationFrame(state.frameId);
-        state.frameId = null;
-      }
-
-      setWebSelectionProtection(false);
+      if (state.frameId !== undefined) cancelAnimationFrame(state.frameId);
+      state.restoreWebSelection?.();
     },
-    [scrollMetricsRef, setWebSelectionProtection, windowed]
+    [scrollMetricsRef, windowed]
   );
 
-  const processSelectionPoint = useCallback(() => {
-    const state = dragStateRef.current;
-    const point = state.lastPoint;
-    if (
-      !state.active ||
-      !point ||
-      !state.hasRootMeasurement ||
-      !state.hasViewportMeasurement ||
-      point.y < state.viewportTop ||
-      point.y > state.viewportTop + state.viewportHeight
-    ) {
-      return;
-    }
+  const processSelectionPoint = useCallback(
+    (state: SelectionDrag) => {
+      const { lastPoint: point, root, viewport } = state;
+      if (!point || !root || !viewport || point.y < viewport.top || point.y > viewport.bottom) return;
 
-    const rootY = state.rootY - (scrollMetricsRef.current.offsetY - state.startScrollY);
-    const x = point.x - state.rootX;
-    const y = point.y - rootY;
+      const x = point.x - root.x;
+      const y = point.y - root.y + (scrollMetricsRef.current.offsetY - root.offsetY);
 
-    // A date above the finger can disappear without a layout event on any
-    // of its siblings' tiles. Use the same coordinates as the row window.
-    const { groups, layouts, columns } = dragLayout.current;
-    const group = groups[galleryGroupAt({ groups, layouts, origin: 0 }, y)];
-    if (!group) return;
-    const { width, gridY, y: top = 0 } = layouts[group.key];
-    const size = width / columns;
-    const dy = y - top - gridY;
-    if (dy < 0 || !size || x < 0 || x >= width) return;
-    const row = Math.floor(dy / size);
-    const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
-    const gap = parseFloat(SPACING);
-    if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
-    const slot = group.items[row * columns + column];
-    const item = slot && dragLayout.current.resolveTile(slot);
-    if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
-    const key = galleryTileKey(item);
-    if (state.visitedKeys.has(key)) return;
-    state.visitedKeys.add(key);
-    if (!selectedItemKeysRef.current.has(key)) {
-      toggleItemSelectionRef.current(item, 'add');
-    }
-  }, [scrollMetricsRef]);
+      // A date above the finger can disappear without a layout event on any
+      // of its siblings' tiles. Use the same coordinates as the row window.
+      const { groups, layouts, columns } = dragLayout.current;
+      const group = groups[galleryGroupAt({ groups, layouts, origin: 0 }, y)];
+      if (!group) return;
+      const { width, gridY, y: top = 0 } = layouts[group.key];
+      const size = width / columns;
+      const dy = y - top - gridY;
+      if (dy < 0 || !size || x < 0 || x >= width) return;
+      const row = Math.floor(dy / size);
+      const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
+      const gap = parseFloat(SPACING);
+      if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
+      const slot = group.items[row * columns + column];
+      const item = slot && dragLayout.current.resolveTile(slot);
+      if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
+      const key = galleryTileKey(item);
+      if (state.visitedKeys.has(key)) return;
+      state.visitedKeys.add(key);
+      if (!latest.current.selectedItemKeys.has(key)) latest.current.onToggleItemSelection(item, 'add');
+    },
+    [scrollMetricsRef]
+  );
 
   const measureSelectionDrag = useCallback(
-    (itemKey: string) => {
-      const state = dragStateRef.current;
-      if (!state.active || state.sourceKey !== itemKey) {
-        return;
-      }
-
+    (state: SelectionDrag) => {
       groupsRef.current?.measureInWindow((x, y) => {
-        if (!state.active || state.sourceKey !== itemKey) {
-          return;
-        }
-        state.rootX = x;
-        state.rootY = y;
-        state.startScrollY = scrollMetricsRef.current.offsetY;
-        state.hasRootMeasurement = true;
-        processSelectionPoint();
+        if (dragStateRef.current !== state) return;
+        state.root = { x, y, offsetY: scrollMetricsRef.current.offsetY };
+        processSelectionPoint(state);
       });
       scrollViewRef.current?.getNativeScrollRef()?.measureInWindow((_x, y, _width, height) => {
-        if (!state.active || state.sourceKey !== itemKey) {
-          return;
-        }
-        state.viewportTop = y;
-        state.viewportHeight = height;
-        state.hasViewportMeasurement = true;
-        processSelectionPoint();
+        if (dragStateRef.current !== state) return;
+        state.viewport = { top: y, bottom: y + height };
+        processSelectionPoint(state);
       });
     },
     [processSelectionPoint, scrollMetricsRef, scrollViewRef]
@@ -1103,94 +1051,54 @@ export const GalleryGrid = memo(function GalleryGrid({
 
   const startSelectionDrag = useCallback(
     (item: GalleryItem, itemKey: string, point: DragPoint) => {
-      const state = dragStateRef.current;
-      if (state.active) {
-        return;
-      }
-
-      const metrics = scrollMetricsRef.current;
+      if (dragStateRef.current) return;
       // Android cancels the original React Native touch when the gesture
       // handler takes over. Keep the same grid until the pan finalizes.
-      touchCallbacks.current.onTouchStart?.();
-      state.active = true;
-      state.frameId = null;
-      state.hasRootMeasurement = false;
-      state.hasViewportMeasurement = false;
-      // A stationary hold near an edge should only select the pressed tile.
-      state.startPoint = point;
-      state.lastPoint = null;
-      state.previousFrameAt = null;
-      state.rootX = 0;
-      state.rootY = 0;
-      state.sourceKey = itemKey;
-      state.startScrollY = metrics.offsetY;
-      state.targetScrollY = metrics.offsetY;
-      state.viewportHeight = 0;
-      state.viewportTop = 0;
-      state.visitedKeys = new Set([itemKey]);
+      latest.current.onTouchStart?.();
+      const state: SelectionDrag = {
+        sourceKey: itemKey,
+        startPoint: point,
+        targetScrollY: scrollMetricsRef.current.offsetY,
+        visitedKeys: new Set([itemKey]),
+      };
+      dragStateRef.current = state;
+      if (!latest.current.selectedItemKeys.has(itemKey)) latest.current.onToggleItemSelection(item, 'add');
+      state.restoreWebSelection = guardGalleryDrag(() => endSelectionDrag(itemKey));
+      measureSelectionDrag(state);
 
-      if (!selectedItemKeysRef.current.has(itemKey)) {
-        toggleItemSelectionRef.current(item, 'add');
-      }
-      setWebSelectionProtection(true);
-
-      measureSelectionDrag(itemKey);
-
-      const frame = (frameAt: number) => {
-        const current = dragStateRef.current;
-        if (!current.active || current.sourceKey !== itemKey) {
-          current.frameId = null;
-          return;
-        }
-
-        const elapsedMs =
-          current.previousFrameAt === null
-            ? 1000 / 60
-            : Math.min(frameAt - current.previousFrameAt, AUTO_SCROLL_FRAME_DELTA_MS);
-        current.previousFrameAt = frameAt;
-
-        if (current.hasViewportMeasurement && current.lastPoint) {
-          const viewportBottom = current.viewportTop + current.viewportHeight;
-          let speed = 0;
-
-          if (current.lastPoint.y <= current.viewportTop + AUTO_SCROLL_EDGE_PX) {
-            const distance = Math.max(0, current.lastPoint.y - current.viewportTop);
-            speed = -AUTO_SCROLL_MAX_PX_PER_SECOND * (1 - distance / AUTO_SCROLL_EDGE_PX);
-          } else if (current.lastPoint.y >= viewportBottom - AUTO_SCROLL_EDGE_PX) {
-            const distance = Math.max(0, viewportBottom - current.lastPoint.y);
-            speed = AUTO_SCROLL_MAX_PX_PER_SECOND * (1 - distance / AUTO_SCROLL_EDGE_PX);
-          }
-
-          if (speed !== 0) {
-            const latestMetrics = scrollMetricsRef.current;
-            const maxScrollY = Math.max(0, latestMetrics.contentHeight - latestMetrics.viewportHeight);
-            const nextScrollY = Math.max(0, Math.min(maxScrollY, current.targetScrollY + (speed * elapsedMs) / 1000));
-
-            if (nextScrollY !== current.targetScrollY) {
-              current.targetScrollY = nextScrollY;
-              scrollToOffsetRef.current(nextScrollY);
+      let previous: number | undefined;
+      const frame = (now: number) => {
+        if (dragStateRef.current !== state) return;
+        const elapsed = previous === undefined ? 1000 / 60 : now - previous;
+        previous = now;
+        const { viewport, lastPoint, targetScrollY } = state;
+        if (viewport && lastPoint) {
+          const delta = selectionScrollDelta(lastPoint.y, viewport.top, viewport.bottom, elapsed);
+          if (delta) {
+            const { contentHeight, viewportHeight } = scrollMetricsRef.current;
+            const next = Math.max(0, Math.min(contentHeight - viewportHeight, targetScrollY + delta));
+            if (next !== targetScrollY) {
+              state.targetScrollY = next;
+              latest.current.onScrollToOffset(next);
             }
           }
         }
-
-        processSelectionPoint();
-        current.frameId = requestAnimationFrame(frame);
+        processSelectionPoint(state);
+        state.frameId = requestAnimationFrame(frame);
       };
-
       state.frameId = requestAnimationFrame(frame);
     },
-    [measureSelectionDrag, processSelectionPoint, scrollMetricsRef, setWebSelectionProtection]
+    [endSelectionDrag, measureSelectionDrag, processSelectionPoint, scrollMetricsRef]
   );
 
   const moveSelectionDrag = useCallback(
     (itemKey: string, point: DragPoint) => {
       const state = dragStateRef.current;
-      if (!state.active || state.sourceKey !== itemKey) {
-        return;
-      }
+      if (!state || state.sourceKey !== itemKey) return;
+      // A stationary hold near an edge should only select the pressed tile.
       if (!state.lastPoint && state.startPoint.x === point.x && state.startPoint.y === point.y) return;
       state.lastPoint = point;
-      processSelectionPoint();
+      processSelectionPoint(state);
     },
     [processSelectionPoint]
   );
@@ -1208,63 +1116,17 @@ export const GalleryGrid = memo(function GalleryGrid({
   }, []);
 
   useEffect(() => {
-    const cancel = () => endSelectionDrag();
-    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState !== 'active') {
-        cancel();
-      }
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') endSelectionDrag();
     });
-
-    if (Platform.OS !== 'web') {
-      return () => {
-        cancel();
-        appStateSubscription.remove();
-      };
-    }
-
-    const preventActiveDrag = (event: DragEvent) => {
-      if (dragStateRef.current.active) {
-        event.preventDefault();
-      }
-    };
-    const preventActiveTouchMove = (event: TouchEvent) => {
-      if (dragStateRef.current.active && event.cancelable) {
-        event.preventDefault();
-      }
-    };
-    const preventActiveContextMenu = (event: MouseEvent) => {
-      if (dragStateRef.current.active) {
-        event.preventDefault();
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') {
-        cancel();
-      }
-    };
-
-    document.addEventListener('dragstart', preventActiveDrag, true);
-    document.addEventListener('touchmove', preventActiveTouchMove, { capture: true, passive: false });
-    document.addEventListener('contextmenu', preventActiveContextMenu, true);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', cancel);
-
     return () => {
-      cancel();
-      appStateSubscription.remove();
-      document.removeEventListener('dragstart', preventActiveDrag, true);
-      document.removeEventListener('touchmove', preventActiveTouchMove, true);
-      document.removeEventListener('contextmenu', preventActiveContextMenu, true);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', cancel);
+      endSelectionDrag();
+      subscription.remove();
     };
   }, [endSelectionDrag]);
 
   useEffect(() => {
-    const sourceKey = dragStateRef.current.sourceKey;
-    if (dragStateRef.current.active && sourceKey) {
-      measureSelectionDrag(sourceKey);
-    }
+    if (dragStateRef.current) measureSelectionDrag(dragStateRef.current);
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
   const itemKeys =
@@ -1274,11 +1136,11 @@ export const GalleryGrid = memo(function GalleryGrid({
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
   const endTouch = () => {
-    if (!dragStateRef.current.active) onTouchEnd?.();
+    if (!dragStateRef.current) onTouchEnd?.();
   };
 
   const buffer = (seeking ? 1 : placeholders ? ANDROID_PLACEHOLDER_ROWS : 5) * viewportStep;
-  const limitGroups = windowed && width && !dragStateRef.current.sourceKey;
+  const limitGroups = windowed && width && !dragStateRef.current;
   const startGroup = limitGroups ? galleryGroupAt(after, Math.min(anchoredOffset, nativeOffset) - buffer) : 0;
   const endGroup = limitGroups
     ? galleryGroupAt(after, Math.max(anchoredOffset, nativeOffset) + viewport.viewportHeight + buffer) + 1
@@ -1317,7 +1179,7 @@ export const GalleryGrid = memo(function GalleryGrid({
           : group.items;
         // Auto-scroll may take the pan's original tile outside overscan.
         // Keep only that gesture owner mounted alongside the current window.
-        const dragKey = dragStateRef.current.sourceKey;
+        const dragKey = dragStateRef.current?.sourceKey;
         const pin = window && dragKey ? group.items.findIndex((item) => galleryTileKey(item) === dragKey) : -1;
         const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
         if (pinned) visibleItems.push(group.items[pin]);

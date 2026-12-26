@@ -58,15 +58,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
   const { openModal } = useModal();
   const client = useQueryClient();
   const { filteredServers, servers: allServers } = useServerContext();
-  const {
-    shelves,
-    includedShelves,
-    findShelf,
-    shelfErrors,
-    isShelvesFetching,
-    isShelfIncluded,
-    handleToggleIncludedShelf,
-  } = shelfList;
+  const { shelves, includedShelves, findShelf, shelfErrors, isShelvesFetching, isShelfIncluded } = shelfList;
   const filtered = includedShelves.length < shelves.length;
   const columns = galleryColumnCount(useWindowDimensions().width);
   const shelfIds = sortedShelfIds(includedShelves);
@@ -216,28 +208,22 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
     if (!restore.length && !purge.length) return null;
     return (
       <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending || (!selection && loading)}>
-        {({ closeAndRun }) => (
-          <>
-            {restore.length > 0 && (
-              <MenuAction
-                icon={Icon.Undo2}
-                label={t(selection ? 'trash.restoreSelected' : 'trash.restoreAll')}
-                disabled={selection?.some((entry) => !canAct(entry))}
-                onPress={() => closeAndRun(() => void run('restore', restore))}
-              />
-            )}
-            {purge.length > 0 && (
-              <MenuAction
-                icon={Icon.Trash}
-                destructive
-                label={t(selection ? 'trash.delete' : 'trash.deleteAll')}
-                disabled={selection?.some((entry) => !canAct(entry, 'purge'))}
-                onPress={() =>
-                  closeAndRun(() => confirmPurge(purge, t(selection ? 'trash.confirmSelection' : 'trash.confirmAll')))
-                }
-              />
-            )}
-          </>
+        {restore.length > 0 && (
+          <MenuAction
+            icon={Icon.Undo2}
+            label={t(selection ? 'trash.restoreSelected' : 'trash.restoreAll')}
+            disabled={selection?.some((entry) => !canAct(entry))}
+            onPress={() => void run('restore', restore)}
+          />
+        )}
+        {purge.length > 0 && (
+          <MenuAction
+            icon={Icon.Trash}
+            destructive
+            label={t(selection ? 'trash.delete' : 'trash.deleteAll')}
+            disabled={selection?.some((entry) => !canAct(entry, 'purge'))}
+            onPress={() => confirmPurge(purge, t(selection ? 'trash.confirmSelection' : 'trash.confirmAll'))}
+          />
         )}
       </PageOptionsDropdown>
     );
@@ -260,12 +246,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
       refreshing={refreshing}
       title={t('nav.trash')}
       active={!preview}
-      options={
-        <PageOptionsDropdown
-          label={t('nav.filters')}
-          shelfFilter={{ shelves, servers: filteredServers, isShelfIncluded, handleToggleIncludedShelf }}
-        />
-      }
+      options={<PageOptionsDropdown label={t('nav.filters')} shelfFilter={shelfList} />}
       action={actions()}
       selection={
         selected.size

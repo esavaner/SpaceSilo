@@ -1,16 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Headers,
-  Param,
-  Patch,
-  Post,
-  Req,
-  Res,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { PHOTO_PATH } from '@repo/shared/common';
 import { GalleryUploadInterceptor } from '@/common/gallery-upload.interceptor';
 import { MediaService, type UploadedImageFile } from '@/services/media.service';
@@ -65,10 +53,9 @@ export class MediaController {
     @Param('id') id: string,
     @Param('fileId') fileId: string | undefined,
     @User() user: TokenPayload,
-    @Res({ passthrough: true }) response: Response,
-    @Headers('range') range?: string
+    @Res({ passthrough: true }) response: Response
   ) {
-    return this.mediaService.findImage(id, user, response, range, fileId);
+    return this.mediaService.findImage(id, user, response, fileId);
   }
 
   @Post([':id/viewer-token', ':id/components/:fileId/viewer-token'])

@@ -216,18 +216,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
-  const {
-    shelves,
-    shelvesByKey,
-    loadedShelfServers,
-    shelfErrors,
-    isShelvesFetching,
-    isShelfIncluded,
-    handleToggleIncludedShelf,
-  } = useShelfList({
-    enabled: isFocused,
-    serverScope: galleryServers,
-  });
+  const shelfList = useShelfList({ enabled: isFocused, serverScope: galleryServers });
+  const { shelves, shelvesByKey, loadedShelfServers, shelfErrors, isShelvesFetching, isShelfIncluded } = shelfList;
 
   const currentAlbum = albumPath.at(-1) ?? null;
   const deviceTargets = [
@@ -1334,104 +1324,90 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     </Button>
   ) : (
     <PageOptionsDropdown kind="actions" label={t('actions')}>
-      {({ closeAndRun }) => (
-        <>
-          {archiveAction && <MenuAction {...archiveAction} onPress={() => closeAndRun(archiveAction.onPress)} />}
-          {shareItems && canEditSelection && !isTv && (
-            <MenuAction
-              icon={Icon.Share}
-              label={t('sharing.create')}
-              disabled={selection.mixed || actionPending}
-              hint={selection.mixed ? t('sharing.oneShelf') : undefined}
-              onPress={() =>
-                closeAndRun(() =>
-                  openModal(
-                    <ShareLinkModal
-                      source={{
-                        serverId: shareItems[0].serverId,
-                        shelfId: shareItems[0].shelfId,
-                        items: shareItems.map((item) => ({
-                          kind: item.type === 'album' ? 'album' : 'media',
-                          name: item.name ?? t('sharing.galleryItem'),
-                          target: item.id,
-                          version: item.type === 'photo' ? item.version : undefined,
-                        })),
-                      }}
-                    />
-                  )
-                )
-              }
-            />
-          )}
-          {movedSelection.length > 0 && movedSelection.length === selectedItems.length && (
-            <MenuAction
-              icon={Icon.CloudUpload}
-              label={t('collision.again')}
-              hint={t('phone.status.moved')}
-              onPress={() => closeAndRun(() => handleUploadDeviceSelection(movedSelection))}
-            />
-          )}
-          {selectedPhotos.length > 0 && (
-            <MenuAction
-              icon={Icon.Copy}
-              label={t('files.moveCopy')}
-              onPress={() =>
-                closeAndRun(() =>
-                  openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)
-                )
-              }
-              disabled={!selection.canTransfer || actionPending}
-              hint={transferHint}
-            />
-          )}
-          {!selectedAlbums.length && (
-            <MenuAction
-              icon={Icon.CalendarDays}
-              label={t(selectedPhotos.length === 1 ? 'gallery.capture.edit' : 'gallery.capture.offset')}
-              onPress={() => closeAndRun(editCaptureDates)}
-              disabled={!canEditSelection || actionPending}
-              hint={editHint}
-            />
-          )}
-          <MenuAction
-            icon={Icon.Folder}
-            label={t('albums.add')}
-            onPress={() => closeAndRun(handleOpenAddToAlbumModal)}
-            disabled={!selectedShelf || !canEditSelection || actionPending}
-            hint={albumHint}
-          />
-          <MenuAction
-            icon={Icon.Plus}
-            label={t('albums.fromSelection')}
-            onPress={() => closeAndRun(handleOpenCreateAlbumModal)}
-            disabled={!canCreateAlbum || !selectedShelf || !canEditSelection || actionPending}
-            hint={albumHint}
-          />
-          {currentAlbum && selectedPhotos.length > 0 && (
-            <MenuAction
-              icon={Icon.FolderInput}
-              label={t('albums.remove')}
-              onPress={() => closeAndRun(removeFromAlbum)}
-              disabled={!canRemoveFromAlbum || actionPending}
-              hint={canRemoveFromAlbum ? undefined : (editHint ?? t('gallery.review.direct'))}
-            />
-          )}
-          <MenuAction
-            icon={Icon.Trash}
-            destructive
-            label={t('trash.move')}
-            onPress={() => closeAndRun(handleTrashSelected)}
-            disabled={!canTrashSelection || actionPending}
-            hint={selection.hasAlbums ? albumHint : editHint}
-          />
-          {(!showSources || selection.mixed || restricted) && (
-            <MenuAction
-              icon={Icon.Info}
-              label={t('gallery.review.title')}
-              onPress={() => closeAndRun(reviewSelection)}
-            />
-          )}
-        </>
+      {archiveAction && <MenuAction {...archiveAction} />}
+      {shareItems && canEditSelection && !isTv && (
+        <MenuAction
+          icon={Icon.Share}
+          label={t('sharing.create')}
+          disabled={selection.mixed || actionPending}
+          hint={selection.mixed ? t('sharing.oneShelf') : undefined}
+          onPress={() =>
+            openModal(
+              <ShareLinkModal
+                source={{
+                  serverId: shareItems[0].serverId,
+                  shelfId: shareItems[0].shelfId,
+                  items: shareItems.map((item) => ({
+                    kind: item.type === 'album' ? 'album' : 'media',
+                    name: item.name ?? t('sharing.galleryItem'),
+                    target: item.id,
+                    version: item.type === 'photo' ? item.version : undefined,
+                  })),
+                }}
+              />
+            )
+          }
+        />
+      )}
+      {movedSelection.length > 0 && movedSelection.length === selectedItems.length && (
+        <MenuAction
+          icon={Icon.CloudUpload}
+          label={t('collision.again')}
+          hint={t('phone.status.moved')}
+          onPress={() => handleUploadDeviceSelection(movedSelection)}
+        />
+      )}
+      {selectedPhotos.length > 0 && (
+        <MenuAction
+          icon={Icon.Copy}
+          label={t('files.moveCopy')}
+          onPress={() => openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)}
+          disabled={!selection.canTransfer || actionPending}
+          hint={transferHint}
+        />
+      )}
+      {!selectedAlbums.length && (
+        <MenuAction
+          icon={Icon.CalendarDays}
+          label={t(selectedPhotos.length === 1 ? 'gallery.capture.edit' : 'gallery.capture.offset')}
+          onPress={editCaptureDates}
+          disabled={!canEditSelection || actionPending}
+          hint={editHint}
+        />
+      )}
+      <MenuAction
+        icon={Icon.Folder}
+        label={t('albums.add')}
+        onPress={handleOpenAddToAlbumModal}
+        disabled={!selectedShelf || !canEditSelection || actionPending}
+        hint={albumHint}
+      />
+      <MenuAction
+        icon={Icon.Plus}
+        label={t('albums.fromSelection')}
+        onPress={handleOpenCreateAlbumModal}
+        disabled={!canCreateAlbum || !selectedShelf || !canEditSelection || actionPending}
+        hint={albumHint}
+      />
+      {currentAlbum && selectedPhotos.length > 0 && (
+        <MenuAction
+          icon={Icon.FolderInput}
+          label={t('albums.remove')}
+          onPress={removeFromAlbum}
+          disabled={!canRemoveFromAlbum || actionPending}
+          hint={canRemoveFromAlbum ? undefined : (editHint ?? t('gallery.review.direct'))}
+        />
+      )}
+      <MenuAction
+        icon={Icon.Trash}
+        destructive
+        label={t('trash.move')}
+        onPress={handleTrashSelected}
+        disabled={!canTrashSelection || actionPending}
+        hint={selection.hasAlbums ? albumHint : editHint}
+      />
+      {(!showSources || selection.mixed || restricted) && (
+        <MenuAction icon={Icon.Info} label={t('gallery.review.title')} onPress={reviewSelection} />
       )}
     </PageOptionsDropdown>
   );
@@ -1487,7 +1463,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           }}
           groupBy={groupBy}
           onGroupByChange={setGroupBy}
-          shelfFilter={{ shelves, servers, isShelfIncluded, handleToggleIncludedShelf }}
+          shelfFilter={shelfList}
           showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !currentAlbum}
           showDeviceMedia={showDeviceMedia}
           onShowDeviceMediaChange={handleShowDeviceMediaChange}

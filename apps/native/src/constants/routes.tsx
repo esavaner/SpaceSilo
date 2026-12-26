@@ -1,57 +1,41 @@
 import { Icon, type LucideIcon } from '@repo/shared/native';
 
-export const routes = {
-  gallery: 'gallery',
-  files: 'files',
-  notes: 'notes',
-  trash: 'trash',
-  sharing: 'sharing',
-  notifications: 'notifications',
-  sync: 'sync',
-  backups: 'backups',
-  settings: 'settings',
-  components: 'components',
-  connections: 'connections',
-} as const;
+export const routeIcons = {
+  gallery: Icon.Image,
+  files: Icon.Folder,
+  notes: Icon.FileText,
+  trash: Icon.Trash,
+  sharing: Icon.Share,
+  notifications: Icon.Bell,
+  sync: Icon.RefreshCw,
+  backups: Icon.DatabaseBackup,
+  settings: Icon.Settings,
+  components: Icon.Code,
+  connections: Icon.Server,
+} satisfies Record<string, LucideIcon>;
 
-export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as const;
+export type AppRoute = keyof typeof routeIcons;
+export const routes = Object.keys(routeIcons) as readonly AppRoute[];
+export const tvRoutes: readonly AppRoute[] = ['gallery', 'connections', 'settings'];
+export const primaryRoutes: readonly AppRoute[] = ['gallery', 'files', 'notes', 'sharing'];
 
-export type AppRoute = (typeof routes)[keyof typeof routes];
-
-export const primaryRoutes: readonly AppRoute[] = [routes.gallery, routes.files, routes.notes, routes.sharing];
-
-export const managementRoutes = (native: boolean) => [
-  routes.notifications,
-  routes.trash,
-  ...(native ? [routes.sync] : []),
-  routes.backups,
-  routes.settings,
-  ...(__DEV__ ? [routes.components] : []),
+export const managementRoutes = (native: boolean): AppRoute[] => [
+  'notifications',
+  'trash',
+  ...(native ? ['sync' as const] : []),
+  'backups',
+  'settings',
+  ...(__DEV__ ? ['components' as const] : []),
 ];
 
 export const routeHref = <Route extends AppRoute>(route: Route) => `/${route}` as const;
 
 export function activeRoute(pathname: string) {
-  if (pathname.startsWith('/shelf/')) return routes.sharing;
-  return Object.values(routes).find((route) => pathname === routeHref(route) || pathname.startsWith(`/${route}/`));
+  if (pathname.startsWith('/shelf/')) return 'sharing';
+  return routes.find((route) => pathname === routeHref(route) || pathname.startsWith(`/${route}/`));
 }
 
-export const isTvRoute = (pathname: string) =>
-  tvRoutes.some((route) => {
-    const href = routeHref(route);
-    return pathname === href || pathname.startsWith(`${href}/`);
-  });
-
-export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
-  [routes.components]: Icon.Code,
-  [routes.gallery]: Icon.Image,
-  [routes.trash]: Icon.Trash,
-  [routes.files]: Icon.Folder,
-  [routes.notes]: Icon.FileText,
-  [routes.sharing]: Icon.Share,
-  [routes.notifications]: Icon.Bell,
-  [routes.sync]: Icon.RefreshCw,
-  [routes.backups]: Icon.DatabaseBackup,
-  [routes.settings]: Icon.Settings,
-  [routes.connections]: Icon.Server,
-};
+export function isTvRoute(pathname: string) {
+  const route = activeRoute(pathname);
+  return !!route && tvRoutes.includes(route);
+}

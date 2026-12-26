@@ -22,7 +22,7 @@ const servers = vi.hoisted(() => [
 const connections = { servers, filteredServers: servers, allServers: servers };
 const closeModal = vi.hoisted(() => vi.fn());
 vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
 
@@ -305,8 +305,7 @@ it('reuses the album picker cache for uploads only in the same account and shelf
 });
 
 it('preselects a hidden default for new items and uploads and keeps overrides local', async () => {
-  const root = createQueryRoot();
-  const { client } = root;
+  const { client, renderHook } = createQueryRoot();
   onTestFinished(() => {
     delete connections.defaultDestination;
     connections.servers = servers;
@@ -323,14 +322,12 @@ it('preselects a hidden default for new items and uploads and keeps overrides lo
   expect(files.shelves).toEqual([]);
   expect(files.canAdd).toBe(true);
   let shelf, upload, albumUpload;
-  function Probe() {
+  const render = renderHook(() => {
     shelf = useShelfDestination();
     upload = useUploadDestination({ includeAlbums: false });
     albumUpload = useUploadDestination({ includeAlbums: false, initialServerId: first.id });
-    return null;
-  }
-  const render = (key) => root.render(createElement(Probe, { key }));
-  await render(1);
+  });
+  await render({ key: 1 });
   expect(shelf.targetShelf.serverId).toBe(second.id);
   expect(upload.targetShelf.serverId).toBe(second.id);
   expect(albumUpload.targetShelf.serverId).toBe(first.id);
@@ -340,7 +337,7 @@ it('preselects a hidden default for new items and uploads and keeps overrides lo
   });
   expect(shelf.targetShelf.serverId).toBe(first.id);
   expect(upload.targetShelf.serverId).toBe(first.id);
-  await render(2);
+  await render({ key: 2 });
   expect(shelf.targetShelf.serverId).toBe(second.id);
   expect(upload.targetShelf.serverId).toBe(second.id);
 });

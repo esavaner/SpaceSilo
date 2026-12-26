@@ -1,6 +1,6 @@
 import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { totalFileSize } from '@repo/shared/common';
+import { DEFAULT_MIME_TYPE, DEVICE_MEDIA_PATH, totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
 import { startCore, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
@@ -21,7 +21,7 @@ const emptyCounts = { check: 0, start: 0, chunk: 0, finalize: 0 };
 
 async function createTarget(fixture) {
   const { userId, personalShelfId, token } = await setupDevice(fixture);
-  const url = fixture.apiUrl + '/gallery/device-media';
+  const url = fixture.apiUrl + DEVICE_MEDIA_PATH;
   const target = { serverId: 'local', accountId: userId, personalShelfId };
 
   async function post(route, body) {
@@ -86,7 +86,7 @@ async function replay({ target, post }, manifests, totals, runId) {
     startDeviceMediaUpload: (dto) => request('start', '/upload', dto),
     async uploadDeviceMediaChunk(session, component, offset, file, { direct }) {
       const blob = direct
-        ? await openAsBlob(file.path, { type: 'application/octet-stream' })
+        ? await openAsBlob(file.path, { type: DEFAULT_MIME_TYPE })
         : new Blob([readFileSync(file.path)]);
       let body = blob;
       if (!direct) {
@@ -130,15 +130,7 @@ async function replay({ target, post }, manifests, totals, runId) {
             throw error;
           }
           if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
-          const { mediaId, receiptId } = transfer;
-          await cacheCommittedUpload(target, shared.installationId, transfer);
-          const outcome = {
-            item,
-            mediaId,
-            receiptId,
-            status: 'uploaded',
-            result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
-          };
+          const outcome = { item, ...(await cacheCommittedUpload(target, shared.installationId, transfer)) };
           await progress.record([outcome]);
           return outcome;
         },

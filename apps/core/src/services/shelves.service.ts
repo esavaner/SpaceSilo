@@ -29,6 +29,12 @@ const pendingInvite = (inviterId: string, member: ShelfMemberRequest) => ({
   read: false,
 });
 
+export const visibleInvites = (user: TokenPayload) => ({
+  inviteeId: user.sub,
+  status: ShelfInviteStatus.pending,
+  shelf: { deletedAt: null, personal: false },
+});
+
 @Injectable()
 export class ShelvesService {
   private readonly profile = { select: { id: true, email: true, name: true, color: true } };
@@ -125,7 +131,7 @@ export class ShelvesService {
     return this.list(user, { deletedAt: null });
   }
 
-  async findUserShelves(user: TokenPayload) {
+  findUserShelves(user: TokenPayload) {
     return this.list(user, {
       deletedAt: null,
       OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
@@ -241,11 +247,7 @@ export class ShelvesService {
 
   findInvites(user: TokenPayload) {
     return this.prisma.shelfInvite.findMany({
-      where: {
-        inviteeId: user.sub,
-        status: ShelfInviteStatus.pending,
-        shelf: { deletedAt: null, personal: false },
-      },
+      where: visibleInvites(user),
       orderBy: { createdAt: 'desc' },
       ...this.inviteOptions,
     });
@@ -262,28 +264,20 @@ export class ShelvesService {
         where: { ...where, shelf: { deletedAt: null } },
         select: {
           shelfId: true,
-          inviteeId: true,
           access: true,
           shelf: { select: { personal: true } },
         },
       });
-      if (!invite) {
-        throw Err.NotFound('api.shelvesInviteErrorNotFound');
-      }
+      if (!invite) throw Err.NotFound('api.shelvesInviteErrorNotFound');
       if (status === ShelfInviteStatus.accepted && invite.shelf.personal) {
         throw Err.Forbidden('api.shelvesPersonalMembersForbidden');
       }
 
-      const claimed = await tx.shelfInvite.updateMany({
-        where,
-        data: { status },
-      });
-      if (claimed.count !== 1) {
-        throw Err.NotFound('api.shelvesInviteErrorNotFound');
-      }
+      const claimed = await tx.shelfInvite.updateMany({ where, data: { status } });
+      if (claimed.count !== 1) throw Err.NotFound('api.shelvesInviteErrorNotFound');
 
       if (status === ShelfInviteStatus.accepted) {
-        const member = { shelfId: invite.shelfId, userId: invite.inviteeId };
+        const member = { shelfId: invite.shelfId, userId: user.sub };
         await tx.shelfMember.upsert({
           where: { shelfId_userId: member },
           create: { ...member, access: invite.access },
@@ -299,19 +293,13 @@ export class ShelvesService {
     return this.prisma.$transaction(async (tx) => {
       const shelf = await tx.shelf.findFirst({
         where: { id, deletedAt: null },
-        select: { id: true, ownerId: true },
+        select: { ownerId: true },
       });
-      if (!shelf) {
-        throw Err.NotFound('api.shelvesErrorNotFound');
-      }
-      if (shelf.ownerId === user.sub) {
-        throw Err.Forbidden('api.shelvesOwnerCannotLeave');
-      }
+      if (!shelf) throw Err.NotFound('api.shelvesErrorNotFound');
+      if (shelf.ownerId === user.sub) throw Err.Forbidden('api.shelvesOwnerCannotLeave');
 
       const removed = await tx.shelfMember.deleteMany({ where: { shelfId: id, userId: user.sub } });
-      if (removed.count !== 1) {
-        throw Err.Forbidden('api.shelvesAccessDenied');
-      }
+      if (removed.count !== 1) throw Err.Forbidden('api.shelvesAccessDenied');
 
       return tx.shelf.findUniqueOrThrow({ where: { id }, ...this.options });
     });

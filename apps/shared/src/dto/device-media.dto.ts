@@ -1,3 +1,4 @@
+import { FILENAME_SEGMENT } from '../constants/files';
 import { SHA256_HEX } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
 import { ArrayMaxSize, ArrayMinSize, IsInt, IsOptional, IsString, Length, Max, Matches, Min } from 'class-validator';
@@ -13,7 +14,6 @@ import {
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_COMPONENT_MAX,
-  DEVICE_MEDIA_FILENAME,
   DEVICE_MEDIA_FILENAME_MAX,
   DEVICE_MEDIA_ROLE,
   type DeviceMediaPlacementStatus,
@@ -84,7 +84,7 @@ export interface DeviceMediaHashCheckResponse {
 class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
   @IsString()
   @Length(1, DEVICE_MEDIA_FILENAME_MAX)
-  @Matches(DEVICE_MEDIA_FILENAME)
+  @Matches(FILENAME_SEGMENT)
   filename!: string;
 
   @IsInt()

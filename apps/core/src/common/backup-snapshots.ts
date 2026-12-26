@@ -1,8 +1,8 @@
-import { isNonNegativeSafeInteger, isSha256, transferChunkSize } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { Err } from './api-message';
+import { invalidCopy, sourceChanged } from './api-message';
 import type { BackupCall } from './backup-peer';
 import { environment } from './env.validation';
 import { FileScope, holdChild, type FileEntry } from './file-scope';
@@ -10,8 +10,6 @@ import { hashFile, mediaFileVersion } from './media-assets';
 import { snapshotPath, type SnapshotEntry } from './backup-snapshot-store';
 
 type SourceEntry = Omit<SnapshotEntry, 'sha256' | 'stored'> & { directory: boolean };
-const conflict = () => Err.Conflict('api.file.sourceChanged');
-const invalid = () => Err.Conflict('api.file.verificationFailed');
 
 async function version(file: string) {
   const identity = mediaFileVersion(await fs.stat(file, { bigint: true }));
@@ -40,13 +38,13 @@ async function* scan(entry: FileEntry, path: string, signal: AbortSignal): Async
     for (const name of names) {
       await using handles = new AsyncDisposableStack();
       const child = await holdChild(handles, entry, name, { required: true });
-      if (!child) throw conflict();
+      if (!child) throw sourceChanged();
       if (root && path !== 'notes' && !child.stats.isDirectory()) continue;
       yield* scan(child, path + '/' + name, signal);
     }
     // Concurrent initialization of a reserved root doesn't affect the mirror.
     if ((await version(entry.path)) !== before && (!root || JSON.stringify(names) !== JSON.stringify(await list())))
-      throw conflict();
+      throw sourceChanged();
   }
 }
 
@@ -58,18 +56,18 @@ async function sendFile(
   call: BackupCall,
   signal: AbortSignal
 ) {
-  if (!isNonNegativeSafeInteger(offset) || offset > entry.size) throw invalid();
+  if (!isNonNegativeSafeInteger(offset) || offset > entry.size) throw invalidCopy();
   await using handles = new AsyncDisposableStack();
   const [kind, ...names] = entry.path.split('/');
   let file = root;
   for (const name of names) {
     const child = await holdChild(handles, file, name, { required: true });
-    if (!child) throw conflict();
+    if (!child) throw sourceChanged();
     file = child;
   }
   const before = await version(file.path);
   if (!file.stats.isFile() || file.stats.size !== entry.size || (kind !== 'notes' && before !== entry.version))
-    throw conflict();
+    throw sourceChanged();
   const input = handles.use(await fs.open(file.path, 'r'));
   const hash = createHash('sha256');
   const buffer = Buffer.allocUnsafe(Math.min(transferChunkSize, entry.size));
@@ -79,14 +77,14 @@ async function sendFile(
     signal.throwIfAborted();
     const length = Math.min(buffer.length, entry.size - position);
     const { bytesRead } = await input.read(buffer, 0, length, position);
-    if (length && !bytesRead) throw conflict();
+    if (length && !bytesRead) throw sourceChanged();
     hash.update(buffer.subarray(0, bytesRead));
     const start = position;
     position += bytesRead;
     if (position === entry.size) {
-      if ((await version(file.path)) !== before) throw conflict();
+      if ((await version(file.path)) !== before) throw sourceChanged();
       const sha256 = hash.digest('hex');
-      if (kind === 'notes' && sha256 !== entry.version) throw conflict();
+      if (kind === 'notes' && sha256 !== entry.version) throw sourceChanged();
       let verified = await call<boolean>(
         'snapshot.write',
         { id, path: entry.path, offset, sha256 },
@@ -103,7 +101,7 @@ async function sendFile(
       offset = position;
     }
   } while (position < entry.size);
-  throw conflict();
+  throw sourceChanged();
 }
 
 export async function runSnapshot(
@@ -114,12 +112,10 @@ export async function runSnapshot(
 ): Promise<BackupStatsResponse> {
   const id = await call<string>('snapshot.begin', { sourceCreatedAt: new Date().toISOString() });
   const digest = createHash('sha256');
-  const roots = [
-    ['files', backup.copyFiles && environment.filesPath],
-    ['notes', backup.copyNotes && notesPath],
-    ['photos', backup.copyPhotos && environment.storagePath],
-  ] as const;
-  for (const [kind, location] of roots) {
+  const roots = { files: environment.filesPath, notes: notesPath, photos: environment.storagePath };
+  // The receiver merges manifests in path order.
+  for (const kind of selectedBackupCategories(backup).sort()) {
+    const location = roots[kind];
     if (!location) continue;
     using scope = new FileScope(location);
     // Never recreate a missing source mount as an apparently empty mirror.
@@ -129,11 +125,11 @@ export async function runSnapshot(
     const flush = async () => {
       if (!page.length) return;
       const plan = await call<(number | string | null)[]>('snapshot.plan', { id, entries: page });
-      if (!Array.isArray(plan) || page.length !== plan.length) throw invalid();
+      if (!Array.isArray(plan) || page.length !== plan.length) throw invalidCopy();
       for (const [index, entry] of page.entries()) {
         const reply = plan[index];
         const sha256 = typeof reply === 'number' ? await sendFile(root, entry, reply, id, call, signal) : reply;
-        if (entry.directory ? sha256 !== null : !isSha256(sha256)) throw invalid();
+        if (entry.directory ? sha256 !== null : !isSha256(sha256)) throw invalidCopy();
         digest.update(JSON.stringify([entry.path, entry.size, sha256]));
       }
       page.length = bytes = 0;

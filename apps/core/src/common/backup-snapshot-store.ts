@@ -1,9 +1,10 @@
+import { backupOption } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createReadStream, lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { Err } from './api-message';
+import { invalidPath } from './api-message';
 import { childPath } from './file-scope';
 import { resolveStorageNamespacePath } from './shelf-path';
 import { ignoreMissing } from './utils';
@@ -18,20 +19,19 @@ export type SnapshotEntry = {
 };
 
 type Snapshot = { id: string; createdAt: string; sourceCreatedAt: string; stats: BackupStatsResponse };
-const invalid = () => Err.BadRequest('api.filesInvalidPath');
 export const snapshotId = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-[\da-f-]{36}$/;
 
 export function pairDirectory(backup: Backup) {
   const directory = resolveStorageNamespacePath('_backups', backup.id);
   const stats = lstatSync(directory, { throwIfNoEntry: false });
-  if (stats && !stats.isDirectory()) throw invalid();
+  if (stats && !stats.isDirectory()) throw invalidPath();
   return directory;
 }
 
 export function snapshotDirectory(backup: Backup, id: string) {
-  if (!snapshotId.test(id)) throw invalid();
+  if (!snapshotId.test(id)) throw invalidPath();
   const directory = childPath(pairDirectory(backup), id);
-  if (!lstatSync(directory).isDirectory()) throw invalid();
+  if (!lstatSync(directory).isDirectory()) throw invalidPath();
   return directory;
 }
 
@@ -39,13 +39,13 @@ export function snapshotDirectory(backup: Backup, id: string) {
 // Validate each component individually, before any normalization or joining.
 export function snapshotPath(directory: string, relative: string) {
   const parts = relative.split('/');
-  if (!['files', 'photos', 'notes'].includes(parts[0]) || parts[1]?.startsWith('_')) throw invalid();
+  if (!Object.hasOwn(backupOption, parts[0]) || parts[1]?.startsWith('_')) throw invalidPath();
   return parts.reduce(childPath, directory);
 }
 
 export async function* snapshotEntries(backup: Backup, id: string, start = 0): AsyncGenerator<SnapshotEntry> {
   const file = path.join(snapshotDirectory(backup, id), 'manifest.ndjson');
-  if (!(await fs.lstat(file)).isFile()) throw invalid();
+  if (!(await fs.lstat(file)).isFile()) throw invalidPath();
   const input = createReadStream(file, { start });
   try {
     const lines = createInterface({ input, crlfDelay: Infinity });
@@ -64,9 +64,9 @@ export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
     .sort()
     .reverse()) {
     const snapshot = path.join(directory, id);
-    if (!(await fs.lstat(snapshot)).isDirectory()) throw invalid();
+    if (!(await fs.lstat(snapshot)).isDirectory()) throw invalidPath();
     const file = path.join(snapshot, 'stats.json');
-    if (!(await fs.lstat(file)).isFile()) throw invalid();
+    if (!(await fs.lstat(file)).isFile()) throw invalidPath();
     const { createdAt, sourceCreatedAt, stats } = JSON.parse(await fs.readFile(file, 'utf8'));
     snapshots.push({ id, createdAt, sourceCreatedAt, stats });
   }

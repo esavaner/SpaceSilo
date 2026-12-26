@@ -1,4 +1,10 @@
-import { backupMedia, backupPeriods, backupSettings } from '@repo/shared/common';
+import {
+  backupCategories,
+  backupOption,
+  backupPeriods,
+  backupSettings,
+  selectedBackupCategories,
+} from '@repo/shared/common';
 import backupIllustration from '@/assets/images/backup.png';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
@@ -145,7 +151,9 @@ export default function BackupsPage() {
             {!outgoing && !retained && <Badge>{t('backups.incoming')}</Badge>}
             {backup.running && <Badge variant="warning">{t('running')}</Badge>}
             {busy === id && <Badge>{t('loading')}</Badge>}
-            {backupMedia.map((key) => (backup[key] ? <Badge key={key}>{t(`backups.media.${key}`)}</Badge> : null))}
+            {selectedBackupCategories(backup).map((key) => (
+              <Badge key={key}>{t(`backups.media.${backupOption[key]}`)}</Badge>
+            ))}
           </WrappingRow>
           {backup.lastRunAt && <SecondaryText>{t('backups.lastRun', { value: date(backup.lastRunAt) })}</SecondaryText>}
           {ready && backup.nextRunAt && (
@@ -168,12 +176,11 @@ export default function BackupsPage() {
             <>
               <Text.M weight={600}>{route}</Text.M>
               {stats &&
-                (['photos', 'files', 'notes'] as const).map((key) => {
+                backupCategories.map((key) => {
                   const { count, sizeBytes } = stats[key];
                   return count > 0 ? (
                     <SecondaryText key={key}>
-                      {t(key === 'photos' ? 'backups.media.copyPhotos' : `nav.${key}`)} · {count} ·{' '}
-                      {fileSize(sizeBytes)}
+                      {t(`backups.media.${backupOption[key]}`)} · {count} · {fileSize(sizeBytes)}
                     </SecondaryText>
                   ) : null;
                 })}

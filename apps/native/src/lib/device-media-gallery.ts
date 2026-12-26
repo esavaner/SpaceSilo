@@ -1,4 +1,4 @@
-import type { DeviceMediaResolvedStatus, DeviceMediaStatus } from '@repo/shared/common';
+import { isDeletedOnServer, type DeviceMediaResolvedStatus, type DeviceMediaStatus } from '@repo/shared/common';
 import {
   buildDeviceMediaHashCacheKey,
   hashDeviceMediaItem,
@@ -8,7 +8,12 @@ import {
   type DeviceMediaItemHashResult,
 } from './device-media-library';
 import { readDeviceMediaStatuses, readGalleryCandidates, type DeviceMediaStatusRow } from './device-media-store';
-import { matchesObservation, verifyDeviceMedia, type VerificationTarget } from './device-media-verification';
+import {
+  isFreshMatch,
+  matchesObservation,
+  verifyDeviceMedia,
+  type VerificationTarget,
+} from './device-media-verification';
 import {
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
   deviceMediaObservation,
@@ -232,26 +237,18 @@ export function createGalleryVerification(
         batch.map(({ hash }) => hash),
         (item) => batch.some(({ job }) => job.item.id === item.id && active(job)),
         batch.some(({ job }) => job.force)
-      );
+      ).catch(() => undefined);
       const updates: Record<string, GalleryEvidence> = {};
-      for (const { job } of batch) {
+      for (const job of dispatched) {
         if (!active(job)) continue;
-        const row = rows.get(job.item.id);
+        const row = rows?.get(job.item.id);
         job.done = true;
         updates[job.item.id] = row ? accept(job, row) : stale(job.row);
       }
-      if (Object.keys(updates).length) report(updates);
-    } catch {
-      const updates: Record<string, GalleryEvidence> = {};
-      for (const { job } of batch) {
-        if (!active(job)) continue;
-        job.done = true;
-        updates[job.item.id] = stale(job.row);
-      }
-      if (Object.keys(updates).length) {
-        report(updates);
-        onError(Object.keys(updates));
-      }
+      const ids = Object.keys(updates);
+      if (!ids.length) return;
+      report(updates);
+      if (!rows) onError(ids);
     } finally {
       if (checking === dispatched) checking = undefined;
       pump();
@@ -326,11 +323,7 @@ export function createGalleryVerification(
       job.row = row;
       // Restore can make a destination visible again without changing the phone or
       // the Personal receipt. Recheck on first display, keeping a fresh pair in place.
-      const revisit =
-        !job.force &&
-        row?.receiptId &&
-        !recent.has(item.id) &&
-        (row.status === 'in-server-trash' || row.status === 'deleted-on-server');
+      const revisit = !job.force && row?.receiptId && !recent.has(item.id) && isDeletedOnServer(row.status);
       if (revisit) job.force = true;
       if (item.availability !== 'available') {
         job.done = true;
@@ -338,13 +331,7 @@ export function createGalleryVerification(
       } else if (!online) {
         job.done = true;
         updates[item.id] = row ? stale(row) : { status: 'unchecked' };
-      } else if (
-        !job.force &&
-        row &&
-        isFreshDeviceMediaStatus(row) &&
-        hasComponentVersions(item) &&
-        matchesObservation(row, item, target.installationId)
-      ) {
+      } else if (!job.force && row && isFreshMatch(row, item, target.installationId)) {
         updates[item.id] = accept(job, row);
       } else {
         const last = recent.get(item.id);

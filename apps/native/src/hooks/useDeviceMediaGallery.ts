@@ -26,7 +26,7 @@ import {
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS, isRecentVerification } from '@/utils/device-media-status-cache';
-import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
+import { resolveDeviceMediaCapability } from '@/utils/device-media-status';
 import { cameraRollPositions, galleryCandidates, type ServerPosition } from '@/utils/gallery-timeline';
 
 const LIBRARY_PAGE_SIZE = 40;
@@ -37,30 +37,6 @@ type UseDeviceMediaGalleryOptions = {
   viewerId?: string;
   wanted?: string[];
   checks?: string[];
-};
-
-type DeviceMediaGalleryState = {
-  capability: DeviceMediaCapability;
-  permission: DeviceMediaPermissionState | null;
-  items: DeviceMediaItem[];
-  timeline?: CameraRollPosition[];
-  indexing: boolean;
-  checkUnavailable: boolean;
-  restoring: ReadonlySet<string>;
-  revision: number;
-  statuses: Record<string, DeviceMediaStatus>;
-  mediaIds: Record<string, string | undefined>;
-  moves: Record<string, GalleryEvidence['movedTo']>;
-  previous: Record<string, DeviceMediaResolvedStatus | undefined>;
-  onVisibleDeviceIds: (ids: string[]) => void;
-  loading: boolean;
-  loadingMore: boolean;
-  offline: boolean;
-  error: 'load' | 'permission' | 'check' | null;
-  hasMore: boolean;
-  changeLimitedSelection: () => Promise<void>;
-  refresh: () => Promise<void>;
-  loadMore: () => Promise<void>;
 };
 
 // Only the speculative SQLite lookup has a deadline. An active check
@@ -75,7 +51,7 @@ type Lookup = {
 };
 
 export function useGalleryPairReservations(
-  device: DeviceMediaGalleryState,
+  device: ReturnType<typeof useDeviceMediaGallery>,
   server: ServerConnectionWithClient | undefined,
   photos: (GalleryImageResponse & { serverId: string })[],
   personalShelfId?: string,
@@ -288,13 +264,7 @@ export function useGalleryPairReservations(
   return { reserved, checks, offPage, pending: pending.length > 0 || waiting };
 }
 
-export const useDeviceMediaGallery = ({
-  enabled,
-  server,
-  viewerId,
-  wanted,
-  checks,
-}: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
+export const useDeviceMediaGallery = ({ enabled, server, viewerId, wanted, checks }: UseDeviceMediaGalleryOptions) => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const serverId = server?.id ?? '';
   const accountId = server?.client.account?.id ?? '';
@@ -344,7 +314,17 @@ export const useDeviceMediaGallery = ({
   }, []);
 
   const loadPage = useCallback(
-    async (reset: boolean, updates?: string[], resume?: DeviceMediaPage | null, direct?: string[]) => {
+    async ({
+      reset = false,
+      updates,
+      resume,
+      direct,
+    }: {
+      reset?: boolean;
+      updates?: string[];
+      resume?: DeviceMediaPage | null;
+      direct?: string[];
+    } = {}) => {
       if (!enabled || capability !== 'available') return;
       if (!reset && !direct) {
         if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
@@ -401,7 +381,7 @@ export const useDeviceMediaGallery = ({
           }));
         if (!current()) return;
         if (direct && page.permission.accessPrivileges !== companions.current?.access) {
-          void loadPage(true);
+          void loadPage({ reset: true });
           return;
         }
 
@@ -429,7 +409,7 @@ export const useDeviceMediaGallery = ({
           });
           if (!current()) return;
           if (refreshed.permission.accessPrivileges !== page.permission.accessPrivileges) {
-            void loadPage(true);
+            void loadPage({ reset: true });
             return;
           }
           rows = appendDeviceMediaItems(rows, refreshed.items);
@@ -551,7 +531,7 @@ export const useDeviceMediaGallery = ({
     if (!enabled || !timeline || !wanted || loading || loadingMore || interrupted) return;
     if (windowRequest.current === wanted) return;
     windowRequest.current = wanted;
-    if (wanted.some((id) => !itemIdsByAsset.current.has(id))) void loadPage(false, undefined, undefined, wanted);
+    if (wanted.some((id) => !itemIdsByAsset.current.has(id))) void loadPage({ direct: wanted });
   }, [enabled, timeline, wanted, items, loading, loadingMore, interrupted, loadPage]);
 
   useEffect(() => {
@@ -563,13 +543,13 @@ export const useDeviceMediaGallery = ({
     }
     // Connecting must not collapse a phone timeline the user already paged through.
     // Only resume a complete window. A grant/library change re-enumerates.
-    void loadPage(true, undefined, loadMoreInFlightRef.current ? null : lastPage.current);
+    void loadPage({ reset: true, resume: loadMoreInFlightRef.current ? null : lastPage.current });
     const unsubscribe = subscribeDeviceMediaLibrary(({ updatedAssetIds }) => {
-      void loadPage(true, updatedAssetIds);
+      void loadPage({ reset: true, updates: updatedAssetIds });
     });
     const appState = AppState.addEventListener('change', (state) => {
       setForeground(state === 'active');
-      if (state === 'active') void loadPage(true);
+      if (state === 'active') void loadPage({ reset: true });
     });
     setForeground(AppState.currentState !== 'background');
     // A LAN server can be reachable even without public Internet access.
@@ -721,7 +701,7 @@ export const useDeviceMediaGallery = ({
     setError(null);
     try {
       setPermission(await openLimitedDeviceMediaPicker());
-      await loadPage(true);
+      await loadPage({ reset: true });
     } catch {
       setError('permission');
     } finally {
@@ -729,8 +709,8 @@ export const useDeviceMediaGallery = ({
     }
   };
   const refresh = useCallback(async () => {
-    if (interrupted) return loadPage(!!timeline);
-    if (!items.length || !permission?.granted) return loadPage(true);
+    if (interrupted) return loadPage({ reset: !!timeline });
+    if (!items.length || !permission?.granted) return loadPage({ reset: true });
     refreshMembership();
     setError(null);
     const ids = new Set(visibleIds);
@@ -739,11 +719,11 @@ export const useDeviceMediaGallery = ({
       'refresh'
     );
   }, [interrupted, items, loadPage, permission?.granted, timeline, visibleIds]);
-  const loadMore = useCallback(() => loadPage(false), [loadPage]);
+  const loadMore = useCallback(() => loadPage(), [loadPage]);
 
   const statuses: Record<string, DeviceMediaStatus> = {};
   const mediaIds: Record<string, string | undefined> = {};
-  const moves: DeviceMediaGalleryState['moves'] = {};
+  const moves: Record<string, GalleryEvidence['movedTo']> = {};
   const previous: Record<string, DeviceMediaResolvedStatus | undefined> = {};
   if (badges.target === serverContextKey && permission?.granted) {
     const now = Date.now();
@@ -777,7 +757,7 @@ export const useDeviceMediaGallery = ({
     loading,
     loadingMore,
     offline: online === false,
-    error: interrupted ? 'load' : error,
+    error: interrupted ? ('load' as const) : error,
     hasMore: nextCursor !== null,
     changeLimitedSelection,
     refresh,

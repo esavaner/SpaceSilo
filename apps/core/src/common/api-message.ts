@@ -21,6 +21,11 @@ export const Err = {
   Conflict: (message: ApiMessageKey) => new ConflictException(message),
 };
 
+// The same transfer errors apply to backups, Gallery and Files.
+export const invalidPath = () => Err.BadRequest('api.filesInvalidPath');
+export const invalidCopy = () => Err.Conflict('api.file.verificationFailed');
+export const sourceChanged = () => Err.Conflict('api.file.sourceChanged');
+
 export function requireText(value: string | null | undefined, message: ApiMessageKey) {
   const text = value?.trim();
   if (!text) throw Err.BadRequest(message);

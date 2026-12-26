@@ -8,7 +8,6 @@ import {
   primaryRoutes,
   routeHref,
   routeIcons,
-  routes,
   tvRoutes,
   type AppRoute,
 } from '@/constants/routes';
@@ -189,7 +188,7 @@ function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProp
         {label}
       </Label>
       {unread ? <NavigationBadge active={active}>{unread}</NavigationBadge> : null}
-      {route === routes.sync && <SyncBadge active={active} />}
+      {route === 'sync' && <SyncBadge active={active} />}
     </Item>
   );
 }
@@ -269,7 +268,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
       route={route}
       active={active === route}
       onClose={onClose}
-      unread={route === routes.notifications ? unread : undefined}
+      unread={route === 'notifications' ? unread : undefined}
     />
   );
 
@@ -302,7 +301,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
         <SectionLabel>{t('nav.manage')}</SectionLabel>
         {managementRoutes(Platform.OS !== 'web').map(renderRoute)}
         <SectionLabel>{t('nav.servers')}</SectionLabel>
-        {renderRoute(routes.connections)}
+        {renderRoute('connections')}
         {allServers.map((server) => {
           const isDefault = defaultServer?.id === server.id;
           const status = getConnectionStatus(server.client.status, server.client.serverDisabled);

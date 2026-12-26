@@ -5,6 +5,7 @@ import type { FileSearchItem } from './useFileSearch';
 import { canEditShelf, getShelfKey } from './useShelfList';
 import type { ShelfLocation } from '../utils/shelf-transfers';
 import { moveProblem, type MoveTarget } from '../utils/file-transfers';
+import { selectionScrollDelta } from './selection-drag';
 
 type List = ReturnType<typeof useFileList>;
 type Bounds = Pick<ReturnType<ViewInstance['getBoundingClientRect']>, 'left' | 'right' | 'top' | 'bottom'>;
@@ -65,10 +66,8 @@ export function createEdgeScroll() {
     active = list;
     const { top, bottom, height } = viewport.getBoundingClientRect();
     if (!height) return false;
-    const edge = Math.min(72, height / 3);
-    const y = Math.max(top, Math.min(bottom, pointerY));
-    const speed = Math.max(0, 1 - (bottom - y) / edge) - Math.max(0, 1 - (y - top) / edge);
-    const next = Math.max(0, Math.min(viewport.scrollHeight - height, offset + (speed * 720 * elapsed) / 1000));
+    const delta = selectionScrollDelta(pointerY, top, bottom, elapsed, height / 3);
+    const next = Math.max(0, Math.min(viewport.scrollHeight - height, offset + delta));
     if (next === offset) return false;
     offset = next;
     if (list && 'scrollToOffset' in list) list.scrollToOffset({ animated: false, offset });

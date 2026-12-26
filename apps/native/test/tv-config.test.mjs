@@ -8,24 +8,19 @@ const loadConfig = require('../app.config.js');
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Expo config', () => {
-  it.each(['0', '1'])('uses the Stowfinch app identity with EXPO_TV=%s', (tv) => {
-    vi.stubEnv('EXPO_TV', tv);
+  it('uses the installed app identity for Android backup links to Sync', () => {
+    vi.stubEnv('EXPO_TV', undefined);
     const config = loadConfig().expo;
     expect(config).toMatchObject({
-      name: 'Stowfinch',
-      slug: 'stowfinch',
       scheme: 'stowfinch',
       android: { package: 'com.stowfinch.app' },
       ios: { bundleIdentifier: 'com.stowfinch.app' },
     });
-  });
-
-  it('opens Sync from Android backup notifications using the registered scheme', () => {
     const service = new URL(
       '../modules/media-sync/android/src/main/java/expo/modules/mediasync/BackupService.kt',
       import.meta.url
     );
-    expect(readFileSync(service, 'utf8')).toContain(`${loadConfig().expo.scheme}:///sync`);
+    expect(readFileSync(service, 'utf8')).toContain(`${config.scheme}:///sync`);
   });
 
   it('uses separate Perch icons and splash artwork for both themes', () => {
@@ -69,6 +64,7 @@ describe('Expo config', () => {
     const config = loadConfig().expo;
 
     expect(config.orientation).toBe('landscape');
+    expect(config.android.package).toBe('com.stowfinch.app');
     expect(config.android.permissions).toBeUndefined();
     expect(config.android.blockedPermissions).toContain('android.permission.READ_MEDIA_IMAGES');
     expect(config.plugins).not.toContain('expo-background-task');

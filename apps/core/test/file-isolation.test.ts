@@ -156,10 +156,10 @@ it('refuses to move a tree with a held descendant across shelves', async () => {
 });
 
 it('opens a download before releasing the file scope', async () => {
-  const response = { req: { query: {} }, setHeader() {}, vary() {} } as unknown as Response;
+  const response = { req: { headers: {}, query: {} }, setHeader() {}, vary() {} } as unknown as Response;
   const download = async () => {
     using scope = new FileScope();
-    return await createStreamableFile(scope.entry('one', 'folder/data').path, response, undefined, 'data.txt');
+    return await createStreamableFile(scope.entry('one', 'folder/data').path, response, 'data.txt');
   };
   const stream = (await download()).getStream() as fs.ReadStream;
   expect(stream.pending).toBe(false);

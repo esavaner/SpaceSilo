@@ -1,10 +1,14 @@
+import { isNonNegativeSafeInteger, isRecord } from './common';
+
 export const CORE_PORT = 3100;
 export const HOME_META_NAME = 'stowfinch-home';
 export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;
 export const GUEST_API_PATH = `${API_PREFIX_PATH}/guest`;
-export const guestApiPath = (id: string) => `${GUEST_API_PATH}/${id}`;
+export const resourcePath = (base: string, ...segments: string[]) =>
+  base + '/' + segments.map(encodeURIComponent).join('/');
+export const guestApiPath = (id: string) => resourcePath(GUEST_API_PATH, id);
 export const ALBUM_PATH = '/gallery/album';
 export const DEVICE_MEDIA_PATH = '/gallery/device-media';
 export const FILE_TRANSFER_PATH = '/files/transfer';
@@ -12,7 +16,7 @@ export const GALLERY_TRANSFER_PATH = '/gallery/transfer';
 export const FILE_DOWNLOAD_PATH = '/files/download';
 export const PHOTO_PATH = '/gallery/photo';
 export const mediaPath = (id: string, fileId?: string) =>
-  `${PHOTO_PATH}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
+  fileId ? resourcePath(PHOTO_PATH, id, 'components', fileId) : resourcePath(PHOTO_PATH, id);
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 
 // Stable wire identifiers and their locale keys. New messages use the same key for both.
@@ -163,14 +167,11 @@ const isApiMessageKey = (key: unknown): key is ApiMessageKey => typeof key === '
 
 // Pick only the public parameters for this message at both HTTP boundaries.
 export function readApiMessage(value: unknown): ApiMessage | undefined {
-  const message = value && typeof value === 'object' && 'message' in value ? value.message : value;
+  const message = isRecord(value) ? value.message : value;
   if (!isApiMessageKey(message)) return;
   if (message !== 'api.filesUploadTooLarge' && message !== 'api.file.tooLarge') return { message };
 
-  const params = value && typeof value === 'object' && 'params' in value ? value.params : undefined;
-  if (!params || typeof params !== 'object' || !('maxBytes' in params)) return;
-  const { maxBytes } = params;
-  if (typeof maxBytes === 'number' && Number.isSafeInteger(maxBytes) && maxBytes > 0) {
-    return { message, params: { maxBytes } };
-  }
+  if (!isRecord(value) || !isRecord(value.params)) return;
+  const { maxBytes } = value.params;
+  if (isNonNegativeSafeInteger(maxBytes) && maxBytes > 0) return { message, params: { maxBytes } };
 }

@@ -2,9 +2,10 @@ import { type INestApplication } from '@nestjs/common';
 import { API_PREFIX_PATH, HOME_META_NAME } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { type NextFunction, type Request, type Response } from 'express';
 import { SetupService } from '@/services/setup.service';
+import { isWithin } from './shelf-path';
 
 const contentTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -24,11 +25,6 @@ const contentTypes: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const isInside = (root: string, target: string) => {
-  const relation = relative(root, target);
-  return !isAbsolute(relation) && !relation.startsWith(`..${sep}`) && relation !== '..';
-};
-
 const decodeSafePath = (pathname: string) => {
   let decoded: string;
   try {
@@ -46,11 +42,11 @@ const safePath = (root: string, pathname: string) => {
   const decoded = decodeSafePath(pathname);
   if (!decoded) return undefined;
   const candidate = resolve(root, decoded.replace(/^\/+/, ''));
-  if (!isInside(root, candidate) || !existsSync(candidate)) return undefined;
+  if (!isWithin(root, candidate) || !existsSync(candidate)) return undefined;
   if (!lstatSync(candidate).isFile() || !Object.hasOwn(contentTypes, extname(candidate).toLowerCase()))
     return undefined;
   const real = realpathSync(candidate);
-  return isInside(root, real) ? real : undefined;
+  return isWithin(root, real) ? real : undefined;
 };
 
 const findPage = (root: string, pathname: string) => {
@@ -84,21 +80,11 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
   const pages = new Map<string, ReturnType<typeof loadPage>>();
 
   app.use((request: Request, response: Response, next: NextFunction) => {
-    let pathname: string;
-    try {
-      pathname = new URL(request.originalUrl, 'http://stowfinch.local').pathname;
-    } catch {
-      response.sendStatus(400);
-      return;
-    }
-    if (pathname === API_PREFIX_PATH || pathname.startsWith(`${API_PREFIX_PATH}/`)) {
-      next();
-      return;
-    }
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      next();
-      return;
-    }
+    const url = URL.parse(request.originalUrl, 'http://stowfinch.local');
+    if (!url) return response.sendStatus(400);
+    const { pathname } = url;
+    if (pathname === API_PREFIX_PATH || pathname.startsWith(`${API_PREFIX_PATH}/`)) return next();
+    if (request.method !== 'GET' && request.method !== 'HEAD') return next();
 
     const state = setup.currentState;
     const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
@@ -106,14 +92,8 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
     const isPage =
       extname(normalizedPath) === '' && (!accept || accept === '*/*' || accept.toLowerCase().includes('text/html'));
     if (isPage) {
-      if (state === 'unconfigured' && normalizedPath !== '/setup') {
-        response.redirect(302, '/setup');
-        return;
-      }
-      if (state === 'configured' && normalizedPath === '/setup') {
-        response.redirect(302, '/');
-        return;
-      }
+      if (state === 'unconfigured' && normalizedPath !== '/setup') return response.redirect(302, '/setup');
+      if (state === 'configured' && normalizedPath === '/setup') return response.redirect(302, '/');
 
       const page = findPage(root, normalizedPath);
       const htmlPath = page ?? safePath(root, '/+not-found.html');

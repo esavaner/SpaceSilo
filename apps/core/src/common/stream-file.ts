@@ -3,44 +3,25 @@ import { DEFAULT_MIME_TYPE, getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import { open } from 'node:fs/promises';
 
-type ByteRange = {
-  start: number;
-  end: number;
-};
-
-const parseNumber = (value: string) => {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : null;
-};
-
-const parseByteRange = (header: string, size: number): ByteRange => {
+function parseByteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match || (!match[1] && !match[2]) || size <= 0) {
-    throw new RangeError('Invalid byte range');
-  }
-
+  if (!match || size <= 0) return;
   if (!match[1]) {
-    const suffixLength = parseNumber(match[2]);
-    if (!suffixLength || suffixLength < 1) throw new RangeError('Invalid byte range');
+    const suffixLength = Number(match[2]);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength < 1) return;
     return { start: Math.max(size - suffixLength, 0), end: size - 1 };
   }
 
-  const start = parseNumber(match[1]);
-  const requestedEnd = match[2] ? parseNumber(match[2]) : size - 1;
-  if (start === null || requestedEnd === null || start >= size || requestedEnd < start) {
-    throw new RangeError('Invalid byte range');
-  }
-
-  return { start, end: Math.min(requestedEnd, size - 1) };
-};
+  const start = Number(match[1]);
+  if (!Number.isSafeInteger(start) || start >= size) return;
+  if (!match[2]) return { start, end: size - 1 };
+  const end = Number(match[2]);
+  if (!Number.isSafeInteger(end) || end < start) return;
+  return { start, end: Math.min(end, size - 1) };
+}
 
 const contentDisposition = (fileName: string, disposition: 'attachment' | 'inline') => {
-  const asciiName = [...fileName]
-    .map((character) => {
-      const code = character.charCodeAt(0);
-      return code >= 32 && code <= 126 && character !== '"' && character !== '\\' ? character : '_';
-    })
-    .join('');
+  const asciiName = fileName.replace(/[^ -~]|["\\]/gu, '_');
   const encodedName = encodeURIComponent(fileName).replace(
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
@@ -51,7 +32,6 @@ const contentDisposition = (fileName: string, disposition: 'attachment' | 'inlin
 export async function createStreamableFile(
   path: string,
   response: Response,
-  rangeHeader: string | undefined,
   fileName: string,
   disposition: 'attachment' | 'inline' = 'inline'
 ) {
@@ -59,7 +39,7 @@ export async function createStreamableFile(
   const file = await open(path);
   try {
     const { size } = await file.stat();
-    const { range, options } = streamOptions(size, response, rangeHeader, fileName, disposition);
+    const { range, options } = streamOptions(size, response, fileName, disposition);
     return new StreamableFile(file.createReadStream(range), options);
   } catch (error) {
     await file.close();
@@ -67,15 +47,8 @@ export async function createStreamableFile(
   }
 }
 
-function streamOptions(
-  size: number,
-  response: Response,
-  rangeHeader: string | undefined,
-  fileName: string,
-  disposition: 'attachment' | 'inline'
-) {
+function streamOptions(size: number, response: Response, fileName: string, disposition: 'attachment' | 'inline') {
   const mimeType = getFileMimeType(fileName);
-  let range: ByteRange | undefined;
 
   // Only serve passive previews inline. The text viewer reads other formats as bytes.
   const inline =
@@ -88,13 +61,11 @@ function streamOptions(
   response.setHeader('Accept-Ranges', 'bytes');
   response.vary('Authorization');
 
-  if (rangeHeader) {
-    try {
-      range = parseByteRange(rangeHeader, size);
-    } catch {
-      response.setHeader('Content-Range', `bytes */${size}`);
-      throw new HttpException('api.filesRangeUnsatisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
-    }
+  const header = response.req.headers.range;
+  const range = header ? parseByteRange(header, size) : undefined;
+  if (header && !range) {
+    response.setHeader('Content-Range', `bytes */${size}`);
+    throw new HttpException('api.filesRangeUnsatisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
   }
 
   if (range) {

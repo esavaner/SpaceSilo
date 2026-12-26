@@ -12,23 +12,17 @@ import {
 } from './device-media-library';
 
 export const buildDeviceMediaUploadRequest = (
-  item: DeviceMediaItem,
-  hashed: DeviceMediaItemHashResult,
+  { item, complete, componentResults }: DeviceMediaItemHashResult,
   options: Pick<
     DeviceMediaUploadStartRequest,
     'clientUploadId' | 'installationId' | 'albumId' | 'allowDeletionOverride'
   >
 ): DeviceMediaUploadStartRequest | null => {
-  if (
-    !hashed.complete ||
-    item.unsupported ||
-    !item.components.length ||
-    hashed.componentResults.length !== item.components.length
-  )
+  if (!complete || item.unsupported || !item.components.length || componentResults.length !== item.components.length)
     return null;
   const components: DeviceMediaUploadStartRequest['components'] = [];
   for (const [index, source] of item.components.entries()) {
-    const { componentId, result } = hashed.componentResults[index];
+    const { componentId, result } = componentResults[index];
     if (componentId !== source.identity || !source.filename || !result.sha256 || !result.size) return null;
     components.push({
       role: getDeviceMediaManifestRole(source),

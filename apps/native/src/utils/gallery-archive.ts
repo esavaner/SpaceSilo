@@ -3,6 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import {
   isNonNegativeSafeInteger,
   createArchiveNamer,
+  FILENAME_SEGMENT,
   transferChunkSize,
   type GalleryArchiveEntry,
 } from '@repo/shared/common';
@@ -80,7 +81,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
             const entry = byId.get(mediaId);
             if (!entry || !isNonNegativeSafeInteger(entry.size)) throw new Error('Invalid entry');
             // Never interpret a server-provided name as a path.
-            if (!entry.name || /[\\/:\0]/.test(entry.name) || /^[. ]+$/.test(entry.name))
+            if (typeof entry.name !== 'string' || !FILENAME_SEGMENT.test(entry.name) || /^[. ]+$/.test(entry.name))
               throw new Error('Invalid archive name');
             const name = entryName(entry.name);
             const read = (offset: number) =>

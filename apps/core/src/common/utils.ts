@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import type { ApiMessageKey } from '@repo/shared/common';
 import { Err } from './api-message';
 
@@ -13,4 +14,16 @@ export const formatErrorCode = (error: unknown) =>
 
 export function ignoreMissing(error: NodeJS.ErrnoException): undefined {
   if (error.code !== 'ENOENT') throw error;
+}
+
+// Bound binary uploads and peer replies even without a Content-Length header.
+export async function readBody(message: IncomingMessage, limit: number, tooLarge: () => Error) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of message) {
+    size += chunk.length;
+    if (size > limit) throw tooLarge();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
 }

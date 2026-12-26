@@ -11,7 +11,9 @@ import {
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
   DEFAULT_MIME_TYPE,
   componentExtensions,
+  isDeletedOnServer,
   isSupportedVideo,
+  numberedFilename,
   totalFileSize,
   type DeviceMediaPlacementStatus,
   type ApiMessageKey,
@@ -222,7 +224,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     // It identifies the original operation, but cannot prove a backup is still available.
     const checked = await this.checkAsset(session, user);
     const result = checked.results[0];
-    if (result?.status === 'in-server-trash' || result?.status === 'deleted-on-server') {
+    if (isDeletedOnServer(result?.status)) {
       throw Err.Conflict('api.deviceMediaBackupAgainRequired');
     }
     if (
@@ -319,10 +321,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (result?.status === 'unknown') {
       return blockedUpload('api.deviceMediaBackupUnverifiable');
     }
-    if (
-      (result?.status === 'in-server-trash' || result?.status === 'deleted-on-server') &&
-      !dto.allowDeletionOverride
-    ) {
+    if (isDeletedOnServer(result?.status) && !dto.allowDeletionOverride) {
       return blockedUpload('api.deviceMediaBackupAgainRequired');
     }
     if (result?.status !== 'on-server' || !result.mediaId) return null;
@@ -616,14 +615,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       );
     const renamedStem = async () => {
       for (let index = 1; ; index += 1) {
-        const name = `${originalStem} (${index})`;
+        const name = numberedFilename(originalStem, index, true);
         if (onDisk(name)) continue;
         const stemKey = getStemKey(relativeDirectory, this.renamedFilename(main.filename, name));
-        const taken = await this.prisma.media.findUnique({
-          where: { shelfId_stemKey: { shelfId, stemKey } },
-          select: { id: true },
-        });
-        if (!taken) return name;
+        if (!(await this.media.stemOccupied(shelfId, stemKey))) return name;
       }
     };
 

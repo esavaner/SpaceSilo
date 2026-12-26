@@ -8,7 +8,7 @@ import {
   type StorageUsage,
 } from '@repo/shared/common';
 import fs from 'node:fs';
-import { Err } from './api-message';
+import { Err, invalidPath } from './api-message';
 import {
   childPath,
   FileScope,
@@ -95,6 +95,21 @@ type ListOptions = {
   signal?: AbortSignal;
 };
 
+// Traverse one directory at a time, keeping only names between lookups.
+export async function* walkShelf(
+  shelfId: string,
+  options: Pick<ListOptions, 'includeFile' | 'signal'> & { trash?: boolean }
+) {
+  const directories = [''];
+  while (directories.length) {
+    options.signal?.throwIfAborted();
+    for await (const entry of listEntries(shelfId, directories.pop()!, options)) {
+      if (entry.stats.isDirectory()) directories.push(entry.uri);
+      yield entry;
+    }
+  }
+}
+
 // Keep the directory open until its iterator closes, including on early return.
 export async function* listEntries(
   shelfId: string,
@@ -167,7 +182,7 @@ export async function purge(parent: FileEntry, name: string) {
         for await (const child of await fs.promises.opendir(entry.path)) await purge(entry, child.name);
       } else if (!entry) {
         const stat = await fs.promises.lstat(target);
-        if (!stat.isSymbolicLink() && !stat.isFile()) throw Err.BadRequest('api.filesInvalidPath');
+        if (!stat.isSymbolicLink() && !stat.isFile()) throw invalidPath();
       }
     }
     if (directory) await fs.promises.rmdir(target);

@@ -8,7 +8,7 @@ import { resolveStorageShelfPath } from '@/common/shelf-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
-import { UsersService } from './users.service';
+import { userResponseSelect, UsersService } from './users.service';
 
 @Injectable()
 export class SetupService {
@@ -53,22 +53,11 @@ export class SetupService {
           throw Err.Conflict('setup.alreadyConfigured');
         }
 
-        const { password: _password, ...user } = await tx.user.create({
-          data: {
-            email: dto.email,
-            password,
-            name: dto.name,
-            role: 'owner',
-          },
+        const user = await tx.user.create({
+          data: { email: dto.email, password, name: dto.name, role: 'owner' },
+          select: userResponseSelect,
         });
-        await tx.shelf.create({
-          data: {
-            id: shelfId,
-            name: 'Personal',
-            ownerId: user.id,
-            personal: true,
-          },
-        });
+        await tx.shelf.create({ data: { id: shelfId, name: 'Personal', ownerId: user.id, personal: true } });
         return this.authService.createSession(user, deviceLabel, tx);
       });
       this.settingsService.completeSetup(serverName);
@@ -86,11 +75,8 @@ export class SetupService {
 
   assertSameOrigin(origin: string | undefined, host: string | undefined) {
     if (!origin) return;
-    try {
-      if (host && new URL(origin).host.toLowerCase() === host.toLowerCase()) return;
-    } catch {
-      // Invalid Origin values are rejected below.
+    if (!host || URL.parse(origin)?.host.toLowerCase() !== host.toLowerCase()) {
+      throw Err.Forbidden('setup.originNotAllowed');
     }
-    throw Err.Forbidden('setup.originNotAllowed');
   }
 }
