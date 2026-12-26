@@ -11,6 +11,7 @@ Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http:/
 | Task                                 | Command                                  |
 | ------------------------------------ | ---------------------------------------- |
 | Build Android                        | `pnpm.cmd --filter @repo/native android` |
+| Choose an Android device             | `pnpm.cmd --filter @repo/native device`  |
 | Build iOS on macOS                   | `pnpm --filter @repo/native ios`         |
 | Restart Metro for an installed build | `pnpm.cmd --filter @repo/native client`  |
 

@@ -13,7 +13,7 @@
     "start": "expo start",
     "client": "expo start --dev-client --clear",
     "test": "vitest run",
-    "android": "node plugins/with-build-integrity.js && expo run:android",
+    "android": "expo prebuild --platform android --no-clean --no-install && expo run:android",
     "tv": "expo start --android",
     "device": "pnpm android --device",
     "prebuild:android": "expo prebuild --clean --platform android",

@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { copyFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { copyFileSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { withFinalizedMod } = require('expo/config-plugins');
 
@@ -53,9 +53,3 @@ module.exports = (config) =>
     },
   ]);
 module.exports.pinDistribution = pinDistribution;
-
-// expo run reuses an existing project without invoking prebuild.
-if (require.main === module) {
-  const android = join(__dirname, '../android');
-  if (existsSync(android)) secureAndroid(android);
-}

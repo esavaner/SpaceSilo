@@ -8,6 +8,13 @@ const require = createRequire(import.meta.url);
 const withIntegrity = require('../plugins/with-build-integrity.js');
 const url = 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip\r\n';
 
+it('refreshes launcher resources and runs the integrity plugin before building for a device', () => {
+  const { scripts } = require('../package.json');
+  expect(scripts.device).toContain('pnpm android');
+  expect(scripts.android).toMatch(/expo prebuild .*--no-clean.*&& expo run:android/);
+  expect(require('../app.config.js')().expo.plugins).toContain('./plugins/with-build-integrity');
+});
+
 it('pins the Gradle distribution once and rejects changed or ambiguous wrapper inputs', () => {
   const { pinDistribution } = withIntegrity;
   const pinned = pinDistribution(url);
