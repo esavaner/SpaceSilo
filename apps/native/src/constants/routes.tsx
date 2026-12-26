@@ -53,5 +53,5 @@ export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.sync]: Icon.RefreshCw,
   [routes.backups]: Icon.DatabaseBackup,
   [routes.settings]: Icon.Settings,
-  [routes.connections]: Icon.Orbit,
+  [routes.connections]: Icon.Server,
 };

@@ -6,6 +6,8 @@ The finch keeps its blue body (`#4573B0`) and folder-shaped wing in both themes.
 
 The [shared vector paths](../../apps/shared/src/assets/perch.ts) and [theme colours](../../apps/shared/src/config/colors.ts) drive both the live [app mark](../../apps/shared/src/components/brand-mark.tsx) and [native artwork](../../apps/native/src/assets/images). After changing the design, run `node apps/native/scripts/render-perch.mjs` from the repository root to regenerate the icons, splash images, favicon and [Android TV banner](../../apps/native/src/assets/images/tv-banner.png). The script uses Core's Sharp dependency. Rebuild the native apps to pick up launcher and splash changes.
 
+See the [empty-state illustrations](illustrations.md) for Perch in Gallery, Files, Notes and other screens.
+
 ## Original concepts
 
 Each preview shows the same design in light and dark themes. The app uses warm grey `#F0EFEB` and charcoal `#0F0F0F` for its main surfaces.

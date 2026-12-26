@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <g fill="#315fe1">
+  <g fill="#4573b0">
     <rect x="1" y="2" width="22" height="9" rx="3"/>
     <rect x="1" y="13" width="22" height="9" rx="3"/>
   </g>
-  <g fill="#ffcc28">
+  <g fill="#ffd33e">
     <circle cx="18" cy="6.5" r="2"/>
     <circle cx="18" cy="17.5" r="2"/>
   </g>
