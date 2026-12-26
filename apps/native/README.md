@@ -1,8 +1,10 @@
-# Expo app
+# Stowfinch Expo app
 
 [Set up Core](../../README.md#development) first. Run commands from the root. If Core is already running, `pnpm.cmd --filter @repo/native dev` starts Expo Web alone.
 
 ## Phone builds
+
+Android and iOS use `com.stowfinch.app` and the `stowfinch` URL scheme. Android backup notifications open `stowfinch:///sync`. If your generated project still uses the Expo placeholder ID, save any local native changes and regenerate it before building. The new ID installs a separate app with its own local data.
 
 Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http://<computer-LAN-IP>:3100` on a private network.
 

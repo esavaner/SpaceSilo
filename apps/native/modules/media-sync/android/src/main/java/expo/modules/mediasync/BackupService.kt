@@ -34,7 +34,7 @@ class BackupService : Service() {
     token = id
     owner.service = this
     try {
-      val open = Intent(Intent.ACTION_VIEW, Uri.parse("expo54:///sync")).setPackage(packageName)
+      val open = Intent(Intent.ACTION_VIEW, Uri.parse("stowfinch:///sync")).setPackage(packageName)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
       val stop = Intent(this, BackupService::class.java).setAction("cancel").putExtra("token", id)
       val cancel = PendingIntent.getService(this, id.hashCode(), stop, PendingIntent.FLAG_IMMUTABLE)

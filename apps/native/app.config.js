@@ -1,5 +1,7 @@
 const en = require('./src/i18n/locales/en.json');
 
+const appId = 'com.stowfinch.app';
+const slug = 'stowfinch';
 const brandBackground = '#f0efeb';
 
 const blockedTVPermissions = [
@@ -17,13 +19,14 @@ module.exports = () => {
   return {
     expo: {
       name: en.nav.app,
-      slug: 'stowfinch',
+      slug,
       version: '0.0.1',
       orientation: isTV ? 'landscape' : 'default',
       icon: './src/assets/images/icon.png',
-      scheme: 'expo54',
+      scheme: slug,
       userInterfaceStyle: 'automatic',
       ios: {
+        bundleIdentifier: appId,
         supportsTablet: true,
         icon: {
           light: './src/assets/images/icon.png',
@@ -38,7 +41,7 @@ module.exports = () => {
         },
         predictiveBackGestureEnabled: false,
         blockedPermissions: isTV ? blockedTVPermissions : ['android.permission.READ_MEDIA_AUDIO'],
-        package: 'com.anonymous.expo54',
+        package: appId,
       },
       web: {
         bundler: 'metro',

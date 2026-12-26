@@ -23,6 +23,7 @@ import { Platform } from 'react-native';
 
 const uploadPath = `${DEVICE_MEDIA_PATH}/upload`;
 const uploadSessionPath = (id: string) => `${uploadPath}/${encodeURIComponent(id)}`;
+const shelfPath = (id: string) => `/shelves/${encodeURIComponent(id)}`;
 
 type Options = ApiClientOptions & {
   email?: string;
@@ -401,22 +402,22 @@ export class CoreApiClient extends ApiClient {
   public readonly shelves = {
     create: this.mutation<Api.CreateShelfRequest, Api.ShelfResponse>('POST', '/shelves'),
     addMembers: (id: string, dto: Api.AddShelfMembersRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/add_members`, dto),
+      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/add_members`, dto),
     removeMember: (id: string, dto: Api.ShelfUserRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/remove_member`, dto),
-    update: (id: string, dto: Api.UpdateShelfRequest) => this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}`, dto),
+      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/remove_member`, dto),
+    update: (id: string, dto: Api.UpdateShelfRequest) => this.send<Api.ShelfResponse>('PATCH', shelfPath(id), dto),
     updateMember: (id: string, dto: Api.ShelfMemberRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `/shelves/${id}/update_member`, dto),
+      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/update_member`, dto),
     findInvites: () => this.get<Api.ShelfInviteResponse[]>('/shelves/invites'),
     respondToInvite: (id: string, action: 'accept' | 'decline') =>
       this.send<Api.ShelfInviteResponse>('POST', `/shelves/invites/${encodeURIComponent(id)}/${action}`),
-    leave: (id: string) => this.send<Api.ShelfResponse>('POST', `/shelves/${encodeURIComponent(id)}/leave`),
+    leave: (id: string) => this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/leave`),
     transferOwnership: (id: string, dto: Api.ShelfUserRequest) =>
-      this.send<Api.ShelfResponse>('POST', `/shelves/${encodeURIComponent(id)}/transfer_ownership`, dto),
+      this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/transfer_ownership`, dto),
     findUserShelves: () => this.get<Api.ShelfListResponse[]>('/shelves'),
     findAll: () => this.get<Api.ShelfListResponse[]>('/shelves/all'),
-    findOne: (id: string) => this.get<Api.ShelfResponse>(`/shelves/${id}`),
-    remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', `/shelves/${id}`),
+    findOne: (id: string) => this.get<Api.ShelfResponse>(shelfPath(id)),
+    remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', shelfPath(id)),
   };
 
   public readonly trash = {

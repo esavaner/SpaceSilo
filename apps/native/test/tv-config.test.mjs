@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { darkColors, lightColors } from '../../shared/src/config/colors';
 
@@ -6,7 +7,27 @@ const require = createRequire(import.meta.url);
 const loadConfig = require('../app.config.js');
 afterEach(() => vi.unstubAllEnvs());
 
-describe('TV Expo config', () => {
+describe('Expo config', () => {
+  it.each(['0', '1'])('uses the Stowfinch app identity with EXPO_TV=%s', (tv) => {
+    vi.stubEnv('EXPO_TV', tv);
+    const config = loadConfig().expo;
+    expect(config).toMatchObject({
+      name: 'Stowfinch',
+      slug: 'stowfinch',
+      scheme: 'stowfinch',
+      android: { package: 'com.stowfinch.app' },
+      ios: { bundleIdentifier: 'com.stowfinch.app' },
+    });
+  });
+
+  it('opens Sync from Android backup notifications using the registered scheme', () => {
+    const service = new URL(
+      '../modules/media-sync/android/src/main/java/expo/modules/mediasync/BackupService.kt',
+      import.meta.url
+    );
+    expect(readFileSync(service, 'utf8')).toContain(`${loadConfig().expo.scheme}:///sync`);
+  });
+
   it('uses separate Perch icons and splash artwork for both themes', () => {
     const config = loadConfig().expo;
     const splash = config.plugins.find((plugin) => plugin[0] === 'expo-splash-screen')[1];
@@ -24,7 +45,6 @@ describe('TV Expo config', () => {
     vi.stubEnv('EXPO_TV', undefined);
     const config = loadConfig().expo;
 
-    expect(config.name).toBe('Stowfinch');
     expect(config.orientation).toBe('default');
     expect(config.android.blockedPermissions).toEqual(['android.permission.READ_MEDIA_AUDIO']);
     expect(config.plugins).toContain('expo-background-task');
@@ -48,7 +68,6 @@ describe('TV Expo config', () => {
     vi.stubEnv('EXPO_TV', '1');
     const config = loadConfig().expo;
 
-    expect(config.name).toBe('Stowfinch');
     expect(config.orientation).toBe('landscape');
     expect(config.android.permissions).toBeUndefined();
     expect(config.android.blockedPermissions).toContain('android.permission.READ_MEDIA_IMAGES');

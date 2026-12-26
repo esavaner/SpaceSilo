@@ -881,6 +881,27 @@ it('never replays a pending device upload under a different account after reconn
   expect(start).toHaveBeenCalledOnce();
 });
 
+it('keeps custom IDs intact across shelf and membership requests', async () => {
+  const id = 'Family#2';
+  const path = '/api/shelves/Family%232';
+  const respond = () => Response.json({ id });
+  stubServer({
+    [path]: respond,
+    [path + '/add_members']: respond,
+    [path + '/update_member']: respond,
+    [path + '/remove_member']: respond,
+  });
+  const client = loginClient();
+  await client.waitForLogin();
+  const member = { userId: 'friend', access: 'read' };
+  await client.shelves.findOne(id);
+  await client.shelves.update(id, { name: 'Family' });
+  await client.shelves.addMembers(id, { members: [member] });
+  await client.shelves.updateMember(id, { ...member, access: 'edit' });
+  await client.shelves.removeMember(id, { userId: member.userId });
+  await client.shelves.remove(id);
+});
+
 it('streams the authenticated original photo through native fetch', async () => {
   const { Platform } = await import('react-native');
   const previous = Platform.OS;
