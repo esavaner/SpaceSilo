@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const image = process.argv[2];
 assert(image, 'Usage: node scripts/smoke-image.mjs <local-image>');
 const project = 'stowfinch-smoke-' + randomUUID();
+const files = ['compose.yml', 'compose.dev.yml', 'compose.smoke.yml'].flatMap((file) => ['-f', file]);
+const composeArgs = ['compose', '--env-file', '.env.example', '-p', project, ...files];
 const env = {
   ...process.env,
   COMPOSE_PROGRESS: 'quiet',
   SMOKE_IMAGE: image,
-  DATABASE_URL: 'postgresql://postgres:pass123@db:5432/db',
+  DATABASE_URL: 'postgresql://stowfinch:smoke@db:5432/db',
   JWT_SECRET: randomBytes(48).toString('base64'),
   CORS_ORIGINS: '',
   TRUSTED_PROXY_IP: '',
@@ -24,8 +26,63 @@ function docker(...args) {
 }
 
 function compose(...args) {
-  const files = ['compose.yml', 'compose.dev.yml', 'compose.smoke.yml'].flatMap((file) => ['-f', file]);
-  return docker('compose', '--env-file', '.env.example', '-p', project, ...files, ...args);
+  return docker(...composeArgs, ...args);
+}
+
+function provision() {
+  compose('up', '--wait', 'db');
+  sql("CREATE ROLE stowfinch LOGIN PASSWORD 'smoke'; ALTER DATABASE db OWNER TO stowfinch");
+  // Only this one-off volume initializer runs as root.
+  const init = ['--user', '0:0', '--cap-add', 'CHOWN', '--entrypoint', 'chown'];
+  const mounts = ['/data/files', '/data/storage', '/data/appdata'];
+  compose('run', '--rm', '--no-deps', '-T', ...init, 'app', '1000:1000', ...mounts);
+}
+
+function sql(query) {
+  return compose('exec', '-T', 'db', 'psql', '-U', 'postgres', '-d', 'db', '-Atc', query);
+}
+
+// Keep the two small fixture archives binary, including on Windows. No host files or live credentials.
+function archive(args, input) {
+  return execFileSync('docker', args, {
+    env,
+    input,
+    maxBuffer: 8 * 1024 * 1024,
+    timeout: 120_000,
+  });
+}
+
+function recoverInstance() {
+  console.log('Stopping writes and capturing PostgreSQL and all three data volumes');
+  const container = compose('ps', '-q', 'app');
+  compose('stop', 'app');
+  assert.equal(docker('inspect', '-f', '{{.State.Status}}', container), 'exited');
+  const db = [...composeArgs, 'exec', '-T', 'db'];
+  const dump = archive([...db, 'pg_dump', '-U', 'stowfinch', '-Fc', 'db']);
+  const source = ['run', '--rm', '--network', 'none', '--read-only', '--volumes-from', container + ':ro'];
+  const data = archive([
+    ...source,
+    '--entrypoint',
+    'tar',
+    imageId,
+    '-C',
+    '/data',
+    '--format=posix',
+    '-cf',
+    '-',
+    'files',
+    'storage',
+    'appdata',
+  ]);
+
+  console.log('Restoring into a fresh database and volumes with the same image and signing key');
+  compose('down', '--volumes');
+  provision();
+  assert.equal(sql("SELECT to_regclass('_prisma_migrations') IS NULL"), 't');
+  archive([...db, 'pg_restore', '-U', 'stowfinch', '-d', 'db', '--single-transaction', '--no-owner', '--no-acl'], dump);
+  const tar = [...composeArgs, 'run', '--rm', '--no-deps', '-T', '--entrypoint', 'tar', 'app', '-C', '/data'];
+  archive([...tar, '--keep-old-files', '--no-same-owner', '-xf', '-'], data);
+  archive([...tar, '-df', '-'], data);
 }
 
 const imageId = docker('image', 'inspect', '--format', '{{.Id}}', image);
@@ -64,18 +121,102 @@ async function json(path, options) {
 
 const credentials = { email: 'owner@example.test', password: 'Test-password1' };
 const owner = { ...credentials, name: 'Owner', serverName: 'Smoke' };
-async function login() {
-  const auth = await json('/api/auth/login', { body: credentials });
-  assert.equal(auth.user.role, 'owner');
+async function login(body = credentials, role = 'owner') {
+  const auth = await json('/api/auth/login', { body });
+  assert.equal(auth.user.role, role);
   assert.ok(auth.accessToken);
   return auth.accessToken;
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+async function stagePhoneUpload(token) {
+  const png = readFileSync('apps/native/src/assets/images/favicon.png');
+  const component = { role: 'main', filename: 'partial.png', sha256: sha256(png), size: png.length };
+  const path = '/api/gallery/device-media/upload';
+  const { session } = await json(path, {
+    token,
+    status: 201,
+    body: {
+      installationId: 'smoke-phone',
+      sourceId: 'camera',
+      assetId: 'partial',
+      clientUploadId: 'partial-upload',
+      components: [component],
+    },
+  });
+  const upload = path + '/' + session.id;
+  const send = async (offset, bytes) => {
+    const body = new FormData();
+    body.set('offset', String(offset));
+    body.set('chunk', new Blob([bytes]), 'chunk.bin');
+    const result = await json(upload + '/chunks/' + session.components[0].id, { token, status: 201, body });
+    assert.equal(result.bytesReceived, offset + bytes.length);
+  };
+  const split = Math.floor(png.length / 2);
+  await send(0, png.subarray(0, split));
+  return async () => {
+    await send(split, png.subarray(split));
+    const result = await json(upload + '/finalize', { token, status: 201, body: {} });
+    assert.equal(result.outcome, 'committed');
+    const original = await request('/api/gallery/photo/' + result.mediaId + '/file', { token });
+    assert.equal(sha256(Buffer.from(await original.arrayBuffer())), component.sha256);
+  };
+}
+
+async function prepareRecoveryChecks(token, shelfId, photoId, png) {
+  const post = (path, body) => json(path, { status: 201, token, body });
+  const reader = { email: 'reader@example.test', password: 'Test-password2' };
+  const user = await post('/api/users', { ...reader, name: 'Reader', shelfId: 'personal-reader' });
+  const shared = 'recovery';
+  await post('/api/shelves', { id: shared, name: 'Shared', members: [{ userId: user.id, access: 'read' }] });
+  const member = await login(reader, 'user');
+  const [invite] = await json('/api/shelves/invites', { token: member });
+  await request('/api/shelves/invites/' + invite.id + '/accept', { token: member, body: {} });
+  const note = { shelfId: shared, content: 'Preserve this note' };
+  const { id: noteId } = await post('/api/notes', note);
+
+  // A phone backing up an existing original gets a receipt without sending the bytes again.
+  const album = await post('/api/gallery/album', { name: 'Camera', shelfId });
+  const installationId = 'smoke-phone';
+  const asset = { sourceId: 'camera', assetId: 'smoke' };
+  const component = { role: 'main', sha256: sha256(png) };
+  const upload = await post('/api/gallery/device-media/upload', {
+    ...asset,
+    installationId,
+    clientUploadId: 'smoke-upload',
+    albumId: album.id,
+    components: [{ ...component, filename: 'smoke.png', size: png.length }],
+  });
+  assert.equal(upload.mediaId, photoId);
+  assert.ok(upload.receiptId);
+  assert.equal(upload.placement, 'placed');
+
+  return async (ownerToken) => {
+    const token = await login(reader, 'user');
+    assert.equal((await json('/api/notes/' + noteId, { token })).content, note.content);
+    await request('/api/notes', { token, status: 403, body: note });
+    const page = await json('/api/gallery?parentAlbumId=' + album.id, { token: ownerToken });
+    assert.equal(page.items[0]?.id, photoId);
+    const { results } = await json('/api/gallery/device-media/check', {
+      status: 201,
+      token: ownerToken,
+      body: { installationId, assets: [{ ...asset, components: [component] }] },
+    });
+    assert.equal(results[0].status, 'on-server');
+    assert.equal(results[0].mediaId, photoId);
+    assert.equal(results[0].receiptId, upload.receiptId);
+    assert.equal(results[0].verifiedComponents, 1);
+  };
 }
 
 async function smoke() {
   console.log('Checking migration, clean setup and Expo bundles');
   await start();
-  const sql = 'SELECT EXISTS (SELECT FROM _prisma_migrations WHERE finished_at IS NOT NULL), count(*) FROM "User"';
-  assert.equal(compose('exec', '-T', 'db', 'psql', '-U', 'postgres', '-d', 'db', '-Atc', sql), 't|0');
+  assert.equal(
+    sql('SELECT EXISTS (SELECT FROM _prisma_migrations WHERE finished_at IS NOT NULL), count(*) FROM "User"'),
+    't|0'
+  );
   assert.equal((await request('/', { status: 302 })).headers.get('location'), '/setup');
   const page = await (await request('/setup')).text();
   assert.match(page, /name="stowfinch-home" content="unconfigured"/);
@@ -131,16 +272,27 @@ async function smoke() {
   assert.equal(thumbnail.headers.get('content-type'), 'image/jpeg');
   assert.equal(Buffer.from(await thumbnail.arrayBuffer()).readUInt16BE(), 0xffd8);
 
-  console.log('Recreating the container with the same database and volumes');
-  await start();
-  assert.equal((await request('/setup', { status: 302 })).headers.get('location'), '/');
-  assert.equal((await json('/api/setup', { status: 409, body: owner })).message, 'setup.alreadyConfigured');
-  const fresh = await login();
+  const verify = await prepareRecoveryChecks(token, shelf.id, id, png);
+  const resumeUpload = await stagePhoneUpload(token);
+  recoverInstance();
+  for (const phase of ['restore', 'restart']) {
+    console.log('Checking accounts, permissions, albums, receipts, notes and originals after ' + phase);
+    await start();
+    assert.equal((await request('/setup', { status: 302 })).headers.get('location'), '/');
+    assert.equal((await json('/api/setup', { status: 409, body: owner })).message, 'setup.alreadyConfigured');
+    await request('/api/users/me', { token });
+    const fresh = await login();
+    await verify(fresh);
+    assert.equal(sha256(await readFile(fresh)), sha256('Stowfinch'));
+    const original = await request(media + '/file', { token: fresh });
+    assert.equal(sha256(Buffer.from(await original.arrayBuffer())), sha256(png));
+    if (phase === 'restore') {
+      console.log('Resuming a phone upload from restored staging bytes');
+      await resumeUpload();
+    }
+  }
   await request('/connections/smoke');
   await request('/shelf/' + shelf.id);
-  assert.equal(await readFile(fresh), 'Stowfinch');
-  const original = await request(media + '/file', { token: fresh });
-  assert.ok(png.equals(Buffer.from(await original.arrayBuffer())), 'Gallery original changed');
 
   console.log('Checking failure with the wrong mount owner');
   env.STOWFINCH_UID = env.STOWFINCH_GID = '12345';
@@ -154,21 +306,7 @@ async function smoke() {
 
 assert.equal(docker('image', 'inspect', '--format', '{{.Config.User}}', image), '1000:1000');
 try {
-  compose('up', '--wait', 'db');
-  // Only this one-off volume initializer runs as root. The app always starts with Compose's restrictions.
-  const init = ['--user', '0:0', '--cap-add', 'CHOWN', '--entrypoint', 'chown'];
-  compose(
-    'run',
-    '--rm',
-    '--no-deps',
-    '-T',
-    ...init,
-    'app',
-    '1000:1000',
-    '/data/files',
-    '/data/storage',
-    '/data/appdata'
-  );
+  provision();
   await smoke();
 } catch (error) {
   console.error(compose('logs', '--tail', '30', 'app'));

@@ -76,7 +76,9 @@ docker build -f apps/core/Dockerfile -t stowfinch:smoke .
 node scripts/smoke-image.mjs stowfinch:smoke
 ```
 
-The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, file and photo uploads, thumbnail generation and media tools. It recreates the container to verify persistence and closed setup, then checks startup with the wrong mount owner. Cleanup removes the project and volumes even after a failed check.
+The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, uploads, thumbnail generation and media tools.
+
+The test then restores a database dump and all three data directories into fresh volumes. It checks access, albums, notes, phone backup receipts and original checksums, resumes an interrupted upload and repeats the checks after restart. It also checks startup with the wrong mount owner. Cleanup removes the project and volumes even after a failed check.
 
 Pull requests and pushes to `master` build and test the image. Scheduled and manual runs also scan it. A manual run archives and attests the same tested image for release.
 
@@ -92,4 +94,4 @@ Pull requests and pushes to `master` build and test the image. Scheduled and man
 
 ### Server backups
 
-For **full recovery**, stop writes and back up PostgreSQL, all three directories and configuration together. [Server snapshots](apps/core/README.md#server-backups) cover selected files, Gallery originals, sidecars and active notes. Accounts, permissions and albums live in PostgreSQL.
+For **[full instance recovery](docs/instance-recovery.md)**, stop writes and capture PostgreSQL, all three directories, the app image and private configuration together. [Server snapshots](apps/core/README.md#server-backups) cover selected files, Gallery originals, sidecars and active notes. Accounts, permissions and albums live in PostgreSQL.
