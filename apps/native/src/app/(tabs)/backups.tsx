@@ -3,6 +3,7 @@ import {
   backupOption,
   backupPeriods,
   backupSettings,
+  hasServerWideAccess,
   selectedBackupCategories,
 } from '@repo/shared/common';
 import backupIllustration from '@/assets/images/backup.png';
@@ -56,7 +57,7 @@ export default function BackupsPage() {
   const { cardWidth, onLayout } = useCardGrid(400);
   const queries = useQueryClient();
   const { filteredServers } = useServerContext();
-  const servers = filteredServers.filter((server) => server.client.account?.role === 'admin');
+  const servers = filteredServers.filter((server) => hasServerWideAccess(server.client.account?.role));
   const focused = useIsFocused();
   const [busy, setBusy] = useState<string>();
   const { data, isFetching, errors } = useServerQueries({

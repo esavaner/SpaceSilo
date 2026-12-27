@@ -22,6 +22,7 @@ vi.mock('react-native-svg', () => ({
 }));
 
 it.each([lightColors, darkColors])('covers system bars with a themed, labeled progress bar', (colors) => {
+  using error = vi.spyOn(console, 'error');
   const html = renderToStaticMarkup(
     createElement(
       ThemeModeContext.Provider,
@@ -29,6 +30,7 @@ it.each([lightColors, darkColors])('covers system bars with a themed, labeled pr
       createElement(Loader, { fullPage: true, accessibilityLabel: 'Loading gallery' })
     )
   );
+  expect(error).not.toHaveBeenCalled();
   expect(html).toContain('role="progressbar"');
   expect(html).toContain('aria-label="Loading gallery"');
   const [modal] = Modal.mock.lastCall;

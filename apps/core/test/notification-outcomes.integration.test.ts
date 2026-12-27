@@ -78,7 +78,7 @@ it('records just the initiator’s final scan counts and never stores root names
   expect(await events(admin)).toEqual([]);
 });
 
-it('reports manual and scheduled backup outcomes only to active backup admins', async () => {
+it('reports manual and scheduled backup outcomes only to active owners and admins', async () => {
   const { app, prisma } = fixture;
   const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const backups = app.get(BackupRunner);
@@ -109,34 +109,38 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
       copyNotes: true,
     },
   });
-  // Each admin's notification is written independently in the background.
+  const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
+  const recipients = [ownerId, adminId, 'other'];
+  // Each notification is written independently in the background.
   const waitForRecipients = (expected: string[]) =>
     vi.waitFor(async () => {
-      const recipients = await prisma.notification.findMany({
+      const rows = await prisma.notification.findMany({
         where: { key: { startsWith: 'backup:' } },
         select: { userId: true },
       });
-      expect(recipients.map(({ userId }) => userId).sort()).toEqual(expected.toSorted());
+      expect(rows.map(({ userId }) => userId).sort()).toEqual(expected.toSorted());
     });
 
   await post(`/backups/${id}/trigger`, admin);
-  await waitForRecipients([adminId, 'other']);
+  await waitForRecipients(recipients);
   transfer.mockRejectedValueOnce(new Error('private-error'));
   await prisma.backup.update({ where: { id }, data: { nextRunAt: new Date(0) } });
   await backups.poll();
-  await waitForRecipients([adminId, adminId, 'other', 'other']);
+  await waitForRecipients([...recipients, ...recipients]);
 
   const base = { kind: 'backup', destination: 'Archive', durationMs: expect.any(Number) };
-  expect(await events(admin)).toEqual([
+  const outcomes = [
     { ...base, error: 'api.backup.syncFailed' },
     { ...base, count: 0 },
-  ]);
+  ];
+  expect(await events(admin)).toEqual(outcomes);
+  expect((await events(owner)).filter((event) => event.kind === 'backup')).toEqual(outcomes);
   const { NotificationsService } = await importBuilt('services/notifications.service');
   using record = vi.spyOn(app.get(NotificationsService), 'record');
   record.mockRejectedValue(new Error('Cannot save activity'));
   const next = await post(`/backups/${id}/trigger`, admin);
   expect(await next.json()).toMatchObject({ running: true });
-  await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(recipients.length));
   expect(await prisma.backup.findUnique({ where: { id } })).toMatchObject({
     running: false,
     lastError: null,

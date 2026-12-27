@@ -1,3 +1,4 @@
+import { hasServerWideAccess } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
@@ -78,12 +79,12 @@ export function ServerErrors({ errors, disconnected, serverId, fallback }: Props
         if (serverId && id !== serverId) return false;
         if (hidden || client.status === ClientStatus.LOGGED_OUT || client.status === ClientStatus.INITIALIZING)
           return false;
-        if (disconnected === 'backups' && client.account && client.account.role !== 'admin') return false;
+        if (disconnected === 'backups' && client.account && !hasServerWideAccess(client.account.role)) return false;
         return client.status === ClientStatus.ERROR || (client.serverDisabled && client.account?.role !== 'owner');
       })
     : [];
 
-  // Use the same visible connections on every tab, even when only admins can load backups.
+  // Use the same visible connections on every tab, including servers without backup access.
   const canDismiss =
     disconnected &&
     !serverId &&

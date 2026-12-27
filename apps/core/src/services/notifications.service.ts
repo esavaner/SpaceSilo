@@ -14,8 +14,7 @@ type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
 
 function visibleOutcomes(user: TokenPayload) {
   const kinds = ['upload'];
-  if (hasServerWideAccess(user.role)) kinds.push('scan');
-  if (user.role === 'admin') kinds.push('backup');
+  if (hasServerWideAccess(user.role)) kinds.push('scan', 'backup');
   return { userId: user.sub, OR: kinds.map((kind) => ({ key: { startsWith: kind + ':' } })) };
 }
 

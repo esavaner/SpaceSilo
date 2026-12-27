@@ -7,7 +7,7 @@ export function BrandMark({ size, onLight = false }: { size: number; onLight?: b
   const theme = useThemeColors();
   const colors = onLight ? lightColors.perch : theme.perch;
   return (
-    <Svg width={size} height={size} viewBox={perchViewBox} aria-hidden accessible={false}>
+    <Svg width={size} height={size} viewBox={perchViewBox} aria-hidden>
       <Path fill={colors.body} d={perch.body} />
       <Path fill={colors.breast} d={perch.breast} />
       <Path fill={colors.wing} d={perch.wing} />

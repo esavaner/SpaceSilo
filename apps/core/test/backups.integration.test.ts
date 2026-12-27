@@ -13,11 +13,11 @@ import { type CoreFixture, startCore, expectJson, httpRequest, importBuilt, setu
 
 async function signIn(base: string) {
   const api = base + '/api';
-  const { userId: id, token } = await setupAccounts(api, 'admin');
+  const { userId: adminId, owner } = await setupAccounts(api, 'admin');
   async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
-    return expectJson(status, httpRequest(api + '/backups' + path, { token, method, body }));
+    return expectJson(status, httpRequest(api + '/backups' + path, { token: owner, method, body }));
   }
-  return { id, send };
+  return { adminId, send };
 }
 
 async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack) {
@@ -132,7 +132,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   };
 }
 
-it('pairs two cores, resumes a failed HTTPS run, restores retained data and unlinks safely', async () => {
+it('lets owners pair two cores, resume a failed HTTPS run, restore retained data and unlink safely', async () => {
   await using cleanup = new AsyncDisposableStack();
   const fixture = await startCore();
   const { app, tempDir, prisma } = fixture;
@@ -182,7 +182,7 @@ it('pairs two cores, resumes a failed HTTPS run, restores retained data and unli
   await writeFile(photo, 'original photo');
   await writeFile(photo + '.xmp', 'sidecar');
   const note = await prisma.note.create({
-    data: { shelfId: 'personal-admin', ownerId: source.id, content: 'original note' },
+    data: { shelfId: 'personal-admin', ownerId: source.adminId, content: 'original note' },
   });
   const read = () => prisma.backup.findUniqueOrThrow({ where: { id: outgoing.id } });
   const wait = async () =>

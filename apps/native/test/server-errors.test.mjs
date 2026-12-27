@@ -133,6 +133,17 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
   expect(empty).toHaveBeenCalledOnce();
 });
 
+it('shows offline backup connections for owners and admins, excluding regular users', async () => {
+  context.allServers = ['owner', 'admin', 'user'].map((role) => ({
+    id: role,
+    label: role,
+    client: { status: ClientStatus.ERROR, account: { role } },
+  }));
+  const { render } = createQueryRoot();
+  await render(createElement(ServerErrors, { errors: [], disconnected: 'backups' }));
+  expect(messages).toEqual(['connections.offline owner', 'connections.offline admin']);
+});
+
 it('dismisses only the affected server across tabs and keeps retry available in its own folder', async () => {
   const home = { id: 'a', label: 'Home', client: { status: ClientStatus.ERROR } };
   const work = { id: 'b', label: 'Work', client: { status: ClientStatus.LOGGED_IN, account: { role: 'user' } } };

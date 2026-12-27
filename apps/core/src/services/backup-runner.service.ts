@@ -181,13 +181,13 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     if (!saved.count) return;
 
     try {
-      const admins = await this.prisma.user.findMany({
-        where: { role: 'admin', disabledAt: null, deletedAt: null },
+      const recipients = await this.prisma.user.findMany({
+        where: { role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
         select: { id: true },
       });
       const start = (backup.lastRunAt ?? finishedAt).getTime();
       await Promise.all(
-        admins.map(({ id }) =>
+        recipients.map(({ id }) =>
           this.notifications.record(id, backup.id + ':' + start, {
             kind: 'backup',
             destination: backup.destinationServerLabel.slice(0, 100),

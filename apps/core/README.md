@@ -40,9 +40,17 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 1. Use trusted HTTPS on both servers. The source must reach the [receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` in the source container.
 2. Forward `X-Backup-*` headers, allow 5 MiB requests to `/api/backups/peer` and keep server clocks within five minutes.
-3. As admin on both servers, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
+3. Sign in as an owner or admin on each server, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
 
 **Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
+
+### Test with two local servers
+
+Run two Core processes with different migrated databases, `JWT_SECRET` values and sets of three storage directories. Use the same `CORS_ORIGINS` for Expo Web. Keep the primary HTTP port at 3100 and set `DEV_HTTP_PORT=3101` on the second process.
+
+Set `DEV_HTTPS_PORT=3443` on the first process and `DEV_HTTPS_PORT=3444` on the second. Point both `DEV_HTTPS_DIR` values at a private directory containing `cert.pem` and `key.pem` for a self-signed development certificate valid for `127.0.0.1`. Each process trusts this certificate locally. The extra listeners bind to loopback and production ignores these settings.
+
+In Expo Web, add `https://127.0.0.1:3443` and `https://127.0.0.1:3444` as connections. The browser also needs to trust the development certificate. Check `/api/health` on each HTTPS address before pairing.
 
 ### Restore
 

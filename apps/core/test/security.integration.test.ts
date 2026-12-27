@@ -1673,7 +1673,8 @@ describe('backend permissions', () => {
       destinationServerBaseUrl: 'https://destination.example.test',
       destinationServerKey: 'destination-layout',
     };
-    await expectRequest(401, '/backups/outgoing', serverOwner, 'POST', config);
+    await expectRequest(401, '/backups/outgoing', shelfAdmin, 'POST', config);
+    await expectRequest(401, '/backups', owner);
     await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
       ...config,
       destinationServerBaseUrl: 'http://receiver.example.test',
@@ -1683,7 +1684,7 @@ describe('backend permissions', () => {
       destinationPath: '/unrelated',
     });
     await expectRequest(400, '/backups/incoming', serverAdmin, 'POST', config);
-    const outgoing = await requestJson(201, '/backups/outgoing', serverAdmin, 'POST', config);
+    const outgoing = await requestJson(201, '/backups/outgoing', serverOwner, 'POST', config);
     expect(outgoing).toMatchObject({ pending: true, nextRunAt: null, publicKey: expect.any(String) });
     expect(outgoing).not.toHaveProperty('destinationPath');
     expect(outgoing).not.toHaveProperty('sealedKey');

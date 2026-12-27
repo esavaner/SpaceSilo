@@ -16,7 +16,7 @@ Use local NTFS for native Windows development or case-sensitive Linux storage wi
 
 Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep shelves separate on one filesystem without nested mounts, reparse points, links or special files. Stop Core before reorganizing storage.
 
-Admins can [back up](apps/core/README.md#server-backups) all shelves. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [instance recovery copy](docs/instance-recovery.md).
+Server owners and admins can [back up](apps/core/README.md#server-backups) all shelves. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [instance recovery copy](docs/instance-recovery.md).
 
 Only the server owner or an admin can create a shelf using an existing Files or Gallery directory. Check both directories before reusing a shelf ID.
 

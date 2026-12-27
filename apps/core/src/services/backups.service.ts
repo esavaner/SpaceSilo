@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { hasServerWideAccess } from '@repo/shared/common';
 import {
   type Backup,
   type BrowseBackupRequest,
@@ -21,8 +22,8 @@ import { FileStorageService } from './file-storage.service';
 import { GalleryService } from './gallery.service';
 import { SettingsService } from './settings.service';
 
-function assertAdmin(user: TokenPayload) {
-  if (user.role !== 'admin') throw Err.Unauthorized('api.backupsManageUnauthorized');
+function assertBackupAccess(user: TokenPayload) {
+  if (!hasServerWideAccess(user.role)) throw Err.Unauthorized('api.backupsManageUnauthorized');
 }
 
 function assertConfirmed(backup: Backup) {
@@ -41,7 +42,7 @@ export class BackupsService {
   ) {}
 
   async findAll(user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     const backups = await this.prisma.backup.findMany({
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
@@ -55,7 +56,7 @@ export class BackupsService {
   }
 
   async create(direction: 'incoming' | 'outgoing', dto: CreateBackupRequest, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     const config = backupConfig(dto);
     const incoming = direction === 'incoming';
     const pairId = incoming ? dto.pairId : randomUUID();
@@ -94,7 +95,7 @@ export class BackupsService {
   }
 
   async update(id: string, dto: UpdateBackupRequest, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       const current = await this.get(id);
       if (current.running) throw Err.Conflict('api.backupsAlreadyRunning');
@@ -126,7 +127,7 @@ export class BackupsService {
   }
 
   async remove(id: string, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       const backup = await this.prisma.backup.findUnique({ where: { id } });
       if (backup?.running) throw Err.Conflict('api.backupsAlreadyRunning');
@@ -142,7 +143,7 @@ export class BackupsService {
   }
 
   async trigger(id: string, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       assertConfirmed(await this.get(id));
       return backupResponse((await this.runner.start(id))!);
@@ -150,7 +151,7 @@ export class BackupsService {
   }
 
   async browse(id: string, dto: BrowseBackupRequest, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     const backup = await this.get(id);
     if (backup.direction === 'incoming') {
       const local: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
@@ -161,7 +162,7 @@ export class BackupsService {
   }
 
   async restore(id: string, dto: RestoreBackupRequest, user: TokenPayload) {
-    assertAdmin(user);
+    assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       const backup = await this.get(id);
       assertConfirmed(backup);
