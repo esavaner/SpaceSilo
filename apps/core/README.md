@@ -1,10 +1,12 @@
 # Core API
 
-After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/core dev` from the root for Core alone. Use `debug` for the Node inspector. [Rolldown](rolldown.config.js) compiles shared imports with Core. Keep JSX and platform dependencies out of `common` and `server`.
+After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/core dev` from the root to start Core alone. Use `debug` for the Node inspector.
+
+[Rolldown](rolldown.config.js) compiles shared imports with Core. Keep JSX and platform dependencies out of `common` and `server`.
 
 ## Tests
 
-`pnpm.cmd --filter @repo/core test test/setup.integration.test.ts` checks first-run behavior and compares the migrated database with the Prisma schema. Substitute another [suite](test) or omit the path to run all Core tests.
+Run `pnpm.cmd --filter @repo/core test` for all [Core tests](test). Append `test/setup.integration.test.ts` to check first-run setup and compare the migrated database with the Prisma schema.
 
 The [fixture](test/core-fixture.ts) starts disposable PostgreSQL in Docker and uses temporary storage. The [two-server suite](test/backups.integration.test.ts) also needs OpenSSL on `PATH` or from Git for Windows.
 
@@ -36,8 +38,14 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 ## Server backups
 
-1. Use trusted HTTPS on both servers. The source must reach the [receiver](src/common/backup-peer.ts) without redirects. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` in the source container.
-2. As admin on both servers, pair in **Backups** and test with **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
-3. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. **Never edit snapshots in place.** They share hard links. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently prune snapshots on the next successful run.
+1. Use trusted HTTPS on both servers. The source must reach the [receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` in the source container.
+2. Forward `X-Backup-*` headers, allow 5 MiB requests to `/api/backups/peer` and keep server clocks within five minutes.
+3. As admin on both servers, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
 
-[Restore](src/common/backup-restore.ts) skips existing files and missing shelves. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair. For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`. To recover accounts, permissions, albums and phone backup receipts, follow the [full instance recovery guide](../../docs/instance-recovery.md).
+**Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
+
+### Restore
+
+- [Restore](src/common/backup-restore.ts) skips existing files and missing shelves. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair.
+- For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`.
+- For accounts, permissions, albums or phone backup receipts, follow [full instance recovery](../../docs/instance-recovery.md).

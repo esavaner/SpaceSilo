@@ -5,8 +5,6 @@ on:
     branches: [master]
     tags: ['v*']
   pull_request:
-  schedule:
-    - cron: '29 5 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -49,7 +47,7 @@ jobs:
         run: node scripts/smoke-image.mjs "stowfinch:$GITHUB_SHA"
       - name: Save the tested image for scanning and release
         id: archive
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.release.outputs.image
+        if: github.event_name == 'workflow_dispatch' || steps.release.outputs.image
         run: |
           tested_id=$(docker image inspect --format '{{.Id}}' "stowfinch:$GITHUB_SHA")
           echo "tested_id=$tested_id" >> "$GITHUB_OUTPUT"
@@ -66,9 +64,7 @@ jobs:
               --cap-drop=ALL --security-opt=no-new-privileges \
               -v "$PWD/stowfinch.tar:/image.tar:ro" "$TRIVY" image --timeout 12m --input /image.tar "$@"
           }
-          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
-            scan --format cyclonedx > stowfinch.cdx.json
-          fi
+          scan --format cyclonedx > stowfinch.cdx.json
           scan --scanners vuln,secret --severity HIGH,CRITICAL --format json > scan.json
           # Keep unfixed findings visible. Only secrets and available fixes block the build.
           node <<'JS'

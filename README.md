@@ -2,13 +2,11 @@
 
 Self-hosted files, photos and notes for phones, web and Android TV. Each account has a personal shelf. Create shared shelves to give others access.
 
-[Run locally](#development) · [Run checks](#validation) · [Deploy](#production) · [Contribute](AGENTS.md)
+[Run locally](#development) · [Run checks](#validation) · [CI and releases](#ci-and-releases) · [Deploy](#production) · [Contribute](AGENTS.md)
 
-| Working on  | Start here                                                                                                                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API         | [Core guide](apps/core/README.md) · [NestJS controllers](apps/core/src/controllers) · [Services](apps/core/src/services)                                                    |
-| App         | [Expo guide](apps/native/README.md) · [Routes](apps/native/src/app) · [API client](apps/native/src/api)                                                                     |
-| Shared code | [Exports](apps/shared/package.json) · [DTOs](apps/shared/src/dto) · [Prisma schema](apps/shared/src/prisma/schema.prisma) · [UI controls](docs/agents/shared-components.md) |
+- **[Core API](apps/core/README.md)** · [Controllers](apps/core/src/controllers) · [Services](apps/core/src/services)
+- **[Expo app](apps/native/README.md)** · [Routes](apps/native/src/app) · [API client](apps/native/src/api)
+- **[Shared code](apps/shared/package.json)** · [DTOs](apps/shared/src/dto) · [Prisma schema](apps/shared/src/prisma/schema.prisma) · [UI controls](docs/agents/shared-components.md)
 
 ## Development
 
@@ -18,13 +16,13 @@ Self-hosted files, photos and notes for phones, web and Android TV. Each account
 - Docker with Compose for PostgreSQL and integration tests
 - Local Core needs [supported storage](SECURITY.md#storage) and FFmpeg, ffprobe and ExifTool on `PATH`
 
-Run from the repository root in PowerShell. Other shells use `pnpm` and their own environment syntax.
+Examples use PowerShell from the repository root. In other shells, use `pnpm` and adapt the environment syntax.
 
 ### First run
 
-Run `pnpm.cmd install --frozen-lockfile`. For [checks and tests](#validation), you can stop here. Core tests start their own database.
+Run `pnpm.cmd install --frozen-lockfile`. You can now [run checks and tests](#validation). Core tests start their own database.
 
-To run the app, start [PostgreSQL](compose.dev.yml) and configure the same shell. Keep the instance private. Reuse the generated `JWT_SECRET` across restarts to preserve sessions and backup pairs.
+To start the app, configure [PostgreSQL](compose.dev.yml) and Core in the same shell. Keep this instance private.
 
 ```powershell
 pnpm.cmd db:up
@@ -49,7 +47,7 @@ Open [Expo Web](http://localhost:8081), enter `http://localhost:3100` without `/
 
 ### Next run
 
-Restore the shell variables, then run `pnpm.cmd db:up` and `pnpm.cmd dev`. Stop with Ctrl+C and `pnpm.cmd db:down` to keep the data.
+Restore the variables, reusing `JWT_SECRET` to preserve sessions and backup pairs. Run `pnpm.cmd db:up` and `pnpm.cmd dev`. Stop with Ctrl+C and `pnpm.cmd db:down` to keep the data.
 
 **`pnpm.cmd reset` drops and reseeds the schema at `DATABASE_URL` without confirmation.** Use only on a disposable database.
 
@@ -62,48 +60,81 @@ Core and Expo import shared TypeScript directly. Installation generates Prisma. 
 | Lint and type-check one package                          | `pnpm.cmd --filter @repo/native check` (also `@repo/core`, `@repo/shared`) |
 | Run one test suite                                       | `pnpm.cmd --filter @repo/native test test/viewer.test.ts`                  |
 | [Check the migration](apps/core/README.md#tests)         | `pnpm.cmd --filter @repo/core test test/setup.integration.test.ts`         |
-| Check all packages and run all tests                     | `pnpm.cmd check` then `pnpm.cmd test` (Docker and OpenSSL)                 |
+| Check release tags and standalone Compose                | `node --test scripts/release.test.mjs`                                     |
+| Check all packages and run Core and Expo tests           | `pnpm.cmd check` then `pnpm.cmd test` (Docker and OpenSSL)                 |
 | [Benchmark device backup](apps/core/benchmark/README.md) | `pnpm.cmd benchmark:device-media`                                          |
 
 Omit the test path to run all tests in that package.
 
+## CI and releases
+
+GitHub Actions runs two independent workflows on pull requests and pushes to `master`.
+
+- **[CI](.github/workflows/ci.yml)** verifies dependency signatures, installs the locked versions, runs lint and type checks, then tests Core and the Expo app. Pull requests also get a dependency review.
+- **[Production image](.github/workflows/image.yml)** checks release tags and Compose generation, builds Core and Expo Web into one Linux AMD64 Docker image, then runs the [smoke test](#production-image-smoke-test).
+
+Run **CI** manually for a full dependency audit. Run **Production image** manually on `master` to scan for vulnerabilities and secrets and save the tested image and its software inventory without publishing.
+
 ### Production image smoke test
 
-Run the [same test as CI](.github/workflows/image.yml) from the repository root with Node.js and Docker Compose.
+The [smoke test](scripts/smoke-image.mjs) runs the app on a random local port with its own PostgreSQL database and storage. It ignores your `.env` and removes the test containers and volumes afterward.
+
+| Scenario            | What the test verifies                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| Fresh install       | Migrations finish, web assets load and media tools work.                                      |
+| Owner setup         | The first owner can register, sign in, upload and download a file, and get a photo thumbnail. |
+| PostgreSQL outage   | HTTP and Docker health recover without restarting Core.                                       |
+| Restore and restart | Permissions, notes, albums, backup receipts and originals survive a full restore.             |
+| Interrupted backup  | A phone upload resumes from the bytes saved before the restore.                               |
+| Wrong storage owner | Core refuses to start and explains how to fix permissions.                                    |
+
+Run it locally with Node.js and Docker Compose.
 
 ```powershell
 docker build -f apps/core/Dockerfile -t stowfinch:smoke .
 node scripts/smoke-image.mjs stowfinch:smoke
 ```
 
-The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, uploads, thumbnail generation and media tools. It stops and starts PostgreSQL to verify that HTTP and Docker health recover without restarting Core.
+### Publishing a release
 
-The test then restores a database dump and all three data directories into fresh volumes. It checks access, albums, notes, phone backup receipts and original checksums, resumes an interrupted upload and repeats the checks after restart. It also checks startup with the wrong mount owner. Cleanup removes the project and volumes even after a failed check.
+**Check that CI passed on the exact commit first.** Pushing a `v*` tag triggers only the image workflow. It does not wait for CI.
 
-Pull requests and pushes to `master` build and test the image. Scheduled, manual and release runs also scan it. Manual and release runs archive and attest the tested image and its software bill of materials. Run `node --test scripts/release.test.mjs` to check tag handling and standalone Compose generation.
+1. Push a new tag like `v0.1.0` for a release or `v0.1.0-rc.1` for a pre-release. Treat published tags as permanent.
+2. GitHub builds, tests and scans the image, then signs a build record for the image archive and software inventory.
+3. GitHub publishes the tested image to `ghcr.io/<owner>/stowfinch:<tag>`, pulls it back and verifies its ID. It creates a GitHub release with generated notes, `compose.yml` pinned to the image digest, `env.example` and the software inventory (`stowfinch.cdx.json`).
+
+Docker tags use `_` in place of `+` in version metadata. For the first release, [check package access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) so users can pull the image.
 
 ## Production
 
-[Compose](compose.yml) serves the website at `/` and the API at `/api` on one dedicated domain. Run one app container per database and storage set. Jobs coordinate in memory. Published images target **Linux AMD64** (x86-64). Other architectures are unverified.
+Published images target **Linux AMD64** (x86-64). Use a dedicated domain for the website (`/`) and API (`/api`). Run one app container per database and storage set because jobs coordinate in memory.
 
-For a fresh installation without a checkout, download **compose.yml** and **env.example** from the same [GitHub release](https://github.com/esavaner/SpaceSilo/releases) into an empty directory. The release Compose file pins the GHCR image by digest. Until a release is available, use [compose.yml](compose.yml) and [.env.example](.env.example) from a source checkout.
+Download `compose.yml` and `env.example` from the same [GitHub release](https://github.com/esavaner/SpaceSilo/releases) into an empty directory. To build from source, use [compose.yml](compose.yml) and [.env.example](.env.example) in the checkout.
 
-1. In a clean shell, copy the example to a private `.env`. Set `DATABASE_URL` for a dedicated database and role on a private PostgreSQL server reachable from Docker. Generate `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
-2. Create [three persistent directories](SECURITY.md#storage) and set their absolute host paths in `.env`. Give the app account read/write access to all three. The image defaults to UID and GID 1000. To use another non-root owner, set `STOWFINCH_UID` and `STOWFINCH_GID` to its numeric IDs.
-3. For a release, run `docker compose pull app` then `docker compose up --no-build --wait`. From source, run `docker compose up --build --wait`. Core migrates the database and checks storage on startup. Check `docker compose logs app` for failures.
-4. **Create the owner before exposing the server.** The first person to finish setup claims it. Open <http://127.0.0.1:8310> on the host. For a remote server, run `ssh -L 8310:127.0.0.1:8310 user@server` locally and open the same URL through the tunnel.
-5. [Configure HTTPS and verify uploads](SECURITY.md#https-proxy). Enter the public domain without `/api` on phones and TVs. The bundled website uses its own origin.
+### Configure and start
 
-Docker uses [`GET /api/health`](apps/core/README.md#readiness) to check PostgreSQL and all three data directories. A healthy server can still be waiting for its first owner.
+In a clean shell, copy the example to a private `.env`.
+
+- Set `DATABASE_URL` to a dedicated database and role on a private PostgreSQL server reachable from Docker.
+- Generate `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
+- Create [three persistent directories](SECURITY.md#storage) and enter their absolute host paths. Give the app user read/write access. Set `STOWFINCH_UID` and `STOWFINCH_GID` if the non-root owner differs from `1000:1000`.
+
+| Installation    | Start command                                                        |
+| --------------- | -------------------------------------------------------------------- |
+| Release         | `docker compose pull app` then `docker compose up --no-build --wait` |
+| Source checkout | `docker compose up --build --wait`                                   |
+
+Core runs migrations at startup. Docker checks PostgreSQL and storage through [`GET /api/health`](apps/core/src/controllers/health.controller.ts). A healthy server can still be waiting for its first owner. For failures, run `docker compose logs app`.
+
+### First sign-in
+
+**Create the owner before exposing the server.** The first person to finish setup claims it.
+
+1. Open <http://127.0.0.1:8310> on the host. For a remote server, run `ssh -L 8310:127.0.0.1:8310 user@server` locally and open the same URL through the tunnel.
+2. Finish setup, then [configure HTTPS and verify uploads](SECURITY.md#https-proxy). Enter the public domain without `/api` on phones and TVs. The bundled website uses its own origin.
 
 ### Server backups
 
-For **[full instance recovery](docs/instance-recovery.md)**, stop writes and capture PostgreSQL, all three directories, the app image and private configuration together. [Server snapshots](apps/core/README.md#server-backups) cover selected files, Gallery originals, sidecars and active notes. Accounts, permissions and albums live in PostgreSQL.
+Before upgrading, check the release notes for migrations and make a [full recovery copy](docs/instance-recovery.md). Stop writes and capture PostgreSQL, all three directories, the app image and private configuration together.
 
-## Publishing a release
-
-After CI passes on the intended commit, push a new semantic version tag such as `v0.1.0` or `v0.1.0-rc.1`. Treat published tags as permanent. The [production image workflow](.github/workflows/image.yml) builds Linux AMD64 once. After the smoke test, scan and attestation, a separate job loads the same archive, verifies its image ID and publishes `ghcr.io/<owner>/stowfinch:<tag>`. Docker tags encode a SemVer build metadata separator (`+`) as `_`.
-
-The workflow pulls the registry digest, checks the image ID again and attaches a digest-pinned Compose file, environment template and CycloneDX inventory to the GitHub release. GitHub generates release notes and marks pre-release versions accordingly. Manual runs on `master` stop before publishing.
-
-For the first release, check the [GHCR package access settings](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) and verify that the intended audience can pull the image. A public installation needs a public package. Before upgrading a server, keep a recovery set and check the release notes for migration requirements.
+[Server snapshots](apps/core/README.md#server-backups) cover selected files, Gallery originals, sidecars and active notes. Accounts, permissions and albums live in PostgreSQL.

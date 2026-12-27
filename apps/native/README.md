@@ -6,9 +6,7 @@
 
 ## Phone builds
 
-Android and iOS use `com.stowfinch.app` and the `stowfinch` URL scheme. Android backup notifications open `stowfinch:///sync`. If your generated project still uses the Expo placeholder ID, save any local native changes and regenerate it before building. The new ID installs a separate app with its own local data.
-
-Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http://<computer-LAN-IP>:3100` on a private network.
+Start Core with `pnpm.cmd --filter @repo/core dev`. On a private network, connect the phone to `http://<computer-LAN-IP>:3100`.
 
 | Task                                 | Command                                  |
 | ------------------------------------ | ---------------------------------------- |
@@ -17,13 +15,22 @@ Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http:/
 | Build iOS on macOS                   | `pnpm --filter @repo/native ios`         |
 | Restart Metro for an installed build | `pnpm.cmd --filter @repo/native client`  |
 
-Full Android photo access requires a development build. Rebuild after changing native code, dependencies or config plugins. The [media-sync package](modules/media-sync) includes Camera Roll, media hashing and backup execution. After changing pods, [refresh the iOS lock](../../SECURITY.md#reviewing-changes) on macOS before building.
+Rebuild after changing native code, dependencies or config plugins. The [media-sync package](modules/media-sync) handles Camera Roll, media hashing and backups.
 
-On Windows use JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
+- **Android builds** run Expo prebuild automatically. Full photo access requires a development build.
+- **Windows** needs JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
+- **iOS builds** need a [refreshed lockfile](../../SECURITY.md#reviewing-changes) after pod changes.
+
+Android and iOS use `com.stowfinch.app` and the `stowfinch` URL scheme. Android backup notifications open `stowfinch:///sync`. If your project still uses the Expo placeholder ID, save local native changes and regenerate it. The new ID installs a separate app with its own data.
 
 ## Android TV
 
-Stop Metro and set `$env:EXPO_TV = '1'` for TV or run `Remove-Item Env:EXPO_TV` to switch back to phone builds. Then run both commands below. **Clean prebuild replaces the generated Android project.**
+Stop Metro before switching targets. **Save local native changes first.** A clean prebuild replaces the generated Android project.
+
+- Switch to TV with `$env:EXPO_TV = '1'`.
+- Switch back to phone with `Remove-Item Env:EXPO_TV`.
+
+After either switch, rebuild from the same shell.
 
 ```powershell
 pnpm.cmd --filter @repo/native prebuild:android
