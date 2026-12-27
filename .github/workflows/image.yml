@@ -3,6 +3,7 @@ name: Production image
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
   schedule:
     - cron: '29 5 * * 1'
@@ -13,22 +14,48 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master' || (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      tested_id: ${{ steps.archive.outputs.tested_id }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Test release tags and standalone Compose
+        run: node --test scripts/release.test.mjs
+      - name: Prepare versioned release
+        id: release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync, copyFileSync, writeFileSync } from 'node:fs';
+          import { releaseCompose, releaseImage } from './scripts/release.mjs';
+          const { GITHUB_REPOSITORY_OWNER, GITHUB_REF_NAME, GITHUB_OUTPUT, RUNNER_TEMP } = process.env;
+          const { image, prerelease } = releaseImage(GITHUB_REPOSITORY_OWNER, GITHUB_REF_NAME);
+          writeFileSync(RUNNER_TEMP + '/compose.yml', releaseCompose(image));
+          copyFileSync('.env.example', RUNNER_TEMP + '/env.example');
+          appendFileSync(GITHUB_OUTPUT, 'image=' + image + '\nprerelease=' + prerelease + '\n');
+          JS
       - name: Build the production image
-        run: docker build --pull -f apps/core/Dockerfile -t "stowfinch:$GITHUB_SHA" .
+        run: |
+          docker build --pull --platform linux/amd64 -f apps/core/Dockerfile -t "stowfinch:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
       - name: Smoke-test the production image
         run: node scripts/smoke-image.mjs "stowfinch:$GITHUB_SHA"
       - name: Save the tested image for scanning and release
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: docker save "stowfinch:$GITHUB_SHA" -o "$RUNNER_TEMP/stowfinch.tar"
+        id: archive
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.release.outputs.image
+        run: |
+          tested_id=$(docker image inspect --format '{{.Id}}' "stowfinch:$GITHUB_SHA")
+          echo "tested_id=$tested_id" >> "$GITHUB_OUTPUT"
+          docker save "stowfinch:$GITHUB_SHA" -o "$RUNNER_TEMP/stowfinch.tar"
       - name: Scan the archive without exposing the Docker socket
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: steps.archive.outputs.tested_id
         working-directory: ${{ runner.temp }}
         env:
           TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -39,7 +66,7 @@ jobs:
               --cap-drop=ALL --security-opt=no-new-privileges \
               -v "$PWD/stowfinch.tar:/image.tar:ro" "$TRIVY" image --timeout 12m --input /image.tar "$@"
           }
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
             scan --format cyclonedx > stowfinch.cdx.json
           fi
           scan --scanners vuln,secret --severity HIGH,CRITICAL --format json > scan.json
@@ -55,17 +82,19 @@ jobs:
           if (secrets.length || issues.some(issue => issue.FixedVersion)) process.exitCode = 1;
           JS
       - uses: actions/upload-artifact@v7.0.2
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || steps.release.outputs.image
         with:
           name: stowfinch-image
           path: |
             ${{ runner.temp }}/stowfinch.tar
             ${{ runner.temp }}/stowfinch.cdx.json
+            ${{ runner.temp }}/compose.yml
+            ${{ runner.temp }}/env.example
           if-no-files-found: error
           retention-days: 7
 
   attest:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || needs.build.outputs.image
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -81,3 +110,47 @@ jobs:
           subject-path: |
             stowfinch.tar
             stowfinch.cdx.json
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.build.outputs.image
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      TESTED_ID: ${{ needs.build.outputs.tested_id }}
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: stowfinch-image
+      - name: Verify the tested archive
+        run: |
+          docker load -i stowfinch.tar
+          test "$(docker image inspect --format '{{.Id}}' "stowfinch:$GITHUB_SHA")" = "$TESTED_ID"
+          docker tag "$TESTED_ID" "$IMAGE"
+      - name: Push to GHCR and pin the registry digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          pin=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep -F "${IMAGE%:*}@sha256:")
+          test "$pin" = "${IMAGE%:*}@sha256:${pin##*:}"
+          [[ ${pin##*:} =~ ^[a-f0-9]{64}$ ]]
+          docker pull "$pin"
+          test "$(docker image inspect --format '{{.Id}}' "$pin")" = "$TESTED_ID"
+          sed -i "s|image: $IMAGE$|image: $pin|" compose.yml
+          test "$(DATABASE_URL=test JWT_SECRET=test docker compose --env-file env.example config --images)" = "$pin"
+      - name: Create GitHub release with installation files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" \
+            --notes "Linux AMD64 image \`$IMAGE\`. Download compose.yml and env.example and follow the [installation guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#production)." \
+            compose.yml env.example stowfinch.cdx.json

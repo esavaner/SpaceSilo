@@ -4,6 +4,10 @@ services:
     image: ${SMOKE_IMAGE:?}
     pull_policy: never
     restart: 'no'
+    # Keep the image probe, shorten only the wait between checks during the outage drill.
+    healthcheck:
+      interval: 2s
+      retries: 2
     ports: !override ['127.0.0.1::3100']
     volumes: !override
       - files:/data/files

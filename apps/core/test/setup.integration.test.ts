@@ -1,6 +1,6 @@
 import type { AuthResponse } from '@repo/shared/common';
 import { spawnSync } from 'node:child_process';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -63,6 +63,34 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 }, 60_000);
 
 describe('first-run setup', () => {
+  it('reports readiness before owner setup and detects missing storage without recreating it', async () => {
+    const health = () => request('/api/health');
+    const ready = await expectStatus(200, health());
+    expect(ready.headers.get('cache-control')).toBe('no-store');
+    expect(await ready.json()).toEqual({ status: 'ok' });
+
+    const files = join(tempDir, 'files');
+    const moved = join(tempDir, 'offline');
+    await rename(files, moved);
+    try {
+      await vi.waitFor(
+        async () => {
+          expect(await expectJson(503, health())).toEqual({ status: 'unavailable' });
+        },
+        { timeout: 3000 }
+      );
+      expect(await readdir(tempDir)).not.toContain('files');
+    } finally {
+      await rename(moved, files);
+    }
+    await vi.waitFor(
+      async () => {
+        expect(await expectJson(200, health())).toEqual({ status: 'ok' });
+      },
+      { timeout: 3000 }
+    );
+  });
+
   it('rejects a weak owner password before creating a user or storage', async () => {
     expect(
       await expectJson(

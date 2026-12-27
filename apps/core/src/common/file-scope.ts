@@ -50,6 +50,10 @@ function checkMount(key: string, check: () => void) {
     check();
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EEXIST') {
+      // eslint-disable-next-line preserve-caught-error -- Keep host paths out of startup diagnostics.
+      throw new Error(`${key} must point to an existing directory. Check the path and mount before starting Core.`);
+    }
     if (key !== 'WEB_DIST_PATH' && (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')) {
       // eslint-disable-next-line preserve-caught-error -- The original error exposes private storage paths in startup logs.
       throw new Error(
@@ -71,7 +75,7 @@ export function checkStorageRoots({
   for (const [key, root] of Object.entries({ ...data, WEB_DIST_PATH: webDistPath })) {
     if (!root) continue;
     checkMount(key, () => {
-      if (key !== 'WEB_DIST_PATH') fs.mkdirSync(root, { recursive: true });
+      if (key !== 'WEB_DIST_PATH' && process.env.NODE_ENV !== 'production') fs.mkdirSync(root, { recursive: true });
       const real = fs.realpathSync.native(root);
       const { dev, ino } = fs.statSync(root, { bigint: true });
       const id = `${dev}:${ino}`;

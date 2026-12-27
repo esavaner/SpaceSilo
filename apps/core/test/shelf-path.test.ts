@@ -65,6 +65,19 @@ it('checks storage with temporary files and refuses to share one directory acros
   ).toThrow(/APPDATA_PATH/);
 });
 
+it('refuses to create missing production mounts', () => {
+  const missing = path.join(fixture.root, 'absent');
+  vi.stubEnv('NODE_ENV', 'production');
+  try {
+    expect(() =>
+      checkStorageRoots({ filesPath: missing, storagePath: fixture.storage, appDataPath: fixture.files })
+    ).toThrow(/^FILES_PATH .*directory/);
+    expect(fs.existsSync(missing)).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it.each(['EACCES', 'EPERM', 'EROFS'])('identifies the unwritable mount on %s without printing its path', (code) => {
   using probe = vi.spyOn(fs, 'mkdtempDisposableSync');
   probe.mockImplementationOnce(() => {

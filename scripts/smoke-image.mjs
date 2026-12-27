@@ -92,7 +92,7 @@ async function start() {
   assert.equal(docker('inspect', '--format', '{{.Image}}', compose('ps', '-aq', 'app')), imageId);
   origin = 'http://' + compose('port', 'app', '3100');
   for (let i = 0; i < 60; i++) {
-    const response = await fetch(origin + '/api/server/state', { signal: AbortSignal.timeout(2000) }).catch(() => null);
+    const response = await fetch(origin + '/api/health', { signal: AbortSignal.timeout(4000) }).catch(() => null);
     if (response?.ok) return;
     await delay(500);
   }
@@ -117,6 +117,30 @@ async function request(path, { status = 200, body, token } = {}) {
 
 async function json(path, options) {
   return (await request(path, options)).json();
+}
+
+async function checkReadiness() {
+  const container = compose('ps', '-q', 'app');
+  const inspect = (field) => docker('inspect', '-f', '{{.State.' + field + '}}', container);
+  const started = inspect('StartedAt');
+  async function expectHealth(state) {
+    const ready = state === 'healthy';
+    const deadline = Date.now() + 45_000;
+    while (inspect('Health.Status') !== state) {
+      assert.ok(Date.now() < deadline, 'Docker never reported ' + state);
+      await delay(500);
+    }
+    const body = await json('/api/health', { status: ready ? 200 : 503 });
+    assert.deepEqual(body, { status: ready ? 'ok' : 'unavailable' });
+  }
+
+  console.log('Checking Docker and HTTP readiness across a PostgreSQL outage');
+  await expectHealth('healthy');
+  compose('stop', 'db');
+  await expectHealth('unhealthy');
+  compose('start', 'db');
+  await expectHealth('healthy');
+  assert.equal(inspect('StartedAt'), started, 'Core restarted during the outage');
 }
 
 const credentials = { email: 'owner@example.test', password: 'Test-password1' };
@@ -213,6 +237,7 @@ async function prepareRecoveryChecks(token, shelfId, photoId, png) {
 async function smoke() {
   console.log('Checking migration, clean setup and Expo bundles');
   await start();
+  await checkReadiness();
   assert.equal(
     sql('SELECT EXISTS (SELECT FROM _prisma_migrations WHERE finished_at IS NOT NULL), count(*) FROM "User"'),
     't|0'

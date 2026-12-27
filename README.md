@@ -76,22 +76,34 @@ docker build -f apps/core/Dockerfile -t stowfinch:smoke .
 node scripts/smoke-image.mjs stowfinch:smoke
 ```
 
-The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, uploads, thumbnail generation and media tools.
+The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, uploads, thumbnail generation and media tools. It stops and starts PostgreSQL to verify that HTTP and Docker health recover without restarting Core.
 
 The test then restores a database dump and all three data directories into fresh volumes. It checks access, albums, notes, phone backup receipts and original checksums, resumes an interrupted upload and repeats the checks after restart. It also checks startup with the wrong mount owner. Cleanup removes the project and volumes even after a failed check.
 
-Pull requests and pushes to `master` build and test the image. Scheduled and manual runs also scan it. A manual run archives and attests the same tested image for release.
+Pull requests and pushes to `master` build and test the image. Scheduled, manual and release runs also scan it. Manual and release runs archive and attest the tested image and its software bill of materials. Run `node --test scripts/release.test.mjs` to check tag handling and standalone Compose generation.
 
 ## Production
 
-[Compose](compose.yml) serves the website at `/` and the API at `/api` on one dedicated domain. Run one app container per database and storage set. Jobs coordinate in memory.
+[Compose](compose.yml) serves the website at `/` and the API at `/api` on one dedicated domain. Run one app container per database and storage set. Jobs coordinate in memory. Published images target **Linux AMD64** (x86-64). Other architectures are unverified.
 
-1. In a clean shell, copy [.env.example](.env.example) to a private `.env`. Set `DATABASE_URL` for a dedicated database and role on a private PostgreSQL server reachable from Docker. Generate `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
+For a fresh installation without a checkout, download **compose.yml** and **env.example** from the same [GitHub release](https://github.com/esavaner/SpaceSilo/releases) into an empty directory. The release Compose file pins the GHCR image by digest. Until a release is available, use [compose.yml](compose.yml) and [.env.example](.env.example) from a source checkout.
+
+1. In a clean shell, copy the example to a private `.env`. Set `DATABASE_URL` for a dedicated database and role on a private PostgreSQL server reachable from Docker. Generate `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
 2. Create [three persistent directories](SECURITY.md#storage) and set their absolute host paths in `.env`. Give the app account read/write access to all three. The image defaults to UID and GID 1000. To use another non-root owner, set `STOWFINCH_UID` and `STOWFINCH_GID` to its numeric IDs.
-3. Run `docker compose up --build -d`. Core migrates the database and checks storage on startup. Check `docker compose logs app` for failures.
+3. For a release, run `docker compose pull app` then `docker compose up --no-build --wait`. From source, run `docker compose up --build --wait`. Core migrates the database and checks storage on startup. Check `docker compose logs app` for failures.
 4. **Create the owner before exposing the server.** The first person to finish setup claims it. Open <http://127.0.0.1:8310> on the host. For a remote server, run `ssh -L 8310:127.0.0.1:8310 user@server` locally and open the same URL through the tunnel.
 5. [Configure HTTPS and verify uploads](SECURITY.md#https-proxy). Enter the public domain without `/api` on phones and TVs. The bundled website uses its own origin.
+
+Docker uses [`GET /api/health`](apps/core/README.md#readiness) to check PostgreSQL and all three data directories. A healthy server can still be waiting for its first owner.
 
 ### Server backups
 
 For **[full instance recovery](docs/instance-recovery.md)**, stop writes and capture PostgreSQL, all three directories, the app image and private configuration together. [Server snapshots](apps/core/README.md#server-backups) cover selected files, Gallery originals, sidecars and active notes. Accounts, permissions and albums live in PostgreSQL.
+
+## Publishing a release
+
+After CI passes on the intended commit, push a new semantic version tag such as `v0.1.0` or `v0.1.0-rc.1`. Treat published tags as permanent. The [production image workflow](.github/workflows/image.yml) builds Linux AMD64 once. After the smoke test, scan and attestation, a separate job loads the same archive, verifies its image ID and publishes `ghcr.io/<owner>/stowfinch:<tag>`. Docker tags encode a SemVer build metadata separator (`+`) as `_`.
+
+The workflow pulls the registry digest, checks the image ID again and attaches a digest-pinned Compose file, environment template and CycloneDX inventory to the GitHub release. GitHub generates release notes and marks pre-release versions accordingly. Manual runs on `master` stop before publishing.
+
+For the first release, check the [GHCR package access settings](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) and verify that the intended audience can pull the image. A public installation needs a public package. Before upgrading a server, keep a recovery set and check the release notes for migration requirements.

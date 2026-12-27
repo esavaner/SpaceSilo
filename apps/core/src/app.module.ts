@@ -28,6 +28,7 @@ import { FileTransferService } from './services/file-transfer.service';
 import { UsersController } from './controllers/users.controller';
 import { SettingsController } from './controllers/settings.controller';
 import { ServerController } from './controllers/server.controller';
+import { HealthController } from './controllers/health.controller';
 import { AuthService } from './services/auth.service';
 import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
@@ -105,6 +106,7 @@ checkStorageRoots();
     ShelvesController,
     SharesController,
     GuestSharesController,
+    HealthController,
     NotesController,
     NotificationsController,
     TrashController,

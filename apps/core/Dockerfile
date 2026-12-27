@@ -69,5 +69,7 @@ ENV NODE_ENV=production WEB_DIST_PATH=/app/apps/native/dist CHECKPOINT_DISABLE=1
 USER 1000:1000
 
 EXPOSE 3100
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:3100/api/health',{redirect:'error',signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
 
 CMD ["sh", "-c", "(cd apps/core && node_modules/.bin/prisma migrate deploy) && exec node apps/core/build/main.js"]

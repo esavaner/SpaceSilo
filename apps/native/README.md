@@ -2,6 +2,8 @@
 
 [Set up Core](../../README.md#development) first. Run commands from the root. If Core is already running, `pnpm.cmd --filter @repo/native dev` starts Expo Web alone.
 
+**Web sessions** store refresh tokens in `localStorage`. Scripts on the same origin can read them. Serve the web app on its own [trusted HTTPS origin](../../SECURITY.md#https-proxy) and sign out on shared browsers.
+
 ## Phone builds
 
 Android and iOS use `com.stowfinch.app` and the `stowfinch` URL scheme. Android backup notifications open `stowfinch:///sync`. If your generated project still uses the Expo placeholder ID, save any local native changes and regenerate it before building. The new ID installs a separate app with its own local data.
