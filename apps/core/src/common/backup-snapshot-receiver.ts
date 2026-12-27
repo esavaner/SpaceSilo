@@ -4,36 +4,24 @@ import {
   isSha256,
   selectedBackupCategories,
   transferChunkSize,
-  type BackupCategory,
 } from '@repo/shared/common';
-import type { Backup, BackupStatsResponse } from '@repo/shared/server';
+import type { Backup } from '@repo/shared/server';
 import { createHash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { invalidCopy } from './api-message';
+import { comparePaths, countFile, emptyStats, snapshotPath, type SnapshotEntry } from './backup-manifest';
 import { environment } from './env.validation';
 import { ignoreMissing } from './utils';
 import {
   listSnapshots,
   pairDirectory,
   pruneSnapshots,
+  snapshotDate,
   snapshotDirectory,
   snapshotEntries,
-  snapshotPath,
-  type SnapshotEntry,
+  validSnapshotDate,
 } from './backup-snapshot-store';
-
-const emptyStats = () => ({ count: 0, sizeBytes: 0 });
-
-// Both scans use sorted names within each directory (so a/b precedes a.txt).
-function comparePaths(a: string, b: string) {
-  const left = a.split('/');
-  const right = b.split('/');
-  for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
-  }
-  return left.length - right.length;
-}
 
 async function storedVersion(file: string) {
   const stats = await fs.lstat(file, { bigint: true });
@@ -61,17 +49,12 @@ type Verification = { sha256: string; hash: Hash; offset: number };
 class Incoming {
   readonly id = randomUUID();
   readonly expiry: NodeJS.Timeout;
-  readonly stats: BackupStatsResponse = {
-    photos: emptyStats(),
-    files: emptyStats(),
-    notes: emptyStats(),
-    totalCount: 0,
-    totalSizeBytes: 0,
-  };
+  readonly stats = emptyStats();
   readonly directory: string;
   readonly staging: string;
   readonly parts: string;
   private readonly digest = createHash('sha256');
+  private readonly manifestHash = createHash('sha256');
   private readonly categories: Set<string>;
   private readonly roots = new Set<string>();
   private readonly pending: Pending[] = [];
@@ -121,6 +104,7 @@ class Incoming {
       lines += JSON.stringify(entry) + '\n';
     }
     await fs.appendFile(path.join(this.staging, 'manifest.ndjson'), lines);
+    this.manifestHash.update(lines);
     this.page.length = 0;
   }
 
@@ -166,13 +150,7 @@ class Incoming {
           replies.push(null);
           continue;
         }
-        const category = entry.path.split('/')[0] as BackupCategory;
-        this.stats[category].sizeBytes += entry.size;
-        this.stats.totalSizeBytes += entry.size;
-        if (entry.path !== 'notes/manifest.json') {
-          this.stats[category].count++;
-          this.stats.totalCount++;
-        }
+        countFile(this.stats, entry);
         while (prior && comparePaths(prior.path, entry.path) < 0) {
           signal?.throwIfAborted();
           this.cursor += Buffer.byteLength(JSON.stringify(prior)) + 1;
@@ -273,10 +251,16 @@ class Incoming {
     await this.flush();
     if (this.roots.size !== this.categories.size || this.digest.digest('hex') !== digest) throw invalidCopy();
     // Keep generation order unambiguous even across a clock adjustment.
-    const [latest] = await listSnapshots(this.backup);
-    const createdAt = new Date(Math.max(Date.now(), latest ? Date.parse(latest.createdAt) + 1 : 0)).toISOString();
+    const latest = this.previous && snapshotDate(this.previous);
+    const createdAt = new Date(Math.max(Date.now(), latest ? Date.parse(latest) + 1 : 0)).toISOString();
     const id = createdAt.replaceAll(':', '-') + '-' + this.id;
-    const metadata = { createdAt, sourceCreatedAt: this.sourceCreatedAt, stats: this.stats };
+    const metadata = {
+      id,
+      createdAt,
+      sourceCreatedAt: this.sourceCreatedAt,
+      stats: this.stats,
+      manifestSha256: this.manifestHash.digest('hex'),
+    };
     await fs.writeFile(path.join(this.staging, 'stats.json'), JSON.stringify(metadata), { flag: 'wx' });
     signal?.throwIfAborted();
     await fs.rename(this.staging, path.join(this.directory, id));
@@ -299,14 +283,10 @@ export async function receiveSnapshot(backup: Backup, op: string, data: unknown,
     throw invalidCopy();
   if (op === 'snapshot.begin') {
     const { sourceCreatedAt } = data;
-    if (
-      typeof sourceCreatedAt !== 'string' ||
-      !Number.isFinite(Date.parse(sourceCreatedAt)) ||
-      new Date(sourceCreatedAt).toISOString() !== sourceCreatedAt
-    )
-      throw invalidCopy();
+    if (!validSnapshotDate(sourceCreatedAt)) throw invalidCopy();
     forget(backup.id);
-    const incoming = new Incoming(backup, sourceCreatedAt, (await listSnapshots(backup))[0]?.id);
+    const previous = (await listSnapshots(backup)).find((item) => !item.damage);
+    const incoming = new Incoming(backup, sourceCreatedAt, previous?.id);
     try {
       await incoming.start();
     } catch (error) {

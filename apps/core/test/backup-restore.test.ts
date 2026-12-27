@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { countFile, emptyStats } from '../src/common/backup-manifest';
 import type { BackupCall } from '../src/common/backup-peer';
 import {
   browseSnapshots,
@@ -21,6 +22,7 @@ let root: string;
 let files: string;
 let photos: string;
 let directory: string;
+let stats: ReturnType<typeof emptyStats>;
 const call: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
 const shelf = vi.fn(async ({ where }) =>
   where.id === 'shelf' && where.deletedAt === null && where.createdAt.lte.getTime() === date.getTime()
@@ -35,19 +37,27 @@ beforeEach(({ onTestFinished }) => {
   ({ root, files, storage: photos } = fixture);
   directory = join(photos, '_backups', backup.id, snapshot);
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(join(directory, 'stats.json'), JSON.stringify({ sourceCreatedAt: date, createdAt: date }));
+  stats = emptyStats();
 });
 
 function entry(path: string, contents: string | Buffer | null = null) {
   const size = contents === null ? 0 : Buffer.byteLength(contents);
   const sha256 = contents === null ? null : createHash('sha256').update(contents).digest('hex');
   const location = join(directory, path);
+  if (!fs.existsSync(dirname(location))) entry(path.slice(0, path.lastIndexOf('/')));
   fs.mkdirSync(contents === null ? location : dirname(location), { recursive: true });
   if (contents !== null) fs.writeFileSync(location, contents);
-  fs.appendFileSync(
-    join(directory, 'manifest.ndjson'),
-    JSON.stringify({ path, size, sha256, version: 'private', mtimeMs: date.getTime() }) + '\n'
-  );
+  const row = {
+    path,
+    size,
+    sha256,
+    version: 'a'.repeat(64),
+    mtimeMs: date.getTime(),
+    stored: sha256 ? 'private' : undefined,
+  };
+  if (sha256) countFile(stats, row);
+  fs.writeFileSync(join(directory, 'stats.json'), JSON.stringify({ sourceCreatedAt: date, createdAt: date, stats }));
+  fs.appendFileSync(join(directory, 'manifest.ndjson'), JSON.stringify(row) + '\n');
   return location;
 }
 
@@ -74,13 +84,13 @@ it('cleans abandoned restore files only in private staging on existing mounts', 
 });
 
 it('pages a selected directory across variable-width names and hides internal metadata', async () => {
+  entry('files');
+  entry('files/shelf');
+  for (let i = 0; i < 102; i++) entry('files/shelf/Łąka ' + String(i).padStart(3, '0'));
+  entry('files/shelf/Łąka 101/leaf', 'data');
   entry('notes');
   entry('notes/data');
   entry('notes/manifest.json', '{}');
-  entry('files');
-  entry('files/shelf');
-  for (let i = 0; i < 102; i++) entry('files/shelf/Łąka ' + i);
-  entry('files/shelf/Łąka 101/leaf', 'data');
   expect(await browseSnapshots(call, {})).toEqual({
     snapshots: [{ id: snapshot, createdAt: date.toISOString() }],
     entries: [],
@@ -99,11 +109,11 @@ it('pages a selected directory across variable-width names and hides internal me
 it('restores selected files, empty folders and large hard-linked originals without overwriting live files', async () => {
   const contents = Buffer.alloc(4 * 1024 * 1024 + 53, 12);
   entry('files');
+  entry('files/gone/secret', 'skip');
   entry('files/shelf');
   entry('files/shelf/empty');
-  entry('files/shelf/missing', '');
   entry('files/shelf/live', 'old');
-  entry('files/gone/secret', 'skip');
+  entry('files/shelf/missing', '');
   const photo = entry('photos/shelf/photo.jpg', contents);
   fs.linkSync(photo, join(directory, 'previous'));
   const published = vi.fn();
@@ -155,6 +165,7 @@ it('rejects hostile paths, out-of-selection entries, and symlinks on either end'
       'api.filesInvalidPath'
     );
   }
+  const location = entry('files/shelf/item/data', 'hello');
   const peer: BackupCall = async <T>(op: string, data: unknown) => {
     if (op === 'restore.entries') return { entries: [{ path: 'files/shelf/other', sha256: null, size: 0 }] } as T;
     return call<T>(op, data);
@@ -164,7 +175,6 @@ it('rejects hostile paths, out-of-selection entries, and symlinks on either end'
   );
   expect(fs.existsSync(files)).toBe(false);
 
-  const location = entry('files/shelf/item/data', 'hello');
   fs.mkdirSync(join(files, 'shelf'), { recursive: true });
   fs.symlinkSync(root, join(files, 'shelf', 'item'), 'junction');
   await expect(restoreBackup(prisma, call, dto)).rejects.toThrow('api.filesInvalidPath');

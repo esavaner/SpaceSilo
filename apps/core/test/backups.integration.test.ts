@@ -208,6 +208,7 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   expect(state.bytes).toBeLessThan(content.length + 4096);
   expect(await readdir(join(tempDir, 'appdata', 'backup-exports'))).toEqual([]);
   const first = (await browse()).snapshots[0].id;
+  if (!first) throw new Error('Missing first snapshot ID');
   const directory = join(storage, '_backups', incoming.id);
   const large = (snapshot: string) => join(directory, snapshot, 'files', 'personal-admin', 'folder', 'large.bin');
   expect((await readFile(large(first))).equals(content)).toBe(true);
@@ -236,6 +237,7 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   await source.send(target + '/trigger', {});
   expect(await wait()).toMatchObject({ runCount: 2, lastError: null });
   const [second, previous] = (await browse()).snapshots;
+  if (!second.id) throw new Error('Missing second snapshot ID');
   expect(previous.id).toBe(first);
   expect(state.bytes).toBeLessThan(512);
   expect((await stat(large(second.id))).ino).toBe((await stat(large(first))).ino);
@@ -250,6 +252,18 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   await unlink(join(folder, 'large.bin'));
   expect(await restore(first, 'files/personal-admin/folder/large.bin')).toEqual({ restored: 1, skipped: 0 });
   expect((await readFile(join(folder, 'large.bin'))).equals(content)).toBe(true);
+
+  const metadata = join(directory, first, 'stats.json');
+  const saved = await readFile(metadata);
+  await writeFile(metadata, '{');
+  const damaged = await browse();
+  expect(damaged.snapshots).toMatchObject([second, { id: first, damage: 'metadata', createdAt: null }]);
+  expect(await destination.send(remote + '/browse', {})).toEqual(damaged);
+  await source.send(target + '/restore', { snapshot: first, path: '', notes: 'merge' }, 'POST', 409);
+  await unlink(join(folder, 'large.bin'));
+  expect(await restore(second.id, 'files/personal-admin/folder/large.bin')).toEqual({ restored: 1, skipped: 0 });
+  expect((await readFile(join(folder, 'large.bin'))).equals(content)).toBe(true);
+  await writeFile(metadata, saved);
 
   const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const runner = app.get(BackupRunner);

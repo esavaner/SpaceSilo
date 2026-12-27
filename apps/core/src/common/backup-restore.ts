@@ -3,6 +3,7 @@ import type {
   Backup,
   BackupBrowseResponse,
   BackupRestoreResponse,
+  BackupSnapshot,
   BrowseBackupRequest,
   RestoreBackupRequest,
 } from '@repo/shared/server';
@@ -11,14 +12,16 @@ import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, promises as fs } from 'node:fs';
 import { posix } from 'node:path';
 import { Err, invalidPath, invalidCopy } from './api-message';
+import { backupStats } from './backup-config';
+import { noteFile, snapshotPath, type SnapshotEntry } from './backup-manifest';
 import type { BackupCall } from './backup-peer';
 import {
+  inspectSnapshot,
   listSnapshots,
-  snapshotDirectory,
+  pairDirectory,
+  snapshotDate,
   snapshotEntries,
-  snapshotId,
-  snapshotPath,
-  type SnapshotEntry,
+  validSnapshotDate,
 } from './backup-snapshot-store';
 import { environment } from './env.validation';
 import { assertSameEntry, childPath, FileScope, moveExclusive } from './file-scope';
@@ -31,7 +34,6 @@ type Page = { entries: Entry[]; nextOffset?: number };
 type Published = (kind: 'files' | 'photos', shelfId: string, size: number) => void;
 const pageSize = 100;
 const maxNoteBytes = 4 * 1024 * 1024;
-const noteFile = /^notes\/data\/([a-zA-Z0-9_-]+)\.json$/;
 const scratchName = /^\.stowfinch-restore-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.part$/;
 
 // Called before the scheduler starts. Never create a missing source mount or
@@ -93,16 +95,23 @@ async function readChunk(backup: Backup, snapshot: string, path: string, offset:
 
 export async function receiveRestore(backup: Backup, op: string, data: unknown): Promise<unknown> {
   if (op === 'restore.list') {
-    return (await listSnapshots(backup)).map(({ id, sourceCreatedAt }) => ({ id, createdAt: sourceCreatedAt }));
+    return (await listSnapshots(backup)).map(({ id, sourceCreatedAt: createdAt, damage, stats }) => {
+      if (damage === 'identifier') return { id: null, createdAt: null, damage };
+      if (damage === 'metadata') return { id, createdAt, damage, stats };
+      return { id, createdAt, damage };
+    });
   }
   if (!isRecord(data)) throw invalidPath();
   const { snapshot, path, offset } = data;
   if (typeof snapshot !== 'string' || typeof path !== 'string' || !isNonNegativeSafeInteger(offset))
     throw invalidPath();
-  snapshotDirectory(backup, snapshot);
+  if (!snapshotDate(snapshot)) throw invalidPath();
   checkPath(path);
+  if (op !== 'restore.browse' && op !== 'restore.entries' && op !== 'restore.chunk') throw invalidPath();
+  const info = await inspectSnapshot(pairDirectory(backup), snapshot);
+  if (info.damage === 'manifest' || info.damage === 'identifier' || (op !== 'restore.browse' && !info.sourceCreatedAt))
+    throw Err.Conflict('api.backup.damaged');
   if (op === 'restore.chunk') return readChunk(backup, snapshot, path, offset);
-  if (op !== 'restore.browse' && op !== 'restore.entries') throw invalidPath();
 
   // Use byte offsets into the immutable manifest. A large restore never
   // rescans earlier pages or sends the receiver's private file identities.
@@ -148,21 +157,20 @@ export async function browseSnapshots(call: BackupCall, dto: BrowseBackupRequest
   if (!dto.snapshot) {
     const list = await call<unknown>('restore.list', {});
     if (!Array.isArray(list)) throw invalidCopy();
-    const snapshots = list.map((item) => {
+    const snapshots = list.map((item): BackupSnapshot => {
       if (!isRecord(item)) throw invalidCopy();
-      const { id, createdAt } = item;
-      if (
-        typeof id !== 'string' ||
-        !snapshotId.test(id) ||
-        typeof createdAt !== 'string' ||
-        !Number.isFinite(Date.parse(createdAt))
-      )
+      const { id, createdAt, damage } = item;
+      if (damage === 'identifier' && id === null && createdAt === null) return { id, createdAt, damage };
+      if (typeof id !== 'string' || !snapshotDate(id) || !(createdAt === null || validSnapshotDate(createdAt)))
         throw invalidCopy();
+      if (damage === 'metadata') return { id, createdAt, damage, stats: backupStats(item.stats) };
+      if (damage === 'manifest') return { id, createdAt, damage };
+      if (damage !== undefined || !createdAt) throw invalidCopy();
       return { id, createdAt };
     });
     return { snapshots, entries: [] };
   }
-  if (!snapshotId.test(dto.snapshot)) throw invalidPath();
+  if (!snapshotDate(dto.snapshot)) throw invalidPath();
   const result = await page(call, dto.snapshot, dto.path ?? '', dto.offset ?? 0, false);
   return {
     snapshots: [],
@@ -311,6 +319,7 @@ export async function restoreBackup(
   const { snapshots } = await browseSnapshots(call, {});
   const snapshot = snapshots.find(({ id }) => id === dto.snapshot);
   if (!snapshot) throw Err.NotFound('api.backupsErrorNotFound');
+  if (!snapshot.createdAt || snapshot.damage === 'manifest') throw Err.Conflict('api.backup.damaged');
   const date = new Date(snapshot.createdAt);
   const counts = { restored: 0, skipped: 0 };
   let offset: number | undefined = 0;

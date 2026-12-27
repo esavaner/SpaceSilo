@@ -5,6 +5,9 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, expect, it } from 'vitest';
 import type { BackupCall } from '../src/common/backup-peer';
+import { snapshotPath } from '../src/common/backup-manifest';
+import { browseSnapshots, receiveRestore, restoreBackup } from '../src/common/backup-restore';
+import type { PrismaService } from '../src/common/prisma.service';
 import { receiveSnapshot } from '../src/common/backup-snapshot-receiver';
 import { runSnapshot } from '../src/common/backup-snapshots';
 import {
@@ -12,7 +15,6 @@ import {
   listSnapshots,
   snapshotDirectory,
   snapshotEntries,
-  snapshotPath,
 } from '../src/common/backup-snapshot-store';
 import { storageFixture } from './storage-fixture';
 
@@ -25,6 +27,8 @@ const call: BackupCall = async <T>(op: string, data: unknown, bytes: Buffer = Bu
   return (await receiveSnapshot(backup, op, data, bytes)) as T;
 };
 const run = (send = call) => runSnapshot(backup, join(root, 'notes'), send, new AbortController().signal);
+const restore: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
+const prisma = { shelf: { findFirst: async () => ({ id: 'one' }) } } as unknown as PrismaService;
 
 beforeEach(async ({ onTestFinished }) => {
   const fixture = storageFixture();
@@ -69,6 +73,128 @@ it('retains older content, links unchanged entries, and prunes only expired gene
   expect(await listSnapshots(backup)).toHaveLength(2);
   await expect(fs.stat(retained)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await fs.readFile(join(current, 'kept'), 'utf8')).toBe('ok');
+});
+
+it('isolates truncated older stats while listing, restoring and taking another snapshot', async () => {
+  const file = join(shelf, 'document');
+  await fs.writeFile(file, 'older');
+  const stats = await run();
+  await fs.writeFile(file, 'newer');
+  await run();
+  const [latest, older] = await listSnapshots(backup);
+  const metadata = join(snapshotDirectory(backup, older.id), 'stats.json');
+  await fs.writeFile(metadata, '{"createdAt":');
+  const { snapshots } = await browseSnapshots(restore, {});
+  expect(snapshots).toMatchObject([
+    { id: latest.id, createdAt: latest.sourceCreatedAt },
+    { id: older.id, createdAt: null, damage: 'metadata', stats },
+  ]);
+  expect((await browseSnapshots(restore, { snapshot: older.id, path: 'files/one' })).entries).toHaveLength(1);
+  const selection = { path: 'files/one/document', notes: 'merge' as const };
+  for (const op of ['restore.entries', 'restore.chunk']) {
+    await expect(restore(op, { snapshot: older.id, path: selection.path, offset: 0 })).rejects.toThrow(
+      'api.backup.damaged'
+    );
+  }
+  await fs.unlink(file);
+  await expect(restoreBackup(prisma, restore, { ...selection, snapshot: older.id })).rejects.toThrow(
+    'api.backup.damaged'
+  );
+  expect(await restoreBackup(prisma, restore, { ...selection, snapshot: latest.id })).toEqual({
+    restored: 1,
+    skipped: 0,
+  });
+  expect(await fs.readFile(file, 'utf8')).toBe('newer');
+  backup.daily = 0;
+  await run();
+  expect(await fs.readFile(metadata, 'utf8')).toBe('{"createdAt":');
+  expect((await listSnapshots(backup)).map(({ id }) => id)).toEqual([expect.any(String), older.id]);
+});
+
+it('uses an older valid manifest or transfers fresh data and never prunes damaged copies', async () => {
+  await fs.writeFile(join(shelf, 'file'), 'content');
+  await run();
+  await run();
+  const [latest, older] = await listSnapshots(backup);
+  const manifest = (id: string) => join(snapshotDirectory(backup, id), 'manifest.ndjson');
+  await fs.appendFile(manifest(latest.id), '{"path":');
+  const { snapshots } = await browseSnapshots(restore, {});
+  expect(snapshots[0]).toMatchObject({ id: latest.id, damage: 'manifest' });
+  await expect(browseSnapshots(restore, { snapshot: latest.id })).rejects.toThrow();
+  await expect(restoreBackup(prisma, restore, { snapshot: latest.id, path: '', notes: 'merge' })).rejects.toThrow();
+  transferred = 0;
+  await run();
+  expect(transferred).toBe(0);
+  const [newest] = await listSnapshots(backup);
+  expect(await fs.stat(manifest(older.id))).toBeDefined();
+  await fs.writeFile(manifest(newest.id), '');
+  await fs.unlink(manifest(older.id));
+  backup.daily = 0;
+  await run();
+  expect(transferred).toBe(7);
+  const after = await browseSnapshots(restore, {});
+  expect(after.snapshots).toHaveLength(4);
+  expect(after.snapshots.slice(1).every((item) => item.damage === 'manifest')).toBe(true);
+});
+
+it('rebuilds damaged counters but never substitutes a receiver date or exposes an unknown directory', async () => {
+  const file = join(shelf, 'document');
+  await fs.writeFile(file, 'data');
+  const stats = await run();
+  const [copy] = await listSnapshots(backup);
+  const directory = snapshotDirectory(backup, copy.id);
+  const metadata = join(directory, 'stats.json');
+  const original = JSON.parse(await fs.readFile(metadata, 'utf8'));
+  await fs.writeFile(metadata, JSON.stringify({ ...original, stats: { ...stats, totalCount: -1 } }));
+  expect((await browseSnapshots(restore, {})).snapshots).toEqual([
+    { id: copy.id, createdAt: copy.sourceCreatedAt, damage: 'metadata', stats },
+  ]);
+  await fs.unlink(file);
+  const selection = { snapshot: copy.id, path: 'files/one/document', notes: 'merge' as const };
+  expect(await restoreBackup(prisma, restore, selection)).toEqual({ restored: 1, skipped: 0 });
+  for (const bad of [{ sourceCreatedAt: '2026-02-31T12:00:00.000Z' }, { createdAt: '2000-01-01T00:00:00.000Z' }]) {
+    await fs.writeFile(metadata, JSON.stringify({ ...original, ...bad }));
+    await expect(restoreBackup(prisma, restore, selection)).rejects.toThrow('api.backup.damaged');
+  }
+  await fs.writeFile(metadata, JSON.stringify({ ...original, id: 'mismatched-id' }));
+  expect((await browseSnapshots(restore, {})).snapshots).toEqual([{ id: null, createdAt: null, damage: 'identifier' }]);
+  await expect(browseSnapshots(restore, { snapshot: copy.id })).rejects.toThrow('api.backup.damaged');
+  await fs.unlink(metadata);
+  await fs.mkdir(join(directory, '..', 'unrecognized-private-name'));
+  expect((await browseSnapshots(restore, {})).snapshots).toEqual(
+    expect.arrayContaining([
+      { id: copy.id, createdAt: null, damage: 'metadata', stats },
+      { id: null, createdAt: null, damage: 'identifier' },
+    ])
+  );
+  await fs.rename(join(root, 'storage'), join(root, 'offline'));
+  await expect(browseSnapshots(restore, {})).rejects.toThrow();
+});
+
+it('rejects invalid manifest rows and complete-line truncation before reusing data', async () => {
+  await fs.writeFile(join(shelf, 'item'), 'data');
+  await run();
+  const [copy] = await listSnapshots(backup);
+  const directory = snapshotDirectory(backup, copy.id);
+  const file = join(directory, 'manifest.ndjson');
+  const original = await fs.readFile(file, 'utf8');
+  const lines = original.trimEnd().split('\n');
+  await fs.writeFile(file, lines.slice(0, -1).join('\n') + '\n');
+  expect((await listSnapshots(backup))[0].damage).toBe('manifest');
+  // Snapshots written before manifest digests still need structural checks.
+  const metadata = join(directory, 'stats.json');
+  const saved = JSON.parse(await fs.readFile(metadata, 'utf8'));
+  delete saved.manifestSha256;
+  await fs.writeFile(metadata, JSON.stringify(saved));
+  const row = JSON.parse(lines.pop()!);
+  for (const bad of [{ size: -1 }, { sha256: 'bad' }, { path: 'files/../secret' }, { path: 'files/gone/item' }]) {
+    await fs.writeFile(file, [...lines, JSON.stringify({ ...row, ...bad })].join('\n') + '\n');
+    expect((await listSnapshots(backup))[0].damage).toBe('manifest');
+  }
+  await fs.writeFile(file, 'a'.repeat(512 * 1024));
+  expect((await listSnapshots(backup))[0].damage).toBe('manifest');
+  await fs.writeFile(file, original);
+  expect((await listSnapshots(backup))[0].damage).toBeUndefined();
 });
 
 it('resumes interrupted chunks and never publishes bytes that fail verification', async () => {

@@ -1,25 +1,36 @@
-import { backupOption } from '@repo/shared/common';
-import type { Backup, BackupStatsResponse } from '@repo/shared/server';
-import { createReadStream, lstatSync } from 'node:fs';
+import { isRecord } from '@repo/shared/common';
+import type { Backup, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
+import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { isDeepStrictEqual } from 'node:util';
 import { invalidPath } from './api-message';
+import { inspectManifest, manifestLines, type SnapshotEntry } from './backup-manifest';
+import { environment } from './env.validation';
 import { childPath } from './file-scope';
 import { resolveStorageNamespacePath } from './shelf-path';
 import { ignoreMissing } from './utils';
 
-export type SnapshotEntry = {
-  path: string;
-  size: number;
-  version: string;
-  mtimeMs: number;
-  sha256: string | null;
-  stored?: string;
+type Snapshot = {
+  id: string;
+  createdAt: string | null;
+  sourceCreatedAt: string | null;
+  stats?: BackupStatsResponse;
+  damage?: BackupSnapshot['damage'];
 };
 
-type Snapshot = { id: string; createdAt: string; sourceCreatedAt: string; stats: BackupStatsResponse };
-export const snapshotId = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z-[\da-f-]{36}$/;
+const snapshotId = /^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d\.\d{3}Z)-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+
+export function validSnapshotDate(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+export function snapshotDate(id: string) {
+  const parts = snapshotId.exec(id);
+  if (!parts) return null;
+  const date = parts[1] + ':' + parts[2] + ':' + parts[3];
+  return validSnapshotDate(date) ? date : null;
+}
 
 export function pairDirectory(backup: Backup) {
   const directory = resolveStorageNamespacePath('_backups', backup.id);
@@ -29,47 +40,59 @@ export function pairDirectory(backup: Backup) {
 }
 
 export function snapshotDirectory(backup: Backup, id: string) {
-  if (!snapshotId.test(id)) throw invalidPath();
+  if (!snapshotDate(id)) throw invalidPath();
   const directory = childPath(pairDirectory(backup), id);
   if (!lstatSync(directory).isDirectory()) throw invalidPath();
   return directory;
 }
 
-// Only the receiver can create entries inside private generation directories.
-// Validate each component individually, before any normalization or joining.
-export function snapshotPath(directory: string, relative: string) {
-  const parts = relative.split('/');
-  if (!Object.hasOwn(backupOption, parts[0]) || parts[1]?.startsWith('_')) throw invalidPath();
-  return parts.reduce(childPath, directory);
-}
-
 export async function* snapshotEntries(backup: Backup, id: string, start = 0): AsyncGenerator<SnapshotEntry> {
   const file = path.join(snapshotDirectory(backup, id), 'manifest.ndjson');
   if (!(await fs.lstat(file)).isFile()) throw invalidPath();
-  const input = createReadStream(file, { start });
+  for await (const line of manifestLines(file, start)) yield JSON.parse(line);
+}
+
+async function readMetadata(file: string) {
+  const stat = await fs.lstat(file).catch(ignoreMissing);
+  if (!stat?.isFile() || stat.size > 16 * 1024) return;
+  const data = await fs.readFile(file, 'utf8').catch(ignoreMissing);
+  if (!data) return;
   try {
-    const lines = createInterface({ input, crlfDelay: Infinity });
-    for await (const line of lines) yield JSON.parse(line);
-  } finally {
-    input.destroy();
+    const parsed: unknown = JSON.parse(data);
+    if (isRecord(parsed)) return parsed;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
   }
 }
 
+export async function inspectSnapshot(pair: string, id: string): Promise<Snapshot> {
+  const createdAt = snapshotDate(id);
+  if (!createdAt) return { id, createdAt, sourceCreatedAt: null, damage: 'identifier' };
+  const directory = childPath(pair, id);
+  if (!(await fs.lstat(directory).catch(ignoreMissing))?.isDirectory())
+    return { id, createdAt, sourceCreatedAt: null, damage: 'manifest' };
+  const meta = await readMetadata(path.join(directory, 'stats.json'));
+  if (meta?.id !== undefined && meta.id !== id) return { id, createdAt, sourceCreatedAt: null, damage: 'identifier' };
+  // The receiver's directory time cannot substitute for the source's shelf/owner cutoff.
+  const sourceCreatedAt =
+    meta?.createdAt === createdAt && validSnapshotDate(meta.sourceCreatedAt) ? meta.sourceCreatedAt : null;
+  const info = { id, createdAt, sourceCreatedAt };
+  const manifest = await inspectManifest(path.join(directory, 'manifest.ndjson'));
+  if (!manifest || (meta?.manifestSha256 !== undefined && meta.manifestSha256 !== manifest.sha256))
+    return { ...info, damage: 'manifest' };
+  const stats = manifest.stats;
+  if (!sourceCreatedAt || !isDeepStrictEqual(meta?.stats, stats)) return { ...info, stats, damage: 'metadata' };
+  return { ...info, stats };
+}
+
 export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
+  // Only a missing pair directory on available storage represents a first run.
+  if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidPath();
   const directory = pairDirectory(backup);
   const names = (await fs.readdir(directory).catch(ignoreMissing)) ?? [];
   const snapshots: Snapshot[] = [];
-  for (const id of names
-    .filter((name) => snapshotId.test(name))
-    .sort()
-    .reverse()) {
-    const snapshot = path.join(directory, id);
-    if (!(await fs.lstat(snapshot)).isDirectory()) throw invalidPath();
-    const file = path.join(snapshot, 'stats.json');
-    if (!(await fs.lstat(file)).isFile()) throw invalidPath();
-    const { createdAt, sourceCreatedAt, stats } = JSON.parse(await fs.readFile(file, 'utf8'));
-    snapshots.push({ id, createdAt, sourceCreatedAt, stats });
-  }
+  for (const id of names.sort().reverse())
+    if (!id.startsWith('.')) snapshots.push(await inspectSnapshot(directory, id));
   return snapshots;
 }
 
@@ -79,7 +102,9 @@ export function expiredSnapshots(backups: Snapshot[], policy: Pick<Backup, 'dail
   const days = new Set<string>();
   const weeks = new Set<number>();
   const months = new Set<string>();
-  return backups.slice(1).filter(({ createdAt }) => {
+  const healthy = backups.filter((snapshot) => !snapshot.damage);
+  return healthy.slice(1).filter(({ createdAt }) => {
+    if (!createdAt) return false;
     const day = createdAt.slice(0, 10);
     // The Unix epoch starts on Thursday. Start each week on Monday.
     const week = Math.floor((Date.parse(createdAt) / 86_400_000 + 3) / 7);

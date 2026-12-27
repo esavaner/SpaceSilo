@@ -76,8 +76,14 @@ export class BrowseBackupRequest {
   offset?: number;
 }
 
+export type BackupSnapshot =
+  | { id: string; createdAt: string; damage?: undefined }
+  | { id: string; createdAt: string | null; damage: 'metadata'; stats: BackupStatsResponse }
+  | { id: string; createdAt: string | null; damage: 'manifest' }
+  | { id: null; createdAt: null; damage: 'identifier' };
+
 export interface BackupBrowseResponse {
-  snapshots: { id: string; createdAt: string }[];
+  snapshots: BackupSnapshot[];
   entries: { name: string; directory: boolean; size: number }[];
   nextOffset?: number;
 }

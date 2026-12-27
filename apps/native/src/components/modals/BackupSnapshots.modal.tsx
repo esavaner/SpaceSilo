@@ -2,7 +2,7 @@ import { fileResources, galleryResources, invalidateServerQueries } from '@/util
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { childFileUri, type BackupBrowseResponse, type BackupResponse } from '@repo/shared/common';
+import { childFileUri, type BackupSnapshot, type BackupResponse } from '@repo/shared/common';
 import {
   Button,
   Checkbox,
@@ -28,7 +28,11 @@ type Props = {
   canRestore: boolean;
 };
 
-type Location = { snapshot?: BackupBrowseResponse['snapshots'][number]; path: string; offset: number };
+type Location = {
+  snapshot?: Exclude<BackupSnapshot, { damage: 'identifier' | 'manifest' }>;
+  path: string;
+  offset: number;
+};
 
 export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
   const { t, i18n } = useTranslation();
@@ -48,7 +52,23 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
     gcTime: 0,
   });
   const title = t(selection === undefined ? 'backups.snapshots.title' : 'backups.snapshots.confirm');
-  const date = (value: string) => new Date(value).toLocaleString(i18n.language);
+  const label = (item: BackupSnapshot) =>
+    item.createdAt
+      ? new Date(item.createdAt).toLocaleString(i18n.language)
+      : (item.id ?? t('backups.snapshots.unknown'));
+  const warning = (item: BackupSnapshot) => {
+    if (item.damage === 'identifier') return t('backups.snapshots.identifier');
+    if (item.damage === 'manifest') return t('backups.snapshots.manifest');
+    if (item.damage === 'metadata') {
+      const { totalCount: count, totalSizeBytes } = item.stats;
+      return [
+        t(item.createdAt ? 'backups.snapshots.recovered' : 'backups.snapshots.dateMissing'),
+        `${count} ${t('count.item', { count })}`,
+        fileSize(totalSizeBytes),
+      ].join(' · ');
+    }
+  };
+  const restoreEnabled = canRestore && !!snapshot?.createdAt;
   const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
   const select = (value: string) => {
     setReplace(false);
@@ -56,7 +76,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
   };
 
   const restore = async () => {
-    if (!snapshot || selection === undefined || !canRestore || restoring) return;
+    if (!snapshot || selection === undefined || !restoreEnabled || restoring) return;
     setRestoring(true);
     try {
       const result = await api.restore(backup.id, {
@@ -85,7 +105,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
     return (
       <Modal closeLabel={t('close')} title={title} disableClickOutside={restoring}>
         <Text.M weight={600}>
-          {backup.sourceServerLabel} · {date(snapshot.createdAt)}
+          {backup.sourceServerLabel} · {label(snapshot)}
         </Text.M>
         <Text.M selectable>{selection || t('backups.snapshots.whole')}</Text.M>
         <SecondaryText>{t('backups.snapshots.restoreHelp')}</SecondaryText>
@@ -113,9 +133,8 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
   return (
     <Modal closeLabel={t('close')} title={title} size="wide">
       <Text.M weight={600}>{route}</Text.M>
-      {snapshot && (
-        <SecondaryText selectable>{[date(snapshot.createdAt), path].filter(Boolean).join(' · ')}</SecondaryText>
-      )}
+      {snapshot && <SecondaryText selectable>{[label(snapshot), path].filter(Boolean).join(' · ')}</SecondaryText>}
+      {snapshot?.damage && <SecondaryText>{warning(snapshot)}</SecondaryText>}
       {!canRestore && <SecondaryText>{t('backups.snapshots.readOnly')}</SecondaryText>}
       {isPending && <LoadingState label={t('loading')} />}
       {error && (
@@ -136,7 +155,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
                 const child = childFileUri(path, name);
                 const open = directory
                   ? () => setHistory([...history, { snapshot, path: child, offset: 0 }])
-                  : canRestore
+                  : restoreEnabled
                     ? () => select(child)
                     : undefined;
                 return (
@@ -154,15 +173,22 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
               })
             )
           ) : data.snapshots.length ? (
-            data.snapshots.map((item) => (
-              <ListRow
-                key={item.id}
-                title={date(item.createdAt)}
-                leading={<Icon.DatabaseBackup size={20} aria-hidden />}
-                trailing={<Icon.ChevronRight size={16} aria-hidden />}
-                onPress={() => setHistory([...history, { snapshot: item, path: '', offset: 0 }])}
-              />
-            ))
+            data.snapshots.map((item, index) => {
+              const open =
+                item.damage === 'identifier' || item.damage === 'manifest'
+                  ? undefined
+                  : () => setHistory([...history, { snapshot: item, path: '', offset: 0 }]);
+              return (
+                <ListRow
+                  key={item.id ?? index}
+                  title={label(item)}
+                  description={warning(item)}
+                  leading={<Icon.DatabaseBackup size={20} aria-hidden />}
+                  trailing={open && <Icon.ChevronRight size={16} aria-hidden />}
+                  onPress={open}
+                />
+              );
+            })
           ) : (
             <EmptyState description={t('backups.snapshots.empty')} />
           )}
@@ -189,7 +215,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
             {t('close')}
           </Button>
         )}
-        {canRestore && snapshot && data && !error && (
+        {restoreEnabled && data && !error && (
           <Button onPress={() => select(path)}>
             {t(path ? 'backups.snapshots.restoreFolder' : 'backups.snapshots.restoreAll')}
           </Button>

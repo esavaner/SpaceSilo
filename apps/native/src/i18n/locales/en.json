@@ -156,6 +156,7 @@
       "token": "Please sign in again to continue."
     },
     "backup": {
+      "damaged": "This snapshot can't be restored safely. Choose another snapshot.",
       "denied": "You don't have permission to manage backups.",
       "duplicate": "You're already backing up this server to that destination.",
       "https": "Use an address starting with https:// for both servers.",
@@ -369,12 +370,16 @@
     },
     "snapshots": {
       "confirm": "Restore to the source?",
+      "dateMissing": "The original date is missing or invalid. You can browse this snapshot only.",
       "done": "Restore finished. Restored {{restored}} and skipped {{skipped}}.",
       "empty": "No completed snapshots yet.",
       "emptyFolder": "This folder is empty.",
+      "identifier": "The snapshot ID is invalid. Choose another snapshot.",
       "loadFailed": "Couldn't open this snapshot.",
+      "manifest": "The file list is damaged or missing. You can't browse or restore this snapshot.",
       "mergeHelp": "By default, only missing notes are restored. Replacing also overwrites matching notes and brings them back from Trash.",
       "readOnly": "You can browse these copies here. To restore, connect the original server, confirm the backup settings and wait for any backup to finish.",
+      "recovered": "The saved totals were damaged. Totals were recovered from the file list.",
       "replace": "Replace matching notes, including those in Trash",
       "restore": "Restore",
       "restoreAll": "Restore entire snapshot",
@@ -383,6 +388,7 @@
       "restoreHelp": "Existing files and missing shelves will be skipped. This restores selected content only. Server settings, accounts and permissions are unchanged.",
       "restoreReplace": "Restore and replace notes",
       "title": "Snapshots",
+      "unknown": "Unidentified snapshot",
       "whole": "Entire snapshot"
     },
     "stats": {

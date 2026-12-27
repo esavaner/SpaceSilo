@@ -7,7 +7,7 @@ import type { BackupCall } from './backup-peer';
 import { environment } from './env.validation';
 import { FileScope, holdChild, type FileEntry } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
-import { snapshotPath, type SnapshotEntry } from './backup-snapshot-store';
+import { snapshotPath, type SnapshotEntry } from './backup-manifest';
 
 type SourceEntry = Omit<SnapshotEntry, 'sha256' | 'stored'> & { directory: boolean };
 

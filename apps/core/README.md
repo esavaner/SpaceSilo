@@ -44,6 +44,10 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 **Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
 
+**Snapshots** flags damaged copies. If only the totals are wrong, Core recalculates them from the manifest. A missing or uncertain source date allows browsing only. A damaged manifest or invalid identifier prevents browsing and restore. Core preserves flagged copies outside automatic retention and uses the newest healthy snapshot for incremental backups. If none qualifies, it requests fresh data.
+
+New snapshots include the snapshot ID and manifest SHA-256 in `stats.json`. Core checks manifest structure and totals for older snapshots too. These checks cover metadata. Restore verifies the selected file contents before publishing them.
+
 ### Test with two local servers
 
 Run two Core processes with different migrated databases, `JWT_SECRET` values and sets of three storage directories. Use the same `CORS_ORIGINS` for Expo Web. Keep the primary HTTP port at 3100 and set `DEV_HTTP_PORT=3101` on the second process.

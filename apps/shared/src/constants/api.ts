@@ -43,6 +43,7 @@ export const apiMessageKeys = {
   'api.backupsManageUnauthorized': 'api.backup.denied',
   'api.backupsOutgoingTriggerOnly': 'api.backup.outgoing',
   'api.backup.syncFailed': 'api.backup.syncFailed',
+  'api.backup.damaged': 'api.backup.damaged',
   'api.backup.interrupted': 'api.backup.interrupted',
   'api.backup.peer': 'api.backup.peer',
   'api.backup.pending': 'api.backup.pending',
