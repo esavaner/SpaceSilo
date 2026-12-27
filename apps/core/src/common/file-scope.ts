@@ -45,6 +45,21 @@ export function moveExclusive(source: string, target: string) {
   throw Err.Conflict('api.commonConflict');
 }
 
+function checkMount(key: string, check: () => void) {
+  try {
+    check();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (key !== 'WEB_DIST_PATH' && (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')) {
+      // eslint-disable-next-line preserve-caught-error -- The original error exposes private storage paths in startup logs.
+      throw new Error(
+        `${key} must be writable (${code}). Check mount permissions and match STOWFINCH_UID and STOWFINCH_GID to the directory owner.`
+      );
+    }
+    throw error;
+  }
+}
+
 export function checkStorageRoots({
   filesPath,
   storagePath,
@@ -55,31 +70,35 @@ export function checkStorageRoots({
   const seen = new Map<string, string>();
   for (const [key, root] of Object.entries({ ...data, WEB_DIST_PATH: webDistPath })) {
     if (!root) continue;
-    if (key !== 'WEB_DIST_PATH') fs.mkdirSync(root, { recursive: true });
-    const real = fs.realpathSync.native(root);
-    const { dev, ino } = fs.statSync(root, { bigint: true });
-    const id = `${dev}:${ino}`;
-    if (seen.has(id) || [...seen.values()].some((dir) => isWithin(dir, real) || isWithin(real, dir))) {
-      throw new Error(`${key} must have its own non-overlapping directory`);
-    }
-    seen.set(id, real);
+    checkMount(key, () => {
+      if (key !== 'WEB_DIST_PATH') fs.mkdirSync(root, { recursive: true });
+      const real = fs.realpathSync.native(root);
+      const { dev, ino } = fs.statSync(root, { bigint: true });
+      const id = `${dev}:${ino}`;
+      if (seen.has(id) || [...seen.values()].some((dir) => isWithin(dir, real) || isWithin(real, dir))) {
+        throw new Error(`${key} must have its own non-overlapping directory`);
+      }
+      seen.set(id, real);
+    });
   }
 
   // Some Docker mounts accept ordinary writes but cannot safely publish files without overwriting.
   for (const [key, root] of Object.entries(data)) {
-    using probe = fs.mkdtempDisposableSync(path.join(root, '_stowfinch-check-'));
-    const source = path.join(probe.path, 'source');
-    const target = path.join(probe.path, 'target');
-    fs.writeFileSync(source, '');
-    if (process.platform !== 'linux' || key === 'APPDATA_PATH') continue;
-    if (fs.existsSync(path.join(probe.path, 'SOURCE'))) throw new Error(`${key} requires case-sensitive storage`);
-    try {
-      if (!moveExclusive(source, target)) throw new Error('Rename failed');
+    checkMount(key, () => {
+      using probe = fs.mkdtempDisposableSync(path.join(root, '_stowfinch-check-'));
+      const source = path.join(probe.path, 'source');
+      const target = path.join(probe.path, 'target');
       fs.writeFileSync(source, '');
-      if (moveExclusive(source, target)) throw new Error('Existing file overwritten');
-    } catch (cause) {
-      throw new Error(`${key} requires a local filesystem supporting renameat2(RENAME_NOREPLACE)`, { cause });
-    }
+      if (process.platform !== 'linux' || key === 'APPDATA_PATH') return;
+      if (fs.existsSync(path.join(probe.path, 'SOURCE'))) throw new Error(`${key} requires case-sensitive storage`);
+      try {
+        if (!moveExclusive(source, target)) throw new Error('Rename failed');
+        fs.writeFileSync(source, '');
+        if (moveExclusive(source, target)) throw new Error('Existing file overwritten');
+      } catch (cause) {
+        throw new Error(`${key} requires a local filesystem supporting renameat2(RENAME_NOREPLACE)`, { cause });
+      }
+    });
   }
 }
 

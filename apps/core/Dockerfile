@@ -15,8 +15,9 @@ COPY --chown=node:node apps/shared/package.json apps/shared/prisma.config.ts app
 COPY --chown=node:node apps/shared/src/prisma/schema.prisma apps/shared/src/prisma/
 
 FROM workspace AS production
-# Rolldown bundles the shared source. Installing its UI dependencies would pull Expo into the server.
-RUN pnpm --filter @repo/core install --prod --frozen-lockfile
+# Rolldown bundles shared code. Its workspace link would point outside the runtime packages.
+RUN pnpm --filter @repo/core install --prod --frozen-lockfile \
+    && unlink apps/core/node_modules/@repo/shared
 
 FROM workspace AS build
 RUN pnpm install --frozen-lockfile
@@ -57,8 +58,8 @@ RUN --mount=type=bind,from=media,source=/tmp/media.deb,target=/tmp/media.deb \
     libatomic1 libstdc++6 openssl ca-certificates /tmp/media.deb libimage-exiftool-perl \
     && rm -rf /var/lib/apt/lists
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
-COPY --from=production /app/node_modules node_modules
-COPY --from=production /app/apps/core/node_modules apps/core/node_modules
+COPY --from=production --chown=0:0 /app/node_modules node_modules
+COPY --from=production --chown=0:0 /app/apps/core/node_modules apps/core/node_modules
 COPY apps/core/package.json apps/shared/prisma.config.ts apps/core/
 COPY apps/shared/src/prisma/schema.prisma apps/core/src/prisma/
 COPY apps/shared/src/prisma/migrations apps/core/src/prisma/migrations

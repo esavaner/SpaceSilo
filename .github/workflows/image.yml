@@ -1,6 +1,9 @@
-name: Container security
+name: Production image
 
 on:
+  push:
+    branches: [master]
+  pull_request:
   schedule:
     - cron: '29 5 * * 1'
   workflow_dispatch:
@@ -10,18 +13,22 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Build the production image
-        run: |
-          docker build --pull -f apps/core/Dockerfile -t "stowfinch:$GITHUB_SHA" .
-          docker save "stowfinch:$GITHUB_SHA" -o "$RUNNER_TEMP/stowfinch.tar"
+        run: docker build --pull -f apps/core/Dockerfile -t "stowfinch:$GITHUB_SHA" .
+      - name: Smoke-test the production image
+        run: node scripts/smoke-image.mjs "stowfinch:$GITHUB_SHA"
+      - name: Save the tested image for scanning and release
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: docker save "stowfinch:$GITHUB_SHA" -o "$RUNNER_TEMP/stowfinch.tar"
       - name: Scan the archive without exposing the Docker socket
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         working-directory: ${{ runner.temp }}
         env:
           TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

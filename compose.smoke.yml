@@ -1,0 +1,19 @@
+# Used only by scripts/smoke-image.mjs on top of compose.yml and compose.dev.yml.
+services:
+  app:
+    image: ${SMOKE_IMAGE:?}
+    pull_policy: never
+    restart: 'no'
+    ports: !override ['127.0.0.1::3100']
+    volumes: !override
+      - files:/data/files
+      - storage:/data/storage
+      - appdata:/data/appdata
+  db:
+    restart: 'no'
+    ports: !reset []
+
+volumes:
+  files:
+  storage:
+  appdata:

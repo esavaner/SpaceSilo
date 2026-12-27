@@ -67,12 +67,25 @@ Core and Expo import shared TypeScript directly. Installation generates Prisma. 
 
 Omit the test path to run all tests in that package.
 
+### Production image smoke test
+
+Run the [same test as CI](.github/workflows/image.yml) from the repository root with Node.js and Docker Compose.
+
+```powershell
+docker build -f apps/core/Dockerfile -t stowfinch:smoke .
+node scripts/smoke-image.mjs stowfinch:smoke
+```
+
+The [smoke test](scripts/smoke-image.mjs) uses a unique Compose project, disposable PostgreSQL, temporary Linux volumes and a random loopback port. It ignores your `.env`. It checks migrations, the Expo export, owner setup, sign-in, file and photo uploads, thumbnail generation and media tools. It recreates the container to verify persistence and closed setup, then checks startup with the wrong mount owner. Cleanup removes the project and volumes even after a failed check.
+
+Pull requests and pushes to `master` build and test the image. Scheduled and manual runs also scan it. A manual run archives and attests the same tested image for release.
+
 ## Production
 
 [Compose](compose.yml) serves the website at `/` and the API at `/api` on one dedicated domain. Run one app container per database and storage set. Jobs coordinate in memory.
 
 1. In a clean shell, copy [.env.example](.env.example) to a private `.env`. Set `DATABASE_URL` for a dedicated database and role on a private PostgreSQL server reachable from Docker. Generate `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
-2. Create [three persistent directories](SECURITY.md#storage) and set their absolute host paths in `.env`. Grant the app account read/write access.
+2. Create [three persistent directories](SECURITY.md#storage) and set their absolute host paths in `.env`. Give the app account read/write access to all three. The image defaults to UID and GID 1000. To use another non-root owner, set `STOWFINCH_UID` and `STOWFINCH_GID` to its numeric IDs.
 3. Run `docker compose up --build -d`. Core migrates the database and checks storage on startup. Check `docker compose logs app` for failures.
 4. **Create the owner before exposing the server.** The first person to finish setup claims it. Open <http://127.0.0.1:8310> on the host. For a remote server, run `ssh -L 8310:127.0.0.1:8310 user@server` locally and open the same URL through the tunnel.
 5. [Configure HTTPS and verify uploads](SECURITY.md#https-proxy). Enter the public domain without `/api` on phones and TVs. The bundled website uses its own origin.

@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
-import { mkdirSync, readdirSync, symlinkSync } from 'node:fs';
+import fs, { mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import * as path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkStorageRoots, FileScope } from '../src/common/file-scope';
 import { validateEnvironment } from '../src/common/env.validation';
 import { storageFixture } from './storage-fixture';
@@ -63,6 +63,14 @@ it('checks storage with temporary files and refuses to share one directory acros
       appDataPath: fixture.files,
     })
   ).toThrow(/APPDATA_PATH/);
+});
+
+it.each(['EACCES', 'EPERM', 'EROFS'])('identifies the unwritable mount on %s without printing its path', (code) => {
+  using probe = vi.spyOn(fs, 'mkdtempDisposableSync');
+  probe.mockImplementationOnce(() => {
+    throw Object.assign(new Error(fixture.files), { code });
+  });
+  expect(() => checkStorageRoots()).toThrow(/^FILES_PATH .*STOWFINCH_UID.*STOWFINCH_GID/);
 });
 
 it('keeps private data roots separate from each other and the public web export', () => {
