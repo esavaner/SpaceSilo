@@ -25,16 +25,16 @@ test('the release Compose file runs without source and keeps all three required 
     STORAGE_PATH: '/test/storage',
     APPDATA_PATH: '/test/appdata',
   };
-  const output = execFileSync(
-    'docker',
-    ['compose', '--env-file', '.env.example', '-f', '-', 'config', '--format', 'json'],
-    {
-      input,
-      env,
-      encoding: 'utf8',
-    }
-  );
-  const { services } = JSON.parse(output);
+  function config(...flags) {
+    const output = execFileSync(
+      'docker',
+      ['compose', '--env-file', '.env.example', '-f', '-', 'config', '--format', 'json', ...flags],
+      { input, env, encoding: 'utf8' }
+    );
+    return JSON.parse(output);
+  }
+
+  const { services } = config();
   assert.deepEqual(Object.keys(services), ['app']);
   const { app } = services;
   assert.equal(app.build, undefined);
@@ -43,5 +43,10 @@ test('the release Compose file runs without source and keeps all three required 
   assert.equal(app.environment.JWT_SECRET, env.JWT_SECRET);
   assert.equal(app.read_only, true);
   assert.deepEqual(app.volumes.map((mount) => mount.target).sort(), ['/data/appdata', '/data/files', '/data/storage']);
-  assert.ok(app.volumes.every((mount) => mount.bind.create_host_path === false));
+
+  // Compose 2.38.2 omits false bind options from resolved JSON. Check the explicit setting before interpolation.
+  for (const { type, target, bind } of config('--no-interpolate').services.app.volumes) {
+    assert.equal(type, 'bind', target);
+    assert.equal(bind?.create_host_path, false, `${target} must set bind.create_host_path to false`);
+  }
 });
