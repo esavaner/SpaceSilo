@@ -35,6 +35,117 @@ async function setupQueue() {
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }
 
+it('uploads processed photos before RAW companions and metadata in Gallery', async () => {
+  const { client, queue, target } = await setupQueue();
+  const files = ['A.JPG.xmp', 'A.RAF', 'B.dng', 'A.JPG'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery' }));
+  expect(client.photo.uploadFile.mock.calls.map(([, , name]) => name)).toEqual([
+    'A.JPG',
+    'A.RAF',
+    'B.dng',
+    'A.JPG.xmp',
+  ]);
+});
+
+it('applies Keep both to new Gallery collisions in this batch only', async () => {
+  const { client, queue, target } = await setupQueue();
+  const { ApiError } = await import('../src/api/_client');
+  const gallery = { ...target, kind: 'gallery' };
+  client.photo.uploadFile.mockImplementation(async (_shelfId, file, name, _options, conflict) => {
+    if (name !== 'new.jpg' && !conflict)
+      throw new ApiError(409, '{"statusCode":409,"message":"api.photosUploadCollision"}');
+    return { id: file.name };
+  });
+  const files = ['one.jpg', 'new.jpg', 'two.jpg', 'three.jpg'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, gallery));
+  expect(queue().collision.name).toBe('one.jpg');
+  await act(async () => queue().startUploads([{ name: 'another.jpg' }], gallery));
+  await act(async () => queue().resolveCollision(queue().collision.id, 'rename', true));
+  expect(queue().collision.name).toBe('another.jpg');
+  expect(queue().items.map((item) => item.status)).toEqual([
+    'uploaded',
+    'uploaded',
+    'uploaded',
+    'uploaded',
+    'collision',
+  ]);
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
+  expect(queue().items.at(-1).status).toBe('skipped');
+});
+
+it('keeps the selected RAW with its photo when skipping or renaming a pair', async () => {
+  const { client, queue, target } = await setupQueue();
+  const { ApiError } = await import('../src/api/_client');
+  client.photo.uploadFile.mockImplementation(async (_shelfId, file, name, _options, conflict) => {
+    if (name.endsWith('.JPG') && !conflict)
+      throw new ApiError(409, '{"statusCode":409,"message":"api.photosUploadCollision"}');
+    return { id: file.name, name: conflict ? 'B (3).JPG' : name };
+  });
+  const files = ['A.JPG', 'a.RAF', 'B.JPG', 'B.RAF'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery' }));
+  expect(queue().collision.rawName).toBe('a.RAF');
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
+  expect(queue().collision.rawName).toBe('B.RAF');
+  await act(async () => queue().resolveCollision(queue().collision.id, 'rename', true));
+  expect(client.photo.uploadFile.mock.calls.map(([, , name]) => name)).toEqual([
+    'A.JPG',
+    'B.JPG',
+    'B.JPG',
+    'B (3).RAF',
+  ]);
+  expect(queue().items.map((item) => item.status)).toEqual(['skipped', 'uploaded', 'skipped', 'uploaded']);
+});
+
+it('holds the RAW if Keep both fails and retries the pair in order with a fresh choice', async () => {
+  const { client, queue, target } = await setupQueue();
+  const { ApiError } = await import('../src/api/_client');
+  const collision = new ApiError(409, '{"statusCode":409,"message":"api.photosUploadCollision"}');
+  const upload = client.photo.uploadFile;
+  upload.mockRejectedValueOnce(collision).mockRejectedValueOnce(new Error('offline'));
+  const files = [{ name: 'C.RAF' }, { name: 'C.JPG' }];
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery' }));
+  await act(async () => queue().resolveCollision(queue().collision.id, 'rename', true));
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(queue().items.map((item) => item.status)).toEqual(['failed', 'canceled']);
+  upload.mockRejectedValueOnce(collision).mockResolvedValueOnce({ id: 'c', name: 'C (1).JPG' });
+  await act(async () => queue().retryItem(queue().items[1].id));
+  expect(queue().collision.name).toBe('C.JPG');
+  await act(async () => queue().resolveCollision(queue().collision.id, 'rename'));
+  expect(upload.mock.lastCall[2]).toBe('C (1).RAF');
+  expect(queue().items.map((item) => item.status)).toEqual(['uploaded', 'uploaded']);
+});
+
+it('only reuses Replace where available and forgets the choice before a later retry', async () => {
+  const { client, createFile, queue, target } = await setupQueue();
+  client.files.checkUpload = async ({ name }) => ({ collision: true, canReplace: name !== 'folder' });
+  createFile.mockRejectedValueOnce(new Error('offline'));
+  const files = ['a', 'b', 'folder', 'c'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, target));
+  await act(async () => queue().resolveCollision(queue().collision.id, 'replace', true));
+  expect(queue().collision.name).toBe('folder');
+  expect(createFile.mock.calls.map(([dto]) => dto.conflict)).toEqual(['replace', 'replace']);
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip', true));
+  expect(queue().items.map((item) => item.status)).toEqual(['failed', 'uploaded', 'skipped', 'skipped']);
+  await act(async () => queue().retryItem(queue().items[0].id));
+  expect(queue().collision.name).toBe('a');
+  await act(async () => queue().cancelRemaining());
+});
+
+it('asks again if a replacement collides twice and does not apply All to unrelated errors', async () => {
+  const { client, createFile, queue, target } = await setupQueue();
+  const { ApiError } = await import('../src/api/_client');
+  client.files.checkUpload = async () => ({ collision: true, canReplace: true });
+  createFile
+    .mockRejectedValueOnce(new ApiError(409, '{"statusCode":409,"message":"api.filesUploadCollision"}'))
+    .mockRejectedValueOnce(new ApiError(409, '{"statusCode":409,"message":"api.commonConflict"}'));
+  await act(async () => queue().startUploads([{ name: 'a' }, { name: 'b' }], target));
+  await act(async () => queue().resolveCollision(queue().collision.id, 'replace', true));
+  expect(queue().collision.name).toBe('a');
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
+  expect(queue().items.map((item) => item.status)).toEqual(['skipped', 'failed']);
+  expect(createFile).toHaveBeenCalledTimes(2);
+});
+
 it('places successful uploads together, deduplicates photos and places only new successes on retry', async () => {
   const { client, queryClient, queue, target, upload } = await setupQueue();
   const files = ['first', 'second', 'third', 'third'].map((name) => ({ name }));

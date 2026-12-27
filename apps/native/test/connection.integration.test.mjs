@@ -897,6 +897,21 @@ it('streams the authenticated original photo through native fetch', async () => 
   });
 });
 
+it('sends the renamed RAW filename alongside the original Expo file on native', async () => {
+  Platform.OS = 'android';
+  stubServer();
+  const client = await signedInClient();
+  const { File } = await import('expo-file-system');
+  const file = new File();
+  file.name = 'A.RAF';
+  file.createUploadTask = vi.fn(() => ({
+    uploadAsync: async () => ({ status: 201, body: '{"id":"photo"}' }),
+    release: vi.fn(),
+  }));
+  await client.photo.uploadFile('shelf', file, 'A (2).RAF');
+  expect(file.createUploadTask.mock.lastCall[1].parameters).toEqual({ shelfId: 'shelf', name: 'A (2).RAF' });
+});
+
 it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
   stubServer();
   const client = await signedInClient();

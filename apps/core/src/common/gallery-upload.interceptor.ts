@@ -58,7 +58,7 @@ export class GalleryUploadInterceptor implements NestInterceptor, OnApplicationB
   private async parse(context: ExecutionContext, next: CallHandler, directory: string) {
     const Interceptor = FileInterceptor('file', {
       dest: directory,
-      limits: { fileSize: this.settings.getMaxUploadSize(), files: 1, fields: 3 },
+      limits: { fileSize: this.settings.getMaxUploadSize(), files: 1, fields: 4 },
     });
     try {
       return await new Interceptor().intercept(context, next);

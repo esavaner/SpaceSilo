@@ -38,6 +38,7 @@ async function setupQueue() {
     return null;
   };
   const progress = vi.fn(empty);
+  const toggle = vi.fn(empty);
   const files = { items: [], resolveCollision: vi.fn() };
   const job = {
     id: 'moving',
@@ -62,6 +63,7 @@ async function setupQueue() {
     useModal: () => ({ closeModal: vi.fn() }),
     Modal: container,
     ModalButtons: container,
+    Switch: toggle,
     EmptyState: ({ description }) => text({ children: description }),
     Text: { S: text, Label: text, M: text, Caption: text },
     ProgressBar: progress,
@@ -77,11 +79,30 @@ async function setupQueue() {
     labels.length = 0;
     await act(async () => root.render(createElement(UploadDetailsModal)));
   };
-  return { buttons, files, job, labels, progress, render, transfers };
+  return { buttons, files, job, labels, progress, render, toggle, transfers };
 }
 
+it('starts All off for each upload prompt and only applies it when an action is chosen', async () => {
+  const { buttons, files, render, toggle } = await setupQueue();
+  files.collision = { id: 'a', batchId: 'batch', name: 'a.jpg', kind: 'gallery', canReplace: false };
+  await render();
+  expect(toggle.mock.lastCall[0]).toMatchObject({ label: 'collision.all', checked: false });
+  expect(buttons.get('replace').disabled).toBe(true);
+  await act(async () => toggle.mock.lastCall[0].onValueChange(true));
+  expect(files.resolveCollision).not.toHaveBeenCalled();
+  buttons.get('keepBoth').onPress();
+  expect(files.resolveCollision).toHaveBeenCalledWith('a', 'rename', true);
+  files.collision = { id: 'b', batchId: 'another', name: 'b.jpg', kind: 'file', canReplace: true };
+  await render();
+  expect(toggle.mock.lastCall[0].checked).toBe(false);
+  await act(async () => toggle.mock.lastCall[0].onValueChange(true));
+  await act(async () => toggle.mock.lastCall[0].onValueChange(false));
+  buttons.get('skip').onPress();
+  expect(files.resolveCollision).toHaveBeenCalledWith('b', 'skip', false);
+});
+
 it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
-  const { buttons, files, job, labels, progress, render, transfers } = await setupQueue();
+  const { buttons, files, job, labels, progress, render, toggle, transfers } = await setupQueue();
   await render();
   expect(progress.mock.lastCall[0]).toMatchObject({ value: 36, label: 'transfers.itemProgress' });
   buttons.get('cancel').onPress();
@@ -89,15 +110,16 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
   transfers.collision = { id: 't', name: job.name, kind: 'transfer', source: 'A', destination: 'B', canReplace: false };
   await render();
   expect([...buttons.keys()]).toEqual(['keepBoth', 'skip', 'transfers.cancelRemaining']);
+  expect(toggle).not.toHaveBeenCalled();
   files.collision = { id: 'f', name: job.name, kind: 'file', canReplace: true };
   await render();
   buttons.get('keepBoth').onPress();
-  expect(transfers.resolveCollision).toHaveBeenCalledWith('t', 'rename');
+  expect(transfers.resolveCollision).toHaveBeenCalledWith('t', 'rename', false);
   transfers.collision = null;
   await render();
   expect(buttons.get('replace').disabled).toBe(false);
   buttons.get('replace').onPress();
-  expect(files.resolveCollision).toHaveBeenCalledWith('f', 'replace');
+  expect(files.resolveCollision).toHaveBeenCalledWith('f', 'replace', false);
   files.collision = null;
   Object.assign(job, { status: 'failed', filePath: 'new/file (1).txt', progress: 100 });
   await render();

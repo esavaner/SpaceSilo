@@ -1,4 +1,4 @@
-import { Button, Modal, ModalButtons, Text } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, Switch, Text } from '@repo/shared/native';
 import type { UploadConflict } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 import { InsetPanel, SecondaryText } from '../layout';
@@ -10,8 +10,8 @@ import { useTransfers, type TransferCollision } from '@/providers/TransferProvid
 type UploadCollision = FileUploadCollision | DeviceMediaUploadCollision | TransferCollision;
 
 type UploadCollisionModalProps = {
-  collision: UploadCollision;
-  onResolve: (action: UploadConflict | 'cancel') => void;
+  collision: UploadCollision & { batchId?: string };
+  onResolve: (action: UploadConflict | 'cancel', all?: boolean) => void;
 };
 
 const messages = {
@@ -24,6 +24,7 @@ const messages = {
 
 export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionModalProps) => {
   const { t } = useTranslation();
+  const [all, setAll] = useState(false);
   const deleted = collision.kind === 'deleted';
   const transfer = collision.kind === 'transfer';
   const [titleKey, descriptionKey] = messages[collision.kind];
@@ -33,6 +34,9 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
   return (
     <Modal closeLabel={t('cancel')} title={title} disableClickOutside onRequestClose={() => onResolve('cancel')}>
       <SecondaryText>{description}</SecondaryText>
+      {collision.kind === 'gallery' && collision.rawName && (
+        <SecondaryText>{t('collision.rawPair', { name: collision.rawName })}</SecondaryText>
+      )}
       {transfer && (
         <InsetPanel>
           <Text.Label>{t('transfers.sources')}</Text.Label>
@@ -47,18 +51,21 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
           <Text.S>{collision.suggestedName}</Text.S>
         </InsetPanel>
       ) : null}
+      {collision.batchId && (
+        <Switch reverse label={t('collision.all')} info={t('collision.allHelp')} checked={all} onValueChange={setAll} />
+      )}
       <ModalButtons>
         {deleted ? (
           <Button onPress={() => onResolve('replace')}>{t('collision.again')}</Button>
         ) : (
           <>
-            <Button onPress={() => onResolve('rename')}>{t('keepBoth')}</Button>
+            <Button onPress={() => onResolve('rename', all)}>{t('keepBoth')}</Button>
             {!transfer && (
-              <Button variant="destructive" disabled={!collision.canReplace} onPress={() => onResolve('replace')}>
+              <Button variant="destructive" disabled={!collision.canReplace} onPress={() => onResolve('replace', all)}>
                 {t('replace')}
               </Button>
             )}
-            <Button variant="secondary" onPress={() => onResolve('skip')}>
+            <Button variant="secondary" onPress={() => onResolve('skip', all)}>
               {t('skip')}
             </Button>
             {transfer && (
@@ -86,7 +93,7 @@ export function useQueuedCollision() {
     <UploadCollisionModal
       key={collision.id}
       collision={collision}
-      onResolve={(choice) => queue.resolveCollision(collision.id, choice)}
+      onResolve={(choice, all) => queue.resolveCollision(collision.id, choice, all)}
     />
   );
 }

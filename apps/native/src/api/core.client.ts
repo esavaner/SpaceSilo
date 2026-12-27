@@ -516,7 +516,7 @@ export class CoreApiClient extends ApiClient {
     ) =>
       this.uploadFile<Api.GalleryImageResponse>(
         PHOTO_PATH,
-        { shelfId, ...(conflict ? { conflict } : {}) },
+        { shelfId, ...(conflict && { conflict }), ...(fileName !== file.name && { name: fileName }) },
         file,
         fileName,
         options

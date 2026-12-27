@@ -131,6 +131,56 @@ it('matches undated companions by literal stem even across upload months', async
   expect(sidecar).toMatchObject({ id: photo.id, sidecarCount: 1 });
 });
 
+it('keeps a matching RAF with its JPEG and still detects conflicting originals', async () => {
+  const date = { capturedAt: '2025-04-18T12:18:08.000Z' };
+  const jpeg = await sharp({ create: { width: 10, height: 7, channels: 3, background: 'orange' } })
+    .jpeg()
+    .toBuffer();
+  const photo = await expectJson(201, upload('_DSF2192.JPG', jpeg, date));
+  const raw = () => expectJson(201, upload('_dsf2192.RAF', 'camera original', date));
+  expect(await raw()).toMatchObject({ id: photo.id, name: '_DSF2192.JPG', sidecarCount: 1 });
+  expect(await raw()).toMatchObject({ id: photo.id, sidecarCount: 1 });
+  const files = await prisma.mediaFile.findMany({ where: { mediaId: photo.id }, orderBy: { role: 'asc' } });
+  expect(files.map((file) => file.role)).toEqual(['main', 'sidecar:raf']);
+  expect(await readFile(join(storage, files[0].path))).toEqual(jpeg);
+  expect(await readFile(join(storage, files[1].path), 'utf8')).toBe('camera original');
+  for (const name of ['_DSF2192.raf', '_DSF2192.JPG']) {
+    expect(await expectJson(409, upload(name, 'different', date))).toMatchObject({
+      message: 'api.photosUploadCollision',
+    });
+  }
+});
+
+it('accepts a JPEG after a standalone RAW but does not attach a new file to Trash', async () => {
+  const date = { capturedAt: '2025-04-18T12:18:09.000Z' };
+  const raw = await expectJson(201, upload('solo.dng', 'standalone raw', date));
+  expect(raw).toMatchObject({ name: 'solo.dng', sidecarCount: 0 });
+  const jpeg = await sharp({ create: { width: 9, height: 6, channels: 3, background: 'purple' } })
+    .jpeg()
+    .toBuffer();
+  expect(await expectJson(201, upload('solo.jpg', jpeg, date))).toMatchObject({
+    id: raw.id,
+    name: 'solo.jpg',
+    sidecarCount: 1,
+  });
+  const files = await prisma.mediaFile.findMany({ where: { mediaId: raw.id }, orderBy: { role: 'asc' } });
+  expect(files.map((file) => file.role)).toEqual(['main', 'sidecar:dng']);
+  const deleted = await expectJson(201, upload('deleted.jpg', 'deleted photo', date));
+  await prisma.media.update({ where: { id: deleted.id }, data: { deletedAt: new Date() } });
+  await expectStatus(409, upload('deleted.RAF', 'deleted companion', date));
+});
+
+it('keeps the RAW beside the renamed JPEG when the multipart filename is fixed by the phone', async () => {
+  const date = { capturedAt: '2025-04-18T12:18:10.000Z' };
+  const first = await expectJson(201, upload('camera.jpg', 'old jpeg', date));
+  const second = await expectJson(201, upload('camera.jpg', 'new jpeg', { ...date, conflict: 'rename' }));
+  expect(second.name).toBe('camera (1).jpg');
+  const raw = await expectJson(201, upload('camera.RAF', 'new raw', { ...date, name: 'camera (1).RAF' }));
+  expect(raw).toMatchObject({ id: second.id, sidecarCount: 1 });
+  expect(await prisma.mediaFile.count({ where: { mediaId: first.id } })).toBe(1);
+  expect(await readFile(join(storage, first.shelfId, '_media/2025/04/camera (1).RAF'), 'utf8')).toBe('new raw');
+});
+
 it('uses the literal filename for Gallery previews and refuses stale document types in the preview cache', async () => {
   const png = await sharp({ create: { width: 30, height: 15, channels: 3, background: 'green' } })
     .png()

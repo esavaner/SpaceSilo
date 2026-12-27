@@ -127,7 +127,8 @@ function useDeviceUploadQueue() {
     [queryClient]
   );
   useEffect(() => refresh.clear, [refresh]);
-  const { collision, requestCollision, resolveCollision } = useUploadCollision<DeviceMediaUploadCollision>();
+  const { collision, requestCollision, resolveCollision, finishBatch } =
+    useUploadCollision<DeviceMediaUploadCollision>();
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
   const activeUploads = useRef(new Map<string, ActiveUpload>());
@@ -187,7 +188,12 @@ function useDeviceUploadQueue() {
 
   const awaitCollision = (item: DeviceMediaUploadItem, next: Omit<DeviceMediaUploadCollision, 'id' | 'name'>) => {
     updateItem(item.id, { status: 'collision' }, false);
-    return requestCollision({ id: item.id, name: item.name, ...next });
+    return requestCollision({
+      id: item.id,
+      batchId: next.kind === 'filename' ? item.batchId : undefined,
+      name: item.name,
+      ...next,
+    });
   };
 
   const uploadItem = async ({ item, controller }: ActiveUpload) => {
@@ -634,6 +640,7 @@ function useDeviceUploadQueue() {
         batch.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended')
       )
         return;
+      finishBatch(batchId);
       const target = batch[0];
       // If the finalize reply was lost, Core may already have committed.
       if (!restoring && batch.some((item) => item.sessionId && item.status !== 'uploaded' && item.status !== 'skipped'))

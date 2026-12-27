@@ -17,6 +17,7 @@ export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
 export const SUPPORTED_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv']);
 
 export const isSupportedImage = (path: string) => SUPPORTED_IMAGE_EXTENSIONS.has(getFileExtension(path));
+export const isRawImage = (path: string) => RAW_IMAGE_EXTENSIONS.has(getFileExtension(path));
 export const isSupportedVideo = (path: string) => SUPPORTED_VIDEO_EXTENSIONS.has(getFileExtension(path));
 export const isSupportedMedia = (path: string) => {
   const extension = getFileExtension(path);

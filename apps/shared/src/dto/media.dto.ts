@@ -7,6 +7,10 @@ export class UploadMediaRequest {
   @OptionalNonEmptyString()
   shelfId?: string;
 
+  // Expo sends the local multipart filename even when a companion follows a renamed photo.
+  @OptionalNonEmptyString()
+  name?: string;
+
   @IsOptional()
   @IsDateString()
   capturedAt?: string;

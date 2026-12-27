@@ -5,7 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/lib/toast';
 import {
+  appendToGroup,
+  getMediaFileStem,
+  isRawImage,
   isRecord,
+  isSupportedImage,
   numberedFilename,
   uniqueIds,
   type FileUploadCheckResponse,
@@ -44,15 +48,38 @@ export type FileUploadItem = {
   error?: string;
   warning?: string;
   pendingPhotoId?: string;
+  rawName?: string;
+  pairedPhotoId?: string;
 };
 
 const isActive = (item: FileUploadItem) => !!item.pendingPhotoId || !isUploadFinished(item.status);
+const canRetry = (item: FileUploadItem) => item.status === 'failed' || item.status === 'canceled';
 const ALBUM_BATCH_SIZE = 100;
+
+function galleryUploadOrder(name: string) {
+  if (/\.(?:xmp|json|aae)$/i.test(name)) return 2;
+  return isRawImage(name) ? 1 : 0;
+}
+
+function prepareGalleryUploads(batch: FileUploadItem[]) {
+  batch.sort((left, right) => galleryUploadOrder(left.name) - galleryUploadOrder(right.name));
+  const images = new Map<string, FileUploadItem[]>();
+  for (const item of batch) {
+    if (isSupportedImage(item.name)) appendToGroup(images, getMediaFileStem(item.name).toLowerCase(), item);
+  }
+  // Only link unambiguous pairs in this selection. The processed photo goes first.
+  for (const [photo, raw, extra] of images.values()) {
+    if (!raw || extra || isRawImage(photo.name) || !isRawImage(raw.name)) continue;
+    photo.rawName = raw.name;
+    raw.pairedPhotoId = photo.id;
+  }
+}
 
 export type FileUploadCollision = FileUploadCheckResponse & {
   id: string;
   name: string;
   kind: 'file' | 'gallery';
+  rawName?: string;
 };
 
 function useFileUploadQueue() {
@@ -62,7 +89,7 @@ function useFileUploadQueue() {
   serversRef.current = servers;
   const queryClient = useQueryClient();
   const [items, setItems] = useState<FileUploadItem[]>([]);
-  const { collision, requestCollision, resolveCollision } = useUploadCollision<FileUploadCollision>();
+  const { collision, requestCollision, resolveCollision, finishBatch } = useUploadCollision<FileUploadCollision>();
   const itemsRef = useRef(items);
   const active = useRef<{ id: string; controller: AbortController } | null>(null);
   const notifiedBatches = useRef(new Set<string>());
@@ -79,7 +106,14 @@ function useFileUploadQueue() {
 
   const chooseConflict = async (item: FileUploadItem, result: FileUploadCheckResponse) => {
     updateItem(item.id, { status: 'collision' });
-    const action = await requestCollision({ ...result, id: item.id, name: item.name, kind: item.target.kind });
+    const action = await requestCollision({
+      ...result,
+      id: item.id,
+      batchId: item.batchId,
+      name: item.name,
+      kind: item.target.kind,
+      rawName: item.rawName,
+    });
     if (action === 'cancel') {
       updateItem(item.id, { status: 'canceled', error: undefined });
     } else if (action === 'skip') {
@@ -96,7 +130,21 @@ function useFileUploadQueue() {
   };
 
   const uploadItem = async (item: FileUploadItem, signal: AbortSignal) => {
-    const { id, source, name, target } = item;
+    const { id, source, target } = item;
+    if (item.pairedPhotoId) {
+      const photo = itemsRef.current.find((entry) => entry.id === item.pairedPhotoId);
+      // Never attach a RAW to the older photo if Keep both failed or was canceled.
+      if (photo?.status !== 'uploaded') {
+        updateItem(id, photo?.status === 'skipped' ? { status: 'skipped', progress: 100 } : { status: 'canceled' });
+        return;
+      }
+      if (photo.name !== photo.source.name) {
+        const name = getMediaFileStem(photo.name) + source.name.slice(getMediaFileStem(source.name).length);
+        item = { ...item, name };
+        updateItem(id, { name });
+      }
+    }
+    const { name } = item;
     const { shelfId, albumId } = target;
     const gallery = target.kind === 'gallery';
     const check = { shelfId, name, newPath: target.path ?? '' };
@@ -124,7 +172,12 @@ function useFileUploadQueue() {
       try {
         if (gallery) {
           const photo = await client.photo.uploadFile(shelfId, source, name, options, conflict);
-          updateItem(id, { status: 'uploaded', progress: 100, pendingPhotoId: albumId ? photo.id : undefined });
+          updateItem(id, {
+            name: conflict && photo.name ? photo.name : name,
+            status: 'uploaded',
+            progress: 100,
+            pendingPhotoId: albumId ? photo.id : undefined,
+          });
         } else {
           const result = await client.files.createFile({ ...check, conflict }, source, options);
           updateItem(id, { name: result.file.name, status: result.skipped ? 'skipped' : 'uploaded', progress: 100 });
@@ -132,6 +185,11 @@ function useFileUploadQueue() {
         return;
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        const key = error.responseBody?.message;
+        const nameConflict = gallery
+          ? key === 'api.photosUploadCollision'
+          : key === 'api.filesUploadCollision' || key === 'api.filesUploadCannotReplaceFolder';
+        if (!nameConflict) throw error;
         const latest = gallery
           ? { collision: true, canReplace: false, suggestedName: numberedFilename(name, 1) }
           : await getClient(item).files.checkUpload(check, signal);
@@ -208,14 +266,7 @@ function useFileUploadQueue() {
     }
     const batchId = createId();
     const hasPreviousActive = itemsRef.current.some(isActive);
-    const orderedFiles =
-      target.kind === 'gallery'
-        ? [...files].sort(
-            (left, right) =>
-              Number(/\.(?:xmp|json|aae)$/i.test(left.name)) - Number(/\.(?:xmp|json|aae)$/i.test(right.name))
-          )
-        : files;
-    const next = orderedFiles.map<FileUploadItem>((source) => ({
+    const next = files.map<FileUploadItem>((source) => ({
       id: createId(),
       batchId,
       accountId,
@@ -226,6 +277,7 @@ function useFileUploadQueue() {
       progress: 0,
       status: 'queued',
     }));
+    if (target.kind === 'gallery') prepareGalleryUploads(next);
     updateItems((current) => (hasPreviousActive ? [...current, ...next] : next));
     toast.info('uploadStarted', t('uploads.started', { count: files.length }));
     void drainQueue();
@@ -252,9 +304,16 @@ function useFileUploadQueue() {
 
   const retryItem = (id: string) => {
     const item = itemsRef.current.find((candidate) => candidate.id === id);
-    if (!item || (item.status !== 'failed' && item.status !== 'canceled')) return;
+    if (!item || !canRetry(item)) return;
     notifiedBatches.current.delete(item.batchId);
-    updateItem(id, { status: 'queued', progress: 0, error: undefined });
+    const photoId = item.pairedPhotoId ?? id;
+    updateItems((current) =>
+      current.map((entry) =>
+        (entry.id === photoId || entry.pairedPhotoId === photoId) && canRetry(entry)
+          ? { ...entry, status: 'queued', progress: 0, error: undefined }
+          : entry
+      )
+    );
     void drainQueue();
   };
 
@@ -263,6 +322,7 @@ function useFileUploadQueue() {
 
     batches.forEach((batch, batchId) => {
       if (notifiedBatches.current.has(batchId) || batch.some(isActive)) return;
+      finishBatch(batchId);
       notifiedBatches.current.add(batchId);
       const { serverId, kind } = batch[0].target;
       const uploaded = batch.some((item) => item.status === 'uploaded');

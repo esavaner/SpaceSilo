@@ -14,6 +14,8 @@ import {
   isGalleryDate,
   type TrashAction,
   requiredTrashAccess,
+  isRawImage,
+  isSupportedImage,
   isSupportedMedia,
   isSupportedVideo,
 } from '@repo/shared/common';
@@ -357,7 +359,7 @@ export class MediaService {
   }
 
   async create(file: UploadedImageFile | undefined, dto: UploadMediaRequest, user: TokenPayload, signal: AbortSignal) {
-    const suppliedName = file?.originalname ?? '';
+    const suppliedName = dto.name ?? file?.originalname ?? '';
     const originalName = path.win32.basename(path.posix.basename(suppliedName));
     if (!file?.path || !originalName || originalName === '.' || originalName === '..') {
       throw Err.BadRequest('api.photosFileRequired');
@@ -400,18 +402,26 @@ export class MediaService {
       ? await this.prisma.media.findUnique({
           where: { shelfId_stemKey: { shelfId, stemKey: target.stemKey } },
           select: {
+            deletedAt: true,
             files: {
               orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }],
-              select: { originalName: true, displayable: true, hash: true },
+              select: { originalName: true, displayable: true, available: true, hash: true },
             },
           },
         })
       : null;
     const exactDuplicate = collision?.files.some((candidate) => candidate.hash === hash);
     const existingMain = collision?.files.find((candidate) => candidate.displayable);
-    const isPairWithExistingImage =
-      existingMain && isSupportedVideo(originalName) && !isSupportedVideo(existingMain.originalName);
-    if (collision && !exactDuplicate && !isPairWithExistingImage) {
+    const pairedVideo = existingMain && isSupportedVideo(originalName) && !isSupportedVideo(existingMain.originalName);
+    // A camera's RAW and processed image share a stem, even if the RAW has no readable preview.
+    const images = collision?.files.filter((file) => isSupportedImage(file.originalName));
+    const rawPair =
+      !collision?.deletedAt &&
+      isSupportedImage(originalName) &&
+      images?.length === 1 &&
+      images[0].available &&
+      isRawImage(images[0].originalName) !== isRawImage(originalName);
+    if (collision && !exactDuplicate && !pairedVideo && !rawPair) {
       if (!conflict) {
         throw Err.Conflict('api.photosUploadCollision');
       }
@@ -556,19 +566,26 @@ export class MediaService {
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
         where: { shelfId_stemKey: { shelfId, stemKey } },
-        select: { ...MEDIA_ASSET_SELECT, metadata: true },
+        select: { ...MEDIA_ASSET_SELECT, path: true, metadata: true },
       });
       const { assets, fileData, main, createdAt } = await this.prepareAttachment(input, existing);
       signal?.throwIfAborted();
-      const promoted = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
+      const preferProcessed =
+        !!existing && isRawImage(existing.path) && isSupportedImage(originalName) && !isRawImage(originalName);
+      const promoted = assets !== null && (!existing?.thumbnailPath || preferProcessed) && !existing?.derivativeDueAt;
       const role = storedComponentRole(originalName, !existing || promoted);
       const file = { ...fileData, role };
 
       if (existing) {
-        // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
+        const demote = promoted
+          ? {
+              where: { path: existing.path },
+              data: { role: storedComponentRole(path.posix.basename(existing.path), false) },
+            }
+          : undefined;
         const media = await this.prisma.media.update({
           where: { id: existing.id },
-          data: { files: { create: file }, ...(promoted && main) },
+          data: { files: { create: file, updateMany: demote }, ...(promoted && main) },
           select,
         });
 

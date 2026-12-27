@@ -395,11 +395,14 @@
     "again": "Back up again",
     "againHelp": "This photo was moved out of Personal, trashed or deleted. Backing it up again will create a new copy in Personal.",
     "againTitle": "Back up this photo again?",
+    "all": "All",
+    "allHelp": "Use this choice for all remaining name conflicts in this upload.",
     "file": "\"{{name}}\" already exists in this folder. Choose what to do.",
     "fileTitle": "Name already in use",
-    "gallery": "\"{{name}}\" already exists in this Gallery destination. Choose what to do with the new photo.",
+    "gallery": "\"{{name}}\" conflicts with an existing photo. Gallery uploads can't replace photos. You can keep both or skip this file.",
     "photo": "\"{{name}}\" already exists in this destination. Choose what to do with the photo.",
     "photoTitle": "Photo name already in use",
+    "rawPair": "Your choice also applies to the matching RAW file \"{{name}}\".",
     "suggestion": "Suggested name"
   },
   "connections": {
