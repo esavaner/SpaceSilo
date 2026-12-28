@@ -399,6 +399,7 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly notes = {
+    storage: () => this.get<Api.NoteStorageResponse>('/notes/storage'),
     create: this.mutation<Api.CreateNoteRequest, Api.NoteResponse>('/notes'),
     findTrashed: (id: string) => this.get<Api.NoteResponse>(resourcePath('/notes', id, 'trash')),
     findAll: (dto: Api.FindNotesRequest) => this.get<Api.NoteResponse[]>(buildQuery('/notes', dto)),

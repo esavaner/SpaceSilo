@@ -1,8 +1,8 @@
-import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/server';
+import type { BackupBrowseResponse, BackupResponse, FileStorageResponse } from '@repo/shared/server';
 import { execFileSync, fork } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
@@ -13,11 +13,28 @@ import { type CoreFixture, startCore, expectJson, httpRequest, importBuilt, setu
 
 async function signIn(base: string) {
   const api = base + '/api';
-  const { userId: adminId, owner } = await setupAccounts(api, 'admin');
+  const { userId: adminId, owner, token } = await setupAccounts(api, 'admin');
   async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
     return expectJson(status, httpRequest(api + '/backups' + path, { token: owner, method, body }));
   }
-  return { adminId, send };
+  const cached = async () => (await expectJson(200, httpRequest(api + '/files/storage', { token }))).backups;
+  const usage = async () => {
+    const scan: FileStorageResponse = await expectJson(
+      201,
+      httpRequest(api + '/files/storage', { token: owner, method: 'POST' })
+    );
+    expect(scan.shelves).toBeInstanceOf(Array);
+    expect(scan.backups).toBeDefined();
+    return vi.waitFor(
+      async () => {
+        const response = await cached();
+        expect(response.status).toBe('ready');
+        return response.usage;
+      },
+      { timeout: 5000 }
+    );
+  };
+  return { adminId, send, usage, cached };
 }
 
 async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack) {
@@ -203,6 +220,8 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   expect(await wait()).toMatchObject({ lastError: 'api.backup.peer', runCount: 0 });
   expect((await browse()).snapshots).toHaveLength(0);
   expect(state.bytes).toBeGreaterThan(0);
+  expect(await destination.cached()).toEqual({ status: 'unmeasured', usage: null });
+  expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
   await source.send(target + '/trigger', {});
   expect(await wait()).toMatchObject({ lastError: null, runCount: 1, lastStats: { totalCount: 5 } });
   expect(state.bytes).toBeLessThan(content.length + 4096);
@@ -210,6 +229,18 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   const first = (await browse()).snapshots[0].id;
   if (!first) throw new Error('Missing first snapshot ID');
   const directory = join(storage, '_backups', incoming.id);
+  const metadataBytes = async (id: string) => {
+    const sizes = await Promise.all(
+      ['manifest.ndjson', 'stats.json', 'notes/manifest.json'].map((name) => stat(join(directory, id, name)))
+    );
+    return sizes.reduce((sum, file) => sum + file.size, 0);
+  };
+  const sharedBytes = content.length + 'original photo'.length + 'sidecar'.length;
+  const noteBytes = (await stat(join(directory, first, 'notes', 'data', note.id + '.json'))).size;
+  const firstBytes = sharedBytes + 'original'.length + noteBytes + (await metadataBytes(first));
+  expect(await destination.cached()).toMatchObject({ status: 'stale', usage: { bytes: 0 } });
+  expect(await destination.usage()).toMatchObject({ bytes: firstBytes, count: 8 });
+  expect(await source.usage()).toMatchObject({ bytes: 0, count: 0 });
   const large = (snapshot: string) => join(directory, snapshot, 'files', 'personal-admin', 'folder', 'large.bin');
   expect((await readFile(large(first))).equals(content)).toBe(true);
   expect(await readFile(join(directory, first, 'photos', 'personal-admin', 'example.jpg.xmp'), 'utf8')).toBe('sidecar');
@@ -241,6 +272,9 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   expect(previous.id).toBe(first);
   expect(state.bytes).toBeLessThan(512);
   expect((await stat(large(second.id))).ino).toBe((await stat(large(first))).ino);
+  const secondMetadata = await metadataBytes(second.id);
+  expect(await destination.cached()).toMatchObject({ status: 'stale', usage: { bytes: firstBytes } });
+  expect(await destination.usage()).toMatchObject({ bytes: firstBytes + secondMetadata, count: 11 });
   expect(await restore(first, 'files/personal-admin/folder')).toEqual({ restored: 1, skipped: 1 });
   expect(await readFile(join(folder, 'small.txt'), 'utf8')).toBe('original');
   expect(await restore(first, 'notes')).toEqual({ restored: 1, skipped: 0 });
@@ -292,9 +326,15 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   await Promise.all([runner.poll(), runner.poll()]);
   expect(await wait()).toMatchObject({ runCount: 3, lastError: null });
   expect((await read()).nextRunAt!.getTime()).toBeGreaterThan(Date.now());
-  expect((await browse()).snapshots).toHaveLength(2);
+  const retained = (await browse()).snapshots;
+  expect(retained).toHaveLength(2);
   expect(existsSync(large(first))).toBe(false);
   expect(existsSync(large(second.id))).toBe(true);
+  const third = retained[0].id!;
+  // The restored large file is a new copy. Only the photo and sidecar are still shared.
+  const retainedBytes =
+    sharedBytes + secondMetadata + content.length + 'original'.length + noteBytes + (await metadataBytes(third));
+  expect(await destination.usage()).toMatchObject({ bytes: retainedBytes, count: 12 });
 
   await destination.send(remote, undefined, 'DELETE');
   await source.send(target + '/browse', {}, 'POST', 503);
@@ -307,4 +347,10 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   const pair = await destination.send('/incoming', { ...config, pairId: again.pairId, publicKey: again.publicKey });
   expect(pair.id).not.toBe(incoming.id);
   expect(existsSync(large(second.id))).toBe(true);
+  expect(await destination.usage()).toMatchObject({ bytes: retainedBytes, count: 12 });
+
+  await rename(join(directory, third), join(directory, '.removing'));
+  expect(await destination.usage()).toMatchObject({ bytes: sharedBytes + secondMetadata, count: 6 });
+  await rename(directory, join(tempDir, 'removed-pair'));
+  expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
 }, 120_000);

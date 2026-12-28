@@ -6,13 +6,14 @@ export type PageRefresh =
   | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void>; onRefreshStart?: () => void }
   | { page: 'files'; serverId?: string; refetch: () => Promise<unknown> }
   | { page: 'shelf'; shelfId: string; serverId: string | undefined }
-  | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }
+  | { page: 'server'; serverId: string }
   | { page: 'sync'; serverId: string }
   | { page: 'backups'; serverIds: string[] }
   | { page: 'trash' | 'notes' | 'shelves' | 'shares' | 'connections' | 'notifications' };
 
 const serverResources = new Set([
   'profile',
+  'server-file-storage',
   'server-gallery-scan-status',
   'server-gallery-stats',
   'server-media-job',
@@ -27,6 +28,7 @@ const serverResources = new Set([
 function matchesPage(target: PageRefresh, key: QueryKey) {
   const [resource, , param, request] = key;
   const shelfList = resource === 'shelves' && key.length === 2;
+  if (resource === 'notes' && param === 'storage') return target.page === 'server';
   switch (target.page) {
     case 'gallery':
       return shelfList || resource === 'gallery' || resource === 'album-search';
@@ -78,7 +80,6 @@ export async function refreshPage(
           },
         }),
     target.page === 'gallery' && target.refreshDeviceMedia?.(),
-    target.page === 'server' && target.refreshFileStorage?.(),
     ...scope.map(async ({ id, label, client: server }) => {
       try {
         if (server.status === ClientStatus.ERROR) {

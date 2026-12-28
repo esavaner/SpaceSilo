@@ -1,5 +1,12 @@
 import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
-import { fileComparator, fileExtensionLabel, getFileMimeType, numberedFilename } from '@repo/shared/common';
+import {
+  fileComparator,
+  fileExtensionLabel,
+  getFileMimeType,
+  hasServerWideAccess,
+  numberedFilename,
+  type FileStorageResponse,
+} from '@repo/shared/common';
 import {
   type Prisma,
   type ArchiveSelectionRequest,
@@ -45,6 +52,7 @@ import { hashFile } from '@/common/media-assets';
 import { environment } from '@/common/env.validation';
 import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
+import { BackupStorageService } from './backup-storage.service';
 import { ShelvesService } from './shelves.service';
 import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
 import { Err, invalidPath, invalidCopy, sourceChanged } from '@/common/api-message';
@@ -85,16 +93,22 @@ export class FilesService {
     private readonly shelfAccess: ShelfAccessService,
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
-    private readonly usage: FileStorageService
+    private readonly usage: FileStorageService,
+    private readonly backupStorage: BackupStorageService
   ) {}
 
-  async storage(user: TokenPayload) {
-    if (!this.usage.hasSnapshot()) return { shelves: null };
-    return this.usage.cached(await this.shelfAccess.findAccessibleShelfIds(user));
-  }
-
-  async refreshStorage(user: TokenPayload) {
-    return this.usage.refresh(await this.shelfAccess.findAccessibleShelfIds(user));
+  async storage(user: TokenPayload, refresh = false): Promise<FileStorageResponse> {
+    const backups = hasServerWideAccess(user.role) ? this.backupStorage : undefined;
+    let files: FileStorageResponse = { shelves: null };
+    if (refresh) {
+      const ids = await this.shelfAccess.findAccessibleShelfIds(user);
+      backups?.refresh();
+      // Return the backup measurement even if a shelf cannot be read.
+      files = await this.usage.refresh(ids).catch(() => ({ shelves: null }));
+    } else if (this.usage.hasSnapshot()) {
+      files = this.usage.cached(await this.shelfAccess.findAccessibleShelfIds(user));
+    }
+    return { ...files, backups: backups?.read() };
   }
 
   private async assertShelfAccess(shelfId: string, user: TokenPayload, required: ShelfAccessRequirement = 'read') {

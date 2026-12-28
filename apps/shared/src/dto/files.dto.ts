@@ -20,8 +20,13 @@ import { fileSortFields, type FileSort } from '../constants/files';
 export type StorageUsage = { count: number; bytes: number };
 export type ShelfStorage = { shelfId: string; files: StorageUsage; trash: StorageUsage };
 export type FileStorageStats = ShelfStorage & { measuredAt: number };
+type BackupStorage = StorageUsage & { measuredAt: number };
+export type BackupStorageStats =
+  | { status: 'ready' | 'stale'; usage: BackupStorage }
+  | { status: 'calculating'; usage: BackupStorage | null }
+  | { status: 'unmeasured' | 'unavailable'; usage: null };
 // Missing measurements must not be presented as zero bytes or partial totals.
-export type FileStorageResponse = { shelves: FileStorageStats[] | null };
+export type FileStorageResponse = { shelves: FileStorageStats[] | null; backups?: BackupStorageStats };
 
 export type { UploadConflict };
 

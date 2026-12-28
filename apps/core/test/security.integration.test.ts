@@ -787,6 +787,27 @@ describe('backend permissions', () => {
     }
   );
 
+  it('reports readable note text and trash bytes without a storage scan', async () => {
+    const url = '/notes/storage';
+    await expectRequest(401, url);
+    const empty = { count: 0, bytes: 0 };
+    expect(await requestJson(200, url, outsider)).toEqual({ active: empty, trash: empty });
+    const data = { shelfId: 'personal-outsider', ownerId: outsider.user.id };
+    const note = await prisma.note.create({ data: { ...data, title: 'Żółć', content: '🪶' } });
+    const trashed = await prisma.note.create({ data: { ...data, content: 'old', deletedAt: new Date() } });
+    try {
+      const bytes = Buffer.byteLength('Żółć🪶');
+      expect(await requestJson(200, url, outsider)).toEqual({
+        active: { count: 1, bytes },
+        trash: { count: 1, bytes: 3 },
+      });
+      await expectRequest(200, '/notes/' + note.id, outsider, 'DELETE');
+      expect(await requestJson(200, url, outsider)).toEqual({ active: empty, trash: { count: 2, bytes: bytes + 3 } });
+    } finally {
+      await prisma.note.deleteMany({ where: { id: { in: [note.id, trashed.id] } } });
+    }
+  });
+
   it('searches and pages active notes and purges beyond the first Trash page', async () => {
     const shelfId = 'shared-shelf';
     const data = { shelfId, ownerId: owner.user.id };
@@ -1648,6 +1669,7 @@ describe('backend permissions', () => {
     const stats: GalleryStatsResponse = await requestJson(200, '/gallery/stats', reader);
     expect(stats).not.toHaveProperty('derivatives');
     const storage = await requestJson(201, '/files/storage', reader, 'POST');
+    expect(storage).not.toHaveProperty('backups');
     expect(await requestJson(200, '/files/storage', reader)).toEqual(storage);
     expect(storage.shelves.map((shelf: { shelfId: string }) => shelf.shelfId).sort()).toEqual(
       stats.shelves.map((shelf) => shelf.shelfId).sort()
@@ -1675,6 +1697,9 @@ describe('backend permissions', () => {
     };
     await expectRequest(401, '/backups/outgoing', shelfAdmin, 'POST', config);
     await expectRequest(401, '/backups', owner);
+    expect(await requestJson(201, '/files/storage', serverAdmin, 'POST')).toHaveProperty('backups');
+    expect(await requestJson(200, '/files/storage', shelfAdmin)).not.toHaveProperty('backups');
+    expect(await requestJson(201, '/files/storage', owner, 'POST')).not.toHaveProperty('backups');
     await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
       ...config,
       destinationServerBaseUrl: 'http://receiver.example.test',

@@ -265,12 +265,7 @@ export default function ConnectionDetailsPage() {
   }
 
   return (
-    <BaseLayout
-      title={t('nav.connection')}
-      back={back}
-      refresh={{ page: 'server', serverId, refreshFileStorage: overview ? files.calculate : undefined }}
-      refreshing={overview && files.measuring}
-    >
+    <BaseLayout title={t('nav.connection')} back={back} refresh={{ page: 'server', serverId }}>
       <SettingsContent>
         {summary}
         <Tabs

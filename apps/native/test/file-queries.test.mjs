@@ -198,12 +198,15 @@ it('keeps pinned notes first across servers and reveals the extra row only on th
   expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '40' });
 });
 
-it('keeps task edits open and refreshes only the connected note lists and Trash on deletion', async () => {
+it('keeps task edits open and refreshes note lists, storage and Trash on the affected server', async () => {
   const { client, renderHook } = createQueryRoot();
   const { notes } = servers[1].client;
+  const storage = ['notes', 'b', 'storage', 'user', 'user'];
   const keys = [
     ['notes', 'a'],
+    ['notes', 'a', 'storage', 'user', 'user'],
     ['notes', 'b'],
+    storage,
     ['trash', 'b', 'notes'],
     ['trash', 'b', 'files'],
   ];
@@ -218,13 +221,10 @@ it('keeps task edits open and refreshes only the connected note lists and Trash 
   await act(() => save({ ...target, action: 'update', data, quiet: true }));
   expect(notes.update).toHaveBeenCalledWith(target.id, data);
   expect(closeModal).not.toHaveBeenCalled();
-  expect(stale()).toEqual([['notes', 'b']]);
-  client.setQueryData(['notes', 'b'], []);
+  expect(stale()).toEqual([['notes', 'b'], storage]);
+  for (const key of stale()) client.setQueryData(key, []);
   await act(() => save({ ...target, action: 'delete' }));
-  expect(stale()).toEqual([
-    ['notes', 'b'],
-    ['trash', 'b', 'notes'],
-  ]);
+  expect(stale()).toEqual([['notes', 'b'], storage, ['trash', 'b', 'notes']]);
 });
 
 it('distinguishes loading another page from refreshing cached pages', () => {

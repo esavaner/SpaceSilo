@@ -1,10 +1,11 @@
-import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { environmentManager, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClientStatus } from '../src/api/_client';
 import { useFileStorage } from '../src/hooks/useFileStorage';
 import { refreshPage } from '../src/lib/page-refresh';
 import { createQueryRoot } from './query-root.mjs';
+import { advance } from './react-root.mjs';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 const unsubscribes = [];
@@ -77,7 +78,7 @@ it.each([
   [{ page: 'shelf', serverId: 'a', shelfId: 'x' }, ['detail']],
   [{ page: 'sync', serverId: 'a' }, ['shelves']],
   [{ page: 'backups', serverIds: ['a'] }, ['backups']],
-  [{ page: 'server', serverId: 'a' }, ['sessions', 'users']],
+  [{ page: 'server', serverId: 'a' }, ['galleryStats', 'noteStorage', 'sessions', 'users']],
   [{ page: 'connections' }, []],
 ])('scopes $page refresh to its active data', async (target, expected) => {
   const a = server('a');
@@ -95,6 +96,8 @@ it.each([
     trashedFiles: observe(['trash', 'a', 'files', 1]),
     trashedNotes: observe(['trash', 'a', 'notes', 0]),
     notes: observe(['notes', 'a']),
+    galleryStats: observe(['server-gallery-stats', 'a']),
+    noteStorage: observe(['notes', 'a', 'storage', 'user']),
     folder: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 0]),
     nextPage: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 1]),
     hiddenFolder: observe(['files', 'b', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 0]),
@@ -112,41 +115,81 @@ it.each([
   expect(b.client.serverState.get).toHaveBeenCalledTimes(target.page === 'connections' ? 1 : 0);
 });
 
-it('only measures Files on Calculate or Overview refresh, without a second cache read', async () => {
+it('only starts a combined scan on demand and polls cached results until it finishes', async ({ onTestFinished }) => {
+  const isServer = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  onTestFinished(() => environmentManager.setIsServer(() => isServer));
   const home = server('home');
-  const storage = vi.fn(async () => ({ shelves: null }));
-  const refreshStorage = vi.fn(async () => ({ shelves: [{ shelfId: 'mine' }] }));
+  const shelves = [{ shelfId: 'mine' }];
+  const usage = { bytes: 4096, count: 3, measuredAt: 42 };
+  const storage = vi.fn(async () => ({ shelves: null, backups: { status: 'unmeasured', usage: null } }));
+  const refreshStorage = vi.fn(async () => ({ shelves, backups: { status: 'calculating', usage: null } }));
   home.client.files = { storage, refreshStorage };
-  const { client, renderHook } = createQueryRoot();
+  const { client, renderHook } = createQueryRoot({ fakeTimers: true });
   let files;
-  const render = renderHook(({ visible }) => {
+  const render = renderHook(({ role, visible = true }) => {
+    home.client.account = { id: 'alice', role };
     files = useFileStorage(home, visible);
   });
-  const target = { page: 'server', serverId: home.id };
-  const queryKey = ['server-file-storage', home.id];
-  await render({ visible: true });
+  const refresh = () => refreshPage(client, [home], { page: 'server', serverId: home.id }, vi.fn());
+  await render({ role: 'owner', visible: false });
+  await refresh();
+  expect(storage).not.toHaveBeenCalled();
+  await render({ role: 'owner' });
+  await advance(30_100);
   expect(storage).toHaveBeenCalledTimes(1);
-  await render({ visible: false });
-  await refreshPage(client, [home], target, vi.fn());
-  await client.invalidateQueries({ queryKey });
-  await render({ visible: true });
+  await act(refresh);
+  await advance(10);
   expect(storage).toHaveBeenCalledTimes(2);
   expect(refreshStorage).not.toHaveBeenCalled();
+  expect(files.measuring).toBe(false);
 
   await act(async () => files.calculate());
-  await render({ visible: true });
-  expect(files.shelves).toEqual([{ shelfId: 'mine' }]);
+  await advance(10);
+  expect(files.shelves).toEqual(shelves);
+  expect(files.measuring).toBe(true);
+  await act(async () => files.calculate());
   expect(refreshStorage).toHaveBeenCalledTimes(1);
-  await act(async () => refreshPage(client, [home], { ...target, refreshFileStorage: files.calculate }, vi.fn()));
-  expect(refreshStorage).toHaveBeenCalledTimes(2);
-  expect(storage).toHaveBeenCalledTimes(2);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey });
-    // Let React Query deliver its batched update before the test root removes window.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  storage.mockResolvedValue({ shelves, backups: { status: 'ready', usage } });
+  await advance(1600);
+  expect(files.measuring).toBe(false);
+  expect(files.backups.usage).toEqual(usage);
+  await advance(30_100);
   expect(storage).toHaveBeenCalledTimes(3);
+
+  storage.mockResolvedValue({ shelves, backups: { status: 'stale', usage } });
+  await act(refresh);
+  await advance(10);
+  expect(files.backups.status).toBe('stale');
+  expect(refreshStorage).toHaveBeenCalledTimes(1);
+  await act(async () => files.calculate());
   expect(refreshStorage).toHaveBeenCalledTimes(2);
+  await render({ role: 'user' });
+  await advance(10);
+  expect(files.backups).toBeUndefined();
+});
+
+it('distinguishes an older server response from a measured zero for the owner', async () => {
+  const home = server('home');
+  home.client.files = {
+    storage: vi.fn(async () => ({ shelves: [] })),
+    refreshStorage: vi.fn(async () => ({ shelves: [] })),
+  };
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
+  let files;
+  const render = renderHook(({ role }) => {
+    home.client.account = { id: 'alice', role };
+    files = useFileStorage(home, true);
+  });
+  await render({ role: 'owner' });
+  await advance(10);
+  expect(files.backups).toEqual({ status: 'unreported', usage: null });
+  await act(async () => files.calculate());
+  await advance(10);
+  expect(files.backups.status).toBe('unreported');
+  await render({ role: 'user' });
+  await advance(10);
+  expect(files.backups).toBeUndefined();
 });
 
 it('refreshes only the configured sync target even when it is hidden from merged views', async () => {

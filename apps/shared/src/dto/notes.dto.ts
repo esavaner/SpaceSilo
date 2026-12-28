@@ -1,5 +1,6 @@
 import type { Prisma } from '../prisma/generated/client';
 import { IsDate, IsHexColor, IsOptional } from 'class-validator';
+import type { StorageUsage } from './files.dto';
 import {
   NonEmptyString,
   OptionalBoolean,
@@ -9,6 +10,8 @@ import {
   PageSize,
   QueryStrings,
 } from './validation';
+
+export type NoteStorageResponse = { active: StorageUsage; trash: StorageUsage };
 
 export class FindNotesRequest {
   @QueryStrings()

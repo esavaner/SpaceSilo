@@ -1,4 +1,4 @@
-import { NOTE_PAGE_SIZE } from '@repo/shared/common';
+import { NOTE_PAGE_SIZE, type NoteStorageResponse, type StorageUsage } from '@repo/shared/common';
 import { Injectable } from '@nestjs/common';
 import {
   type CreateNoteRequest,
@@ -7,6 +7,7 @@ import {
   type TokenPayload,
   type UpdateNoteRequest,
   NOTE_RESPONSE_SELECT,
+  Prisma,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
@@ -18,6 +19,22 @@ export class NotesService {
     private readonly prisma: PrismaService,
     private readonly shelfAccess: ShelfAccessService
   ) {}
+
+  async storage(user: TokenPayload): Promise<NoteStorageResponse> {
+    const ids = await this.shelfAccess.findAccessibleShelfIds(user);
+    const result = { active: { count: 0, bytes: 0 }, trash: { count: 0, bytes: 0 } };
+    if (!ids.length) return result;
+
+    const rows = await this.prisma.$queryRaw<(StorageUsage & { trashed: boolean })[]>`
+      SELECT "deletedAt" IS NOT NULL AS trashed, count(*)::int AS count,
+        sum(octet_length(coalesce(title, '')) + octet_length(content))::float8 AS bytes
+      FROM "Note" WHERE "shelfId" IN (${Prisma.join(ids)})
+      GROUP BY trashed`;
+    for (const { trashed, count, bytes } of rows) {
+      result[trashed ? 'trash' : 'active'] = { count, bytes };
+    }
+    return result;
+  }
 
   async findOne(
     id: string,

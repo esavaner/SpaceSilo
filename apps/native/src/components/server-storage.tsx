@@ -1,7 +1,6 @@
 import type { ShelfStorage, StorageUsage } from '@repo/shared/common';
 import { Button, Icon, LoadingState, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
-import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import Svg, { Circle, Path } from 'react-native-svg';
 import styled from 'styled-components/native';
@@ -19,7 +18,11 @@ const Sizes = styled(ItemDetails)`
   align-items: flex-end;
 `;
 
-function StorageRow({ label, bytes, count, color }: Slice) {
+const ScanCaption = styled(Text.Caption)`
+  color: ${theme.colors.text.secondary};
+`;
+
+function StorageRow({ label, bytes, count, color, countKey = 'count.file' }: Slice) {
   const { t, i18n } = useTranslation();
   const average = count ? fileSize(Math.round(bytes / count)) : '—';
   return (
@@ -27,7 +30,7 @@ function StorageRow({ label, bytes, count, color }: Slice) {
       <Dot style={{ backgroundColor: color }} />
       <ItemDetails>
         <Text.M weight={600}>{label}</Text.M>
-        <SecondaryText>{`${count.toLocaleString(i18n.language)} ${t('count.file', { count })}`}</SecondaryText>
+        <SecondaryText>{`${count.toLocaleString(i18n.language)} ${t(countKey, { count })}`}</SecondaryText>
       </ItemDetails>
       <Sizes>
         <Text.M weight={700}>{fileSize(bytes)}</Text.M>
@@ -54,9 +57,9 @@ const Dot = styled.View`
   border-radius: ${theme.radius.full};
 `;
 
-type Slice = StorageUsage & { label: string; color: string };
+type Slice = StorageUsage & { label: string; color: string; countKey?: 'count.file' | 'count.note' };
 type StoragePath = {
-  name: 'STORAGE_PATH' | 'FILES_PATH' | 'APPDATA_PATH';
+  name: string;
   items: Slice[];
 };
 
@@ -143,26 +146,41 @@ function storageTotals(shelves: (ShelfStorage & { measuredAt?: number })[], scop
 
 export function ServerStorage({ server, focused, files }: Props) {
   const { t, i18n } = useTranslation();
-  const { data: stats, isError } = useQuery({
-    queryKey: ['server-gallery-stats', server.id, server.client.account?.id, server.client.account?.role],
+  const { account } = server.client;
+  const {
+    data: stats,
+    isError: galleryFailed,
+    isPending: galleryLoading,
+  } = useQuery({
+    queryKey: ['server-gallery-stats', server.id, account?.id, account?.role],
     queryFn: () => server.client.gallery.getStats(),
     enabled: focused,
     refetchOnWindowFocus: false,
   });
-  if (!stats && !isError) return <LoadingState label={t('loading')} />;
+  const {
+    data: notes,
+    isError: notesFailed,
+    isPending: notesLoading,
+  } = useQuery({
+    queryKey: ['notes', server.id, 'storage', account?.id, account?.role],
+    queryFn: () => server.client.notes.storage(),
+    enabled: focused,
+    refetchOnWindowFocus: false,
+  });
+  const { backups } = files;
 
   const palette = theme.baseColors;
   const paths: StoragePath[] = [];
   const gallery = stats && storageTotals(stats.shelves);
+  const storage: Slice[] = [];
   if (gallery) {
-    paths.push({
-      name: 'STORAGE_PATH',
-      items: [
-        { label: t('mediaSettings.originals'), ...gallery.active, color: palette.blush[600] },
-        { label: t('mediaSettings.galleryTrash'), ...gallery.trash, color: palette.blush[400] },
-      ],
-    });
+    storage.push(
+      { label: t('mediaSettings.originals'), ...gallery.active, color: palette.blush[600] },
+      { label: t('mediaSettings.galleryTrash'), ...gallery.trash, color: palette.blush[400] }
+    );
   }
+  if (backups?.usage) storage.push({ label: t('nav.backups'), ...backups.usage, color: palette.green[600] });
+  if (storage.length) paths.push({ name: 'STORAGE_PATH', items: storage });
   const totals = files.shelves && storageTotals(files.shelves, stats?.shelves);
   if (totals) {
     paths.push({
@@ -183,27 +201,61 @@ export function ServerStorage({ server, focused, files }: Props) {
     });
   }
 
-  const slices = paths.flatMap((path) => path.items);
+  if (notes) {
+    paths.push({
+      name: t('connections.database'),
+      items: [
+        { label: t('nav.notes'), ...notes.active, color: palette.purple[600], countKey: 'count.note' },
+        { label: t('connections.noteTrash'), ...notes.trash, color: palette.purple[400], countKey: 'count.note' },
+      ],
+    });
+  }
+
+  const slices = paths.flatMap((path) => path.items).sort((a, b) => b.bytes - a.bytes);
+  const scanDate = (time?: number) =>
+    time === undefined
+      ? undefined
+      : new Date(time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
+  const filesDate = scanDate(totals?.measuredAt);
+  const backupsDate = scanDate(backups?.usage?.measuredAt);
+  let scanCaption;
+  if (filesDate && backupsDate) {
+    scanCaption =
+      filesDate === backupsDate
+        ? t('connections.storageStatsHelp', { date: filesDate })
+        : t('connections.storageScanDates', { filesDate, backupsDate });
+  } else if (filesDate) {
+    scanCaption = t('connections.fileStatsHelp', { date: filesDate });
+  } else if (backupsDate) {
+    scanCaption = t('connections.backupStatsHelp', { date: backupsDate });
+  }
+  const missingBackups = backups?.status === 'unmeasured';
+  const scanHelp = totals
+    ? 'connections.backupsExcluded'
+    : missingBackups
+      ? 'connections.storageExcluded'
+      : 'connections.filesExcluded';
 
   return (
     <>
       <SettingsPanel>
         <SettingsHeading icon={Icon.Folder} title={t('connections.storage')} />
         {slices.length > 0 && <StoragePie slices={slices} />}
-        {isError && <SecondaryText>{t('connections.galleryStatsFailed')}</SecondaryText>}
+        {galleryFailed && <SecondaryText>{t('connections.galleryStatsFailed')}</SecondaryText>}
+        {notesFailed && <SecondaryText>{t('connections.noteStatsFailed')}</SecondaryText>}
+        {backups?.status === 'unreported' && <SecondaryText>{t('connections.backupStatsMissing')}</SecondaryText>}
+        {backups?.status === 'stale' && <SecondaryText>{t('connections.backupStatsStale')}</SecondaryText>}
+        {backups?.status === 'unavailable' && <SecondaryText>{t('connections.backupStatsFailed')}</SecondaryText>}
         {files.failed && <SecondaryText>{t('connections.fileStatsFailed')}</SecondaryText>}
-        {files.measuring && <SecondaryText>{t('connections.measuring')}</SecondaryText>}
-        {!files.measuring && files.loading && <LoadingState label={t('loading')} />}
-        {!files.measuring && !files.loading && !totals && (
-          <Fragment key="calculate">
-            <SecondaryText>{t('connections.filesExcluded')}</SecondaryText>
-            <FormActions>
-              <Button variant="secondary" onPress={files.calculate}>
-                {t('connections.calculateFiles')}
-              </Button>
-            </FormActions>
-          </Fragment>
+        {!files.measuring && (files.loading || galleryLoading || notesLoading) && <LoadingState label={t('loading')} />}
+        {!files.measuring && !files.loading && !files.failed && (!totals || missingBackups) && (
+          <SecondaryText>{t(scanHelp)}</SecondaryText>
         )}
+        <FormActions>
+          <Button variant="secondary" onPress={files.calculate} loading={files.measuring}>
+            {t(totals || backups?.usage ? 'connections.rescanStorage' : 'connections.scanStorage')}
+          </Button>
+        </FormActions>
       </SettingsPanel>
       {paths.length > 0 && (
         <SettingsPanel>
@@ -212,11 +264,7 @@ export function ServerStorage({ server, focused, files }: Props) {
             <PathDetails key={path.name} {...path} />
           ))}
           {stats && <SecondaryText>{t('mediaSettings.storageHelp')}</SecondaryText>}
-          {totals?.measuredAt !== undefined && (
-            <SecondaryText>
-              {t('connections.fileStatsHelp', { date: new Date(totals.measuredAt).toLocaleString(i18n.language) })}
-            </SecondaryText>
-          )}
+          {scanCaption && <ScanCaption>{scanCaption}</ScanCaption>}
         </SettingsPanel>
       )}
     </>

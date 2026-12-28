@@ -44,13 +44,17 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 **Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
 
+In **Connections → server → Overview → Storage usage**, choose **Scan storage** to measure Files and deleted files. For owners and admins, the same scan includes [local backups](src/services/backup-storage.service.ts). **Backups** counts metadata, damaged snapshots and copies kept after unlinking. Each hard-linked file counts once. Temporary transfers, copies on other servers and filesystem allocation overhead are excluded.
+
+Opening or refreshing Overview loads Gallery and Notes totals for readable shelves and shows any cached Files and Backups measurements. The Notes total includes the bytes in titles and bodies. Trashed notes appear separately. Database overhead is excluded. Snapshot changes mark the last backup measurement as out of date. Choose **Rescan storage** to update Files and Backups.
+
 **Snapshots** flags damaged copies. If only the totals are wrong, Core recalculates them from the manifest. A missing or uncertain source date allows browsing only. A damaged manifest or invalid identifier prevents browsing and restore. Core preserves flagged copies outside automatic retention and uses the newest healthy snapshot for incremental backups. If none qualifies, it requests fresh data.
 
 New snapshots include the snapshot ID and manifest SHA-256 in `stats.json`. Core checks manifest structure and totals for older snapshots too. These checks cover metadata. Restore verifies the selected file contents before publishing them.
 
 ### Test with two local servers
 
-Run two Core processes with different migrated databases, `JWT_SECRET` values and sets of three storage directories. Use the same `CORS_ORIGINS` for Expo Web. Keep the primary HTTP port at 3100 and set `DEV_HTTP_PORT=3101` on the second process.
+Run two Core processes with different migrated databases, `JWT_SECRET` values and sets of three storage directories. Use the same `CORS_ORIGINS` for Expo Web. Keep the primary HTTP port at 3100 and set `DEV_HTTP_PORT=3101` on the second process. After a rebuild, restart any process running without watch mode so both servers use the same API.
 
 Set `DEV_HTTPS_PORT=3443` on the first process and `DEV_HTTPS_PORT=3444` on the second. Point both `DEV_HTTPS_DIR` values at a private directory containing `cert.pem` and `key.pem` for a self-signed development certificate valid for `127.0.0.1`. Each process trusts this certificate locally. The extra listeners bind to loopback and production ignores these settings.
 

@@ -70,7 +70,7 @@ export class FilesController {
 
   @Post('/storage')
   refreshStorage(@User() user: TokenPayload) {
-    return this.filesService.refreshStorage(user);
+    return this.filesService.storage(user, true);
   }
 
   @Get('/search')

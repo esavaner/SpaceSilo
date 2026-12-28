@@ -22,7 +22,7 @@ type Snapshot = {
 export class FileStorageService {
   private readonly snapshots = new Map<string, Snapshot>();
 
-  // Opening Overview only reads memory. External edits are reconciled on explicit refresh.
+  // Opening or refreshing Overview only reads memory. A manual scan reconciles external edits.
   cached(shelfIds: string[]): FileStorageResponse {
     const result: FileStorageStats[] = [];
     for (const id of shelfIds) {

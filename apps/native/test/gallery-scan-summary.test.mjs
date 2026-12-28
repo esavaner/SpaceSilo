@@ -26,7 +26,8 @@ vi.mock('@repo/shared/native', async () => {
     return null;
   };
   return {
-    Text: { H2: Text, H3: Text, L: Text, M: Text, S: Text },
+    Text: { H2: Text, H3: Text, L: Text, M: Text, S: Text, Caption: Text },
+    LoadingState: () => null,
     useModal: () => ({
       openModal: (modal) => view.root.render(modal),
       closeModal: () => view.root.render(null),
@@ -69,41 +70,57 @@ async function openDetails() {
 }
 
 const empty = { count: 0, bytes: 0 };
-function renderStorage(shelves, files, derivatives) {
+function renderStorage(shelves, files, { derivatives, backups, notes, failed = false } = {}) {
   view.fills = [];
   view.calculate = vi.fn();
   view['server-gallery-stats'] = shelves && { shelves, derivatives };
+  view.notes = notes;
   return renderSummary(
     createElement(ServerStorage, {
       server: { id: 'home', client: {} },
       focused: true,
       files: {
+        backups,
         shelves: files?.map((row) => ({ measuredAt: 123456789, ...row })),
-        measuring: files === undefined,
-        failed: files === null,
+        measuring: backups?.status === 'calculating',
+        failed,
         calculate: view.calculate,
       },
     })
   );
 }
 
-it('groups slices by path with separate trash entries and only one overall total', async () => {
+it('shows Gallery and Notes before the manual Files and Backups scan', async () => {
+  const shelves = [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }];
+  const notes = { active: { bytes: 512, count: 2 }, trash: { bytes: 512, count: 1 } };
+  await renderStorage(shelves, null, { notes, backups: { status: 'unmeasured', usage: null } });
+  const legend = view.text.slice(0, view.text.indexOf('Storage by path'));
+  expect(legend).toEqual(expect.arrayContaining(['2.0 KB', 'Originals', 'Notes', 'Note trash']));
+  expect(legend).not.toContain('Files');
+  expect(legend).not.toContain('Backups');
+  expect(view.calculate).not.toHaveBeenCalled();
+});
+
+it('sorts the storage summary by size and groups the details by path', async () => {
   await renderStorage(
-    [{ shelfId: 'home', files: { bytes: 6144, count: 3 }, trash: { bytes: 512, count: 1 } }],
+    [{ shelfId: 'home', files: { bytes: 4096, count: 2 }, trash: { bytes: 512, count: 1 } }],
     [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
-    { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
+    {
+      backups: { status: 'ready', usage: { bytes: 2048, count: 2, measuredAt: 123456789 } },
+      derivatives: { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } },
+    }
   );
-  expect(view.fills).toHaveLength(6);
-  expect(view.button).toBeUndefined();
-  expect(view.text).toContain(t('connections.fileStatsHelp', { date: new Date(123456789).toLocaleString('en') }));
+  expect(view.fills).toHaveLength(7);
   expect(view.text.slice(view.text.indexOf('8.0 KB'), view.text.indexOf('Storage by path'))).toEqual([
     '8.0 KB',
     'Originals',
-    '75%',
-    'Gallery trash',
-    '6.3%',
+    '50%',
+    'Backups',
+    '25%',
     'Files',
     '12.5%',
+    'Gallery trash',
+    '6.3%',
     'File trash',
     '4.7%',
     'Thumbnails',
@@ -112,34 +129,36 @@ it('groups slices by path with separate trash entries and only one overall total
     '0.8%',
   ]);
   const details = view.text.slice(view.text.indexOf('Storage by path') + 1);
-  const gallery = details.slice(0, details.indexOf('FILES_PATH'));
+  const storage = details.slice(0, details.indexOf('FILES_PATH'));
   const files = details.slice(details.indexOf('FILES_PATH'), details.indexOf('APPDATA_PATH'));
   const appData = details.slice(details.indexOf('APPDATA_PATH'));
-  expect(gallery.slice(0, 2)).toEqual(['STORAGE_PATH', 'Originals']);
-  expect(gallery).toEqual(expect.arrayContaining(['6.0 KB', 'Avg. 2.0 KB', 'Gallery trash', '512.0 B']));
+  expect(storage.slice(0, 2)).toEqual(['STORAGE_PATH', 'Originals']);
+  expect(storage).toEqual(
+    expect.arrayContaining(['4.0 KB', 'Avg. 2.0 KB', 'Gallery trash', '512.0 B', 'Backups', '2.0 KB'])
+  );
   expect(files.slice(0, 2)).toEqual(['FILES_PATH', 'Files']);
   expect(files).toEqual(expect.arrayContaining(['1.0 KB', 'Avg. 1.0 KB', 'File trash', '384.0 B']));
   expect(appData.slice(0, 2)).toEqual(['APPDATA_PATH', 'Thumbnails']);
   expect(appData).toEqual(expect.arrayContaining(['64.0 B', 'Avg. 64.0 B', 'Previews']));
+  await act(async () => view.button.onPress());
+  expect(view.calculate).toHaveBeenCalledTimes(1);
 });
 
-it('shows gallery data during a cold Files measurement and handles zero storage', async () => {
-  await renderStorage([], undefined);
-  expect(view.text).toContain('0 B');
-  expect(view.text).toContain(en.connections.measuring);
+it('keeps the zero-byte Gallery chart visible during the first storage scan', async () => {
+  await renderStorage([], null, { backups: { status: 'calculating', usage: null } });
+  expect(view.text.slice(0, view.text.indexOf('Storage by path'))).toContain('0 B');
   expect(view.fills).toEqual([]);
   expect(view.text).toContain('Avg. —');
   expect(view.text).not.toContain('Thumbnails');
   expect(view.text).not.toContain('APPDATA_PATH');
   expect(view.text).not.toContain('FILES_PATH');
-  expect(view.button).toBeUndefined();
 });
 
 it('offers a manual calculation instead of counting missing shelves as zero', async () => {
   await renderStorage([{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }], []);
   expect(view.text).toContain(en.connections.filesExcluded);
   expect(view.text).not.toContain('FILES_PATH');
-  expect(view.button.children).toBe(en.connections.calculateFiles);
+  expect(view.button.children).toBe(en.connections.scanStorage);
   expect(view.calculate).not.toHaveBeenCalled();
   await act(async () => view.button.onPress());
   expect(view.calculate).toHaveBeenCalledTimes(1);
@@ -153,7 +172,7 @@ it('keeps file storage visible when gallery stats fail', async () => {
 });
 
 it('keeps gallery storage visible when file stats fail', async () => {
-  await renderStorage([], null);
+  await renderStorage([], null, { failed: true });
   expect(view.text).toContain(en.connections.fileStatsFailed);
   expect(view.text).toContain('Originals');
   expect(view.text).not.toContain('Files');
@@ -169,7 +188,6 @@ it('uses the combined file count across shelves without a duplicate shelf view',
     shelves.map(({ shelfId }) => ({ shelfId, files: empty, trash: empty }))
   );
   expect(view.text).toContain('Avg. 2.5 KB');
-  expect(view.button).toBeUndefined();
   expect(view.text).not.toContain('Avg. 1.0 KB');
   expect(view.text).not.toContain('Avg. 3.0 KB');
 });

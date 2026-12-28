@@ -31,6 +31,7 @@ type BuiltModules = {
   'common/transfer-staging': typeof import('../src/common/transfer-staging');
   'services/auth.service': typeof import('../src/services/auth.service');
   'services/backup-runner.service': typeof import('../src/services/backup-runner.service');
+  'services/backup-storage.service': typeof import('../src/services/backup-storage.service');
   'services/device-media-derivatives.service': typeof import('../src/services/device-media-derivatives.service');
   'services/device-media-upload.service': typeof import('../src/services/device-media-upload.service');
   'services/device-media.service': typeof import('../src/services/device-media.service');

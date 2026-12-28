@@ -17,6 +17,11 @@ export class NotesController {
     return this.notesService.findAll(user, query);
   }
 
+  @Get('storage')
+  storage(@User() user: TokenPayload) {
+    return this.notesService.storage(user);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @User() user: TokenPayload) {
     return this.notesService.findOne(id, user);

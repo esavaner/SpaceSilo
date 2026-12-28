@@ -33,6 +33,7 @@ import { AuthService } from './services/auth.service';
 import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
 import { BackupRunner } from './services/backup-runner.service';
+import { BackupStorageService } from './services/backup-storage.service';
 import { FilesService } from './services/files.service';
 import { FileStorageService } from './services/file-storage.service';
 import { GalleryService } from './services/gallery.service';
@@ -75,6 +76,7 @@ checkStorageRoots();
     AuthService,
     BackupsService,
     BackupRunner,
+    BackupStorageService,
     FilesService,
     FileTransferService,
     FileStorageService,

@@ -253,7 +253,7 @@ it('drops cached totals when a shelf is removed and its ID is reused', async () 
   await expectStatus(201, httpRequest(url + '/files/storage', { token, method: 'POST' }));
   await remove();
   await create();
-  expect(await expectJson(200, httpRequest(url + '/files/storage', { token }))).toEqual({ shelves: null });
+  expect(await expectJson(200, httpRequest(url + '/files/storage', { token }))).toMatchObject({ shelves: null });
   await remove();
 });
 

@@ -18,6 +18,7 @@ import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-
 import { receiveSnapshot } from '@/common/backup-snapshot-receiver';
 import { PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
+import { BackupStorageService } from './backup-storage.service';
 import { FileStorageService } from './file-storage.service';
 import { GalleryService } from './gallery.service';
 import { SettingsService } from './settings.service';
@@ -36,6 +37,7 @@ export class BackupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: BackupRunner,
+    private readonly backupStorage: BackupStorageService,
     private readonly files: FileStorageService,
     private readonly gallery: GalleryService,
     private readonly settings: SettingsService
@@ -196,19 +198,19 @@ export class BackupsService {
         if (op.startsWith('restore.')) return receiveRestore(backup, op, data);
         if (!op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
 
-        const result = await receiveSnapshot(backup, op, data, bytes, AbortSignal.timeout(120_000));
-        if (op === 'snapshot.commit') {
-          const finished = new Date();
-          await this.prisma.backup.update({
-            where: pair,
-            data: {
-              runCount: { increment: 1 },
-              lastRunAt: finished,
-              lastSuccessAt: finished,
-              lastStats: backupStats(result),
-            },
-          });
-        }
+        const receive = () => receiveSnapshot(backup, op, data, bytes, AbortSignal.timeout(120_000));
+        if (op !== 'snapshot.commit') return receive();
+        const result = await this.backupStorage.change(receive);
+        const finished = new Date();
+        await this.prisma.backup.update({
+          where: pair,
+          data: {
+            runCount: { increment: 1 },
+            lastRunAt: finished,
+            lastSuccessAt: finished,
+            lastStats: backupStats(result),
+          },
+        });
         return result;
       });
     });
