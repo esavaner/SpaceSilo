@@ -419,15 +419,14 @@
     "again": "Back up again",
     "againHelp": "This photo was moved out of Personal, trashed or deleted. Backing it up again will create a new copy in Personal.",
     "againTitle": "Back up this photo again?",
-    "all": "All",
-    "allHelp": "Use this choice for all remaining name conflicts in this upload.",
-    "file": "\"{{name}}\" already exists in this folder. Choose what to do.",
+    "all": "Apply to all conflicts in this upload",
+    "file": "An item with this name already exists in this folder.",
     "fileTitle": "Name already in use",
-    "gallery": "\"{{name}}\" conflicts with an existing photo. Gallery uploads can't replace photos. You can keep both or skip this file.",
-    "photo": "\"{{name}}\" already exists in this destination. Choose what to do with the photo.",
+    "gallery": "Gallery uploads can't replace existing photos. Keep both or skip this file.",
+    "photo": "A photo with this name already exists at the destination.",
     "photoTitle": "Photo name already in use",
-    "rawPair": "Your choice also applies to the matching RAW file \"{{name}}\".",
-    "suggestion": "Suggested name"
+    "rawPair": "Your choice also applies to the RAW file \"{{name}}\".",
+    "suggestion": "New name if you keep both"
   },
   "connections": {
     "add": "Add a connection",
@@ -884,7 +883,6 @@
   "pagination": {
     "jump": "Jump to page",
     "next": "Next page",
-    "page": "Page {{current}} of {{total}}",
     "previous": "Previous page"
   },
   "password": {
@@ -1328,6 +1326,7 @@
     "reconnect": "Reconnect to both servers with the same accounts and retry.",
     "retry": "Retry transfer of {{name}}",
     "retryCleanup": "Retry cleanup",
+    "retryCleanupNamed": "Retry cleanup for {{name}}",
     "selectServer": "Select a server",
     "session": "Transfers between servers go through this device. You can only retry while the app stays open.",
     "sources": "From",
@@ -1399,7 +1398,7 @@
     "albumWarning": "Some uploads could not be added to the album.",
     "batchFailed": "Upload failed",
     "cancel": "Cancel uploading {{name}}",
-    "cancelAll": "Cancel remaining uploads",
+    "cancelAll": "Cancel uploads",
     "canceled": "Uploads canceled. Files already uploaded were kept.",
     "choose": "Choose files",
     "completed": "Upload complete",
@@ -1409,11 +1408,9 @@
     "files": "Files and photos",
     "issues": "Upload finished with issues",
     "itemProgress": "Upload progress for {{name}}",
-    "next": "Next",
     "noTarget": "The upload destination is no longer available.",
     "paused": "Upload paused",
     "phone": "Selected phone photos",
-    "previous": "Previous",
     "progress": "{{completed}} of {{total}} processed · {{progress}}%",
     "queue": "Upload queue",
     "required": "Choose at least one file to upload.",

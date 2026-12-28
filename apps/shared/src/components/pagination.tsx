@@ -14,8 +14,8 @@ const Container = styled.View`
 `;
 const StaticPage = styled.View`
   padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  width: 40px;
-  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
 `;

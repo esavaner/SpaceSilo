@@ -1,8 +1,8 @@
 import { SummaryCard } from '../SummaryCard';
-import { Button, EmptyState, Modal, ModalButtons, Text, useModal } from '@repo/shared/native';
-import { CompactStack, SecondaryText } from '../layout';
+import { Button, ProgressBar, Text } from '@repo/shared/native';
+import { CompactStack, FormActions, InsetPanel, SecondaryText, WrappingRow } from '../layout';
 import { useTranslation } from 'react-i18next';
-import { UploadQueue } from '@/components/UploadQueue';
+import { QueueCancelButton, UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { useTransfers } from '@/providers/TransferProvider';
@@ -13,9 +13,9 @@ export function useManualUploads() {
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
   const queues = [
-    { label: 'uploads.files', items: files.items, queue: files },
-    { label: 'uploads.phone', items: device.manualItems, queue: device },
-  ];
+    { source: 'files', items: files.items, queue: files },
+    { source: 'phone', items: device.manualItems, queue: device },
+  ] as const;
   return {
     queues,
     items: [...files.items, ...device.manualItems],
@@ -23,72 +23,101 @@ export function useManualUploads() {
   };
 }
 
+function QueueProgress({ title, summary }: { title: string; summary: ReturnType<typeof getUploadSummary> }) {
+  const { t } = useTranslation();
+  if (!summary.inProgress || summary.total === 1) return <Text.Label>{title}</Text.Label>;
+  return (
+    <InsetPanel>
+      <WrappingRow style={{ justifyContent: 'space-between' }}>
+        <Text.Label>{title}</Text.Label>
+        <SecondaryText>{t('uploads.progress', summary)}</SecondaryText>
+      </WrappingRow>
+      <ProgressBar label={title} value={summary.progress} />
+    </InsetPanel>
+  );
+}
+
 export const UploadDetailsModal = () => {
   const { t } = useTranslation();
-  const { closeModal } = useModal();
   const { queues, items, hasActiveUploads } = useManualUploads();
   const transfers = useTransfers();
   const prompt = useQueuedCollision();
   if (prompt) return prompt;
   const { jobs } = transfers;
-  const transferring = getUploadSummary(jobs).inProgress;
+  const transferSummary = getUploadSummary(jobs);
+  const transferring = transferSummary.inProgress;
+  const warnBeforeClearing = !transferring && jobs.some((job) => job.status === 'failed' || job.status === 'canceled');
+  const transferInFooter = !items.length && !warnBeforeClearing;
+  const transferAction =
+    jobs.length > 0 &&
+    (transferring ? (
+      <QueueCancelButton onPress={() => transfers.cancel()}>{t('transfers.cancelRemaining')}</QueueCancelButton>
+    ) : (
+      <Button variant="secondary" onPress={transfers.dismiss}>
+        {t('transfers.dismiss')}
+      </Button>
+    ));
+  const groups = queues.filter(({ items }) => items.length);
   const summary = getUploadSummary(items);
   const result = !summary.inProgress && items.length ? getUploadResult(t, items) : null;
 
-  return (
-    <Modal size="wide" closeLabel={t('close')} title={t('uploads.queue')}>
-      {!jobs.length && !items.length ? <EmptyState description={t('uploads.empty')} /> : null}
-      {jobs.length > 0 ? (
-        <CompactStack>
-          <Text.Label>{t('transfers.title')}</Text.Label>
-          <UploadQueue items={jobs} uploading={transferring} onCancel={transfers.cancel} onRetry={transfers.retry} />
-          {transferring ? (
-            <Button variant="destructive" onPress={() => transfers.cancel()}>
-              {t('transfers.cancelRemaining')}
-            </Button>
-          ) : (
-            <>
-              {jobs.some((job) => job.status === 'failed' || job.status === 'canceled') && (
-                <SecondaryText>{t('transfers.clearHelp')}</SecondaryText>
-              )}
-              <Button variant="secondary" onPress={transfers.dismiss}>
-                {t('transfers.dismiss')}
-              </Button>
-            </>
-          )}
-        </CompactStack>
-      ) : null}
-      {result ? (
-        <SummaryCard inModal title={result.title} tone={result.tone} metrics={result.metrics}>
-          {result.albumWarning && <Text.S>{result.albumWarning}</Text.S>}
-        </SummaryCard>
-      ) : hasActiveUploads ? (
-        <SecondaryText>{t('uploads.progress', summary)}</SecondaryText>
-      ) : null}
-      {queues.map(
-        ({ label, items, queue }) =>
-          items.length > 0 && (
-            <CompactStack key={label}>
-              <Text.Label>{t(label)}</Text.Label>
-              <UploadQueue
-                items={items}
-                uploading={queue.hasActiveUploads}
-                onCancel={queue.cancelItem}
-                onRetry={queue.retryItem}
-              />
-            </CompactStack>
-          )
-      )}
-      <ModalButtons>
-        {hasActiveUploads ? (
-          <Button variant="destructive" onPress={() => queues.forEach(({ queue }) => queue.cancelRemaining())}>
-            {t('uploads.cancelAll')}
-          </Button>
+  const header =
+    items.length || jobs.length ? (
+      <CompactStack>
+        {jobs.length > 0 && (transferring || !items.length) && (
+          <QueueProgress title={t('transfers.title')} summary={transferSummary} />
+        )}
+        {result ? (
+          <SummaryCard inModal title={result.title} tone={result.tone} metrics={result.metrics}>
+            {result.albumWarning && <Text.S>{result.albumWarning}</Text.S>}
+          </SummaryCard>
+        ) : groups.length ? (
+          <QueueProgress
+            title={t(groups.length > 1 ? 'uploads.title' : `uploads.${groups[0].source}`)}
+            summary={summary}
+          />
         ) : null}
-        <Button variant={hasActiveUploads ? 'secondary' : 'primary'} onPress={closeModal}>
-          {t('close')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+      </CompactStack>
+    ) : null;
+  return (
+    <UploadQueue
+      title={t('uploads.queue')}
+      empty={t('uploads.empty')}
+      header={header}
+      groups={[
+        {
+          source: 'transfers',
+          label: t('transfers.title'),
+          items: jobs,
+          uploading: transferring,
+          onCancel: transfers.cancel,
+          onRetry: transfers.retry,
+          after: !transferInFooter && (
+            <>
+              {warnBeforeClearing && <SecondaryText>{t('transfers.clearHelp')}</SecondaryText>}
+              <FormActions>{transferAction}</FormActions>
+            </>
+          ),
+        },
+        ...groups.map(({ source, items, queue }) => ({
+          source,
+          label: t(`uploads.${source}`),
+          items,
+          uploading: queue.hasActiveUploads,
+          onCancel: queue.cancelItem,
+          onRetry: queue.retryItem,
+        })),
+      ]}
+      actions={
+        <>
+          {transferInFooter && transferAction}
+          {hasActiveUploads && (
+            <QueueCancelButton onPress={() => queues.forEach(({ queue }) => queue.cancelRemaining())}>
+              {t('uploads.cancelAll')}
+            </QueueCancelButton>
+          )}
+        </>
+      }
+    />
   );
 };

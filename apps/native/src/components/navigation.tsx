@@ -12,7 +12,6 @@ import {
   type AppRoute,
 } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
-import { ServerLogo } from '@/components/general/server-logo';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
@@ -43,7 +42,7 @@ const SectionLabel = styled(Text.Label)`
   color: ${theme.colors.text.secondary};
 `;
 
-const MenuItem = styled.Pressable<{ $active: boolean; $focused: boolean }>`
+const MenuItem = styled.Pressable<{ $active: boolean }>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
@@ -59,7 +58,7 @@ const MenuItem = styled.Pressable<{ $active: boolean; $focused: boolean }>`
   ${focusOutline()}
 `;
 
-const TvItem = styled(MenuItem)`
+const TvItem = styled(MenuItem)<{ $focused: boolean }>`
   padding: 0 ${theme.spacing[200]};
   border: 2px solid ${({ $focused }) => ($focused ? theme.colors.text.default : 'transparent')};
   background-color: ${({ $focused, $active }) =>
@@ -112,23 +111,15 @@ const UnreadDot = styled.View<{ $active: boolean }>`
 const ServerItem = styled.View`
   flex-direction: row;
   align-items: center;
-  gap: ${theme.spacing[200]};
-  margin: 0 ${theme.spacing[600]} ${theme.spacing[100]};
+  margin: 0 ${theme.spacing[300]} ${theme.spacing[100]};
+  gap: ${theme.spacing[300]};
 `;
 
-const ServerTarget = styled.Pressable`
+const ServerTarget = styled(MenuItem)`
   flex: 1;
   min-width: 0;
-  min-height: ${theme.spacing[1200]};
-  flex-direction: row;
-  align-items: center;
+  margin: 0;
   gap: ${theme.spacing[200]};
-  border-radius: ${theme.radius[150]};
-  cursor: pointer;
-  &:hover {
-    opacity: 0.8;
-  }
-  ${focusOutline()}
 `;
 
 function NavigationBadge({ active, children }: { active: boolean; children: string | number }) {
@@ -261,12 +252,14 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
   const { unread } = useNotifications();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
   const colors = useThemeColors();
-  const active = activeRoute(usePathname());
+  const pathname = usePathname();
+  const active = activeRoute(pathname);
+  const activeServerId = active === 'connections' ? pathname.split('/')[2] : undefined;
   const renderRoute = (route: AppRoute) => (
     <NavigationRoute
       key={route}
       route={route}
-      active={active === route}
+      active={active === route && !activeServerId}
       onClose={onClose}
       unread={route === 'notifications' ? unread : undefined}
     />
@@ -303,8 +296,10 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
         <SectionLabel>{t('nav.servers')}</SectionLabel>
         {renderRoute('connections')}
         {allServers.map((server) => {
+          const selected = server.id === activeServerId;
           const isDefault = defaultServer?.id === server.id;
           const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
+          const statusColor = status === ConnectionStatus.SIGNED_OUT ? colors.text.warning : colors.error.default;
           const label = isDefault ? t('nav.defaultServer', { server: server.label }) : server.label;
           const StatusIcon = {
             [ConnectionStatus.ONLINE]: null,
@@ -315,23 +310,32 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
           return (
             <ServerItem key={server.id}>
               <ServerTarget
+                $active={selected}
                 accessibilityRole="button"
                 accessibilityLabel={`${label}, ${t(`connections.status.${status}`)}`}
+                accessibilityState={{ selected }}
+                aria-selected={selected}
                 onPress={() => {
                   router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
                   onClose?.();
                 }}
               >
-                <ServerLogo />
-                <Text style={{ flexShrink: 1 }} numberOfLines={1}>
+                <Text
+                  style={{ flexShrink: 1 }}
+                  numberOfLines={1}
+                  weight={selected ? 700 : 500}
+                  color={selected ? colors.text.light : colors.text.default}
+                >
                   {server.label}
                 </Text>
-                {isDefault && <Icon.Star size={15} color={colors.primary.inverted} aria-hidden />}
+                {isDefault && (
+                  <Icon.Star size={15} color={selected ? colors.text.light : colors.primary.inverted} aria-hidden />
+                )}
                 {StatusIcon && (
                   <StatusIcon
                     style={{ marginLeft: 'auto' }}
                     size={20}
-                    color={status === ConnectionStatus.SIGNED_OUT ? colors.text.warning : colors.error.default}
+                    color={selected ? colors.text.light : statusColor}
                     aria-hidden
                   />
                 )}

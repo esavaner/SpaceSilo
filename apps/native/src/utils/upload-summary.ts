@@ -54,10 +54,13 @@ const hasAlbumWarning = (item: UploadSummaryItem) =>
 export const uploadSourceLabel = (t: TFunction, source: UploadNotificationRequest['source']) =>
   t(source === 'phone' ? 'uploads.phone' : `nav.${source}`);
 
+export const uploadStatusKey = ({ status, result }: UploadSummaryItem) =>
+  status === 'uploaded' && result === 'deduplicated' ? 'duplicates' : status;
+
 export function getUploadResult(t: TFunction, items: UploadSummaryItem[]) {
   const counts = { uploaded: 0, duplicates: 0, failed: 0, skipped: 0, canceled: 0, suspended: 0 };
-  for (const { status, result } of items) {
-    const key = status === 'uploaded' && result === 'deduplicated' ? 'duplicates' : status;
+  for (const item of items) {
+    const key = uploadStatusKey(item);
     if (Object.hasOwn(counts, key)) counts[key as keyof typeof counts]++;
   }
   const { suspended, ...finished } = counts;

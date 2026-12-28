@@ -185,7 +185,9 @@ export const UploadPickerModal = ({
               <Icon.FileText size={18} color={colors.text.secondary} aria-hidden />
             )}
             <ItemDetails>
-              <Text.S numberOfLines={2}>{file.name}</Text.S>
+              <Text.S weight={600} numberOfLines={2}>
+                {file.name}
+              </Text.S>
               {typeof file.size === 'number' ? (
                 <Text.Caption color={colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
               ) : null}
@@ -196,7 +198,7 @@ export const UploadPickerModal = ({
               accessibilityLabel={t('removeNamed', { name: file.name })}
               onPress={() => setFiles((current) => current.filter((item) => item !== file))}
             >
-              <Icon.X size={16} aria-hidden />
+              <Icon.X size={18} color={colors.text.muted} aria-hidden />
             </Button>
           </Row>
         )}

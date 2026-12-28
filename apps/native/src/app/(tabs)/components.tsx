@@ -148,6 +148,7 @@ export default function ComponentsPage() {
       <Modal
         title={example === 'empty' ? 'Choose a destination' : 'Example dialog'}
         size={example === 'long' ? 'wide' : undefined}
+        pinnedHeader={example === 'long' ? <Text.Label>Summary stays visible while rows scroll</Text.Label> : undefined}
         closeLabel="Close example"
         disableClickOutside={example === 'locked'}
       >

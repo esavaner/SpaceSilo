@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Icon, Modal, ModalButtons, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import styled from 'styled-components/native';
-import { CompactStack, ItemDetails, Panel, Row, SecondaryText, Section, WrappingGrid } from './layout';
+import { CompactStack, InsetPanel, ItemDetails, Panel, Row, SecondaryText, Section, WrappingGrid } from './layout';
 
 const Card = styled(Panel)`
   background-color: ${theme.colors.surface.default};
@@ -14,6 +14,11 @@ const Metric = styled.View`
   flex-grow: 1;
   flex-basis: 92px;
   gap: ${theme.spacing[50]};
+`;
+
+const InlineMetric = styled(Row)`
+  max-width: 100%;
+  gap: ${theme.spacing[100]};
 `;
 
 type SummaryMetric = [label: string, value: number | string];
@@ -82,7 +87,9 @@ export function SummaryDetailsButton({
 }
 
 export function SummaryCard({ title, tone, metrics = [], children, details, inModal = false, plain }: Props) {
-  const Container = plain ? Section : Card;
+  const Container = inModal ? InsetPanel : plain ? Section : Card;
+  const MetricItem = inModal ? InlineMetric : Metric;
+  const Value = inModal ? Text.S : Text.L;
   const { i18n } = useTranslation();
   const colors = useThemeColors();
   const visible = inModal ? metrics : metrics.slice(0, 3);
@@ -97,9 +104,15 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
   return (
     <Container>
       <Row>
-        {tone && <StatusIcon size={20} color={colors[tone].default} aria-hidden />}
+        {tone && <StatusIcon size={20} color={inModal ? colors.text[tone] : colors[tone].default} aria-hidden />}
         <ItemDetails>
-          <Text.H3>{title}</Text.H3>
+          {inModal ? (
+            <Text.M weight={600} accessibilityRole="header">
+              {title}
+            </Text.M>
+          ) : (
+            <Text.H3>{title}</Text.H3>
+          )}
         </ItemDetails>
         {hasDetails && (
           <SummaryDetailsButton title={title} metrics={metrics} details={details}>
@@ -109,12 +122,12 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
       </Row>
       {children}
       {visible.length > 0 && (
-        <WrappingGrid>
+        <WrappingGrid style={inModal ? { rowGap: 4 } : undefined}>
           {visible.map(([label, value]) => (
-            <Metric key={label} accessible>
-              <Text.L weight={600}>{value.toLocaleString(i18n.language)}</Text.L>
-              <SecondaryText>{label}</SecondaryText>
-            </Metric>
+            <MetricItem key={label} accessible>
+              <Value weight={600}>{value.toLocaleString(i18n.language)}</Value>
+              <SecondaryText style={inModal ? { flexShrink: 1 } : undefined}>{label}</SecondaryText>
+            </MetricItem>
           ))}
         </WrappingGrid>
       )}

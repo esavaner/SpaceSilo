@@ -1,4 +1,4 @@
-import { Children, isValidElement, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Children, isValidElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal as NativeModal,
@@ -75,6 +75,10 @@ type ModalProps = ViewProps & {
   size?: 'standard' | 'wide';
   /** Visible heading and default accessible name. */
   title?: string;
+  /** Summary between the title and the scrolling body. */
+  pinnedHeader?: ReactNode;
+  /** Keep paginated dialogs at a stable height and reset only the list when the page changes. */
+  page?: number;
   closeOverride?: () => void;
   /** With closeOverride: start the exit animation from outside; closeOverride runs when it ends. */
   closing?: boolean;
@@ -88,6 +92,8 @@ export const Modal = ({
   children,
   size,
   title,
+  pinnedHeader,
+  page,
   style,
   closeOverride,
   closing,
@@ -114,6 +120,7 @@ export const Modal = ({
   const [footerHeight, setFooterHeight] = useState(0);
   const drawer = width < 600;
   const compact = availableHeight < 420;
+  const paginated = page !== undefined;
   const gutter = drawer ? 16 : 24;
   const verticalGap = compact ? 8 : 16;
   const bottom = verticalGap + (drawer && availableHeight >= height - 1 ? insets.bottom : 0);
@@ -158,9 +165,10 @@ export const Modal = ({
     throw new Error('Modal requires a ModalProvider or closeOverride.');
   }
 
-  // On very short windows (landscape keyboard or several rows of actions),
-  // let the actions scroll with the fields so neither can crowd the other out.
-  const pinned = availableHeight - footerHeight >= 160;
+  // Keep page controls in place. Short forms can scroll their actions with the fields.
+  const pinned = paginated || availableHeight - footerHeight >= 160;
+  // Oversized summaries (e.g. at large text sizes) must still leave space for the list.
+  const maxHeaderHeight = Math.max(0, availableHeight - (pinned ? footerHeight : 0)) / 2;
   const footer = buttons.length > 0 && (
     <View
       onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
@@ -185,7 +193,23 @@ export const Modal = ({
           <Icon.X size={20} aria-hidden />
         </Button>
       </Header>
-      <ModalBody $scheme={scheme} keyboardShouldPersistTaps="handled" bounces={false}>
+      {pinnedHeader && (
+        <ModalBody
+          $scheme={scheme}
+          bounces={false}
+          style={{ flexShrink: 0, maxHeight: maxHeaderHeight }}
+          contentContainerStyle={{ ...horizontalPadding, paddingTop: 4, paddingBottom: 4 }}
+        >
+          {pinnedHeader}
+        </ModalBody>
+      )}
+      <ModalBody
+        key={page}
+        $scheme={scheme}
+        style={paginated && { flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
+      >
         <View
           style={{ ...horizontalPadding, paddingTop: 4, paddingBottom: footer ? verticalGap / 2 : bottom, gap: 16 }}
         >
@@ -226,6 +250,7 @@ export const Modal = ({
               {
                 flexShrink: 1,
                 maxHeight: '100%',
+                height: paginated ? '100%' : undefined,
                 width: '100%',
                 maxWidth: drawer ? undefined : size === 'wide' ? 680 : 480,
               },
@@ -244,7 +269,7 @@ export const Modal = ({
               }}
               accessibilityViewIsModal
               onAccessibilityEscape={handleClose}
-              style={style}
+              style={[paginated && { flex: 1 }, style]}
             >
               {content}
             </ModalCard>

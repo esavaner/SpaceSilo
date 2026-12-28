@@ -24,6 +24,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   const root = createTestRoot();
 
   const Sync = createContext(null);
+  let pathname = '/gallery';
   let unread = 0;
   const navigate = vi.fn();
   const tabs = vi.fn();
@@ -40,7 +41,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   let drawer, badge, publishPhoto, publishProgress;
   styled.Pressable = styled((props) => {
     if (props.accessibilityLabel) items.set(props.accessibilityLabel, props);
-    if (props.accessibilityLabel === 'nav.more') button = props;
+    if (props.accessibilityLabel?.startsWith('nav.more')) button = props;
     return props.children;
   });
   vi.doMock('styled-components/native', () => ({ default: styled }));
@@ -83,11 +84,10 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   vi.doMock('@/hooks/useNotifications', () => ({
     useNotifications: () => ({ unread }),
   }));
-  vi.doMock('@/components/general/server-logo', () => ({ ServerLogo: () => null }));
   vi.doMock('@repo/shared/native/toast', () => ({}));
   vi.doMock('expo-router', () => ({
     router: { navigate },
-    usePathname: () => '/gallery',
+    usePathname: () => pathname,
     useIsFocused: () => true,
     Tabs: () => {
       tabs();
@@ -139,8 +139,14 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   await act(async () => items.get('nav.sync').onPress());
   expect(navigate).toHaveBeenCalledExactlyOnceWith('/sync');
   expect(drawer.open).toBe(false);
+  pathname = '/connections/d';
   unread = 2;
   await act(async () => button.onPress());
+  expect(items.get('nav.connections').accessibilityState.selected).toBe(false);
+  expect(items.get('NAS, connections.status.online').accessibilityState.selected).toBe(true);
+  expect(items.get('NAS, connections.status.online')['aria-selected']).toBe(true);
+  expect(items.get('Home, connections.status.offline').accessibilityState.selected).toBe(false);
+  expect(button.accessibilityState.selected).toBe(true);
   expect(badge).toBe(2);
   expect(items.has('nav.notifications, 2 notifications.unread')).toBe(true);
   await act(async () => publishPhoto(2));
@@ -148,5 +154,9 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   expect(drawer.open).toBe(true);
   await act(async () => drawer.onClose());
   expect(button.accessibilityState.expanded).toBe(false);
+  pathname = '/connections';
+  await act(async () => button.onPress());
+  expect(items.get('nav.connections').accessibilityState.selected).toBe(true);
+  expect(items.get('NAS, connections.status.online').accessibilityState.selected).toBe(false);
   expect(tabs).toHaveBeenCalledOnce();
 });

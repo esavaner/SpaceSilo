@@ -3756,15 +3756,15 @@ async function syncRoute(view) {
   vi.doMock('@repo/shared/native', async () => ({
     Button: () => null,
     EmptyState: ({ description }) => Text({ children: description }),
-    Modal: Container,
+    Modal: ({ pinnedHeader, children }) => createElement(Container, null, pinnedHeader, children),
+    usePagination: (items) => ({ currentItems: items, totalCount: items.length, itemsPerPage: 20 }),
     ModalButtons: Container,
     Switch: () => null,
-    Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
+    Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text, Caption: Text },
     ...(await import('./theme.mjs')),
     useModal: () => ({}),
   }));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
-  vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
   for (const modal of ['Album', 'Settings'])
     vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
   vi.doMock('@/hooks/useShelfList', () => ({ useShelfList: () => ({ shelves: [] }) }));
