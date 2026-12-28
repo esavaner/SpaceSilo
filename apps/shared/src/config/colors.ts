@@ -132,13 +132,6 @@ export const baseColors = {
 
 export const lightColors = {
   base: baseColors,
-  perch: {
-    body: baseColors.blue[500],
-    breast: '#ffd33e',
-    wing: '#0b2245',
-    eye: baseColors.grey[930],
-    shelf: baseColors.grey[930],
-  },
   shadow: {
     base: 'rgba(0, 0, 0, 0.15)',
     focus: '#f5f2ef',
@@ -217,7 +210,6 @@ export type ThemeColors = Palette<typeof lightColors>;
 
 export const darkColors: ThemeColors = {
   ...lightColors,
-  perch: { ...lightColors.perch, shelf: baseColors.brown[50] },
   shadow: {
     base: 'rgba(0, 0, 0, 0.15)',
     focus: 'rgba(223, 221, 221, 0.15)',

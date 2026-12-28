@@ -22,15 +22,14 @@ describe('Expo config', () => {
     expect(readFileSync(service, 'utf8')).toContain(`${config.scheme}:///sync`);
   });
 
-  it('uses separate Perch icons and splash artwork for both themes', () => {
+  it('uses one launcher icon and the same transparent Perch image for the tab and both splash themes', () => {
     const config = loadConfig().expo;
     const splash = config.plugins.find((plugin) => plugin[0] === 'expo-splash-screen')[1];
-    expect(splash.image).not.toBe(splash.dark.image);
-    expect(config.ios.icon.light).toBe(config.icon);
-    expect(config.ios.icon.dark).not.toBe(config.icon);
-    for (const path of [splash.image, splash.dark.image, config.icon, config.ios.icon.dark]) {
-      expect(require.resolve('../' + path)).toMatch(/\.png$/);
-    }
+    expect(config.ios.icon).toBeUndefined();
+    expect(require.resolve('../' + config.icon)).toMatch(/\.png$/);
+    expect(splash.dark.image).toBeUndefined();
+    expect(splash.image).toBe(config.web.favicon);
+    expect(require.resolve('../' + splash.image)).toBe(require.resolve('../../shared/src/assets/perch.png'));
   });
 
   it('keeps the regular phone media configuration', () => {

@@ -37,7 +37,7 @@ export function useCardGrid(minWidth: number) {
   const columns = Math.floor((width + gap) / (minWidth + gap));
   const cardWidth = columns > 1 ? Math.floor((width + gap) / columns) - gap : ('100%' as const);
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
-  return { cardWidth, onLayout };
+  return { cardWidth, compact: width < minWidth, onLayout };
 }
 
 export const WrappingRow = styled.View`

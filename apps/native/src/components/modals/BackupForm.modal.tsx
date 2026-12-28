@@ -134,6 +134,7 @@ export function BackupFormModal({ servers, pair }: Props) {
             key={key}
             checked={settings[key]}
             label={t(`backups.media.${key}`)}
+            info={key === 'copyPhotos' ? t('backups.media.galleryHelp') : undefined}
             disabled={saving}
             onValueChange={(checked) => setSettings({ ...settings, [key]: checked })}
           />

@@ -339,10 +339,8 @@
     "needServers": "Connect your backup servers",
     "nextRun": "Next run · {{value}}",
     "partialUnlink": "Unlinked on one server. Check the other server when you reconnect.",
-    "pause": "Pause",
     "pending": "Pending approval",
     "pendingHelp": "Sign in as an owner or admin on both servers to complete pairing or review a pending change.",
-    "resume": "Resume",
     "retained": "Retained",
     "retainedHelp": "This backup is unlinked. Its stored snapshots remain on the destination server.",
     "retryCleanup": "Retry cleanup",
@@ -367,7 +365,8 @@
     "media": {
       "copyFiles": "Files",
       "copyNotes": "Notes",
-      "copyPhotos": "Gallery originals and related files",
+      "copyPhotos": "Gallery",
+      "galleryHelp": "Includes originals and related files.",
       "title": "What to back up"
     },
     "retention": {

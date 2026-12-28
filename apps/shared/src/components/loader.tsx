@@ -127,7 +127,7 @@ export const Loader = ({ block, fullPage, title, size, color: colorProp, onReque
           <LoaderBackdrop />
           <Brand aria-hidden>
             <LogoTile>
-              <BrandMark size={40} onLight />
+              <BrandMark size={40} />
             </LogoTile>
             {title && (
               <Text.H2

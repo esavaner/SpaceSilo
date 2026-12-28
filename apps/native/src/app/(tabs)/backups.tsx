@@ -10,14 +10,30 @@ import backupIllustration from '@/assets/images/backup.png';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  focusOutline,
+  Icon,
+  LoadingState,
+  Switch,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import {
+  CompactStack,
   FormActions,
+  ItemDetails,
   Panel,
+  Row,
   SecondaryText,
   Section,
   useCardGrid,
@@ -52,15 +68,33 @@ const Card = styled(Panel)`
   gap: ${theme.spacing[300]};
 `;
 
+const EditTarget = styled.Pressable`
+  position: absolute;
+  inset: 0;
+  border-radius: ${theme.radius[400]};
+  cursor: pointer;
+  &:hover:not([aria-disabled='true']) {
+    background-color: ${theme.colors.surface.medium};
+  }
+  &:active {
+    background-color: ${theme.colors.surface.stronger};
+  }
+  ${focusOutline()}
+`;
+
 export default function BackupsPage() {
   const { i18n, t } = useTranslation();
   const { openModal } = useModal();
-  const { cardWidth, onLayout } = useCardGrid(400);
+  const colors = useThemeColors();
+  const { cardWidth, compact, onLayout } = useCardGrid(400);
+  const Direction = compact ? CompactStack : Row;
+  const Arrow = compact ? Icon.ArrowDown : Icon.ArrowRight;
+  const Endpoint = compact ? View : ItemDetails;
   const queries = useQueryClient();
   const { filteredServers } = useServerContext();
   const servers = filteredServers.filter((server) => hasServerWideAccess(server.client.account?.role));
   const focused = useIsFocused();
-  const [busy, setBusy] = useState<string>();
+  const [busy, setBusy] = useState<{ id: string; pending: boolean }>();
   const { data, isFetching, errors } = useServerQueries({
     resource: 'backups',
     enabled: focused,
@@ -90,28 +124,37 @@ export default function BackupsPage() {
     const backup = incoming?.unlinked ? incoming : (outgoing ?? incoming);
     if (!backup) return null;
     const id = `${backup.serverId}:${backup.id}`;
+    const retained = incoming?.unlinked;
+    // Comparing one refreshed peer to the other's old settings would briefly show a false approval request.
+    const pending =
+      busy?.id === id ? busy.pending : !retained && (outgoing?.pending || incoming?.pending || pendingEdit(pair));
     const run = async (failure: string, action: () => Promise<void>) => {
       if (busy) return;
-      setBusy(id);
+      setBusy({ id, pending });
       try {
         await action();
       } catch (error) {
         toast.error('backupFailed', tApiErr(t, error, failure));
       } finally {
-        for (const server of [source, destination]) {
-          if (server) void queries.invalidateQueries({ queryKey: ['backups', server.id] });
-        }
+        // Either peer can have accepted a change even if the request failed.
+        await Promise.all(
+          [source, destination].map(
+            (server) => server && queries.invalidateQueries({ queryKey: ['backups', server.id] })
+          )
+        );
         setBusy(undefined);
       }
     };
     const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
-    const retained = incoming?.unlinked;
-    const pending = !retained && (outgoing?.pending || incoming?.pending || pendingEdit(pair));
+    const identifier = t('backups.identifier', { id: backup.pairId });
     const stats = incoming ? incoming.stats : backup.stats;
     const editable = outgoing && incoming && source && destination && !retained && !outgoing.pending;
-    const ready = outgoing && source && !pending && !retained && !errors.some((error) => error.serverId === source.id);
-    const disabled = Boolean(busy || backup.running);
+    const sourceOffline = errors.some((error) => error.serverId === source?.id);
     const destinationOffline = errors.some((error) => error.serverId === destination?.id);
+    const ready = outgoing && source && !pending && !retained && !sourceOffline;
+    const pairRunning = outgoing?.running || incoming?.running;
+    const disabled = Boolean(busy || pairRunning);
+    const editDisabled = disabled || sourceOffline || destinationOffline;
     const access = snapshotAccess(ready && destinationOffline ? { source, outgoing } : pair, Boolean(ready));
     const unlink = () =>
       openModal(
@@ -130,9 +173,36 @@ export default function BackupsPage() {
 
     return (
       <Card key={id} style={{ width: cardWidth }}>
-        <Section>
-          <Text.H3>{route}</Text.H3>
-          <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
+        {/* Other controls sit above the edit target and never bubble presses to it. */}
+        {editable && (
+          <EditTarget
+            accessibilityRole="button"
+            accessibilityLabel={`${t(pending ? 'backups.review' : 'backups.edit')} · ${route}`}
+            aria-haspopup="dialog"
+            disabled={editDisabled}
+            focusable={!editDisabled}
+            android_ripple={{ color: colors.surface.stronger }}
+            onPress={() => form(pair)}
+          />
+        )}
+        <Section pointerEvents="none">
+          <Direction accessible accessibilityLabel={route}>
+            <Endpoint>
+              <SecondaryText>{t('backups.source')}</SecondaryText>
+              <Text.H3>{backup.sourceServerLabel}</Text.H3>
+            </Endpoint>
+            <Arrow aria-hidden size={24} color={colors.primary.inverted} />
+            <Endpoint>
+              <SecondaryText>{t('backups.destination')}</SecondaryText>
+              <Text.H3>{backup.destinationServerLabel}</Text.H3>
+            </Endpoint>
+          </Direction>
+          <Row>
+            <ItemDetails>
+              <SecondaryText>{identifier}</SecondaryText>
+            </ItemDetails>
+            {editable && !editDisabled && <Icon.Pencil size={16} color={colors.text.secondary} aria-hidden />}
+          </Row>
           <WrappingRow>
             {retained ? (
               <Badge variant="info">{t('backups.retained')}</Badge>
@@ -144,8 +214,8 @@ export default function BackupsPage() {
               </Badge>
             )}
             {!outgoing && !retained && <Badge>{t('backups.incoming')}</Badge>}
-            {backup.running && <Badge variant="warning">{t('running')}</Badge>}
-            {busy === id && <Badge>{t('loading')}</Badge>}
+            {pairRunning && <Badge variant="warning">{t('running')}</Badge>}
+            {busy?.id === id && <Badge>{t('loading')}</Badge>}
             {selectedBackupCategories(backup).map((key) => (
               <Badge key={key}>{t(`backups.media.${backupOption[key]}`)}</Badge>
             ))}
@@ -157,6 +227,8 @@ export default function BackupsPage() {
         </Section>
 
         <SummaryCard
+          plain
+          passThrough={editable}
           title={t(backup.lastError ? 'backups.lastError' : incoming ? 'backups.stats.title' : 'backups.lastSuccess')}
           tone={backup.lastError ? 'error' : undefined}
           metrics={
@@ -170,6 +242,7 @@ export default function BackupsPage() {
           details={
             <>
               <Text.M weight={600}>{route}</Text.M>
+              <SecondaryText selectable>{identifier}</SecondaryText>
               {stats &&
                 backupCategories.map((key) => {
                   const { count, sizeBytes } = stats[key];
@@ -196,22 +269,48 @@ export default function BackupsPage() {
             </>
           }
         >
-          {backup.lastError && (
+          {backup.lastError ? (
             <Text.S color={theme.colors.error.default}>{translateDescriptor(t, backup.lastError)}</Text.S>
-          )}
-          {!stats && !backup.lastError && <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>}
+          ) : !stats ? (
+            <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
+          ) : null}
         </SummaryCard>
 
         {retained ? (
           <SecondaryText>{t('backups.retainedHelp')}</SecondaryText>
+        ) : pending && editable ? (
+          <Text.M
+            pointerEvents="none"
+            weight={600}
+            color={editDisabled ? theme.colors.text.disabled : theme.colors.primary.inverted}
+          >
+            {t('backups.review')}
+          </Text.M>
         ) : pending ? (
           <SecondaryText>{t('backups.pendingHelp')}</SecondaryText>
         ) : (
           !editable && <SecondaryText>{t('backups.missingTarget')}</SecondaryText>
         )}
 
-        {incoming?.pendingDeletion && <SecondaryText>{t('backups.cleanupPending')}</SecondaryText>}
-        <FormActions>
+        {incoming?.pendingDeletion && <SecondaryText pointerEvents="none">{t('backups.cleanupPending')}</SecondaryText>}
+        {editable && !pending && (
+          <Switch
+            reverse
+            hitSlop={10}
+            style={{ paddingVertical: 10 }}
+            label={t('backups.scheduled')}
+            accessibilityLabel={`${t('backups.scheduled')} · ${route}`}
+            checked={backup.active}
+            disabled={editDisabled}
+            onValueChange={(active) =>
+              run('backups.saveFailed', async () => {
+                await updatePair(pair, { ...backupSettings(backup), active });
+                toast.success('backupToggled', t(active ? 'backups.enabled' : 'backups.disabled'));
+              })
+            }
+          />
+        )}
+        <FormActions pointerEvents="box-none">
           {ready && (
             <Button
               disabled={disabled}
@@ -247,26 +346,6 @@ export default function BackupsPage() {
               disabled={disabled}
             >
               {t('backups.retryPair')}
-            </Button>
-          )}
-          {editable && (
-            <Button variant={pending ? 'primary' : 'secondary'} disabled={disabled} onPress={() => form(pair)}>
-              <Icon.Pencil size={16} aria-hidden />
-              {t(pending ? 'backups.review' : 'edit')}
-            </Button>
-          )}
-          {editable && !pending && (
-            <Button
-              variant="tertiary"
-              disabled={disabled}
-              onPress={() =>
-                run('backups.saveFailed', async () => {
-                  await updatePair(pair, { ...backupSettings(backup), active: !backup.active });
-                  toast.success('backupToggled', t(backup.active ? 'backups.disabled' : 'backups.enabled'));
-                })
-              }
-            >
-              {t(backup.active ? 'backups.pause' : 'backups.resume')}
             </Button>
           )}
           {(!retained || outgoing) && (

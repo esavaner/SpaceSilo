@@ -3,7 +3,7 @@ const { darkColors, lightColors } = require('../shared/src/config/colors.ts');
 
 const appId = 'com.stowfinch.app';
 const slug = 'stowfinch';
-const icon = './src/assets/images/icon.png';
+const logo = '../shared/src/assets/perch.png';
 
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -23,16 +23,12 @@ module.exports = () => {
       slug,
       version: '0.0.1',
       orientation: isTV ? 'landscape' : 'default',
-      icon,
+      icon: './src/assets/images/icon.png',
       scheme: slug,
       userInterfaceStyle: 'automatic',
       ios: {
         bundleIdentifier: appId,
         supportsTablet: true,
-        icon: {
-          light: icon,
-          dark: './src/assets/images/icon-dark.png',
-        },
       },
       android: {
         adaptiveIcon: {
@@ -47,7 +43,7 @@ module.exports = () => {
       web: {
         bundler: 'metro',
         output: 'static',
-        favicon: './src/assets/images/favicon.png',
+        favicon: logo,
       },
       plugins: [
         './plugins/with-build-integrity',
@@ -65,14 +61,11 @@ module.exports = () => {
         [
           'expo-splash-screen',
           {
-            image: './src/assets/images/splash.png',
+            image: logo,
             imageWidth: 144,
             resizeMode: 'contain',
             backgroundColor: lightColors.surface.default,
-            dark: {
-              image: './src/assets/images/splash-dark.png',
-              backgroundColor: darkColors.surface.default,
-            },
+            dark: { backgroundColor: darkColors.surface.default },
           },
         ],
         'expo-font',

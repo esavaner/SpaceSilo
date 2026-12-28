@@ -3,6 +3,7 @@ import { createElement, forwardRef, type ComponentProps } from 'react';
 import type Svg from 'react-native-svg';
 
 export {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   Ban,

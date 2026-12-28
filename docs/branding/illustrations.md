@@ -8,7 +8,7 @@ The shared [EmptyState](../../apps/shared/src/components/empty-state.tsx) displa
 
 ## Generation prompts
 
-The built-in image generator used the [Perch mark](../../apps/native/src/assets/images/splash.png) as its first reference and the corresponding illustration from commit `a629ac4a` as its second. The prompt for each image combined the following brief with the screen description below.
+The built-in image generator used the [Perch mark](../../apps/shared/src/assets/perch.svg) as its first reference and the corresponding illustration from commit `a629ac4a` as its second. The prompt for each image combined the following brief with the screen description below.
 
 Use case: illustration-story. Create a professional, compact flat vector-style Stowfinch app empty-state illustration as a standalone square transparent PNG. This is a complete redesign. Reference 1 is our approved bird character Perch. Match its silhouette EXACTLY whenever drawn: a plump geometric blue finch #4573b0, broad short angular tail tilted up, navy #0b2245 wing like a folder tab, round dark dot eye, tiny triangular yellow beak and curved sunny golden breast #ffd33e. No legs or feet. Omit the black underline entirely; the subject itself replaces the perch. Reference 2 is the obsolete asset for this screen, use ONLY its functional object as guidance. Remove ALL its outer space styling. The new design must feel like the simple flat bird in reference 1.
 

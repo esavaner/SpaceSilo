@@ -1,10 +1,27 @@
 # Stowfinch · Perch
 
-The finch keeps its blue body (`#4573B0`) and folder-shaped wing in both themes. The shelf turns white on dark backgrounds. The full-screen loader uses the light logo on a rounded white tile. The wordmark uses Inter, the app's typeface.
+Edit [perch.svg](../../apps/shared/src/assets/perch.svg) to change the logo. It has a transparent background, a blue finch (`#4573B0`), a folder-shaped wing and a warm brown shelf (`#A86F46`). The artwork stays the same in both themes.
 
-![Perch at 176, 52, 28 and 16 pixels in each theme, with colour and monochrome Android icons](perch-sizes.png)
+<img src="../../apps/shared/src/assets/perch.svg" width="144" alt="Perch" />
+<img src="../../apps/shared/src/assets/perch.svg" width="52" alt="" />
+<img src="../../apps/shared/src/assets/perch.svg" width="28" alt="" />
+<img src="../../apps/shared/src/assets/perch.svg" width="16" alt="" />
 
-The [shared vector paths](../../apps/shared/src/assets/perch.ts) and [theme colours](../../apps/shared/src/config/colors.ts) drive both the live [app mark](../../apps/shared/src/components/brand-mark.tsx) and [native artwork](../../apps/native/src/assets/images). After changing the design, run `node apps/native/scripts/render-perch.mjs` from the repository root to regenerate the icons, splash images, favicon and [Android TV banner](../../apps/native/src/assets/images/tv-banner.png). The script uses Core's Sharp dependency. Rebuild the native apps to pick up launcher and splash changes.
+Run `node apps/native/scripts/render-perch.mjs` from the repository root after changing the SVG. The [script](../../apps/native/scripts/render-perch.mjs) uses Core's Sharp dependency. Keep the SVG IDs `wing` and `eye` so the Android mask can cut out those details. Rebuild native apps to pick up launcher and splash changes.
+
+## Where the logo appears
+
+[BrandMark](../../apps/shared/src/components/brand-mark.tsx) displays the generated [perch.png](../../apps/shared/src/assets/perch.png) at the requested size. [Expo](../../apps/native/app.config.js) uses the same PNG for the browser tab and the native splash screen. Only the splash background changes with the theme.
+
+| Location                                                                                                               | Presentation                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Login and setup](../../apps/native/src/components/onboarding/auth-form.tsx)                                           | Up to 144 px when space permits                                                                                                                                                         |
+| [Navigation](../../apps/native/src/components/navigation.tsx) and [public shares](../../apps/native/src/app/share.tsx) | 28 px beside the app name                                                                                                                                                               |
+| [Full-screen loader](../../apps/shared/src/components/loader.tsx)                                                      | 40 px on a white tile for contrast against the blue gradient                                                                                                                            |
+| [Components screen](<../../apps/native/src/app/(tabs)/components.tsx>)                                                 | 16, 28, 52 and 112 px                                                                                                                                                                   |
+| [App icon](../../apps/native/src/assets/images/icon.png)                                                               | One opaque launcher image                                                                                                                                                               |
+| Android launcher                                                                                                       | A padded [foreground](../../apps/native/src/assets/images/android-icon-foreground.png) and a [mask](../../apps/native/src/assets/images/android-icon-monochrome.png) for system tinting |
+| [Android TV](../../apps/native/src/assets/images/tv-banner.png)                                                        | Banner with the Inter wordmark                                                                                                                                                          |
 
 See the [empty-state illustrations](illustrations.md) for Perch in Gallery, Files, Notes and other screens.
 

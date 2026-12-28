@@ -155,7 +155,7 @@ async function login(body = credentials, role = 'owner') {
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 async function stagePhoneUpload(token) {
-  const png = readFileSync('apps/native/src/assets/images/favicon.png');
+  const png = readFileSync('apps/shared/src/assets/perch.png');
   const component = { role: 'main', filename: 'partial.png', sha256: sha256(png), size: png.length };
   const path = '/api/gallery/device-media/upload';
   const { session } = await json(path, {

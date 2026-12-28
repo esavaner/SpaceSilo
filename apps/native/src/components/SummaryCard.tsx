@@ -42,10 +42,23 @@ type Props = {
   details?: ReactNode;
   inModal?: boolean;
   plain?: boolean;
+  passThrough?: boolean;
 };
 
-export function SummaryCard({ title, tone, metrics = [], children, details, inModal = false, plain }: Props) {
+export function SummaryCard({
+  title,
+  tone,
+  metrics = [],
+  children,
+  details,
+  inModal = false,
+  plain,
+  passThrough,
+}: Props) {
   const Container = plain ? Section : Card;
+  // A card behind the summary can own presses everywhere except the details button.
+  const containerEvents = passThrough ? 'box-none' : undefined;
+  const contentEvents = passThrough ? 'none' : undefined;
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal, closeModal } = useModal();
@@ -72,10 +85,10 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
   };
 
   return (
-    <Container>
-      <Row>
-        {tone && <StatusIcon size={20} color={colors[tone].default} aria-hidden />}
-        <ItemDetails>
+    <Container pointerEvents={containerEvents}>
+      <Row pointerEvents={containerEvents}>
+        {tone && <StatusIcon pointerEvents={contentEvents} size={20} color={colors[tone].default} aria-hidden />}
+        <ItemDetails pointerEvents={contentEvents}>
           <Text.H3>{title}</Text.H3>
         </ItemDetails>
         {hasDetails && (
@@ -91,9 +104,9 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
           </Button>
         )}
       </Row>
-      {children}
+      {passThrough && children ? <Section pointerEvents="none">{children}</Section> : children}
       {visible.length > 0 && (
-        <WrappingGrid>
+        <WrappingGrid pointerEvents={contentEvents}>
           {visible.map(([label, value]) => (
             <Metric key={label} accessible>
               <Text.L weight={600}>{value.toLocaleString(i18n.language)}</Text.L>
