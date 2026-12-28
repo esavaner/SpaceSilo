@@ -4,49 +4,24 @@ import { NestFactory } from '@nestjs/core';
 import { transferChunkSize, type AuthResponse, type TransferEntry, type UserResponse } from '@repo/shared/common';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFileSync } from 'node:child_process';
+import { hash } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, expect, vi } from 'vitest';
+import { PrismaService } from '#build/common/prisma.service';
+import { configureApp } from '#build/common/configure-app';
 
 export type CoreFixture = Awaited<ReturnType<typeof startCore>>;
 
-const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
+export const sha256 = (content: string | Uint8Array) => hash('sha256', content);
 
-export function prismaCli(...args: string[]) {
+export function prismaCli(args: string[], env = process.env) {
+  const sharedDir = join(import.meta.dirname, '../../shared');
   execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), ...args], {
     cwd: sharedDir,
-    encoding: 'utf8',
+    env,
   });
-}
-
-// Load the core build so Nest gets the same decorator metadata and provider identities as production.
-type BuiltModules = {
-  'app.module': typeof import('../src/app.module');
-  'common/app-logger': typeof import('../src/common/app-logger');
-  'common/configure-app': typeof import('../src/common/configure-app');
-  'common/media-assets': typeof import('../src/common/media-assets');
-  'common/prisma.service': typeof import('../src/common/prisma.service');
-  'common/transfer-staging': typeof import('../src/common/transfer-staging');
-  'services/auth.service': typeof import('../src/services/auth.service');
-  'services/backup-runner.service': typeof import('../src/services/backup-runner.service');
-  'services/backup-storage.service': typeof import('../src/services/backup-storage.service');
-  'services/device-media-derivatives.service': typeof import('../src/services/device-media-derivatives.service');
-  'services/device-media-upload.service': typeof import('../src/services/device-media-upload.service');
-  'services/device-media.service': typeof import('../src/services/device-media.service');
-  'services/file-storage.service': typeof import('../src/services/file-storage.service');
-  'services/gallery-purge.service': typeof import('../src/services/gallery-purge.service');
-  'services/gallery.service': typeof import('../src/services/gallery.service');
-  'services/media-derivatives.service': typeof import('../src/services/media-derivatives.service');
-  'services/media.service': typeof import('../src/services/media.service');
-  'services/notifications.service': typeof import('../src/services/notifications.service');
-  'services/settings.service': typeof import('../src/services/settings.service');
-  'services/users.service': typeof import('../src/services/users.service');
-};
-
-export function importBuilt<K extends keyof BuiltModules>(path: K): Promise<BuiltModules[K]> {
-  return import(fileURLToPath(new URL(`../build/${path}.js`, import.meta.url)));
 }
 
 export type RequestOptions = {
@@ -108,13 +83,13 @@ export async function expectJson(status: number, pending: Promise<Response>) {
   return (await expectStatus(status, pending)).json();
 }
 
-export async function setupOwner(apiUrl: string): Promise<string> {
+export function setupOwner(apiUrl: string): Promise<AuthResponse> {
   const body = { email: 'owner@example.test', password: 'Test-password1', name: 'Owner', serverName: 'Test' };
-  return (await expectJson(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }))).accessToken;
+  return expectJson(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
 }
 
 export async function setupAccounts(url: string, account: 'member' | 'admin') {
-  const owner = await setupOwner(url);
+  const { accessToken: owner, user } = await setupOwner(url);
   const credentials = { email: account + '@example.test', password: 'Test-password1' };
   const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
   const body = { ...credentials, ...profile, shelfId: 'personal-' + account };
@@ -126,7 +101,7 @@ export async function setupAccounts(url: string, account: 'member' | 'admin') {
     200,
     httpRequest(url + '/auth/login', { method: 'POST', body: credentials })
   );
-  return { owner, userId, token };
+  return { owner, ownerId: user.id, userId, token };
 }
 
 export async function setupDevice({ app, prisma }: CoreFixture) {
@@ -148,8 +123,7 @@ export async function setupDevice({ app, prisma }: CoreFixture) {
 }
 
 export async function setupTransferShelves({ apiUrl: url, prisma }: CoreFixture, shelfIds: string[]) {
-  const { owner, userId, token } = await setupAccounts(url, 'member');
-  const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
+  const { owner, ownerId, userId, token } = await setupAccounts(url, 'member');
   for (const id of shelfIds) {
     await prisma.shelf.create({
       data: { id, ownerId, name: id, members: { create: { userId, access: 'edit' } } },
@@ -227,15 +201,14 @@ export async function startCore(prepare?: (dir: string) => Promise<void>) {
   vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
   vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
 
-  prismaCli('migrate', 'deploy');
+  prismaCli(['migrate', 'deploy']);
 
-  const { AppModule } = await importBuilt('app.module');
-  const { PrismaService } = await importBuilt('common/prisma.service');
+  // AppModule reads the test environment on import. Use #build for production Nest metadata and provider identities.
+  const { AppModule } = await import('#build/app.module');
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   const prisma = app.get(PrismaService);
   cleanup.defer(() => prisma.$disconnect());
   cleanup.defer(() => app.close());
-  const { configureApp } = await importBuilt('common/configure-app');
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   const baseUrl = await app.getUrl();

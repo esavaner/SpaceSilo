@@ -1,4 +1,4 @@
-import type { StartFileTransferRequest, StartGalleryTransferRequest } from '@repo/shared/common';
+import { DAY_MS, type StartFileTransferRequest, type StartGalleryTransferRequest } from '@repo/shared/common';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,6 @@ type Destination = Target & { userId: string; privateKey: string };
 type Publication = { name: string; identity: string; operation: string };
 const prefix = 'transfer-';
 const busy = new Set<string>();
-const lifetime = 24 * 60 * 60 * 1000;
 
 export function checkedPath(shelfId: string, value: string) {
   if (fileUri(shelfId, value) !== value) throw invalidPath();
@@ -34,7 +33,7 @@ export function stagedEntry(scope: FileScope, session: FileEntry, relative: stri
   return { parent, name, location: childPath(parent.path, name) };
 }
 
-export function startStaging(target: Target, userId: string) {
+export function startStaging(target: Target, userId: string, maxBytes: number) {
   const id = randomUUID();
   using scope = new FileScope();
   const uploads = scope.uploads();
@@ -48,7 +47,7 @@ export function startStaging(target: Target, userId: string) {
   fs.mkdirSync(folder, { mode: 0o700 });
   if (target.kind === 'gallery') fs.mkdirSync(childPath(folder, 'item'));
   fs.writeFileSync(childPath(folder, 'target'), JSON.stringify(metadata), { flag: 'wx', mode: 0o600 });
-  return { id, publicKey: publicKey.export({ format: 'jwk' }).x! };
+  return { id, publicKey: publicKey.export({ format: 'jwk' }).x!, maxBytes };
 }
 
 export class TransferStaging {
@@ -119,7 +118,7 @@ export async function withStaging<T>(id: string, userId: string, work: (session:
 export async function purgeExpiredTransfers() {
   using scope = new FileScope();
   const uploads = scope.uploads();
-  const cutoff = Date.now() - lifetime;
+  const cutoff = Date.now() - DAY_MS;
   for await (const { name } of await fs.promises.opendir(uploads.path)) {
     if (!/^transfer-[a-f0-9-]{36}$/.test(name) || busy.has(name)) continue;
     using _claim = reserve(busy, name, 'api.upload.busy');

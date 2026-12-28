@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { appendToGroup, deviceMediaObservationKey, isRecord } from '@repo/shared/common';
 import {
@@ -64,8 +64,7 @@ export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]) => {
   );
 };
 
-export const manifestKey = (manifest: Manifest) =>
-  createHash('sha256').update(manifest.map(componentKey).join('\n')).digest('hex');
+export const manifestKey = (manifest: Manifest) => hash('sha256', manifest.map(componentKey).join('\n'));
 
 type StoredComponent = { role: string; hash: string };
 

@@ -1,5 +1,4 @@
 import { transferChunkSize, type GalleryTransferSnapshot } from '@repo/shared/common';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -11,10 +10,12 @@ import {
   expectJson,
   expectStatus,
   httpRequest,
-  importBuilt,
   setupTransfer,
   type TransferFixture,
+  sha256,
 } from './core-fixture';
+import { DeviceMediaService } from '#build/services/device-media.service';
+import { GalleryService } from '#build/services/gallery.service';
 
 let fixture: CoreFixture;
 let team: TransferFixture;
@@ -43,7 +44,7 @@ async function seed(stem: string, large = false) {
       size: bytes.length,
       displayable: index !== 1,
       role: ['main', 'sidecar:xmp', 'paired-video'][index],
-      hash: createHash('sha256').update(bytes).digest('hex'),
+      hash: sha256(bytes),
     };
   });
   const item = await fixture.prisma.media.create({
@@ -268,14 +269,12 @@ it('rechecks both ends of local moves and never republishes a removed destinatio
 });
 
 it('rebuilds the verified destination without adopting a copy and unpairs it on Personal restore', async () => {
-  const { DeviceMediaService } = await importBuilt('services/device-media.service');
-  const { GalleryService } = await importBuilt('services/gallery.service');
   const gallery = fixture.app.get(GalleryService);
   const personal = 'personal-member';
   const photo = await sharp({ create: { width: 40, height: 40, channels: 3, background: 'blue' } })
     .jpeg()
     .toBuffer();
-  const hash = createHash('sha256').update(photo).digest('hex');
+  const hash = sha256(photo);
   const asset = { sourceId: 'camera', assetId: 'image', components: [{ role: 'main', sha256: hash }] };
   const check = async (auth = team.token) => {
     const body = { installationId: 'phone', assets: [asset] };

@@ -39,7 +39,7 @@ const normalizeSummary = (value: Record<string, unknown>): SyncRunSummary => {
 const positiveInteger = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
 const timestamp = z.number().nullable().catch(null);
-const id = z.string().refine((value) => value.trim().length > 0);
+const id = z.string().regex(/\S/);
 const mapping = z.object({
   id,
   sourceAlbumId: id,
@@ -85,15 +85,12 @@ const profile = z
 
 export type DeviceMediaSyncProfile = z.infer<typeof profile>;
 type SyncMapping = DeviceMediaSyncProfile['mappings'][number];
-export type DeviceMediaSyncMappingHealth = SyncMapping['status'];
 export type SyncMappingInput = Pick<
   SyncMapping,
   'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'
 >;
 
-export const createSyncMapping = (
-  input: SyncMappingInput & { status?: DeviceMediaSyncMappingHealth }
-): SyncMapping => ({
+export const createSyncMapping = (input: SyncMappingInput & { status?: SyncMapping['status'] }): SyncMapping => ({
   ...input,
   id: createId(),
   status: input.status ?? 'pending',
@@ -126,6 +123,9 @@ export const serializeSyncProfile = (value: DeviceMediaSyncProfile) => JSON.stri
 
 export const canEnableDeviceMediaSync = (profile: DeviceMediaSyncProfile) =>
   Boolean(profile.serverId && profile.accountId && profile.personalShelfId);
+
+export const syncDeadlineReached = ({ nextRunAt }: DeviceMediaSyncProfile) =>
+  nextRunAt !== null && nextRunAt <= Date.now();
 
 export const getNextSyncDeadline = (now: number, intervalMinutes: number, due: number | null = null) => {
   const intervalMs = positiveInteger(intervalMinutes, DEFAULT_SYNC_INTERVAL_MINUTES) * 60_000;

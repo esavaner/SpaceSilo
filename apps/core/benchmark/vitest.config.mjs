@@ -1,7 +1,7 @@
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const device = fileURLToPath(new URL('./node-device.mjs', import.meta.url));
+const device = join(import.meta.dirname, 'node-device.mjs');
 
 export default defineConfig({
   resolve: { alias: { 'react-native': device, 'expo-file-system': device } },

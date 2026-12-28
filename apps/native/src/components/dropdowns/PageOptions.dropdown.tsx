@@ -1,7 +1,7 @@
-import { getShelfKey, type ShelfListItem, type useShelfList } from '@/hooks/useShelfList';
+import { getShelfKey, type useShelfList } from '@/hooks/useShelfList';
 import { useRequiredContext } from '@/hooks/useRequiredContext';
 import { useServerContext } from '@/providers/ServerProvider';
-import { appendToGroup } from '@repo/shared/common';
+import { groupBy } from '@repo/shared/common';
 import { shelfLabel } from '@/utils/shelf-transfers';
 import { shelfOption } from '../ShelfBadge';
 import { createContext, Fragment, type ReactNode } from 'react';
@@ -125,8 +125,7 @@ const ShelfFilterSection = ({ list }: { list: PageOptionsShelfFilter }) => {
   const { allServers } = useServerContext();
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const serverShelves = new Map<string, ShelfListItem[]>();
-  for (const shelf of shelves) appendToGroup(serverShelves, shelf.serverId, shelf);
+  const serverShelves = groupBy(shelves, (shelf) => shelf.serverId);
 
   return (
     <PageOptionsSection>

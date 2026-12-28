@@ -8,10 +8,10 @@ import {
   expectJson,
   expectStatus,
   httpRequest,
-  importBuilt,
   setupTransfer,
   type TransferFixture,
 } from './core-fixture';
+import { purgeExpiredTransfers } from '#build/common/transfer-staging';
 
 let fixture: CoreFixture;
 let team: TransferFixture;
@@ -264,7 +264,6 @@ it('reserves the source against concurrent edits and rechecks access after hashi
 });
 
 it('cleans abandoned private staging without touching active sessions, ordinary uploads or published files', async () => {
-  const { purgeExpiredTransfers } = await importBuilt('common/transfer-staging');
   const uploads = join(fixture.tempDir, 'files', '_uploads');
   fs.writeFileSync(join(source, 'abandoned'), 'valid');
   const abandoned = await begin('abandoned', 'copy');

@@ -1,19 +1,19 @@
-import { isNonNegativeSafeInteger, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
+import { isResumeOffset, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
-import { createHash } from 'node:crypto';
+import { createHash, hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { invalidCopy, sourceChanged } from './api-message';
 import type { BackupCall } from './backup-peer';
 import { environment } from './env.validation';
 import { FileScope, holdChild, type FileEntry } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
-import { snapshotPath, type SnapshotEntry } from './backup-manifest';
+import { snapshotDigestEntry, snapshotPageSize, snapshotPath, type SnapshotEntry } from './backup-manifest';
 
 type SourceEntry = Omit<SnapshotEntry, 'sha256' | 'stored'> & { directory: boolean };
 
 async function version(file: string) {
   const identity = mediaFileVersion(await fs.stat(file, { bigint: true }));
-  return createHash('sha256').update(identity).digest('hex');
+  return hash('sha256', identity);
 }
 
 // Hold parents during the walk, including while awaiting receiver replies.
@@ -56,7 +56,7 @@ async function sendFile(
   call: BackupCall,
   signal: AbortSignal
 ) {
-  if (!isNonNegativeSafeInteger(offset) || offset > entry.size) throw invalidCopy();
+  if (!isResumeOffset(offset, entry.size)) throw invalidCopy();
   await using handles = new AsyncDisposableStack();
   const [kind, ...names] = entry.path.split('/');
   let file = root;
@@ -130,14 +130,14 @@ export async function runSnapshot(
         const reply = plan[index];
         const sha256 = typeof reply === 'number' ? await sendFile(root, entry, reply, id, call, signal) : reply;
         if (entry.directory ? sha256 !== null : !isSha256(sha256)) throw invalidCopy();
-        digest.update(JSON.stringify([entry.path, entry.size, sha256]));
+        digest.update(snapshotDigestEntry(entry, sha256));
       }
       page.length = bytes = 0;
     };
     for await (const entry of scan(root, kind, signal)) {
       snapshotPath(location, entry.path);
       const length = Buffer.byteLength(JSON.stringify(entry)) + 1;
-      if (page.length >= 128 || bytes + length > 240 * 1024) await flush();
+      if (page.length >= snapshotPageSize || bytes + length > 240 * 1024) await flush();
       bytes += length;
       page.push(entry);
     }

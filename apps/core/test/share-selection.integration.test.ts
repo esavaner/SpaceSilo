@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
@@ -11,6 +10,7 @@ import {
   httpRequest,
   setupTransferShelves,
   uploadForm,
+  sha256,
 } from './core-fixture';
 
 const shelfId = 'trips';
@@ -39,7 +39,7 @@ beforeAll(async () => {
   for (let i = 0; i < 6; i++) {
     const shelf = i === 5 ? 'other' : shelfId;
     const name = 'photo' + i + '.jpg';
-    const hash = createHash('sha256').update(name).digest('hex');
+    const hash = sha256(name);
     mkdirSync(join(fixture.tempDir, 'storage', shelf), { recursive: true });
     writeFileSync(join(fixture.tempDir, 'storage', shelf, name), name);
     const media = await db.media.create({

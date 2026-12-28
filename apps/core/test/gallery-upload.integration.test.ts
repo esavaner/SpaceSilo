@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -6,7 +5,7 @@ import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { startCore, expectJson, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, setupOwner, uploadForm, sha256 } from './core-fixture';
 
 let prisma: import('../src/common/prisma.service').PrismaService;
 let baseUrl: string;
@@ -23,7 +22,7 @@ beforeAll(async () => {
     await writeFile(join(abandoned, 'partial'), 'unfinished');
     await writeFile(join(staging, 'unrelated'), 'keep');
   }));
-  token = await setupOwner(baseUrl);
+  ({ accessToken: token } = await setupOwner(baseUrl));
 }, 120_000);
 
 function upload(name: string, content: string | Buffer, fields: Record<string, string> = {}) {
@@ -256,7 +255,7 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
   const [first, second] = await Promise.all([original(), original()]);
   expect(first.id).toBeDefined();
   expect(second.id).toBe(first.id);
-  const hash = createHash('sha256').update(photo).digest('hex');
+  const hash = sha256(photo);
   const files = await prisma.mediaFile.findMany({ where: { hash } });
   expect(files).toHaveLength(1);
   expect(files[0].path).toBe(`${first.shelfId}/_media/2021/02/winter.jpg`);

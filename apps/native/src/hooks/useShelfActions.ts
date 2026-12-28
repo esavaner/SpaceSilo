@@ -15,6 +15,13 @@ import { tApiErr } from '@/i18n/translate';
 
 type ShelfTarget = { id: string; serverId: string };
 type InviteTarget = ShelfTarget & { action: 'accept' | 'decline'; description: string };
+type Change = {
+  run: () => Promise<ShelfResponse>;
+  successKey: string;
+  errorKey: string;
+  event?: 'shelfSaved' | 'invitationSent';
+  name?: string;
+};
 
 export const useShelfActions = () => {
   const { t } = useTranslation();
@@ -34,16 +41,6 @@ export const useShelfActions = () => {
     }
   };
 
-  const { mutate: createShelf, isPending: isCreatingShelf } = useMutation({
-    mutationFn: ({ serverId, ...data }: CreateShelfRequest & { serverId: string }) =>
-      getServerClient(serverId).shelves.create(data),
-    onSuccess: (_, { name }) => success('shelfSaved', t('shelves.created', { name })),
-    onError: (error, { name }) => {
-      const message = tApiErr(t, error);
-      toast.error('shelfSaveFailed', message === t('genericError') ? t('shelves.createFailed', { name }) : message);
-    },
-  });
-
   const invite = useMutation({
     mutationFn: ({ id, serverId, action }: InviteTarget) =>
       getServerClient(serverId).shelves.respondToInvite(id, action),
@@ -53,48 +50,47 @@ export const useShelfActions = () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications', serverId] });
       if (error) void queryClient.invalidateQueries({ queryKey: ['shelfInvites', serverId] });
     },
-    onError: (error, { action, description }) => {
+    onError: (error, { action, description }) =>
       toast.error(
         'invitationFailed',
         tApiErr(t, error, action === 'accept' ? 'invites.acceptFailed' : 'invites.declineFailed'),
-        {
-          description,
-        }
-      );
-    },
+        { description }
+      ),
   });
 
-  type Change = { run: () => Promise<ShelfResponse>; successKey: string; errorKey: string };
   const change = useMutation({
     mutationFn: ({ run }: Change) => run(),
-    onSuccess: (_, { successKey }) =>
-      success(
-        successKey === 'invites.sent'
-          ? 'invitationSent'
-          : successKey === 'shelves.updated'
-            ? 'shelfSaved'
-            : 'shelfAccessChanged',
-        t(successKey)
-      ),
-    onError: (error, { errorKey }) => {
+    onSuccess: (_, { successKey, event, name }) => success(event ?? 'shelfAccessChanged', t(successKey, { name })),
+    onError: (error, { errorKey, event, name }) =>
       toast.error(
-        errorKey === 'invites.sendFailed' ? 'invitationFailed' : 'shelfSaveFailed',
-        tApiErr(t, error, errorKey)
-      );
-    },
+        event === 'invitationSent' ? 'invitationFailed' : 'shelfSaveFailed',
+        tApiErr(t, error, errorKey, { name })
+      ),
   });
-  const submit = (run: Change['run'], successKey: string, errorKey: string, options?: { onSuccess?: () => void }) =>
-    change.mutate({ run, successKey, errorKey }, options);
+  const submit = (
+    run: Change['run'],
+    successKey: string,
+    errorKey: string,
+    { onSuccess, ...info }: Pick<Change, 'name' | 'event'> & { onSuccess?: () => void } = {}
+  ) => change.mutate({ run, successKey, errorKey, ...info }, { onSuccess });
   const shelves = (serverId: string) => getServerClient(serverId).shelves;
 
   return {
-    createShelf,
     invite,
-    isPending: isCreatingShelf || change.isPending || invite.isPending,
+    isPending: change.isPending || invite.isPending,
+    createShelf: ({ serverId, ...data }: CreateShelfRequest & { serverId: string }) =>
+      submit(() => shelves(serverId).create(data), 'shelves.created', 'shelves.createFailed', {
+        event: 'shelfSaved',
+        name: data.name,
+      }),
     addMembers: ({ id, serverId, ...dto }: ShelfTarget & AddShelfMembersRequest) =>
-      submit(() => shelves(serverId).addMembers(id, dto), 'invites.sent', 'invites.sendFailed'),
+      submit(() => shelves(serverId).addMembers(id, dto), 'invites.sent', 'invites.sendFailed', {
+        event: 'invitationSent',
+      }),
     updateShelf: ({ id, serverId, ...dto }: ShelfTarget & UpdateShelfRequest) =>
-      submit(() => shelves(serverId).update(id, dto), 'shelves.updated', 'shelves.updateFailed'),
+      submit(() => shelves(serverId).update(id, dto), 'shelves.updated', 'shelves.updateFailed', {
+        event: 'shelfSaved',
+      }),
     removeMember: ({ id, serverId, ...dto }: ShelfTarget & ShelfUserRequest) =>
       submit(() => shelves(serverId).removeMember(id, dto), 'shelves.memberRemoved', 'shelves.memberRemoveFailed'),
     updateMember: ({ id, serverId, ...dto }: ShelfTarget & ShelfMemberRequest) =>

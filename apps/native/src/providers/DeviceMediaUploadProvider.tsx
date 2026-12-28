@@ -31,10 +31,11 @@ import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
 import { notifyUpload } from '../lib/upload-notification';
-import { createId } from '@/utils/common';
+import { createId, findAccountServer } from '@/utils/common';
 import { LocalMessageError } from '@/i18n/translate';
 import { cacheCommittedUpload, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import {
+  isActiveDeviceMediaUpload,
   isDeviceMediaUploadTerminal,
   isDeviceMediaVideo,
   restoreDeviceMediaUploadQueue,
@@ -201,13 +202,11 @@ function useDeviceUploadQueue() {
     const hashed = prepared.current.get(id);
     prepared.current.delete(id);
     const run = item.automatic && activeRun.current;
-    const server = serversRef.current.find((candidate) => candidate.id === item.serverId);
+    const server = findAccountServer(serversRef.current, item);
     if (
       (item.automatic &&
         (!run || run.controller.signal.aborted || server?.client !== run.client || !belongsToRun(item, run))) ||
-      !server ||
-      server.client.status !== ClientStatus.LOGGED_IN ||
-      server.client.account?.id !== item.accountId
+      server?.client.status !== ClientStatus.LOGGED_IN
     ) {
       updateItem(id, { status: 'suspended', error: 'phone.upload.suspended' });
       return;
@@ -491,8 +490,8 @@ function useDeviceUploadQueue() {
     if (!item || isDeviceMediaUploadTerminal(item.status)) return;
     activeUploads.current.get(id)?.controller.abort();
     resolveCollision(id, 'cancel');
-    const server = servers.find((candidate) => candidate.id === item.serverId);
-    if (item.sessionId && server?.client.account?.id === item.accountId) {
+    const server = findAccountServer(servers, item);
+    if (item.sessionId && server) {
       void server.client.gallery
         .cancelDeviceMediaUpload(item.sessionId)
         .catch((error) => console.warn('Failed to cancel device media upload session', error));
@@ -610,8 +609,7 @@ function useDeviceUploadQueue() {
     if (!restored) return;
     updateItems((current) =>
       current.map((item) => {
-        const server = servers.find((candidate) => candidate.id === item.serverId);
-        const bound = server?.client.status === ClientStatus.LOGGED_IN && server.client.account?.id === item.accountId;
+        const bound = findAccountServer(servers, item)?.client.status === ClientStatus.LOGGED_IN;
         if (!isUploadFinished(item.status) && !bound) {
           prepared.current.delete(item.id);
           const controller = activeUploads.current.get(item.id)?.controller;
@@ -635,11 +633,7 @@ function useDeviceUploadQueue() {
       if (!batches.has(id)) settledBatches.current.delete(id);
     }
     batches.forEach((batch, batchId) => {
-      if (
-        settledBatches.current.has(batchId) ||
-        batch.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended')
-      )
-        return;
+      if (settledBatches.current.has(batchId) || batch.some(isActiveDeviceMediaUpload)) return;
       finishBatch(batchId);
       const target = batch[0];
       // If the finalize reply was lost, Core may already have committed.

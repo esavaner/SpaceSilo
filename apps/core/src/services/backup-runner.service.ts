@@ -1,5 +1,5 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
+import { DAY_MS, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
 import { NOTE_SNAPSHOT_SELECT, type Backup, type BackupStatsResponse } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +14,6 @@ import { environment } from '@/common/env.validation';
 import { ignoreMissing, reserve } from '@/common/utils';
 
 const pollInterval = 30_000;
-const maxDuration = 24 * 60 * 60_000;
 
 @Injectable()
 export class BackupRunner implements OnModuleInit, OnModuleDestroy {
@@ -68,7 +67,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       const claimed = await this.prisma.backup.findMany({ where: { direction: 'outgoing', running: true } });
       for (const backup of claimed) {
         const job = this.jobs.get(backup.id);
-        const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= maxDuration;
+        const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= DAY_MS;
         if (!job && !this.busy.has(backup.id)) await this.finish(backup, 'api.backup.interrupted');
         else if (job && overdue) job.abort.abort();
       }
@@ -180,24 +179,12 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     });
     if (!saved.count) return;
 
-    try {
-      const recipients = await this.prisma.user.findMany({
-        where: { role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
-        select: { id: true },
-      });
-      const start = (backup.lastRunAt ?? finishedAt).getTime();
-      await Promise.all(
-        recipients.map(({ id }) =>
-          this.notifications.record(id, backup.id + ':' + start, {
-            kind: 'backup',
-            destination: backup.destinationServerLabel.slice(0, 100),
-            durationMs: Math.max(0, finishedAt.getTime() - start),
-            ...(typeof result === 'string' ? { error: result } : { count: result.totalCount }),
-          })
-        )
-      );
-    } catch {
-      this.logger.warn('Could not save backup notification');
-    }
+    const start = (backup.lastRunAt ?? finishedAt).getTime();
+    await this.notifications.recordAdminOutcome(backup.id + ':' + start, {
+      kind: 'backup',
+      destination: backup.destinationServerLabel.slice(0, 100),
+      durationMs: Math.max(0, finishedAt.getTime() - start),
+      ...(typeof result === 'string' ? { error: result } : { count: result.totalCount }),
+    });
   }
 }

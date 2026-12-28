@@ -1,4 +1,4 @@
-import { isNonNegativeSafeInteger, totalFileSize, type TransferEntry, type TransferReceipt } from '@repo/shared/common';
+import { isResumeOffset, totalFileSize, type TransferEntry, type TransferReceipt } from '@repo/shared/common';
 import { ApiError } from '../api/_client';
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError } from '../i18n/translate';
@@ -66,7 +66,7 @@ export class TransferRelay {
       checkTransfer(signal);
       const { path, sha256, size } = entry;
       let { offset } = await destination.prepare({ id, path, sha256, size }, signal);
-      if (!isNonNegativeSafeInteger(offset) || offset > size) throw invalidTransfer();
+      if (!isResumeOffset(offset, size)) throw invalidTransfer();
       done += offset;
       report(index + 1);
       while (offset < size) {

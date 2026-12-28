@@ -12,14 +12,12 @@ import {
   type UserResponse,
 } from '@repo/shared/server';
 import { compare } from 'bcrypt';
-import { createHash, randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
 import { SettingsService } from '@/services/settings.service';
 
 const REFRESH_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
-
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 @Injectable()
 export class AuthService {
@@ -42,7 +40,7 @@ export class AuthService {
     return {
       tokens: { accessToken, refreshToken },
       data: {
-        tokenHash: hashToken(refreshToken),
+        tokenHash: hash('sha256', refreshToken),
         lastUsedAt: now,
         expiresAt: new Date((iat + REFRESH_LIFETIME_SECONDS) * 1000),
       },
@@ -112,7 +110,7 @@ export class AuthService {
       throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
-    const tokenHash = hashToken(dto.refreshToken);
+    const tokenHash = hash('sha256', dto.refreshToken);
     if (session.tokenHash !== tokenHash) {
       await this.prisma.session.deleteMany({ where: { id: session.id, userId: payload.sub } });
       throw Err.Unauthorized('api.authInvalidRefreshToken');

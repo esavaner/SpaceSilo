@@ -1,7 +1,7 @@
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import exifr from 'exifr';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, hash } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'node:util';
@@ -71,7 +71,7 @@ export function mediaFileVersion(stat: fs.BigIntStats) {
 
 export function mediaContentVersion(files: { role: string; hash: string; available: boolean }[]) {
   const parts = files.map(({ role, hash, available }) => JSON.stringify([role, hash, available])).sort();
-  return createHash('sha256').update(JSON.stringify(parts)).digest('base64url');
+  return hash('sha256', JSON.stringify(parts), 'base64url');
 }
 
 export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256', signal?: AbortSignal) {
@@ -137,32 +137,24 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(toPortablePath(relativeDir), getMediaFileStem(fileName)).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(filePath: string, shelfPath: string) {
-  const relativePath = relativeToRoot(shelfPath, filePath);
-  return getStemKey(path.posix.dirname(relativePath), path.posix.basename(relativePath));
+function storedMediaSegments(shelfId: string, storedPath: string) {
+  const [shelf, ...segments] = storedPath.split(/[\\/]/);
+  if (shelf !== shelfId || !segments.length) throw invalidPath();
+  return segments;
 }
 
-export function getStemKeyForStoredPath(storedPath: string, shelfId: string) {
-  const portablePath = storedPath.replace(/\\/g, '/');
-  const prefix = `${shelfId}/`;
-  if (!portablePath.startsWith(prefix)) {
-    throw invalidPath();
-  }
+const relativeStemKey = (name: string) => getStemKey(path.posix.dirname(name), path.posix.basename(name));
 
-  const relativePath = portablePath.slice(prefix.length);
-  return getStemKey(path.posix.dirname(relativePath), path.posix.basename(relativePath));
-}
+export const getStemKeyForStoredFile = (filePath: string, shelfPath: string) =>
+  relativeStemKey(relativeToRoot(shelfPath, filePath));
+
+export const getStemKeyForStoredPath = (storedPath: string, shelfId: string) =>
+  relativeStemKey(storedMediaSegments(shelfId, storedPath).join('/'));
 
 export const getStoredMediaPath = (filePath: string) => relativeToRoot(environment.storagePath, filePath);
 
-export function resolveStoredMediaPath(shelfId: string, storedPath: string) {
-  const parts = storedPath.replace(/\\/g, '/').split('/');
-  if (parts[0] !== shelfId || parts.length < 2) {
-    throw invalidPath();
-  }
-
-  return resolveStorageShelfPath(shelfId, ...parts.slice(1));
-}
+export const resolveStoredMediaPath = (shelfId: string, storedPath: string) =>
+  resolveStorageShelfPath(shelfId, ...storedMediaSegments(shelfId, storedPath));
 
 export function resolveStoredDerivativePath(storedPath: string, directory: 'thumbnails' | 'previews') {
   const portablePath = storedPath.replace(/\\/g, '/');

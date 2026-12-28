@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { QueueCancelButton, UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
-import { isUploadFinished } from '@/utils/upload-summary';
+import { isActiveDeviceMediaUpload } from '@/utils/device-media-upload-state';
+import { findAccountServer } from '@/utils/common';
 import { formatSyncProgress } from '@/utils/device-media-sync-text';
 import { useServerContext } from '@/providers/ServerProvider';
 
@@ -14,9 +15,7 @@ export const DeviceMediaSyncQueueModal = () => {
   const uploads = useDeviceMediaUpload();
   const { servers } = useServerContext();
   const { profile, runtime } = sync;
-  const bound = servers.some(
-    (server) => server.id === profile.serverId && server.client.account?.id === profile.accountId
-  );
+  const bound = findAccountServer(servers, profile);
   const items = uploads.items.filter(
     (item) =>
       bound &&
@@ -26,7 +25,7 @@ export const DeviceMediaSyncQueueModal = () => {
       item.automatic &&
       item.automatic.runId === runtime.runId
   );
-  const active = items.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended');
+  const active = items.some(isActiveDeviceMediaUpload);
 
   return (
     <UploadQueue

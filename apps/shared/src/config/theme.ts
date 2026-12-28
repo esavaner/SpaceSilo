@@ -33,19 +33,9 @@ const heading = (size: FontSize, ratio: number) => css`
 const body = (size: FontSize, ratio: number, spacing?: string, weight?: number) => css`
   font-family: ${family.body};
   font-size: ${size};
-  ${
-    weight &&
-    css`
-      font-weight: ${weight};
-    `
-  }
+  ${weight && `font-weight: ${weight};`}
   line-height: ${lineHeight(size, ratio)};
-  ${
-    spacing &&
-    css`
-      letter-spacing: ${spacing};
-    `
-  }
+  ${spacing && `letter-spacing: ${spacing};`}
 `;
 
 const sizes = {

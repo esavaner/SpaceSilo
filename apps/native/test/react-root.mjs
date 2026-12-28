@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act, createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import { onTestFinished, vi } from 'vitest';
 
@@ -28,16 +28,8 @@ export function gestureBuilder(onSet) {
   );
 }
 
-export function createHookRenderer(render, useHook) {
-  function Probe(props) {
-    useHook(props);
-    return null;
-  }
-  return (props) => render(createElement(Probe, props));
-}
-
 // Mount providers and hooks without rendering host views.
-export function createTestRoot(afterUnmount) {
+export function createTestRoot(afterUnmount, wrap = (element) => element) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('window', { HTMLIFrameElement: class {} });
   const root = createRoot({
@@ -51,5 +43,13 @@ export function createTestRoot(afterUnmount) {
     vi.unstubAllGlobals();
     afterUnmount?.();
   });
-  return root;
+  const render = (element) => act(() => root.render(wrap(element)));
+  function renderHook(useHook, Provider = Fragment) {
+    function Probe(props) {
+      useHook(props);
+      return null;
+    }
+    return (props) => render(createElement(Provider, null, createElement(Probe, props)));
+  }
+  return { render, renderHook };
 }

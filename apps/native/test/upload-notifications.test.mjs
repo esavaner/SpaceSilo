@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 
@@ -21,16 +21,13 @@ async function setupQueue() {
   const recordToast = vi.fn();
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
   const { subscribeToasts } = await import('../src/lib/toast');
-  subscribeToasts(recordToast);
+  const root = createTestRoot(subscribeToasts(recordToast));
   vi.doMock('react-i18next');
   const { FileUploadProvider, useFileUpload } = await import('../src/providers/FileUploadProvider');
-  const root = createTestRoot();
   let queue;
-  function Read() {
+  await root.renderHook(() => {
     queue = useFileUpload();
-    return null;
-  }
-  await act(async () => root.render(createElement(FileUploadProvider, null, createElement(Read))));
+  }, FileUploadProvider)();
   const target = { serverId: server.id, shelfId: 'private', path: 'private', kind: 'file' };
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }

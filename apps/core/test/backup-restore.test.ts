@@ -1,5 +1,5 @@
 import type { Backup } from '@repo/shared/server';
-import { createHash, randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -42,7 +42,7 @@ beforeEach(({ onTestFinished }) => {
 
 function entry(path: string, contents: string | Buffer | null = null) {
   const size = contents === null ? 0 : Buffer.byteLength(contents);
-  const sha256 = contents === null ? null : createHash('sha256').update(contents).digest('hex');
+  const sha256 = contents === null ? null : hash('sha256', contents);
   const location = join(directory, path);
   if (!fs.existsSync(dirname(location))) entry(path.slice(0, path.lastIndexOf('/')));
   fs.mkdirSync(contents === null ? location : dirname(location), { recursive: true });

@@ -8,3 +8,4 @@ export const t = await i18n.init({
   resources: { en: { translation: en } },
   interpolation: { escapeValue: false },
 });
+export const useTranslation = () => ({ t, i18n });

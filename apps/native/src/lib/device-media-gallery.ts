@@ -7,7 +7,7 @@ import {
   type DeviceMediaItem,
   type DeviceMediaItemHashResult,
 } from './device-media-library';
-import { readDeviceMediaStatuses, readGalleryCandidates, type DeviceMediaStatusRow } from './device-media-store';
+import { readGalleryCandidates, type DeviceMediaStatusRow } from './device-media-store';
 import { isDeviceMediaVideo } from '../utils/device-media-upload-state';
 import {
   isFreshMatch,
@@ -21,6 +21,7 @@ import {
   getDeviceMediaStatusVersion,
   hasComponentVersions,
   isFreshDeviceMediaStatus,
+  readCachedStatuses,
   type DeviceMediaTarget,
 } from '../utils/device-media-status-cache';
 
@@ -119,12 +120,8 @@ export async function restoreGalleryPairs(
   active: (item: DeviceMediaItem) => boolean,
   onReady?: (pairs: Record<string, GalleryEvidence>) => void
 ) {
-  const { serverId, accountId, installationId } = target;
-  const stored = await readDeviceMediaStatuses(
-    serverId,
-    accountId,
-    items.map((item) => item.platformAssetId)
-  );
+  const { installationId } = target;
+  const stored = await readCachedStatuses(target, items);
   const pairs: Record<string, GalleryEvidence> = {};
   const unresolved: DeviceMediaItem[] = [];
   for (const item of items) {
@@ -310,11 +307,7 @@ export function createGalleryVerification(
   }
 
   async function hydrate(added: Job[], refreshing = false) {
-    const stored = await readDeviceMediaStatuses(
-      target.serverId,
-      target.accountId,
-      added.map(({ item }) => item.platformAssetId)
-    );
+    const stored = await readCachedStatuses(target, added);
     const updates: Record<string, GalleryEvidence> = {};
     const pending: Job[] = [];
     for (const job of added) {

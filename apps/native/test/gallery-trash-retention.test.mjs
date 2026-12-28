@@ -29,7 +29,7 @@ async function setup(current) {
   }));
   const { GalleryTrashRetentionModal } = await import('../src/components/modals/GalleryTrashRetention.modal');
   const server = { id: 'home', label: 'Home', client: { trash: { updateRetention } } };
-  act(() => root.render(createElement(GalleryTrashRetentionModal, { current, server })));
+  root.render(createElement(GalleryTrashRetentionModal, { current, server }));
   return {
     form: () => form.mock.lastCall[0],
     toggle: (value) => act(() => toggle.mock.lastCall[0].onValueChange(value)),

@@ -1,5 +1,5 @@
 import { childFileUri, compareText, type TransferEntry, type TransferManifest } from '@repo/shared/common';
-import { createHash } from 'node:crypto';
+import { createHash, hash } from 'node:crypto';
 import fs from 'node:fs';
 import { invalidPath, sourceChanged } from './api-message';
 import { holdChild, type FileEntry } from './file-scope';
@@ -14,7 +14,7 @@ export function fileVersion(stats: fs.Stats) {
 }
 
 export function listingVersion(stats: fs.Stats) {
-  return createHash('sha256').update(fileVersion(stats)).digest('hex');
+  return hash('sha256', fileVersion(stats));
 }
 
 // Lists and search skip unsupported entries. Transfers must fail closed instead,

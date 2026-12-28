@@ -5,7 +5,7 @@ import {
   type TokenPayload,
   UploadNotificationRequest,
 } from '@repo/shared/server';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import type { Response } from 'express';
 import { User } from '@/decorators/user.decorator';
 import { NotificationsService } from '@/services/notifications.service';
@@ -22,7 +22,7 @@ export class NotificationsController {
   ): Promise<NotificationFeedResponse | undefined> {
     // Pending invitations and read states can change without a new history entry.
     const items = await this.notifications.list(user);
-    const revision = createHash('sha256').update(JSON.stringify(items)).digest('base64url');
+    const revision = hash('sha256', JSON.stringify(items), 'base64url');
     if (revision === previous) {
       response.status(HttpStatus.NO_CONTENT);
       return;

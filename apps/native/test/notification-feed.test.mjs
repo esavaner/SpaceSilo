@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createQueryRoot } from './query-root.mjs';
 
@@ -28,13 +28,11 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
     notificationSummary: () => ({ title: 'Alex invited you to Family', tone: 'info' }),
   }));
   const { NotificationsProvider, useNotifications } = await import('../src/hooks/useNotifications');
-  const { client, render: mountView } = createQueryRoot();
+  const { client, renderHook } = createQueryRoot();
   let feed;
-  function Read() {
+  const render = renderHook(() => {
     feed = useNotifications();
-    return null;
-  }
-  const render = () => mountView(createElement(NotificationsProvider, null, createElement(Read)));
+  }, NotificationsProvider);
   const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   await render();
   await flush();

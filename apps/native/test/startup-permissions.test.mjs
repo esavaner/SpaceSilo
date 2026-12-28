@@ -1,4 +1,4 @@
-import { act, createElement, StrictMode } from 'react';
+import { act, StrictMode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { useStartupPermissions } from '../src/hooks/useStartupPermissions';
@@ -69,11 +69,9 @@ it.each([
 
 async function startup(root = createTestRoot()) {
   const enter = vi.fn();
-  function Gate() {
+  await root.renderHook(() => {
     if (useStartupPermissions()) enter();
-    return null;
-  }
-  await act(async () => root.render(createElement(StrictMode, null, createElement(Gate))));
+  }, StrictMode)();
   return enter;
 }
 
@@ -112,16 +110,12 @@ it.each(['denied', 'limited', 'granted'])('preserves %s photo access on iOS', as
 });
 
 it('continues past failures in either native permission API', async () => {
-  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    photos.mockRejectedValue(new Error('photo access unavailable'));
-    notifications.mockRejectedValue(new Error('notifications unavailable'));
-    const enter = await startup();
-    expect(warning).toHaveBeenCalledTimes(2);
-    expect(enter).toHaveBeenCalled();
-  } finally {
-    warning.mockRestore();
-  }
+  using warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  photos.mockRejectedValue(new Error('photo access unavailable'));
+  notifications.mockRejectedValue(new Error('notifications unavailable'));
+  const enter = await startup();
+  expect(warning).toHaveBeenCalledTimes(2);
+  expect(enter).toHaveBeenCalled();
 });
 
 it.each([

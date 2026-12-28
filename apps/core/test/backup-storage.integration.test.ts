@@ -1,11 +1,11 @@
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { importBuilt, startCore } from './core-fixture';
+import { startCore } from './core-fixture';
+import { BackupStorageService } from '#build/services/backup-storage.service';
 
 it('shares a background measurement, yields to removal and never caches a partial or unavailable scan as zero', async () => {
   const { app, tempDir, prisma } = await startCore();
-  const { BackupStorageService } = await importBuilt('services/backup-storage.service');
   const storage = app.get(BackupStorageService);
   const root = join(tempDir, 'storage');
   const offline = join(tempDir, 'offline');

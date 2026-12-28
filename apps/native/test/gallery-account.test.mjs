@@ -3,9 +3,7 @@ import { advance, createTestRoot, stubDragEvents } from './react-root.mjs';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 async function setupGallery(platform = 'android') {
-  const root = createTestRoot(() => {
-    vi.resetModules();
-  });
+  const root = createTestRoot(() => vi.resetModules());
 
   const server = {
     id: 's',
@@ -104,12 +102,7 @@ async function setupGallery(platform = 'android') {
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
   vi.doMock('expo-constants', () => ({ default: {} }));
-  vi.doMock('react-i18next', () => ({
-    useTranslation: () => ({
-      i18n: { language: 'en' },
-      t: (key) => key,
-    }),
-  }));
+  vi.doMock('react-i18next');
   const layout = vi.fn(({ children }) => {
     labels.length = buttons.length = rows.length = checks.length = 0;
     return children;
@@ -198,9 +191,8 @@ async function setupGallery(platform = 'android') {
   vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const { StartupProvider } = await import('../src/providers/StartupProvider');
-  const startup = (ready) =>
-    act(() => root.render(createElement(StartupProvider, null, ready && createElement(GalleryBrowser))));
-  const show = () => act(() => root.render(createElement(GalleryBrowser)));
+  const startup = (ready) => root.render(createElement(StartupProvider, null, ready && createElement(GalleryBrowser)));
+  const show = () => root.render(createElement(GalleryBrowser));
   return {
     buttons,
     rows,
@@ -601,7 +593,7 @@ async function setupTrash() {
     }),
   }));
   const { default: TrashPage } = await import('../src/app/(tabs)/trash');
-  const show = () => act(() => gallery.root.render(createElement(TrashPage)));
+  const show = () => gallery.root.render(createElement(TrashPage));
   return { ...gallery, items, show };
 }
 

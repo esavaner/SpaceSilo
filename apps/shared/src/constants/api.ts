@@ -22,8 +22,8 @@ export const mediaDerivativePath = (id: string, kind: 'thumbnail' | 'preview', r
   mediaPath(id) + '/' + kind + (revision === undefined ? '' : '?v=' + revision);
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 
-// Stable wire identifiers and their locale keys. New messages use the same key for both.
-export const apiMessageKeys = {
+// Older wire identifiers remain valid alongside their locale keys.
+const aliases = {
   'api.albumsCycle': 'api.album.cycle',
   'api.albumsErrorNotFound': 'api.album.notFound',
   'api.albumsShelfMismatch': 'api.album.shelf',
@@ -42,17 +42,6 @@ export const apiMessageKeys = {
   'api.backupsInvalidServerUrl': 'api.backup.url',
   'api.backupsManageUnauthorized': 'api.backup.denied',
   'api.backupsOutgoingTriggerOnly': 'api.backup.outgoing',
-  'api.backup.syncFailed': 'api.backup.syncFailed',
-  'api.backup.damaged': 'api.backup.damaged',
-  'api.backup.changed': 'api.backup.changed',
-  'api.backup.cleanupFailed': 'api.backup.cleanupFailed',
-  'api.backup.unlinkFirst': 'api.backup.unlinkFirst',
-  'api.backup.interrupted': 'api.backup.interrupted',
-  'api.backup.peer': 'api.backup.peer',
-  'api.backup.pending': 'api.backup.pending',
-  'api.backup.https': 'api.backup.https',
-  'api.backup.timeout': 'api.backup.timeout',
-  'api.backup.invalidRetention': 'api.backup.invalidRetention',
   'api.backupsSelectMediaType': 'api.backup.media',
   'api.backupsServerKeyRequired': 'api.backup.key',
   'api.backupsServersMustDiffer': 'api.backup.sameServer',
@@ -93,8 +82,6 @@ export const apiMessageKeys = {
   'api.filesMoveSuccess': 'api.file.moved',
   'api.filesRangeUnsatisfiable': 'api.file.range',
   'api.filesRemoveSuccess': 'api.file.removed',
-  'api.file.sourceChanged': 'api.file.sourceChanged',
-  'api.file.verificationFailed': 'api.file.verificationFailed',
   'api.filesUploadCannotReplaceFolder': 'api.file.isFolder',
   'api.filesUploadCollision': 'api.file.exists',
   'api.filesUploadSkipped': 'api.file.skipped',
@@ -119,11 +106,7 @@ export const apiMessageKeys = {
   'api.photosFileRequired': 'api.photo.required',
   'api.photosInvalidPath': 'api.photo.path',
   'api.photosPhotosMissing': 'api.photo.missing',
-  'api.photo.cleanupPending': 'api.photo.cleanupPending',
-  'api.photo.purgeChanged': 'api.photo.purgeChanged',
   'api.photosThumbnailErrorNotFound': 'api.photo.noPreview',
-  'api.photo.transferConflict': 'api.photo.transferConflict',
-  'api.photo.transferIncomplete': 'api.photo.transferIncomplete',
   'api.photosUploadCannotReplace': 'api.photo.noReplace',
   'api.photosUploadCollision': 'api.photo.exists',
   'api.serverDisabled': 'api.server.disabled',
@@ -132,10 +115,6 @@ export const apiMessageKeys = {
   'api.settingsPreviewMode': 'api.server.previewMode',
   'api.settingsServerNameRequired': 'api.server.name',
   'api.setupServerNameRequired': 'api.server.name',
-  'api.share.changed': 'api.share.changed',
-  'api.share.expiry': 'api.share.expiry',
-  'api.share.password': 'api.share.password',
-  'api.share.unavailable': 'api.share.unavailable',
   'api.usersAccessDenied': 'api.user.denied',
   'api.usersAccountStateChangeForbidden': 'api.user.selfState',
   'api.usersCurrentPasswordInvalid': 'api.user.password',
@@ -150,13 +129,42 @@ export const apiMessageKeys = {
   'setup.required': 'api.setup.required',
   'setup.alreadyConfigured': 'api.setup.configured',
   'setup.originNotAllowed': 'api.setup.origin',
-  'api.upload.canceled': 'api.upload.canceled',
-  'api.upload.storageFull': 'api.upload.storageFull',
-  'api.upload.tooLarge': 'api.upload.tooLarge',
-  'api.upload.writeFailed': 'api.upload.writeFailed',
 } as const;
 
-export type ApiMessageKey = keyof typeof apiMessageKeys | (typeof apiMessageKeys)[keyof typeof apiMessageKeys];
+// New messages use the locale key directly.
+const localeKeys = [
+  ...Object.values(aliases),
+  'api.backup.syncFailed',
+  'api.backup.damaged',
+  'api.backup.changed',
+  'api.backup.cleanupFailed',
+  'api.backup.unlinkFirst',
+  'api.backup.interrupted',
+  'api.backup.peer',
+  'api.backup.pending',
+  'api.backup.https',
+  'api.backup.timeout',
+  'api.backup.invalidRetention',
+  'api.file.sourceChanged',
+  'api.file.verificationFailed',
+  'api.photo.cleanupPending',
+  'api.photo.purgeChanged',
+  'api.photo.transferConflict',
+  'api.photo.transferIncomplete',
+  'api.share.changed',
+  'api.share.expiry',
+  'api.share.password',
+  'api.share.unavailable',
+  'api.upload.storageFull',
+  'api.upload.writeFailed',
+] as const;
+
+export type ApiMessageKey = keyof typeof aliases | (typeof localeKeys)[number];
+export const apiMessageKeys = {
+  ...Object.fromEntries(localeKeys.map((key) => [key, key])),
+  ...aliases,
+} as Readonly<Record<ApiMessageKey, string>>;
+
 export type ApiMessage = {
   message: ApiMessageKey;
   params?: { maxBytes: number };
@@ -168,14 +176,14 @@ export type ApiErrorResponse = ApiMessage & {
   path: string;
 };
 
-const knownKeys = new Set<string>([...Object.keys(apiMessageKeys), ...Object.values(apiMessageKeys)]);
-const isApiMessageKey = (key: unknown): key is ApiMessageKey => typeof key === 'string' && knownKeys.has(key);
+const isApiMessageKey = (key: unknown): key is ApiMessageKey =>
+  typeof key === 'string' && Object.hasOwn(apiMessageKeys, key);
 
 // Pick only the public parameters for this message at both HTTP boundaries.
 export function readApiMessage(value: unknown): ApiMessage | undefined {
   const message = isRecord(value) ? value.message : value;
   if (!isApiMessageKey(message)) return;
-  if (message !== 'api.filesUploadTooLarge' && message !== 'api.file.tooLarge') return { message };
+  if (apiMessageKeys[message] !== 'api.file.tooLarge') return { message };
 
   if (!isRecord(value) || !isRecord(value.params)) return;
   const { maxBytes } = value.params;

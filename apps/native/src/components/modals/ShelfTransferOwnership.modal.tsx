@@ -4,34 +4,17 @@ import { EmptyState, Select } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
-import { ShelfIdentity } from '../ShelfIdentity';
-import { Row } from '../layout';
+import { ShelfSummary } from '../ShelfIdentity';
 
-type Props = { shelf: ShelfDetail };
-
-export const ShelfTransferOwnershipModal = ({ shelf }: Props) => {
+export const ShelfTransferOwnershipModal = ({ shelf }: { shelf: ShelfDetail }) => {
   const { t } = useTranslation();
   const { transferOwnership, isPending } = useShelfActions();
-  const candidates = shelf.members.filter((member) => member.userId !== shelf.ownerId);
   const [selectedUserId, setSelectedUserId] = useState('');
 
-  if (shelf.personal) {
-    return null;
-  }
-
-  const options = candidates.map((member) => ({
-    label: member.user.name ? `${member.user.name} (${member.user.email})` : member.user.email,
-    value: member.userId,
-  }));
-
-  const handleTransfer = () => {
-    if (!selectedUserId) return;
-    transferOwnership({
-      id: shelf.id,
-      serverId: shelf.serverId,
-      userId: selectedUserId,
-    });
-  };
+  if (shelf.personal) return null;
+  const options = shelf.members
+    .filter(({ userId }) => userId !== shelf.ownerId)
+    .map(({ user, userId }) => ({ label: user.name ? `${user.name} (${user.email})` : user.email, value: userId }));
 
   return (
     <FormModal
@@ -42,12 +25,12 @@ export const ShelfTransferOwnershipModal = ({ shelf }: Props) => {
       disableClickOutside={false}
       loading={isPending}
       confirmDisabled={isPending || !selectedUserId}
-      onConfirm={handleTransfer}
+      onConfirm={() => {
+        if (selectedUserId) transferOwnership({ id: shelf.id, serverId: shelf.serverId, userId: selectedUserId });
+      }}
     >
-      <Row>
-        <ShelfIdentity shelf={shelf} subtitle={`#${shelf.id}`} />
-      </Row>
-      {candidates.length === 0 ? (
+      <ShelfSummary shelf={shelf} />
+      {options.length === 0 ? (
         <EmptyState description={t('shelves.noCandidates')} />
       ) : (
         <Select

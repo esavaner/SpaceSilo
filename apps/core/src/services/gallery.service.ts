@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { MediaService } from '@/services/media.service';
+import { MediaService, type MediaFileInput } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import { locks } from 'node:worker_threads';
@@ -48,15 +48,8 @@ import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
 import { NotificationsService } from './notifications.service';
 
-type ScannedFile = {
-  shelfId: string;
-  ownerId: string;
-  filePath: string;
+type ScannedFile = MediaFileInput & {
   storedPath: string;
-  originalName: string;
-  stemKey: string;
-  size: number;
-  modifiedAt: Date;
   fileVersion: string;
   image: boolean;
 };
@@ -648,26 +641,18 @@ export class GalleryService {
     }
     scan.completedAt = new Date();
 
-    try {
-      const recipient = await this.prisma.user.findUnique({
-        where: { id: userId, role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
-        select: { id: true },
-      });
-      if (!recipient) return;
-      await this.notifications.record(userId, scan.startedAt!.toISOString(), {
-        kind: 'scan',
-        mode: scan.mode,
-        processed: scan.processedFiles,
-        indexed: scan.indexedFiles,
-        moved: scan.movedFiles + scan.movedItems,
-        skipped: scan.skippedFiles + scan.skippedItems,
-        failed: scan.failures.length,
-        unrecognized: scan.unknownRoots.length,
-        error: scan.status === 'failed',
-      });
-    } catch {
-      this.logger.warn('Could not save Gallery scan notification');
-    }
+    await this.notifications.recordAdminOutcome(scan.startedAt!.toISOString(), {
+      userId,
+      kind: 'scan',
+      mode: scan.mode,
+      processed: scan.processedFiles,
+      indexed: scan.indexedFiles,
+      moved: scan.movedFiles + scan.movedItems,
+      skipped: scan.skippedFiles + scan.skippedItems,
+      failed: scan.failures.length,
+      unrecognized: scan.unknownRoots.length,
+      error: scan.status === 'failed',
+    });
   }
 
   // Keep the selected keys and the hydrated dates, memberships and permissions

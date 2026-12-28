@@ -17,6 +17,7 @@ import { createContext, useState } from 'react';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { toast } from '@/lib/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
+import { syncDeadlineReached } from '@/utils/device-media-sync-state';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Row } from './layout';
 
@@ -139,9 +140,8 @@ function SyncBadge({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const { profile, runtime } = useDeviceMediaSync();
   if (!profile.enabled) return null;
-  const delayed = profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
   const quiet = runtime.status === 'idle' || runtime.status === 'complete';
-  if (quiet && !delayed) return null;
+  if (quiet && !syncDeadlineReached(profile)) return null;
   const status = quiet ? 'delayed' : runtime.status;
   return <NavigationBadge active={active}>{t(`sync.nav.${status}`)}</NavigationBadge>;
 }

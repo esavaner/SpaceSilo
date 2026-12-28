@@ -4,6 +4,8 @@ import { expect, it } from 'vitest';
 import { ApiError, ConnectionStatus } from '../src/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/translate';
 import { formatAlbumCounts, formatSelectionCount } from '../src/utils/gallery-actions';
+import { formatSyncProgress, syncErrorText } from '../src/utils/device-media-sync-text';
+import { createEmptySyncRunSummary } from '../src/utils/device-media-sync-state';
 
 it('keeps the numbers in album and selection labels and omits empty counts', () => {
   expect(formatAlbumCounts(t, {})).toBe('');
@@ -19,8 +21,7 @@ it('translates existing server responses and accepts new keys directly', () => {
   expect(translateDescriptor(t, 'api.unknown', 'api.scan.failed')).toBe(t('api.scan.failed'));
 });
 
-it('has translations for the shared API catalog and formats approved parameters', () => {
-  for (const key of Object.values(apiMessageKeys)) expect(i18n.exists(key), key).toBe(true);
+it('formats approved parameters and strips private values', () => {
   const error = new ApiError(
     413,
     JSON.stringify({
@@ -50,27 +51,55 @@ it('falls back for raw errors, unknown keys and invalid parameters', () => {
     expect(tApiErr(t, error)).toBe(t('genericError'));
     expect(tApiErr(t, error, 'files.copyFailed')).toBe(t('files.copyFailed'));
   }
+  const folder = { name: 'Vacation' };
+  expect(tApiErr(t, new Error('private'), 'files.folderFailed', folder)).toBe(t('files.folderFailed', folder));
 });
 
-it('resolves labels selected by file, connection and scan state', () => {
-  for (const key of [
-    ...fileSortFields,
-    ...Object.values(ConnectionStatus).map((status) => `connections.status.${status}`),
-    ...galleryScanPhases.map((phase) => `scan.stage.${phase}`),
-    ...['admin', 'edit', 'owner', 'read'].map((level) => 'files.access.' + level),
-  ]) {
-    expect(i18n.exists(key), key).toBe(true);
-  }
+it('renders backup counts, retry status and safe errors', () => {
+  const text = (uploaded, status) =>
+    formatSyncProgress(t, { activity: 'uploading', status, summary: { ...createEmptySyncRunSummary(), uploaded } });
+  expect(text(1)).toBe('1 item backed up · Uploading');
+  expect(text(0, 'retrying')).toBe('0 items backed up · Retrying backup');
+  expect(text(205)).toBe('205 items backed up · Uploading');
+  expect(syncErrorText(t, 'private path')).toBe(t('sync.failed'));
+  expect(syncErrorText(t, 'sync.excluded')).toContain('trashed or deleted');
+  expect(syncErrorText(t, 'api.deviceMediaUploadExpired')).toBe(t('api.upload.expired'));
 });
 
-it('translates both upload pickers with plural counts and shared actions', () => {
+it('resolves the shared API catalog and dynamically selected labels', () => {
+  const labels = (prefix, names) => {
+    for (const name of names) {
+      const key = prefix + name;
+      expect(i18n.exists(key), key).toBe(true);
+    }
+  };
+  labels('', Object.values(apiMessageKeys));
+  labels('', fileSortFields);
+  labels('connections.status.', Object.values(ConnectionStatus));
+  labels('scan.stage.', galleryScanPhases);
+  labels('files.access.', ['admin', 'edit', 'owner', 'read']);
+  labels(
+    'uploads.status.',
+    'queued hashing checking uploading collision uploaded skipped failed canceled suspended'.split(' ')
+  );
+  const states = ['running', 'retrying', 'waiting', 'interrupted', 'delayed', 'failed', 'canceled'];
+  labels('sync.status.', [...states, 'idle', 'complete']);
+  labels('sync.nav.', states);
+  labels('sync.health.', ['healthy', 'attention', 'disabled', 'pending']);
+  labels('sync.activity.', ['scanning', 'hashing', 'checking', 'uploading', 'placing', 'waiting']);
+  labels(
+    'sync.result.',
+    Object.keys(createEmptySyncRunSummary()).filter((key) => key !== 'attention')
+  );
+  for (const prefix of ['files.upload.', 'gallery.upload.'])
+    labels(prefix, ['title', 'help', 'more', 'drop', 'hint', 'selected']);
+});
+
+it('pluralizes counts in both upload pickers', () => {
   for (const [prefix, noun] of [
     ['files.upload', 'file'],
     ['gallery.upload', 'photo'],
   ]) {
-    for (const key of ['title', 'help', 'more', 'drop', 'hint', 'selected']) {
-      expect(i18n.exists(`${prefix}.${key}`), key).toBe(true);
-    }
     expect(t(`${prefix}.count`, { count: 1 })).toBe(`Upload 1 ${noun}`);
     expect(t(`${prefix}.count`, { count: 2 })).toBe(`Upload 2 ${noun}s`);
   }

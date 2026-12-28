@@ -4,7 +4,7 @@ import { resolveDeviceMediaItemDetails, type DeviceMediaItem } from '@/lib/devic
 import { PhoneImage, phoneImageKey, useThumbnailSource } from '../gallery/GalleryImage';
 import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { fileSize, formatDuration } from '@/utils/common';
+import { fileSize, findAccountServer, formatDuration } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import {
@@ -232,7 +232,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
   if (source.kind === 'device-media' && localImage?.uri) {
     const { backup } = source;
     const { filename: name, size, uri } = localImage;
-    const target = backup && servers.find((s) => s.id === backup.serverId && s.client.account?.id === backup.accountId);
+    const target = backup && findAccountServer(servers, backup);
     const authorization = target?.client.getAuthHeaders().Authorization;
     summary = {
       key,

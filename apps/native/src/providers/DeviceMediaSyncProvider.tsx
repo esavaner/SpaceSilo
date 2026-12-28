@@ -8,7 +8,7 @@ import { claimSyncExecution, type SyncExecution } from '@/lib/device-media-sync-
 import { createSyncRetry, syncDue } from '@/lib/device-media-sync-policy';
 import { ClientStatus } from '@/api/_client';
 import { startDeviceMediaBaseline, type DeviceMediaBaseline } from '@/lib/device-media-baseline';
-import { createId } from '@/utils/common';
+import { createId, findAccountServer } from '@/utils/common';
 import { createSyncConstraintMonitor } from '../lib/device-media-sync-background';
 import { attachSyncRunner, scheduleDeviceMediaSync } from '../lib/device-media-sync-task';
 import { executeSyncAttempt } from '../lib/device-media-sync-attempt';
@@ -73,12 +73,9 @@ function useSyncState() {
     })
   );
 
-  const setRuntime = useCallback(
-    (runtime: DeviceMediaSyncRuntime) => {
-      if (!store.save({ runtime })) attempt.current?.abort();
-    },
-    [store]
-  );
+  const setRuntime = (runtime: DeviceMediaSyncRuntime) => {
+    if (!store.save({ runtime })) attempt.current?.abort();
+  };
 
   const setProfile = useCallback(
     (profile: DeviceMediaSyncProfile) => {
@@ -97,13 +94,8 @@ function useSyncState() {
   }, [store, uploads.galleryRefresh]);
 
   const boundServer = useCallback(() => {
-    const current = store.profile;
-    return servers.find(
-      (server) =>
-        server.id === current.serverId &&
-        server.client.status === ClientStatus.LOGGED_IN &&
-        server.client.account?.id === current.accountId
-    );
+    const server = findAccountServer(servers, store.profile);
+    return server?.client.status === ClientStatus.LOGGED_IN ? server : undefined;
   }, [servers, store]);
 
   const run = (scheduled = false) => {
@@ -233,11 +225,7 @@ function useSyncState() {
       pendingRequested: false,
       mappings: targetChanged
         ? []
-        : current.mappings.map((mapping) => ({
-            ...mapping,
-            status: 'disabled',
-            lastError: null,
-          })),
+        : current.mappings.map((mapping) => ({ ...mapping, status: 'disabled', lastError: null })),
     });
     if (targetChanged) {
       setBaseline(undefined);
@@ -251,35 +239,27 @@ function useSyncState() {
 
   const setEnabled = async (enabled: boolean) => {
     const current = store.profile;
+    if (enabled && (current.enabled || !canEnableDeviceMediaSync(current) || !boundServer())) return;
+    if (!enabled) {
+      constraints.reset();
+      if (current.activeRunId) uploads.cancelRun(current.activeRunId);
+      uploads.cancelAutomatic();
+      attempt.current?.abort();
+      retry.reset();
+    }
+    setProfile({
+      ...current,
+      enabled,
+      pendingRequested: enabled,
+      activeRunId: enabled ? current.activeRunId : null,
+      nextRunAt: enabled ? getNextSyncDeadline(Date.now(), current.intervalMinutes) : null,
+      mappings: current.mappings.map((mapping) => ({ ...mapping, status: enabled ? 'pending' : 'disabled' })),
+    });
     if (enabled) {
-      if (current.enabled || !canEnableDeviceMediaSync(current) || !boundServer()) {
-        return;
-      }
-      const now = Date.now();
-      setProfile({
-        ...current,
-        enabled: true,
-        nextRunAt: getNextSyncDeadline(now, current.intervalMinutes),
-        pendingRequested: true,
-        mappings: current.mappings.map((mapping) => ({ ...mapping, status: 'pending' })),
-      });
       setRuntime(emptyRuntime('running'));
       void runRef.current();
       return;
     }
-    constraints.reset();
-    if (current.activeRunId) uploads.cancelRun(current.activeRunId);
-    uploads.cancelAutomatic();
-    attempt.current?.abort();
-    retry.reset();
-    setProfile({
-      ...current,
-      enabled: false,
-      pendingRequested: false,
-      activeRunId: null,
-      nextRunAt: null,
-      mappings: current.mappings.map((mapping) => ({ ...mapping, status: 'disabled' })),
-    });
     // Detach the disabled queue without replacing a finished run's outcome.
     const runtime = store.runtime;
     if (current.activeRunId) setRuntime({ ...canceledRuntime(runtime), runId: null });
@@ -290,13 +270,8 @@ function useSyncState() {
 
   const addMapping = async (input: SyncMappingInput) => {
     if (store.profile.enabled) return false;
-    const mapping = createSyncMapping({ ...input, status: 'disabled' });
-    setProfile(
-      bumpSyncProfileRevision({
-        ...store.profile,
-        mappings: [...store.profile.mappings, mapping],
-      })
-    );
+    const mappings = [...store.profile.mappings, createSyncMapping({ ...input, status: 'disabled' })];
+    setProfile(bumpSyncProfileRevision({ ...store.profile, mappings }));
     return true;
   };
 
@@ -420,14 +395,11 @@ function useSyncState() {
       }
     }, 30_000);
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        constraints.reset();
-        sampleActiveRun();
-        if (!running.current) restoreRun();
-      }
-      if (state === 'active' && syncDue(store.profile)) {
-        void runRef.current();
-      }
+      if (state !== 'active') return;
+      constraints.reset();
+      sampleActiveRun();
+      if (!running.current) restoreRun();
+      if (syncDue(store.profile)) void runRef.current();
     });
     return () => {
       clearInterval(timer);

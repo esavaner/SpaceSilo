@@ -1,4 +1,13 @@
 import type { NoteResponse } from '@repo/shared/common';
+import type { ServerConnectionWithClient } from '../providers/ServerProvider';
+
+// A saved connection can be reused by a different account while queued work is pending.
+export function findAccountServer(
+  servers: ServerConnectionWithClient[],
+  { serverId, accountId }: { serverId: string; accountId: string }
+) {
+  return servers.find((server) => server.id === serverId && server.client.account?.id === accountId);
+}
 
 export const formatDuration = (duration: number) => {
   const totalSeconds = Math.max(0, Math.round(duration));

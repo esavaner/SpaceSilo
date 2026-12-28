@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient } from '@tanstack/react-query';
+import { act } from 'react';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useShelfDestination } from '../src/hooks/useShelfDestination';
 import { useUploadDestination } from '../src/hooks/useUploadDestination';
-import { createQueryRoot } from './query-root.mjs';
+import { capture, createQueryRoot } from './query-root.mjs';
 import { useTrashSection } from '../src/hooks/useTrashSection';
 import { useNoteActions } from '../src/hooks/useNoteActions';
 import { useNoteList } from '../src/hooks/useNoteList';
@@ -37,16 +36,6 @@ function cachedClient(queries = { staleTime: Infinity }) {
   const client = new QueryClient({ defaultOptions: { queries } });
   onTestFinished(() => client.clear());
   return client;
-}
-
-function capture(client, useHook) {
-  let result;
-  function Probe() {
-    result = useHook();
-    return null;
-  }
-  renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Probe)));
-  return result;
 }
 
 it('retries only the failed page on the named server', async () => {

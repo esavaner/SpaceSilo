@@ -10,6 +10,7 @@ import { mediaFileVersion } from './media-assets';
 import { ignoreMissing } from './utils';
 
 export const noteFile = /^notes\/data\/([a-zA-Z0-9_-]+)\.json$/;
+export const snapshotPageSize = 128;
 
 export type SnapshotEntry = {
   path: string;
@@ -19,6 +20,10 @@ export type SnapshotEntry = {
   sha256: string | null;
   stored?: string;
 };
+
+// Both peers must commit to the same fields in the same order.
+export const snapshotDigestEntry = ({ path, size }: Pick<SnapshotEntry, 'path' | 'size'>, sha256: string | null) =>
+  JSON.stringify([path, size, sha256]);
 
 export function emptyStats(): BackupStatsResponse {
   return {
@@ -54,7 +59,7 @@ export function comparePaths(a: string, b: string) {
 export function snapshotPath(directory: string, relative: string) {
   const parts = relative.split('/');
   if (!Object.hasOwn(backupOption, parts[0]) || parts[1]?.startsWith('_')) throw invalidPath();
-  return parts.reduce(childPath, directory);
+  return parts.reduce((parent, name) => childPath(parent, name), directory);
 }
 
 function validEntry(value: unknown): value is SnapshotEntry {

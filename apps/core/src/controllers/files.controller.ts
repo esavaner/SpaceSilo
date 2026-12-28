@@ -32,7 +32,7 @@ import { FilesService } from '@/services/files.service';
 import { User } from '@/decorators/user.decorator';
 import type { Request, Response } from 'express';
 import { Auth } from '@/decorators/auth.decorator';
-import { FilesUploadInterceptor } from '@/common/files-upload.interceptor';
+import { FilesUploadInterceptor } from '@/common/upload.interceptor';
 
 @Controller('files')
 export class FilesController {

@@ -46,7 +46,7 @@ export class GalleryTransferService {
 
   async start(dto: StartGalleryTransferRequest, user: TokenPayload) {
     await this.access.assert(user, dto.shelfId, 'edit');
-    return { ...startStaging({ ...dto, kind: 'gallery' }, user.sub), maxBytes: this.settings.getMaxUploadSize() };
+    return startStaging({ ...dto, kind: 'gallery' }, user.sub, this.settings.getSettings().maxUploadSize);
   }
 
   private async activeMedia(shelfId: string, mediaId: string) {

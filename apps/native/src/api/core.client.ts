@@ -17,7 +17,6 @@ import { File as ExpoFile, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 const uploadPath = `${DEVICE_MEDIA_PATH}/upload`;
-const shelfPath = (id: string) => resourcePath('/shelves', id);
 
 export type FileUploadSource = globalThis.File | ExpoFile;
 
@@ -262,10 +261,6 @@ export class CoreApiClient extends ApiClient {
     );
   }
 
-  private mutation<Request, Result>(path: string, method: 'POST' | 'PATCH' | 'DELETE' = 'POST') {
-    return (dto: Request, signal?: AbortSignal) => this.send<Result>(method, path, dto, signal);
-  }
-
   private readTransferChunk(
     endpoint: string,
     dto: Api.ReadTransferChunkRequest | Api.ReadGalleryChunkRequest,
@@ -365,30 +360,25 @@ export class CoreApiClient extends ApiClient {
   public readonly shares = {
     create: this.mutation<Api.CreateShareRequest, Api.ShareUrlResponse>('/shares'),
     list: () => this.get<Api.ShareLinkResponse[]>('/shares'),
-    update: (id: string, settings: Api.UpdateShareRequest) =>
-      this.send<void>('PATCH', resourcePath('/shares', id), settings),
+    update: this.byId<Api.UpdateShareRequest, void>('PATCH', '/shares'),
     copy: (id: string) => this.send<Api.ShareUrlResponse>('POST', resourcePath('/shares', id, 'copy')),
     revoke: (id: string) => this.send<void>('DELETE', resourcePath('/shares', id)),
   };
 
   public readonly shelves = {
     create: this.mutation<Api.CreateShelfRequest, Api.ShelfResponse>('/shelves'),
-    addMembers: (id: string, dto: Api.AddShelfMembersRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/add_members`, dto),
-    removeMember: (id: string, dto: Api.ShelfUserRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/remove_member`, dto),
-    update: (id: string, dto: Api.UpdateShelfRequest) => this.send<Api.ShelfResponse>('PATCH', shelfPath(id), dto),
-    updateMember: (id: string, dto: Api.ShelfMemberRequest) =>
-      this.send<Api.ShelfResponse>('PATCH', `${shelfPath(id)}/update_member`, dto),
+    addMembers: this.byId<Api.AddShelfMembersRequest, Api.ShelfResponse>('PATCH', '/shelves', 'add_members'),
+    removeMember: this.byId<Api.ShelfUserRequest, Api.ShelfResponse>('PATCH', '/shelves', 'remove_member'),
+    update: this.byId<Api.UpdateShelfRequest, Api.ShelfResponse>('PATCH', '/shelves'),
+    updateMember: this.byId<Api.ShelfMemberRequest, Api.ShelfResponse>('PATCH', '/shelves', 'update_member'),
     findInvites: () => this.get<Api.ShelfInviteResponse[]>('/shelves/invites'),
     respondToInvite: (id: string, action: 'accept' | 'decline') =>
       this.send<Api.ShelfInviteResponse>('POST', resourcePath('/shelves/invites', id, action)),
-    leave: (id: string) => this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/leave`),
-    transferOwnership: (id: string, dto: Api.ShelfUserRequest) =>
-      this.send<Api.ShelfResponse>('POST', `${shelfPath(id)}/transfer_ownership`, dto),
+    leave: (id: string) => this.send<Api.ShelfResponse>('POST', resourcePath('/shelves', id, 'leave')),
+    transferOwnership: this.byId<Api.ShelfUserRequest, Api.ShelfResponse>('POST', '/shelves', 'transfer_ownership'),
     findAll: () => this.get<Api.ShelfListResponse[]>('/shelves'),
-    findOne: (id: string) => this.get<Api.ShelfResponse>(shelfPath(id)),
-    remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', shelfPath(id)),
+    findOne: (id: string) => this.get<Api.ShelfResponse>(resourcePath('/shelves', id)),
+    remove: (id: string) => this.send<Api.ShelfResponse>('DELETE', resourcePath('/shelves', id)),
   };
 
   public readonly trash = {
@@ -403,8 +393,7 @@ export class CoreApiClient extends ApiClient {
     create: this.mutation<Api.CreateNoteRequest, Api.NoteResponse>('/notes'),
     findTrashed: (id: string) => this.get<Api.NoteResponse>(resourcePath('/notes', id, 'trash')),
     findAll: (dto: Api.FindNotesRequest) => this.get<Api.NoteResponse[]>(buildQuery('/notes', dto)),
-    update: (id: string, dto: Api.UpdateNoteRequest) =>
-      this.send<Api.NoteResponse>('PATCH', resourcePath('/notes', id), dto),
+    update: this.byId<Api.UpdateNoteRequest, Api.NoteResponse>('PATCH', '/notes'),
     remove: (id: string) => this.send<Api.NoteResponse>('DELETE', resourcePath('/notes', id)),
   };
 
@@ -415,10 +404,8 @@ export class CoreApiClient extends ApiClient {
     updateMe: this.mutation<Api.UpdateProfileRequest, Api.UserResponse>('/users/me', 'PATCH'),
     changePassword: this.mutation<Api.ChangePasswordRequest, void>('/users/me/password'),
     findOne: (id: string) => this.get<Api.UserResponse>(resourcePath('/users', id)),
-    update: (id: string, dto: Api.UpdateUserRequest) =>
-      this.send<Api.UserResponse>('PATCH', resourcePath('/users', id), dto),
-    remove: (id: string, dto: Api.DeleteUserRequest) =>
-      this.send<Api.UserResponse>('DELETE', resourcePath('/users', id), dto),
+    update: this.byId<Api.UpdateUserRequest, Api.UserResponse>('PATCH', '/users'),
+    remove: this.byId<Api.DeleteUserRequest, Api.UserResponse>('DELETE', '/users'),
     search: (query: string, signal?: AbortSignal) =>
       this.get<Api.UserSearchResponse[]>(resourcePath('/users/search', query), signal),
   };
@@ -427,18 +414,14 @@ export class CoreApiClient extends ApiClient {
     findAll: () => this.get<Api.BackupResponse[]>('/backups'),
     createIncoming: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('/backups/incoming'),
     createOutgoing: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('/backups/outgoing'),
-    update: (id: string, dto: Api.UpdateBackupRequest) =>
-      this.send<Api.BackupResponse>('PATCH', resourcePath('/backups', id), dto),
+    update: this.byId<Api.UpdateBackupRequest, Api.BackupResponse>('PATCH', '/backups'),
     trigger: (id: string) => this.send<Api.BackupResponse>('POST', resourcePath('/backups', id, 'trigger')),
     remove: (id: string) => this.send<{ unlinked: true }>('DELETE', resourcePath('/backups', id)),
     deleteSnapshot: (id: string, snapshot: string, dto: Api.DeleteBackupDataRequest) =>
       this.send<{ deleted: true }>('DELETE', resourcePath('/backups', id, 'snapshots', snapshot), dto),
-    clearRetained: (id: string, dto: Api.DeleteBackupDataRequest) =>
-      this.send<{ deleted: true }>('DELETE', resourcePath('/backups', id, 'retained'), dto),
-    browse: (id: string, dto: Api.BrowseBackupRequest, signal?: AbortSignal) =>
-      this.send<Api.BackupBrowseResponse>('POST', resourcePath('/backups', id, 'browse'), dto, signal),
-    restore: (id: string, dto: Api.RestoreBackupRequest) =>
-      this.send<Api.BackupRestoreResponse>('POST', resourcePath('/backups', id, 'restore'), dto),
+    clearRetained: this.byId<Api.DeleteBackupDataRequest, { deleted: true }>('DELETE', '/backups', 'retained'),
+    browse: this.byId<Api.BrowseBackupRequest, Api.BackupBrowseResponse>('POST', '/backups', 'browse'),
+    restore: this.byId<Api.RestoreBackupRequest, Api.BackupRestoreResponse>('POST', '/backups', 'restore'),
   };
 
   public readonly gallery = {
@@ -469,13 +452,11 @@ export class CoreApiClient extends ApiClient {
         options,
         options.direct ? 'component' : 'chunk'
       ),
-    finalizeDeviceMediaUpload: (sessionId: string, dto: Api.DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
-      this.send<Api.DeviceMediaUploadFinalizeResponse>(
-        'POST',
-        resourcePath(uploadPath, sessionId, 'finalize'),
-        dto,
-        signal
-      ),
+    finalizeDeviceMediaUpload: this.byId<Api.DeviceMediaUploadFinalizeRequest, Api.DeviceMediaUploadFinalizeResponse>(
+      'POST',
+      uploadPath,
+      'finalize'
+    ),
     cancelDeviceMediaUpload: (sessionId: string, signal?: AbortSignal) =>
       this.send<void>('DELETE', resourcePath(uploadPath, sessionId), undefined, signal),
   };
@@ -483,18 +464,17 @@ export class CoreApiClient extends ApiClient {
   public readonly album = {
     create: this.mutation<Api.CreateAlbumRequest, Api.AlbumResponse>(ALBUM_PATH),
     findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumSummary[]>(buildQuery(ALBUM_PATH, dto)),
-    syncMembership: (id: string, dto: Api.SyncAlbumMembershipRequest, signal?: AbortSignal) =>
-      this.send<Api.SyncAlbumMembershipResponse>('POST', resourcePath(ALBUM_PATH, id, 'sync-membership'), dto, signal),
+    syncMembership: this.byId<Api.SyncAlbumMembershipRequest, Api.SyncAlbumMembershipResponse>(
+      'POST',
+      ALBUM_PATH,
+      'sync-membership'
+    ),
     search: (query: string, signal?: AbortSignal) =>
       this.get<Api.AlbumSearchResponse[]>(buildQuery(`${ALBUM_PATH}/search`, { query }), signal),
-    addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
-      this.send<Api.AlbumPlacementResponse>('POST', resourcePath(ALBUM_PATH, id, 'photos'), dto, signal),
-    removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>
-      this.send<{ count: number }>('DELETE', resourcePath(ALBUM_PATH, id, 'photos'), dto),
-    update: (id: string, dto: Api.UpdateAlbumRequest) =>
-      this.send<Api.AlbumResponse>('PATCH', resourcePath(ALBUM_PATH, id), dto),
-    remove: (id: string, dto: Api.DeleteAlbumRequest) =>
-      this.send<{ id: string }>('DELETE', resourcePath(ALBUM_PATH, id), dto),
+    addPhotos: this.byId<Api.PhotoSelectionRequest, Api.AlbumPlacementResponse>('POST', ALBUM_PATH, 'photos'),
+    removePhotos: this.byId<Api.PhotoSelectionRequest, { count: number }>('DELETE', ALBUM_PATH, 'photos'),
+    update: this.byId<Api.UpdateAlbumRequest, Api.AlbumResponse>('PATCH', ALBUM_PATH),
+    remove: this.byId<Api.DeleteAlbumRequest, { id: string }>('DELETE', ALBUM_PATH),
   };
 
   public readonly photo = {

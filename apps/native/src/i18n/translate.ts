@@ -3,8 +3,6 @@ import { type TFunction } from 'i18next';
 import { ApiError } from '../api/_client';
 import { fileSize } from '../utils/common';
 
-const localeKeys: Record<string, string> = apiMessageKeys;
-
 // Only client-side validation can supply a local translation key.
 export class LocalMessageError extends Error {
   constructor(
@@ -15,16 +13,25 @@ export class LocalMessageError extends Error {
   }
 }
 
-export const translateDescriptor = (t: TFunction, value: unknown, fallbackKey = 'genericError') => {
+const descriptorMessage = (t: TFunction, value: unknown, defaultValue: string) => {
   const descriptor = readApiMessage(value);
-  if (!descriptor) return t(fallbackKey);
+  if (!descriptor) return defaultValue;
   const replace = descriptor.params && { limit: fileSize(descriptor.params.maxBytes) };
-  return t(localeKeys[descriptor.message] ?? descriptor.message, { defaultValue: t(fallbackKey), replace });
+  return t(apiMessageKeys[descriptor.message], { defaultValue, replace });
 };
 
-export const tApiErr = (t: TFunction, error: unknown, fallbackKey = 'genericError') => {
-  if (error instanceof LocalMessageError) return t(error.key, { defaultValue: t(fallbackKey), replace: error.params });
-  if (error instanceof ApiError) return translateDescriptor(t, error.responseBody, fallbackKey);
-  if (error instanceof Error || typeof error !== 'object') return t(fallbackKey);
-  return translateDescriptor(t, error, fallbackKey);
+export const translateDescriptor = (t: TFunction, value: unknown, fallbackKey = 'genericError') =>
+  descriptorMessage(t, value, t(fallbackKey));
+
+export const tApiErr = (
+  t: TFunction,
+  error: unknown,
+  fallbackKey = 'genericError',
+  params?: Record<string, string | undefined>
+) => {
+  const defaultValue = t(fallbackKey, { replace: params });
+  if (error instanceof LocalMessageError) return t(error.key, { defaultValue, replace: error.params });
+  if (error instanceof ApiError) return descriptorMessage(t, error.responseBody, defaultValue);
+  if (error instanceof Error || typeof error !== 'object') return defaultValue;
+  return descriptorMessage(t, error, defaultValue);
 };

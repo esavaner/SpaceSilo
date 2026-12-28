@@ -101,11 +101,12 @@ type ViewerFileKindOptions = {
 };
 
 // Storage paths and Camera Roll names are literal. A '#' or '?' does not end a filename.
-export function filenameExtension(basename: string) {
+export function extensionIndex(basename: string) {
   const dot = basename.lastIndexOf('.');
-  return dot > 0 ? basename.slice(dot).toLowerCase() : '';
+  return dot > 0 ? dot : basename.length;
 }
 
+export const filenameExtension = (basename: string) => basename.slice(extensionIndex(basename)).toLowerCase();
 export const fileBasename = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 export const getFileExtension = (path: string) => filenameExtension(fileBasename(path));
 export const fileExtensionLabel = (path: string) => getFileExtension(path).slice(1);

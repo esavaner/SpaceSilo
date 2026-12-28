@@ -1,7 +1,7 @@
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
-import { i18n, t } from './i18n';
+import { t } from './i18n';
 import { useThemeColors } from './theme.mjs';
 
 async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
@@ -37,7 +37,7 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     rows.length = 0;
     return children;
   };
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+  vi.doMock('react-i18next', () => import('./i18n'));
   vi.doMock('@/components/layout', () => ({
     CompactStack: container,
     ItemDetails: container,
@@ -70,7 +70,7 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     useQuery: () => ({ data }),
   }));
   const { BackupSnapshotsModal } = await import('../src/components/modals/BackupSnapshots.modal');
-  act(() => root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained })));
+  root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained }));
   const press = async (name) => {
     const button = buttons.get(name);
     expect(button, name).toBeDefined();

@@ -28,11 +28,7 @@ import { readSyncNotificationPermission } from '@/lib/device-media-sync-notifica
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useServerContext } from '@/providers/ServerProvider';
 import { formatSyncProgress, syncErrorText, syncIntervals } from '@/utils/device-media-sync-text';
-import {
-  canEnableDeviceMediaSync,
-  type DeviceMediaSyncMappingHealth,
-  type DeviceMediaSyncRunStatus,
-} from '@/utils/device-media-sync-state';
+import { canEnableDeviceMediaSync, syncDeadlineReached } from '@/utils/device-media-sync-state';
 
 const StatusCell = styled.View`
   flex-grow: 1;
@@ -57,7 +53,7 @@ const SyncPage = () => {
   const { openModal } = useModal();
   const { servers } = useServerContext();
   const sync = useDeviceMediaSync();
-  const profile = sync.profile;
+  const { profile, runtime } = sync;
   const focused = useIsFocused();
   const notificationPermission = useForegroundValue(readSyncNotificationPermission, focused);
   const { shelves, isShelvesFetching } = useShelfList({
@@ -69,16 +65,15 @@ const SyncPage = () => {
   const personalShelf = shelves.find(
     (shelf) => shelf.serverId === profile.serverId && shelf.id === profile.personalShelfId
   );
-  const active = ['running', 'retrying', 'waiting', 'interrupted'].includes(sync.runtime.status);
-  const due = profile.enabled && profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
-  const runStatus: DeviceMediaSyncRunStatus =
-    due && !active && sync.runtime.status !== 'failed' ? 'delayed' : sync.runtime.status;
-  const canEnable = canEnableDeviceMediaSync(profile) && server?.client.account?.id === profile.accountId;
+  const active = ['running', 'retrying', 'waiting', 'interrupted'].includes(runtime.status);
+  const due = profile.enabled && syncDeadlineReached(profile);
+  const runStatus = due && !active && runtime.status !== 'failed' ? 'delayed' : runtime.status;
+  const configured = canEnableDeviceMediaSync(profile);
+  const canEnable = configured && server?.client.account?.id === profile.accountId;
   const album =
-    sync.runtime.activity === 'placing' || sync.runtime.activity === 'scanning'
-      ? profile.mappings[sync.runtime.mappingIndex - 1]?.sourceAlbumTitle
+    runtime.activity === 'placing' || runtime.activity === 'scanning'
+      ? profile.mappings[runtime.mappingIndex - 1]?.sourceAlbumTitle
       : null;
-  const configured = Boolean(profile.serverId && profile.accountId && profile.personalShelfId);
   const notificationNotice = notificationPermission?.status === 'denied' && (
     <PermissionNotice description={t('sync.notificationsOff')} />
   );
@@ -86,18 +81,12 @@ const SyncPage = () => {
   const formatTimestamp = (value: number | null, never: string) =>
     value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }) : never;
 
-  const healthIcon = (health: DeviceMediaSyncMappingHealth) => {
-    if (health === 'healthy') {
-      return <Icon.Cloud color={colors.text.success} size={22} accessibilityLabel={t('sync.health.healthy')} />;
-    }
-    if (health === 'attention') {
-      return <Icon.CloudAlert color={colors.error.default} size={22} accessibilityLabel={t('needsAttention')} />;
-    }
-    if (health === 'pending') {
-      return <Icon.CloudUpload color={colors.text.warning} size={22} accessibilityLabel={t('sync.health.pending')} />;
-    }
-    return <Icon.CloudOff color={colors.text.secondary} size={22} accessibilityLabel={t('sync.health.disabled')} />;
-  };
+  const healthIcons = {
+    healthy: [Icon.Cloud, colors.text.success],
+    attention: [Icon.CloudAlert, colors.error.default],
+    pending: [Icon.CloudUpload, colors.text.warning],
+    disabled: [Icon.CloudOff, colors.text.secondary],
+  } as const;
 
   return (
     <BaseLayout
@@ -143,33 +132,26 @@ const SyncPage = () => {
                       : t('sync.chooseTarget')}
                 </Text.M>
               </StatusCell>
-              <StatusCell>
-                <SecondaryText>{t('sync.nextRun')}</SecondaryText>
-                <Text.M>{formatTimestamp(profile.nextRunAt, t('sync.unscheduled'))}</Text.M>
-              </StatusCell>
-              <StatusCell>
-                <SecondaryText>{t('sync.lastRun')}</SecondaryText>
-                <Text.M>{formatTimestamp(profile.lastRunAt, t('never'))}</Text.M>
-              </StatusCell>
-              <StatusCell>
-                <SecondaryText>{t('schedule')}</SecondaryText>
-                <Text.M>{t(syncIntervals[profile.intervalMinutes] ?? 'schedule')}</Text.M>
-              </StatusCell>
-              <StatusCell>
-                <SecondaryText>{t('sync.state')}</SecondaryText>
-                <Text.M>{t(`sync.status.${runStatus}`)}</Text.M>
-              </StatusCell>
+              {[
+                ['sync.nextRun', formatTimestamp(profile.nextRunAt, t('sync.unscheduled'))],
+                ['sync.lastRun', formatTimestamp(profile.lastRunAt, t('never'))],
+                ['schedule', t(syncIntervals[profile.intervalMinutes] ?? 'schedule')],
+                ['sync.state', t(`sync.status.${runStatus}`)],
+              ].map(([label, value]) => (
+                <StatusCell key={label}>
+                  <SecondaryText>{t(label)}</SecondaryText>
+                  <Text.M>{value}</Text.M>
+                </StatusCell>
+              ))}
             </WrappingGrid>
 
-            {['running', 'retrying'].includes(sync.runtime.status) && sync.runtime.limitedExecution ? (
+            {['running', 'retrying'].includes(runtime.status) && runtime.limitedExecution ? (
               <SecondaryText>{t('sync.limited')}</SecondaryText>
             ) : null}
-            {sync.runtime.error ? (
-              <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
-            ) : null}
+            {runtime.error ? <Text.S color={colors.error.default}>{syncErrorText(t, runtime.error)}</Text.S> : null}
             {active ? (
               <SecondaryText>
-                {formatSyncProgress(t, sync.runtime)}
+                {formatSyncProgress(t, runtime)}
                 {album && runStatus === 'running' ? ` · ${album}` : ''}
               </SecondaryText>
             ) : null}
@@ -197,7 +179,7 @@ const SyncPage = () => {
             {profile.enabled ? <SecondaryText>{t('sync.disableToEdit')}</SecondaryText> : null}
           </SettingsPanel>
 
-          {!active && <SyncSummary key={sync.runtime.runId} showBaseline={canEnable} />}
+          {!active && <SyncSummary key={runtime.runId} showBaseline={canEnable} />}
 
           <SettingsPanel>
             <WrappingRow style={{ justifyContent: 'space-between' }}>
@@ -219,11 +201,13 @@ const SyncPage = () => {
               </InsetPanel>
             ) : (
               profile.mappings.map((mapping) => {
-                const health: DeviceMediaSyncMappingHealth =
+                const health =
                   !profile.enabled || runStatus === 'delayed' ? 'disabled' : active ? 'pending' : mapping.status;
+                const [HealthIcon, color] = healthIcons[health];
+                const label = t(`sync.health.${health}`);
                 return (
                   <MappingCard key={mapping.id}>
-                    {healthIcon(health)}
+                    <HealthIcon color={color} size={22} accessibilityLabel={label} />
                     <ItemDetails>
                       <Text.M weight={600} numberOfLines={1}>
                         {mapping.sourceAlbumTitle}
@@ -231,7 +215,7 @@ const SyncPage = () => {
                       <SecondaryText numberOfLines={2}>
                         {t('sync.album.destination', { album: mapping.targetAlbumName })}
                       </SecondaryText>
-                      <SecondaryText>{t(`sync.health.${health}`)}</SecondaryText>
+                      <SecondaryText>{label}</SecondaryText>
                       {mapping.lastError ? (
                         <Text.S color={colors.error.default}>{syncErrorText(t, mapping.lastError)}</Text.S>
                       ) : null}

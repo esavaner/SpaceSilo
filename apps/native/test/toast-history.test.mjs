@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { recordToast, subscribeToasts, toast } from '../src/lib/toast';
 import { ClientStatus } from '../src/api/_client';
@@ -63,13 +63,11 @@ async function mount(os = 'web', initial) {
     },
   }));
   const { useToastHistory } = await import('../src/hooks/useToastHistory');
-  const root = createTestRoot();
   let history;
-  function Probe({ path }) {
+  const renderHistory = createTestRoot().renderHook(({ path }) => {
     history = useToastHistory(path);
-    return null;
-  }
-  const render = (path = '/files', key = 'app') => act(async () => root.render(createElement(Probe, { path, key })));
+  });
+  const render = (path = '/files', key = 'app') => renderHistory({ path, key });
   await render();
   return { render, context, server, current: () => history, saved: () => JSON.parse(saved) };
 }

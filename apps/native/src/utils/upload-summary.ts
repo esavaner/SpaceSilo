@@ -1,4 +1,4 @@
-import { appendToGroup, type UploadNotificationRequest } from '@repo/shared/common';
+import { groupBy, type UploadNotificationRequest } from '@repo/shared/common';
 import type { TFunction } from 'i18next';
 
 export type UploadSummaryItem = {
@@ -42,11 +42,7 @@ export const getUploadSummary = (items: UploadSummaryItem[]) => {
   return { completed, progress, total, inProgress };
 };
 
-export const groupUploadBatches = <T extends { batchId: string }>(items: T[]) => {
-  const batches = new Map<string, T[]>();
-  for (const item of items) appendToGroup(batches, item.batchId, item);
-  return batches;
-};
+export const groupUploadBatches = <T extends { batchId: string }>(items: T[]) => groupBy(items, (item) => item.batchId);
 
 const hasAlbumWarning = (item: UploadSummaryItem) =>
   item.status === 'uploaded' && (Boolean(item.warning) || item.placement === 'not-in-target-album');

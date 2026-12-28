@@ -2,7 +2,7 @@ import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_MIME_TYPE, DEVICE_MEDIA_PATH, totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import { startCore, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
+import { startCore, httpRequest, setupDevice } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';
@@ -14,6 +14,15 @@ import {
 import { cacheCommittedUpload } from '../../native/src/utils/device-media-status-cache';
 import { createDefaultSyncProfile } from '../../native/src/utils/device-media-sync-state';
 import { openSyncProgress } from '../../native/src/lib/device-media-sync-progress';
+import {
+  hashFile,
+  previewForThumbnail,
+  resolveStoredDerivativePath,
+  resolveStoredThumbnailPath,
+} from '#build/common/media-assets';
+import { MediaService } from '#build/services/media.service';
+import { DeviceMediaUploadService } from '#build/services/device-media-upload.service';
+import { DeviceMediaDerivativesService } from '#build/services/device-media-derivatives.service';
 
 const now = () => performance.now();
 const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringify(data) + '\n');
@@ -166,8 +175,6 @@ async function replay({ target, post }, manifests, totals, runId) {
 }
 
 async function verify({ post }, prisma, tempDir, files, manifests) {
-  const { hashFile, previewForThumbnail, resolveStoredDerivativePath, resolveStoredThumbnailPath } =
-    await importBuilt('common/media-assets');
   const media = await prisma.media.findMany({
     select: {
       id: true,
@@ -234,7 +241,6 @@ it('backs up local originals and repeats unchanged', async () => {
     files.map((file) => file.asset)
   );
   const client = await createTarget(fixture);
-  const { MediaService } = await importBuilt('services/media.service');
   const totals = {
     hash: 0,
     ...emptyCounts,
@@ -242,11 +248,9 @@ it('backs up local originals and repeats unchanged', async () => {
     prepareManifest: 0,
     conflicts: 0,
   };
-  const { DeviceMediaUploadService } = await importBuilt('services/device-media-upload.service');
   const service = app.get(DeviceMediaUploadService);
   const finalize = service.finalize.bind(service);
   const finalizeMs = [];
-  const { DeviceMediaDerivativesService } = await importBuilt('services/device-media-derivatives.service');
   const worker = app.get(DeviceMediaDerivativesService);
   const processJob = worker.process.bind(worker);
   const readyAt = new Map();

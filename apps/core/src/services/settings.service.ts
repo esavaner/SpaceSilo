@@ -32,10 +32,6 @@ export class SettingsService implements OnModuleInit {
     this.applySettings(row);
   }
 
-  getMaxUploadSize(): number {
-    return this.current.maxUploadSize;
-  }
-
   assertUploadSize(size: number) {
     if (size > this.current.maxUploadSize) throw Err.FileTooLarge(this.current.maxUploadSize);
   }

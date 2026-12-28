@@ -94,7 +94,7 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   expect(existsSync(dir)).toBe(true);
   const record = () => prisma.backup.findUnique({ where: { id: old.id } });
   expect(await record()).toMatchObject({ pendingDeletion: null });
-  using failed = vi.spyOn(prisma.backup, 'delete').mockRejectedValueOnce(new Error('interrupted'));
+  using _interruption = vi.spyOn(prisma.backup, 'delete').mockRejectedValueOnce(new Error('interrupted'));
   await clear(503);
   expect(existsSync(dir)).toBe(false);
   expect(await record()).toMatchObject({ pendingDeletion: 'all' });

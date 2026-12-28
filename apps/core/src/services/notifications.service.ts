@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ACTIVITY_HISTORY_LIMIT, compareNewest, hasServerWideAccess } from '@repo/shared/common';
 import type {
@@ -11,6 +11,7 @@ import { PrismaService } from '@/common/prisma.service';
 import { ShelvesService, visibleInvites } from './shelves.service';
 
 type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
+type AdminOutcome = Outcome & ({ kind: 'scan'; userId: string } | { kind: 'backup'; userId?: never });
 
 function visibleOutcomes(user: TokenPayload) {
   const kinds = ['upload'];
@@ -20,6 +21,8 @@ function visibleOutcomes(user: TokenPayload) {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly shelves: ShelvesService
@@ -42,6 +45,20 @@ export class NotificationsService {
           ORDER BY "createdAt" DESC, "id" DESC OFFSET ${ACTIVITY_HISTORY_LIMIT}
         )
       `;
+    }
+  }
+
+  // Only the initiating admin sees a scan. Backups also run without an initiator.
+  async recordAdminOutcome(outcomeId: string, { userId, ...event }: AdminOutcome) {
+    if (event.kind === 'scan' && !userId) return;
+    try {
+      const recipients = await this.prisma.user.findMany({
+        where: { id: userId, role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
+        select: { id: true },
+      });
+      await Promise.all(recipients.map(({ id }) => this.record(id, outcomeId, event)));
+    } catch {
+      this.logger.warn(`Could not save ${event.kind} notification`);
     }
   }
 

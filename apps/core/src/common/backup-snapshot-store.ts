@@ -1,6 +1,6 @@
-import { isRecord } from '@repo/shared/common';
+import { DAY_MS, isRecord } from '@repo/shared/common';
 import type { Backup, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -107,9 +107,7 @@ export function publicSnapshot({ id, sourceCreatedAt: createdAt, damage, stats }
 
 // Bind a confirmation to the receiver's current list, including any damaged copies.
 export function snapshotRevision(backup: Backup, snapshots: Snapshot[]) {
-  return createHash('sha256')
-    .update(JSON.stringify([backup.id, backup.unlinked, backup.pendingDeletion, snapshots]))
-    .digest('hex');
+  return hash('sha256', JSON.stringify([backup.id, backup.unlinked, backup.pendingDeletion, snapshots]));
 }
 
 // One latest generation plus the newest *previous* generation in each UTC
@@ -123,7 +121,7 @@ export function expiredSnapshots(backups: Snapshot[], policy: Pick<Backup, 'dail
     if (!createdAt) return false;
     const day = createdAt.slice(0, 10);
     // The Unix epoch starts on Thursday. Start each week on Monday.
-    const week = Math.floor((Date.parse(createdAt) / 86_400_000 + 3) / 7);
+    const week = Math.floor((Date.parse(createdAt) / DAY_MS + 3) / 7);
     const month = createdAt.slice(0, 7);
     const daily = days.size < policy.daily && !days.has(day);
     const weekly = weeks.size < policy.weekly && !weeks.has(week);

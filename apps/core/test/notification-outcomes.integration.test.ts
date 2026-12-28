@@ -2,19 +2,15 @@ import type { NotificationResponse } from '@repo/shared/server';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import {
-  type CoreFixture,
-  startCore,
-  expectJson,
-  expectStatus,
-  httpRequest,
-  importBuilt,
-  setupAccounts,
-} from './core-fixture';
+import { type CoreFixture, startCore, expectJson, expectStatus, httpRequest, setupAccounts } from './core-fixture';
+import { DeviceMediaService } from '#build/services/device-media.service';
+import { BackupRunner } from '#build/services/backup-runner.service';
+import { NotificationsService } from '#build/services/notifications.service';
 
 let fixture: CoreFixture;
 let url: string;
 let owner: string;
+let ownerId: string;
 let admin: string;
 let adminId: string;
 
@@ -29,7 +25,7 @@ async function events(token: string) {
 beforeAll(async () => {
   fixture = await startCore();
   url = fixture.apiUrl;
-  ({ owner, userId: adminId, token: admin } = await setupAccounts(url, 'admin'));
+  ({ owner, ownerId, userId: adminId, token: admin } = await setupAccounts(url, 'admin'));
 }, 120_000);
 
 it('records just the initiator’s final scan counts and never stores root names or errors', async () => {
@@ -55,7 +51,6 @@ it('records just the initiator’s final scan counts and never stores root names
     { timeout: 5000 }
   );
 
-  const { DeviceMediaService } = await importBuilt('services/device-media.service');
   using reconcile = vi.spyOn(app.get(DeviceMediaService), 'reconcileAfterIndexReset');
   const status = () => expectJson(200, httpRequest(url + '/gallery/scan/status', { token: owner }));
   let running;
@@ -75,12 +70,15 @@ it('records just the initiator’s final scan counts and never stores root names
   );
   expect(running).toMatchObject({ status: 'running', unknownRoots: [] });
   expect(await status()).toMatchObject({ status: 'failed', unknownRoots: ['private-unrecognized-directory'] });
+  const [scan] = await events(owner);
+  if (scan.kind !== 'scan') throw new Error('Expected scan outcome');
+  // Missing filters are ignored by Prisma. Never broadcast a scan without a recipient.
+  await app.get(NotificationsService).recordAdminOutcome('no-recipient', { ...scan, userId: undefined! });
   expect(await events(admin)).toEqual([]);
 });
 
 it('reports manual and scheduled backup outcomes only to active owners and admins', async () => {
   const { app, prisma } = fixture;
-  const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const backups = app.get(BackupRunner);
   const runner = backups as unknown as { transfer: (typeof backups)['transfer'] };
   using transfer = vi.spyOn(runner, 'transfer');
@@ -109,7 +107,6 @@ it('reports manual and scheduled backup outcomes only to active owners and admin
       copyNotes: true,
     },
   });
-  const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
   const recipients = [ownerId, adminId, 'other'];
   // Each notification is written independently in the background.
   const waitForRecipients = (expected: string[]) =>
@@ -135,7 +132,6 @@ it('reports manual and scheduled backup outcomes only to active owners and admin
   ];
   expect(await events(admin)).toEqual(outcomes);
   expect((await events(owner)).filter((event) => event.kind === 'backup')).toEqual(outcomes);
-  const { NotificationsService } = await importBuilt('services/notifications.service');
   using record = vi.spyOn(app.get(NotificationsService), 'record');
   record.mockRejectedValue(new Error('Cannot save activity'));
   const next = await post(`/backups/${id}/trigger`, admin);

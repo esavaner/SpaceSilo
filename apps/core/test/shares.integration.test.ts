@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { mediaFileVersion } from '../src/common/media-assets';
+import { mediaFileVersion } from '#build/common/media-assets';
 import {
   type CoreFixture,
   startCore,
@@ -11,6 +10,7 @@ import {
   expectStatus,
   httpRequest,
   setupTransferShelves,
+  sha256,
 } from './core-fixture';
 
 const shelfId = 'shared';
@@ -170,7 +170,7 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
   const path = shelfId + '/test.png';
   const original = join(storage, 'test.png');
   const stats = fs.statSync(original, { bigint: true });
-  const hash = createHash('sha256').update(fs.readFileSync(original)).digest('hex');
+  const hash = sha256(fs.readFileSync(original));
   const media = await db.media.create({
     data: {
       ownerId,

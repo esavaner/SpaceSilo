@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { ServerSessions } from '../src/components/server-sessions';
@@ -17,7 +17,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
   useMutation: () => ({ mutate: update }),
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key, i18n: { language: 'en' } }) }));
+vi.mock('react-i18next');
 vi.mock('@/hooks/usePasswordRequirements', () => ({}));
 vi.mock('@/hooks/useValidators', () => ({}));
 vi.mock('@/components/FormInput', () => ({}));
@@ -58,7 +58,7 @@ async function renderUsers(result, account = owner) {
   view = { rows: [] };
   const server = { id: 'server', client: { status: 'logged_in', account } };
   const root = createTestRoot();
-  await act(async () => root.render(createElement(ServerUsers, { server })));
+  await root.render(createElement(ServerUsers, { server }));
   return view;
 }
 
@@ -107,7 +107,7 @@ it('offers a confirmed revoke only for other devices', async () => {
   const session = { id: 'here', isCurrent: true, deviceLabel: 'Phone', createdAt: 0, lastUsedAt: 0, expiresAt: 1 };
   query = { data: [session, { ...session, id: 'other', isCurrent: false, deviceLabel: 'Tablet' }] };
   view = { revoke: [] };
-  await act(async () => root.render(createElement(ServerSessions, { server })));
+  await root.render(createElement(ServerSessions, { server }));
   expect(view.revoke).toHaveLength(1);
   view.revoke[0].onPress();
   const dialog = openModal.mock.lastCall[0];

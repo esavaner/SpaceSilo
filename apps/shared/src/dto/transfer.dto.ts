@@ -1,4 +1,4 @@
-import { SHA256_HEX } from '../constants/common';
+import { BASE64URL_32_BYTES, SHA256_HEX } from '../constants/common';
 import {
   ArrayNotEmpty,
   IsBoolean,
@@ -50,7 +50,7 @@ export class TransferManifestRequest extends TransferSourceRequest {
   @IsIn(transferActions)
   action!: TransferAction;
 
-  @Matches(/^[a-zA-Z0-9_-]{43}$/)
+  @Matches(BASE64URL_32_BYTES)
   publicKey!: string;
 }
 
@@ -103,7 +103,7 @@ export class CompleteTransferRequest {
   @MaxLength(32000)
   ticket!: string;
 
-  @Matches(/^[a-zA-Z0-9_-]{86}$/)
+  @Matches(/^[\w-]{86}$/)
   signature!: string;
 }
 
@@ -136,7 +136,7 @@ export class GallerySnapshotRequest extends StartGalleryTransferRequest {
   @IsUUID('4')
   id!: string;
 
-  @Matches(/^[a-zA-Z0-9_-]{43}$/)
+  @Matches(BASE64URL_32_BYTES)
   publicKey!: string;
 
   @NonEmptyString()
@@ -162,7 +162,7 @@ export class ReadGalleryChunkRequest {
 
 class GalleryTransferEntry {
   // The relay identifies a component by its opaque file ID, never by a storage path.
-  @Matches(/^[a-zA-Z0-9_-]+$/)
+  @Matches(/^[\w-]+$/)
   path!: string;
 
   @NonEmptyString()

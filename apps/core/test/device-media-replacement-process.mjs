@@ -1,9 +1,9 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { promises as fs } from 'node:fs';
-import { AppModule } from '../build/app.module.js';
-import { PrismaService } from '../build/common/prisma.service.js';
-import { DeviceMediaUploadService } from '../build/services/device-media-upload.service.js';
+import { AppModule } from '#build/app.module';
+import { PrismaService } from '#build/common/prisma.service';
+import { DeviceMediaUploadService } from '#build/services/device-media-upload.service';
 
 // Exit inside the filesystem operation, without unwinding the upload or closing Nest.
 const [phase, sessionId, collisionVersion, sub] = process.argv.slice(2);

@@ -15,6 +15,7 @@ import {
   type TrashAction,
   requiredTrashAccess,
   isRawImage,
+  isRawPair,
   isSupportedImage,
   isSupportedMedia,
   isSupportedVideo,
@@ -93,15 +94,18 @@ export type UploadedImageFile = Pick<Express.Multer.File, 'path' | 'originalname
 
 type MediaSummary = Prisma.MediaGetPayload<{ select: typeof MEDIA_SUMMARY_SELECT }>;
 
-type AttachFileInput = {
+export type MediaFileInput = {
   ownerId: string;
   shelfId: string;
   filePath: string;
   originalName: string;
   stemKey: string;
-  hash: string;
   size: number;
   modifiedAt: Date;
+};
+
+type AttachFileInput = MediaFileInput & {
+  hash: string;
   fileVersion?: string;
   capturedAt?: Date | null;
 };
@@ -417,10 +421,9 @@ export class MediaService {
     const images = collision?.files.filter((file) => isSupportedImage(file.originalName));
     const rawPair =
       !collision?.deletedAt &&
-      isSupportedImage(originalName) &&
       images?.length === 1 &&
       images[0].available &&
-      isRawImage(images[0].originalName) !== isRawImage(originalName);
+      isRawPair(images[0].originalName, originalName);
     if (collision && !exactDuplicate && !pairedVideo && !rawPair) {
       if (!conflict) {
         throw Err.Conflict('api.photosUploadCollision');
@@ -570,8 +573,7 @@ export class MediaService {
       });
       const { assets, fileData, main, createdAt } = await this.prepareAttachment(input, existing);
       signal?.throwIfAborted();
-      const preferProcessed =
-        !!existing && isRawImage(existing.path) && isSupportedImage(originalName) && !isRawImage(originalName);
+      const preferProcessed = !!existing && isRawImage(existing.path) && isRawPair(existing.path, originalName);
       const promoted = assets !== null && (!existing?.thumbnailPath || preferProcessed) && !existing?.derivativeDueAt;
       const role = storedComponentRole(originalName, !existing || promoted);
       const file = { ...fileData, role };

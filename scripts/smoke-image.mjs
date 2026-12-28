@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { hash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -21,35 +21,25 @@ const env = {
   STOWFINCH_GID: '1000',
 };
 
-function docker(...args) {
-  return execFileSync('docker', args, { env, encoding: 'utf8', timeout: 120_000 }).trim();
+// Keep pg_dump and tar archives binary, including on Windows.
+function runDocker(args, input) {
+  return execFileSync('docker', args, { env, input, maxBuffer: 8 * 1024 * 1024, timeout: 120_000 });
 }
 
-function compose(...args) {
-  return docker(...composeArgs, ...args);
-}
+const docker = (...args) => runDocker(args).toString().trim();
+const compose = (...args) => docker(...composeArgs, ...args);
+const dataDirs = ['files', 'storage', 'appdata'];
 
 function provision() {
   compose('up', '--wait', 'db');
   sql("CREATE ROLE stowfinch LOGIN PASSWORD 'smoke'; ALTER DATABASE db OWNER TO stowfinch");
   // Only this one-off volume initializer runs as root.
   const init = ['--user', '0:0', '--cap-add', 'CHOWN', '--entrypoint', 'chown'];
-  const mounts = ['/data/files', '/data/storage', '/data/appdata'];
-  compose('run', '--rm', '--no-deps', '-T', ...init, 'app', '1000:1000', ...mounts);
+  compose('run', '--rm', '--no-deps', '-T', ...init, 'app', '1000:1000', ...dataDirs.map((dir) => '/data/' + dir));
 }
 
 function sql(query) {
   return compose('exec', '-T', 'db', 'psql', '-U', 'postgres', '-d', 'db', '-Atc', query);
-}
-
-// Keep the two small fixture archives binary, including on Windows. No host files or live credentials.
-function archive(args, input) {
-  return execFileSync('docker', args, {
-    env,
-    input,
-    maxBuffer: 8 * 1024 * 1024,
-    timeout: 120_000,
-  });
 }
 
 function recoverInstance() {
@@ -58,9 +48,9 @@ function recoverInstance() {
   compose('stop', 'app');
   assert.equal(docker('inspect', '-f', '{{.State.Status}}', container), 'exited');
   const db = [...composeArgs, 'exec', '-T', 'db'];
-  const dump = archive([...db, 'pg_dump', '-U', 'stowfinch', '-Fc', 'db']);
+  const dump = runDocker([...db, 'pg_dump', '-U', 'stowfinch', '-Fc', 'db']);
   const source = ['run', '--rm', '--network', 'none', '--read-only', '--volumes-from', container + ':ro'];
-  const data = archive([
+  const data = runDocker([
     ...source,
     '--entrypoint',
     'tar',
@@ -70,33 +60,29 @@ function recoverInstance() {
     '--format=posix',
     '-cf',
     '-',
-    'files',
-    'storage',
-    'appdata',
+    ...dataDirs,
   ]);
 
   console.log('Restoring into a fresh database and volumes with the same image and signing key');
   compose('down', '--volumes');
   provision();
   assert.equal(sql("SELECT to_regclass('_prisma_migrations') IS NULL"), 't');
-  archive([...db, 'pg_restore', '-U', 'stowfinch', '-d', 'db', '--single-transaction', '--no-owner', '--no-acl'], dump);
+  runDocker(
+    [...db, 'pg_restore', '-U', 'stowfinch', '-d', 'db', '--single-transaction', '--no-owner', '--no-acl'],
+    dump
+  );
   const tar = [...composeArgs, 'run', '--rm', '--no-deps', '-T', '--entrypoint', 'tar', 'app', '-C', '/data'];
-  archive([...tar, '--keep-old-files', '--no-same-owner', '-xf', '-'], data);
-  archive([...tar, '-df', '-'], data);
+  runDocker([...tar, '--keep-old-files', '--no-same-owner', '-xf', '-'], data);
+  runDocker([...tar, '-df', '-'], data);
 }
 
 const imageId = docker('image', 'inspect', '--format', '{{.Id}}', image);
 let origin;
 async function start() {
-  compose('up', '--no-build', '-d', '--force-recreate', 'app');
+  compose('up', '--no-build', '--wait', '--wait-timeout', '60', '--force-recreate', 'app');
   assert.equal(docker('inspect', '--format', '{{.Image}}', compose('ps', '-aq', 'app')), imageId);
   origin = 'http://' + compose('port', 'app', '3100');
-  for (let i = 0; i < 60; i++) {
-    const response = await fetch(origin + '/api/health', { signal: AbortSignal.timeout(4000) }).catch(() => null);
-    if (response?.ok) return;
-    await delay(500);
-  }
-  throw new Error('Production container did not become ready');
+  assert.deepEqual(await json('/api/health'), { status: 'ok' });
 }
 
 async function request(path, { status = 200, body, token } = {}) {
@@ -135,7 +121,6 @@ async function checkReadiness() {
   }
 
   console.log('Checking Docker and HTTP readiness across a PostgreSQL outage');
-  await expectHealth('healthy');
   compose('stop', 'db');
   await expectHealth('unhealthy');
   compose('start', 'db');
@@ -152,7 +137,7 @@ async function login(body = credentials, role = 'owner') {
   return auth.accessToken;
 }
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const sha256 = (bytes) => hash('sha256', bytes);
 
 async function stagePhoneUpload(token) {
   const png = readFileSync('apps/shared/src/assets/perch.png');
@@ -308,7 +293,7 @@ async function smoke() {
     await request('/api/users/me', { token });
     const fresh = await login();
     await verify(fresh);
-    assert.equal(sha256(await readFile(fresh)), sha256('Stowfinch'));
+    assert.equal(await readFile(fresh), 'Stowfinch');
     const original = await request(media + '/file', { token: fresh });
     assert.equal(sha256(Buffer.from(await original.arrayBuffer())), sha256(png));
     if (phase === 'restore') {

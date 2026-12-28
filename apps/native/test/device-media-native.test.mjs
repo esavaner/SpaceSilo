@@ -21,22 +21,10 @@ import {
 import { createEmptySyncRunSummary } from '../src/utils/device-media-sync-state';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 
-const { mockedPlatform } = vi.hoisted(() => ({
-  mockedPlatform: { OS: 'android', isTV: false },
-}));
-
-vi.mock('react-native', () => ({
-  Platform: mockedPlatform,
-}));
-
-vi.mock('expo-file-system', () => ({
-  Directory: class {},
-  File: class {},
-  FileMode: {},
-  Paths: {},
-}));
+const mockedPlatform = vi.hoisted(() => ({ OS: 'android', isTV: false }));
+vi.mock('react-native', () => ({ Platform: mockedPlatform }));
+vi.mock('expo-file-system', () => ({ File: class {} }));
 vi.mock('@/i18n', () => ({ default: { t: (key, options) => (options ? options.count + ' ' + key : key) } }));
-vi.mock('@/utils/storage', () => ({ storage: { get: vi.fn(), delete: vi.fn() } }));
 
 const grantedPermission = { status: 'granted', accessPrivileges: 'all', canAskAgain: true };
 const getPermissionsAsync = vi.fn();
@@ -98,8 +86,8 @@ describe('device media library access', () => {
     getAlbumAsync.mockResolvedValue(null);
     getAlbumsAsync.mockResolvedValue([]);
     getAssetInfoAsync.mockResolvedValue({});
-    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({}) }));
-    return stubNativeModule('expo-media-library/legacy', {
+    stubNativeModule('expo', { requireOptionalNativeModule: () => ({}) });
+    stubNativeModule('expo-media-library/legacy', {
       getPermissionsAsync,
       requestPermissionsAsync,
       getAssetsAsync,
@@ -178,9 +166,7 @@ describe('device media library access', () => {
         })),
         cameraRollMembers: vi.fn(async () => [raw, main]),
       };
-      onTestFinished(
-        stubNativeModule('expo', { requireNativeModule: () => native, requireOptionalNativeModule: () => native })
-      );
+      stubNativeModule('expo', { requireNativeModule: () => native, requireOptionalNativeModule: () => native });
       expect(await cameraRollTimeline(companions)).toEqual([
         { id: 'media:' + os + ':one', assetId: 'one', time: taken, mainSize: 42 },
         { id: 'media:' + os + ':old', assetId: 'old', time: 1 },
@@ -276,12 +262,10 @@ describe('device media library access', () => {
       .mockResolvedValueOnce({ assets: [raw], hasNextPage: true, endCursor: 'raw' })
       .mockResolvedValueOnce({ assets: [live], hasNextPage: false });
     const companionCandidates = vi.fn(async () => [live, raw]);
-    onTestFinished(
-      stubNativeModule('expo', {
-        requireNativeModule: () => ({ getAssets }),
-        requireOptionalNativeModule: () => ({ companionCandidates }),
-      })
-    );
+    stubNativeModule('expo', {
+      requireNativeModule: () => ({ getAssets }),
+      requireOptionalNativeModule: () => ({ companionCandidates }),
+    });
     const options = { scope: { albumId: 'favorites' }, limit: 1 };
     const first = await listDeviceMediaPage(options);
     const next = await listDeviceMediaPage({ ...options, cursor: first.nextCursor, companions: first.companions });
@@ -303,12 +287,10 @@ describe('device media library access', () => {
     const asset = photo(os, creationTime);
     getAssetsAsync.mockResolvedValue({ assets: [asset], hasNextPage: false });
     const libraryChanges = async () => ({ token: 'next', assets: [asset] });
-    onTestFinished(
-      stubNativeModule('expo', {
-        requireOptionalNativeModule: () => ({ libraryChanges }),
-        requireNativeModule: () => ({ getAssets: getAssetsAsync }),
-      })
-    );
+    stubNativeModule('expo', {
+      requireOptionalNativeModule: () => ({ libraryChanges }),
+      requireNativeModule: () => ({ getAssets: getAssetsAsync }),
+    });
 
     const page = await listDeviceMediaPage({ scope: { albumId: 'camera' } });
     const changes = await deviceMediaHistory()('previous', null);
@@ -331,7 +313,7 @@ describe('device media library access', () => {
     const asset = photo(os, taken);
     const libraryChanges = vi.fn(async () => ({ token: 'next', assets: [asset] }));
     const requireOptionalNativeModule = vi.fn(() => ({ libraryChanges }));
-    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
+    stubNativeModule('expo', { requireOptionalNativeModule });
     const read = deviceMediaHistory();
     expect(requireOptionalNativeModule).toHaveBeenCalledWith(
       os === 'ios' ? 'StowfinchCameraRoll' : 'StowfinchMediaSync'
@@ -377,7 +359,7 @@ describe('device media library access', () => {
     members[1].albumId = 'moved';
     members[2].uri = members[3].uri;
     const cameraRollMembers = vi.fn().mockResolvedValueOnce(members).mockRejectedValueOnce(new Error('offline'));
-    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({ cameraRollMembers }) }));
+    stubNativeModule('expo', { requireOptionalNativeModule: () => ({ cameraRollMembers }) });
     const options = { scope: 'camera-roll' };
     const page = await listDeviceMediaPage(options);
     expect(cameraRollMembers).toHaveBeenCalledExactlyOnceWith(assets.map((asset) => asset.id));
@@ -454,7 +436,7 @@ describe('device media library access', () => {
     getPermissionsAsync.mockResolvedValue({ ...grantedPermission, accessPrivileges: 'limited' });
     const getAssets = vi.fn().mockResolvedValue({ assets: [], hasNextPage: false });
     const requireNativeModule = vi.fn().mockReturnValue({ getAssets });
-    onTestFinished(stubNativeModule('expo', { requireNativeModule }));
+    stubNativeModule('expo', { requireNativeModule });
 
     const page = await listDeviceMediaPage({ scope: 'camera-roll', cursor: 'previous', limit: 40 });
     expect(page.permission.status).toBe('limited');
@@ -474,7 +456,7 @@ describe('device media library access', () => {
       ids.filter((id) => id !== 'hidden').map((id) => ({ id, uri: 'ph://' + id }))
     );
     const requireOptionalNativeModule = vi.fn(() => ({ cameraRollMembers }));
-    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
+    stubNativeModule('expo', { requireOptionalNativeModule });
     const members = await readCameraRollMembers([...Array.from({ length: 100 }, (_, i) => String(i)), 'hidden']);
     expect(requireOptionalNativeModule).toHaveBeenCalledWith('StowfinchCameraRoll');
     expect(cameraRollMembers.mock.calls.map(([ids]) => ids.length)).toEqual([100, 1]);
@@ -520,7 +502,7 @@ describe('device media library access', () => {
       hasNextPage: false,
     });
 
-    onTestFinished(stubNativeModule('expo', { requireNativeModule: () => ({ getAssets }) }));
+    stubNativeModule('expo', { requireNativeModule: () => ({ getAssets }) });
     const { items } = await listDeviceMediaPage({ scope: 'camera-roll' });
     expect(items[0]).toMatchObject({ uri: 'ph://photo', components: [{ detailsResolved: false }] });
     expect(items[1]).toMatchObject({
@@ -634,7 +616,7 @@ it('coalesces updates under one quiet Android identifier, routes taps and cancel
     clearLastNotificationResponse: vi.fn(),
     addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   };
-  onTestFinished(stubNativeModule('expo-notifications', notifications));
+  stubNativeModule('expo-notifications', notifications);
 
   await requestSyncNotificationPermission();
   expect(notifications.setNotificationHandler).toHaveBeenCalledOnce();

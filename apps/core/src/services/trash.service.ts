@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { requiredTrashAccess, TRASH_DAY_MS, TRASH_PAGE_SIZE } from '@repo/shared/common';
+import { DAY_MS, requiredTrashAccess, TRASH_PAGE_SIZE } from '@repo/shared/common';
 import {
   Prisma,
   type TokenPayload,
@@ -69,8 +69,7 @@ export class TrashService {
             items.map(({ kind, id }) => ({ type: kind, id }))
           );
           for (const [index, item] of items.entries()) {
-            if (days && item.kind === 'photo')
-              item.expiresAt = new Date(item.deletedAt.getTime() + days * TRASH_DAY_MS);
+            if (days && item.kind === 'photo') item.expiresAt = new Date(item.deletedAt.getTime() + days * DAY_MS);
             item.gallery = tiles[index];
           }
         }

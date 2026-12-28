@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { SwipeToRead } from '../src/components/SwipeToRead';
 import { createTestRoot, gestureBuilder } from './react-root.mjs';
@@ -33,7 +33,7 @@ vi.mock('@repo/shared/native', () => ({
 async function mount(read = false) {
   const root = createTestRoot();
   const onRead = vi.fn();
-  await act(async () => root.render(createElement(SwipeToRead, { read, onRead })));
+  await root.render(createElement(SwipeToRead, { read, onRead }));
   return onRead;
 }
 

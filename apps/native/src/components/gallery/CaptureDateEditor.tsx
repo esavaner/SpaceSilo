@@ -19,11 +19,11 @@ export function CaptureDateEditor({
 }: Props & { onCancel: () => void; pending?: boolean; modalTitle?: string }) {
   const { t } = useTranslation();
   const [date, setDate] = useState(() => (initialDate ? formatCaptureDate(initialDate) : ''));
-  const [earlier, setEarlier] = useState(false);
+  const [direction, setDirection] = useState<'earlier' | 'later'>('later');
   const [offset, setOffset] = useState({ days: '', hours: '', minutes: '' });
   const [submitted, setSubmitted] = useState(false);
   const capturedAt = initialDate ? parseCaptureDate(date) : null;
-  const offsetMinutes = captureOffsetMinutes(offset.days, offset.hours, offset.minutes, earlier);
+  const offsetMinutes = captureOffsetMinutes(offset.days, offset.hours, offset.minutes, direction === 'earlier');
 
   const save = () => {
     setSubmitted(true);
@@ -48,22 +48,17 @@ export function CaptureDateEditor({
       ) : (
         <>
           <WrappingRow>
-            <Button
-              style={{ flexGrow: 1 }}
-              variant={earlier ? 'primary' : 'secondary'}
-              accessibilityState={{ selected: earlier }}
-              onPress={() => setEarlier(true)}
-            >
-              {t('gallery.capture.earlier')}
-            </Button>
-            <Button
-              style={{ flexGrow: 1 }}
-              variant={!earlier ? 'primary' : 'secondary'}
-              accessibilityState={{ selected: !earlier }}
-              onPress={() => setEarlier(false)}
-            >
-              {t('gallery.capture.later')}
-            </Button>
+            {(['earlier', 'later'] as const).map((value) => (
+              <Button
+                key={value}
+                style={{ flexGrow: 1 }}
+                variant={direction === value ? 'primary' : 'secondary'}
+                accessibilityState={{ selected: direction === value }}
+                onPress={() => setDirection(value)}
+              >
+                {t(`gallery.capture.${value}`)}
+              </Button>
+            ))}
           </WrappingRow>
           <WrappingRow>
             {(['days', 'hours', 'minutes'] as const).map((unit) => (

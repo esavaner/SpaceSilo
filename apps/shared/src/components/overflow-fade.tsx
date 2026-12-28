@@ -5,28 +5,24 @@ import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 
 const BUFFER = 15;
-const RIGHT_PADDING = '12px';
+const RIGHT_PADDING = theme.spacing[300];
+const transition = Platform.OS === 'web' && 'transition: all 0.5s ease;';
 
 type Props = ViewProps & { maxHeight?: number };
 
 const Wrapper = styled.View`
   position: relative;
-  ${
-    Platform.OS === 'web' &&
-    css`
-      transition: all 0.5s ease;
-    `
-  }
+  ${transition}
 `;
 
 const Scroller = styled.ScrollView<{ $maxHeight?: number }>`
   flex-grow: 0;
   max-height: ${({ $maxHeight }) => ($maxHeight ? `${$maxHeight}px` : '100%')};
   padding-right: ${RIGHT_PADDING};
+  ${transition}
   ${
     Platform.OS === 'web' &&
     css`
-      transition: all 0.5s ease;
       scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
       ::-webkit-scrollbar-track {
         background: transparent;
@@ -35,30 +31,19 @@ const Scroller = styled.ScrollView<{ $maxHeight?: number }>`
   }
 `;
 
-const FadeOverlay = styled.View<{ $bottom: boolean; $visible: boolean }>`
+const FadeOverlay = styled.View<{ $edge: 'top' | 'bottom'; $visible: boolean }>`
   position: absolute;
   left: 0;
   right: ${RIGHT_PADDING};
   height: 64px;
-  ${({ $bottom }) => ($bottom ? 'bottom: 0;' : 'top: 0;')}
-  ${({ $bottom }) =>
-    $bottom
-      ? css`
-          border-bottom-left-radius: ${theme.radius[300]};
-          border-bottom-right-radius: ${theme.radius[300]};
-        `
-      : css`
-          border-top-left-radius: ${theme.radius[300]};
-          border-top-right-radius: ${theme.radius[300]};
-        `}
+  ${({ $edge }) => css`
+    ${$edge}: 0;
+    border-${$edge}-left-radius: ${theme.radius[300]};
+    border-${$edge}-right-radius: ${theme.radius[300]};
+  `}
   opacity: ${({ $visible }) => ($visible ? 1 : 0)};
   pointer-events: none;
-  ${
-    Platform.OS === 'web' &&
-    css`
-      transition: all 0.5s ease;
-    `
-  }
+  ${transition}
 `;
 
 export const OverflowFade = ({ children, maxHeight, ...rest }: Props) => {
@@ -91,7 +76,7 @@ export const OverflowFade = ({ children, maxHeight, ...rest }: Props) => {
       {(['top', 'bottom'] as const).map((edge) => (
         <FadeOverlay
           key={edge}
-          $bottom={edge === 'bottom'}
+          $edge={edge}
           $visible={edge === 'top' ? !atTop : !atBottom}
           aria-hidden
           pointerEvents="none"

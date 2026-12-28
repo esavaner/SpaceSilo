@@ -9,7 +9,7 @@ import { photo } from './device-media';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 import { act, createElement } from 'react';
-import { advance, createHookRenderer, createTestRoot } from './react-root.mjs';
+import { advance, createTestRoot } from './react-root.mjs';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
@@ -122,26 +122,24 @@ afterAll(() => {
 
 beforeEach(async () => {
   onTestFinished(() => vi.unstubAllEnvs());
-  onTestFinished(
-    stubNativeModule('expo', {
-      requireOptionalNativeModule: () => ({
-        cameraRollMembers,
-        async claim(token) {
-          stopExecution = (cancel) => this.stop({ token, cancel, at: Date.now() });
-          return true;
-        },
-        release: async () => {},
-        addListener(_event, stop) {
-          this.stop = stop;
-          return { remove: vi.fn() };
-        },
-      }),
-      requireNativeModule(name) {
-        if (name !== 'StowfinchMediaHash') throw new Error('Unexpected native module');
-        return { hash: nativeHash, cancel, contentSize };
+  stubNativeModule('expo', {
+    requireOptionalNativeModule: () => ({
+      cameraRollMembers,
+      async claim(token) {
+        stopExecution = (cancel) => this.stop({ token, cancel, at: Date.now() });
+        return true;
       },
-    })
-  );
+      release: async () => {},
+      addListener(_event, stop) {
+        this.stop = stop;
+        return { remove: vi.fn() };
+      },
+    }),
+    requireNativeModule(name) {
+      if (name !== 'StowfinchMediaHash') throw new Error('Unexpected native module');
+      return { hash: nativeHash, cancel, contentSize };
+    },
+  });
   nativeHash.mockReset().mockImplementation(async (_id, uri, size) => {
     const bytes = bytesByUri.get(uri);
     if (bytes?.length !== size) return null;
@@ -165,6 +163,8 @@ beforeEach(async () => {
 });
 
 const target = { serverId: 'server', accountId: 'account', installationId: 'installation' };
+const fullPermission = { granted: true, accessPrivileges: 'all' };
+const storedStatuses = (ids, accountId = target.accountId) => readDeviceMediaStatuses(target.serverId, accountId, ids);
 const cacheVerified = (records, accountId = target.accountId) =>
   saveDeviceMediaStatusCache(
     { ...target, accountId },
@@ -216,7 +216,7 @@ it('restores per-version counts across handoff and retries without using them as
     failed: 0,
     missingPlacements: 1,
   });
-  expect((await readDeviceMediaStatuses('server', 'account', ['0'])).size).toBe(0);
+  expect((await storedStatuses(['0'])).size).toBe(0);
   const other = await openSyncProgress({ ...profile, accountId: 'other' }, target.installationId, 'run');
   expect(other.summary.uploaded).toBe(0);
 });
@@ -284,15 +284,8 @@ it('publishes small ready batches ahead of a delayed file, drops a fling and reo
   deferred.resolve('b'.repeat(64));
   await vi.advanceTimersByTimeAsync(10);
   expect(session.check).toHaveBeenCalledTimes(3);
-  expect(
-    (
-      await readDeviceMediaStatuses(
-        'server',
-        'account',
-        items.map((i) => i.platformAssetId)
-      )
-    ).size
-  ).toBe(9);
+  const statuses = await storedStatuses(items.map((item) => item.platformAssetId));
+  expect(statuses.size).toBe(9);
   readInfo.mockClear();
   nativeHash.mockClear();
   const warm = gallerySession();
@@ -407,7 +400,7 @@ async function mountDeviceGallery(page, cameraRollTimeline = library.cameraRollT
   let onChange;
   const { AppState } = await import('react-native');
   AppState.currentState = 'active';
-  const restoreNetwork = stubNativeModule('expo-network', {
+  stubNativeModule('expo-network', {
     addNetworkStateListener: () => ({ remove: vi.fn() }),
     getNetworkStateAsync: async () => ({ isConnected: true }),
   });
@@ -428,7 +421,6 @@ async function mountDeviceGallery(page, cameraRollTimeline = library.cameraRollT
   vi.doMock('@/lib/device-media-refresh', () => refresh);
   const root = createTestRoot(() => {
     AppState.currentState = 'background';
-    restoreNetwork();
     vi.doUnmock('@/api/_client');
     vi.doUnmock('@/lib/device-media-library');
     vi.doUnmock('@/utils/device-media-identity');
@@ -442,7 +434,7 @@ async function mountDeviceGallery(page, cameraRollTimeline = library.cameraRollT
     client: { account: { id: target.accountId }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
   };
   return {
-    renderHook: (useHook) => createHookRenderer((child) => act(async () => root.render(child)), useHook),
+    renderHook: root.renderHook,
     useDeviceMediaGallery,
     useGalleryPairReservations,
     server,
@@ -457,7 +449,7 @@ it('keeps the deep Camera Roll extent during re-enumeration and clears it when a
   const refresh = Promise.withResolvers();
   const timeline = vi.fn().mockResolvedValueOnce(positions).mockReturnValueOnce(refresh.promise);
   const page = vi.fn(async ({ cameraRollIds }) => ({
-    permission: { granted: true, accessPrivileges: 'all' },
+    permission: fullPermission,
     items: cameraRollIds ? [last] : [first],
     companions: { access: 'all', groups: new Map() },
     nextCursor: cameraRollIds ? null : 'more',
@@ -485,7 +477,7 @@ it('keeps the viewed Camera Roll photo mounted on return from sharing until the 
   const positions = [first, viewed].map(({ id, platformAssetId }) => ({ id, assetId: platformAssetId, time: 1 }));
   const refresh = Promise.withResolvers();
   const head = {
-    permission: { granted: true, accessPrivileges: 'all' },
+    permission: fullPermission,
     items: [first],
     companions: { access: 'all', groups: new Map() },
     nextCursor: 'more',
@@ -494,8 +486,7 @@ it('keeps the viewed Camera Roll photo mounted on return from sharing until the 
   const page = vi.fn(async ({ cameraRollIds }) => (cameraRollIds ? deep : head));
   const { renderHook, useDeviceMediaGallery } = await mountDeviceGallery(page, async () => positions);
   const { AppState } = await import('react-native');
-  const listener = vi.spyOn(AppState, 'addEventListener');
-  onTestFinished(() => listener.mockRestore());
+  using listener = vi.spyOn(AppState, 'addEventListener');
   const wanted = [viewed.platformAssetId];
   const visible = [];
   const render = renderHook(({ viewerId }) => {
@@ -911,7 +902,7 @@ it('publishes D + O in every indexed frame across cold checks, a date edit, a si
     remote('deep', 289, 911),
   ];
   const page = vi.fn(async ({ cameraRollIds }) => ({
-    permission: { granted: true, accessPrivileges: 'all' },
+    permission: fullPermission,
     items: cameraRollIds
       ? originals.filter((item) => cameraRollIds.includes(item.platformAssetId))
       : originals.slice(0, 40),
@@ -977,7 +968,7 @@ it('releases an indexed server photo when its only candidate disappears before t
   const index = [{ id: 'media', type: 'photo', serverId: target.serverId, time: 10, mainSize: 4 }];
   const { renderHook, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(
     async ({ cameraRollIds }) => ({
-      permission: { granted: true, accessPrivileges: 'all' },
+      permission: fullPermission,
       items: cameraRollIds ? [] : [first],
       companions: { access: 'all', groups: new Map() },
       nextCursor: cameraRollIds ? null : 'more',
@@ -1457,7 +1448,7 @@ it('publishes the next photo during a stalled first read and abandons obsolete H
   expect(session.updates[next.id].status).toBe('on-server');
   http.resolve(response(session.check.mock.calls[1][0].assets));
   await vi.advanceTimersByTimeAsync(5);
-  expect((await readDeviceMediaStatuses('server', 'account', ['0'])).size).toBe(0);
+  expect((await storedStatuses(['0'])).size).toBe(0);
 });
 
 it('refreshes only affected matches on Trash, preserving unrelated accounts and component hashes', async () => {
@@ -1471,7 +1462,7 @@ it('refreshes only affected matches on Trash, preserving unrelated accounts and 
   await session.reload();
   await vi.advanceTimersByTimeAsync(100);
   expect(session.updates[one.id].status).toBe('in-server-trash');
-  expect((await readDeviceMediaStatuses('server', 'other', ['0'])).get('0').observation).toBeTruthy();
+  expect((await storedStatuses(['0'], 'other')).get('0').observation).toBeTruthy();
   session.check.mockImplementationOnce(async ({ assets }) => response(assets, 'deleted-on-server'));
   session.update([one, two], new Set([one.id]));
   await vi.advanceTimersByTimeAsync(100);
@@ -1502,7 +1493,7 @@ it('drops only contradicted matches on content changes, Trash, restore and lost 
   expect(await reconcile({ items: [photo('m2'), photo('m3')], trash: true })).toEqual(['2']);
   expect(await reconcile({ items: [photo('m3')] })).toEqual(['3']);
   expect(await reconcile({ shelves: ['personal'] })).toEqual(['4']);
-  const rows = await readDeviceMediaStatuses('server', 'account', ['0', '1', '2', '3', '4']);
+  const rows = await storedStatuses(['0', '1', '2', '3', '4']);
   expect([...rows.values()].filter((row) => row.observation).map((row) => row.assetId)).toEqual(['1']);
   expect(rows.get('0').receiptId).toBe('receipt');
   expect(await reconcile({ items: [{ ...photo('m1'), shelfId: 'another' }] })).toEqual(['1']);
@@ -1510,7 +1501,7 @@ it('drops only contradicted matches on content changes, Trash, restore and lost 
   offline.update([items[0]]);
   await vi.advanceTimersByTimeAsync(1);
   expect(offline.updates[items[0].id]).toEqual({ status: 'unknown' });
-  expect((await readDeviceMediaStatuses('server', 'other', ['0'])).get('0').observation).toBeTruthy();
+  expect((await storedStatuses(['0'], 'other')).get('0').observation).toBeTruthy();
 });
 
 it('reconciles an interrupted batch without invalidating concurrent commits, edits, Trash or another account', async () => {
@@ -1525,11 +1516,11 @@ it('reconciles an interrupted batch without invalidating concurrent commits, edi
   await saveDeviceMediaStatusCache({ ...target, accountId: 'other' }, records);
   const ids = await reconcileUnconfirmedUploads(target, [partial, success, photo({ id: '2', size: 4 }), trash]);
   expect(ids).toEqual(['0']);
-  const rows = await readDeviceMediaStatuses('server', 'account', ['0', '1', '2', '3']);
+  const rows = await storedStatuses(['0', '1', '2', '3']);
   expect(rows.get('0').observation).toBeNull();
   expect(rows.get('1').receiptId).toBe('receipt');
   for (const id of ['1', '2', '3']) expect(rows.get(id).observation).toBeTruthy();
-  expect((await readDeviceMediaStatuses('server', 'other', ['0'])).get('0').observation).toBeTruthy();
+  expect((await storedStatuses(['0'], 'other')).get('0').observation).toBeTruthy();
   const session = gallerySession();
   session.update([partial, success, changed, trash]);
   await vi.advanceTimersByTimeAsync(100);
@@ -1568,7 +1559,7 @@ it('rejects a late response for the old version even if the same tile is still v
   old.resolve(response(session.check.mock.calls[0][0].assets, 'local-only'));
   await vi.advanceTimersByTimeAsync(1);
   expect(session.updates[item.id].status).toBe('on-server');
-  expect((await readDeviceMediaStatuses('server', 'account', ['0'])).get('0')).toMatchObject({
+  expect((await storedStatuses(['0'])).get('0')).toMatchObject({
     modificationTime: 43,
     status: 'on-server',
   });
@@ -1640,7 +1631,7 @@ it('ignores a detached check, incomplete matches and a late local-only answer af
   session.update([]);
   deferred.resolve();
   await vi.advanceTimersByTimeAsync(1);
-  expect((await readDeviceMediaStatuses('server', 'account', ['0'])).size).toBe(0);
+  expect((await storedStatuses(['0'])).size).toBe(0);
   const hash = await hashDeviceMediaItem(item);
   const partial = [
     { ...hash, complete: false },
@@ -1668,8 +1659,7 @@ it('ignores a detached check, incomplete matches and a late local-only answer af
 
 it('records first digest and upload progress once and sums hash durations in an independent snapshot', () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
-  onTestFinished(() => clock.mockRestore());
+  using clock = vi.spyOn(performance, 'now').mockReturnValue(10);
   const baseline = startDeviceMediaBaseline();
   baseline.progress(0);
   clock.mockReturnValue(15);
@@ -1796,6 +1786,11 @@ it('validates prepared components before transfer and resolves edits, manual upl
   expect(start).toHaveBeenCalledTimes(3);
 });
 
+const uploadSession = (bytesReceived, id = 'session') => ({
+  outcome: 'upload',
+  session: { id, components: [{ id: 'main', position: 0, bytesReceived }] },
+});
+
 it('retries a proxy-rejected whole photo in bounded chunks without restarting the session', async () => {
   const limit = 4 * 1024 * 1024;
   const item = photo({ size: limit + 9 });
@@ -1803,10 +1798,7 @@ it('retries a proxy-rejected whole photo in bounded chunks without restarting th
   bytesByUri.set(item.uri, new Uint8Array(item.size));
   readInfo.mockReturnValue(42);
   const gallery = {
-    startDeviceMediaUpload: vi.fn(async () => ({
-      outcome: 'upload',
-      session: { id: 'existing', components: [{ position: 0, id: 'main', bytesReceived: 0 }] },
-    })),
+    startDeviceMediaUpload: vi.fn(async () => uploadSession(0, 'existing')),
     uploadDeviceMediaChunk: vi.fn(async (_id, _part, offset, file, { direct }) => {
       attempts.push([offset, file.bytes.length, direct]);
       if (file.bytes.length > limit) throw Object.assign(new Error('too large'), { status: 413 });
@@ -1835,10 +1827,7 @@ it('resumes at the server offset after a lost response and keeps the collision c
   readInfo.mockReturnValue(42);
   const hashed = await hashDeviceMediaItem(item);
   const gallery = {
-    startDeviceMediaUpload: vi.fn(async () => ({
-      outcome: 'upload',
-      session: { id: 'existing', components: [{ position: 0, id: 'main', bytesReceived: 3 }] },
-    })),
+    startDeviceMediaUpload: vi.fn(async () => uploadSession(3, 'existing')),
     uploadDeviceMediaChunk: vi.fn(),
     finalizeDeviceMediaUpload: vi
       .fn()
@@ -2104,7 +2093,7 @@ function withCompanion(role, id, modificationTime = 42) {
 function scopedRunner(items, mappings = []) {
   const page = vi.spyOn(library, 'listDeviceMediaPage').mockResolvedValue({
     items,
-    permission: { granted: true, accessPrivileges: 'all' },
+    permission: fullPermission,
     hasMore: false,
   });
   const albums = vi
@@ -2137,8 +2126,6 @@ function discoveryHistory(read) {
   return history;
 }
 
-const fullPermission = { granted: true, accessPrivileges: 'all' };
-
 // Use provider rows, not pre-grouped items. Exercise the real check and transfer
 // builders and the same SQLite checkpoint across changes and restarts.
 function phoneLibrary(rows) {
@@ -2161,21 +2148,17 @@ function phoneLibrary(rows) {
     count: rows.length,
     assets: !previous ? undefined : previous === token ? [] : assets.map(observed),
   }));
-  onTestFinished(
-    stubNativeModule('expo', {
-      requireOptionalNativeModule: () => ({ libraryChanges, cameraRollMembers }),
-      requireNativeModule: () => ({ hash: nativeHash }),
-    })
-  );
-  onTestFinished(
-    stubNativeModule('expo-media-library/legacy', {
-      MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
-      SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
-      getPermissionsAsync: async () => permission,
-      getAlbumAsync: async () => ({ id: 'camera' }),
-      getAssetsAsync: pages,
-    })
-  );
+  stubNativeModule('expo', {
+    requireOptionalNativeModule: () => ({ libraryChanges, cameraRollMembers }),
+    requireNativeModule: () => ({ hash: nativeHash }),
+  });
+  stubNativeModule('expo-media-library/legacy', {
+    MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
+    SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
+    getPermissionsAsync: async () => permission,
+    getAlbumAsync: async () => ({ id: 'camera' }),
+    getAssetsAsync: pages,
+  });
   readInfo.mockReturnValue(42);
   const checkDeviceMedia = vi.fn(async ({ assets }) => response(assets));
   const uploadBatch = vi.fn();
@@ -2349,15 +2332,13 @@ it('restores a full PhotoKit Live Photo from batch evidence and rechecks both re
       ? { ...row, localUri: main.uri, pairedVideoAsset: { id: 'temporary', uri: video.uri, filename: 'one.mov' } }
       : { id, localUri: video.uri, filename: 'one.mov' }
   );
-  onTestFinished(stubNativeModule('expo', { requireNativeModule: () => ({ getAssets, hash: nativeHash }) }));
-  onTestFinished(
-    stubNativeModule('expo-media-library/legacy', {
-      MediaType: {},
-      SortBy: {},
-      getAssetInfoAsync,
-      getPermissionsAsync: async () => ({ status: 'granted', accessPrivileges: 'all' }),
-    })
-  );
+  stubNativeModule('expo', { requireNativeModule: () => ({ getAssets, hash: nativeHash }) });
+  stubNativeModule('expo-media-library/legacy', {
+    MediaType: {},
+    SortBy: {},
+    getAssetInfoAsync,
+    getPermissionsAsync: async () => ({ status: 'granted', accessPrivileges: 'all' }),
+  });
   const page = async () => (await library.listDeviceMediaPage({ scope: 'camera-roll' })).items;
   const digest = async () => (await library.hashDeviceMediaItems(await page(), { fromListing: true }))[0];
   const cold = await digest();
@@ -3021,7 +3002,7 @@ it('deduplicates media IDs while keeping acknowledgements specific to each accou
   expect((await reconcile([mapping])).summary.attention).toBe(0);
   expect(syncMembership.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([['media']]);
   expect(addPhotos.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([['media']]);
-  const rows = await readDeviceMediaStatuses('server', 'account', ['one', 'two']);
+  const rows = await storedStatuses(['one', 'two']);
   for (const row of rows.values()) expect(acknowledgedPlacement(row.placementMappingIds, mapping)).toBe(true);
   expect(uploadBatch).not.toHaveBeenCalled();
 });
@@ -3066,7 +3047,7 @@ it('keeps verified items and only acknowledges confirmed links after a cross-she
   expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: 2, missingPlacements: 1, excluded: 1 });
   expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
   expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['moved']);
-  const rows = await readDeviceMediaStatuses('server', 'account', ['present', 'moved', 'trash']);
+  const rows = await storedStatuses(['present', 'moved', 'trash']);
   expect(rows.get('present').placementMappingIds).toHaveLength(1);
   expect(rows.get('moved')).toMatchObject({ status: 'on-server', receiptId: 'receipt', placementMappingIds: [] });
   expect(rows.get('trash').placementMappingIds).toHaveLength(0);
@@ -3122,12 +3103,12 @@ it('retains older Live Photo hashes, unrelated rows and queued sessions across s
   db.prepare('UPDATE statuses SET lastVerifiedAt = ?').run(older);
   const ids = ['one', 'one:live-photo-video', 'outside'];
   const hashes = await readDeviceMediaHashes(ids);
-  const other = await readDeviceMediaStatuses('server', 'other', ids);
-  const saved = await readDeviceMediaStatuses('server', 'account', ids);
+  const other = await storedStatuses(ids, 'other');
+  const saved = await storedStatuses(ids);
   const warm = await measure();
   const repeat = await measure();
   expect(await readDeviceMediaHashes(ids)).toEqual(hashes);
-  expect(await readDeviceMediaStatuses('server', 'account', ids)).toEqual(saved);
+  expect(await storedStatuses(ids)).toEqual(saved);
   db.prepare("UPDATE statuses SET lastVerifiedAt = ? WHERE accountId = 'account' AND assetId = 'one'").run(
     older - DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
   );
@@ -3138,8 +3119,8 @@ it('retains older Live Photo hashes, unrelated rows and queued sessions across s
   expect(expired).toEqual({ bytes: 0, metadata: 0, writes: 1, checks: 1 });
   expect(hashes.size).toBe(3);
   expect(await readDeviceMediaHashes(ids)).toEqual(hashes);
-  expect(await readDeviceMediaStatuses('server', 'other', ids)).toEqual(other);
-  const current = await readDeviceMediaStatuses('server', 'account', ids);
+  expect(await storedStatuses(ids, 'other')).toEqual(other);
+  const current = await storedStatuses(ids);
   expect(current.get('outside')).toEqual(saved.get('outside'));
   expect(current.get('one')).toEqual({ ...saved.get('one'), lastVerifiedAt: expect.any(Number) });
   expect(await readDeviceMediaUploadQueue()).toEqual([queued]);
@@ -3203,8 +3184,7 @@ it('resolves lightweight companions before the cache accepts a verified result',
       detailsResolved: false,
     })),
   };
-  const resolve = vi.spyOn(library, 'resolveDeviceMediaItemVersionDetails');
-  onTestFinished(() => resolve.mockRestore());
+  using resolve = vi.spyOn(library, 'resolveDeviceMediaItemVersionDetails');
   resolve
     .mockResolvedValueOnce(live)
     .mockResolvedValueOnce(withCompanion('live-photo-video', 'one:live-photo-video', 43))
@@ -3243,7 +3223,7 @@ it('retains the ledger when scans are limited, incomplete, interrupted, resumed 
   await run({ startScopeIndex: 1 });
   expect(runAsync).not.toHaveBeenCalled();
   expect((await readDeviceMediaHashes(['outside'])).size).toBe(1);
-  expect((await readDeviceMediaStatuses('server', 'account', ['outside'])).size).toBe(1);
+  expect((await storedStatuses(['outside'])).size).toBe(1);
 });
 
 it('shares one SecureStore read across concurrent and subsequent installation ID lookups', async () => {
@@ -3275,17 +3255,7 @@ it.each(['start', 'chunk', 'finalize'])(
     };
     const committed = { outcome: 'committed', mediaId: 'matched', receiptId: 'receipt' };
     const gallery = {
-      startDeviceMediaUpload: vi.fn(() =>
-        reply(
-          'start',
-          commits
-            ? committed
-            : {
-                outcome: 'upload',
-                session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: offset }] },
-              }
-        )
-      ),
+      startDeviceMediaUpload: vi.fn(() => reply('start', commits ? committed : uploadSession(offset))),
       uploadDeviceMediaChunk: vi.fn((_session, _id, from) => {
         expect(from).toBe(offset);
         offset = 3;
@@ -3348,8 +3318,7 @@ it('counts only newly confirmed bytes across fresh and partial starts, retries a
 
 it('splits local counters at five and thirty minutes, including waits across an interval', () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  onTestFinished(() => clock.mockRestore());
+  using clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const probe = startDeviceMediaBaseline();
   probe.committed(false);
   probe.observeOffset('main', 0, 100);
@@ -3375,6 +3344,8 @@ it('splits local counters at five and thirty minutes, including waits across an 
   ]);
 });
 
+const runtimeKey = 'device-media-sync-runtime-v1.json';
+
 async function interruptedRun() {
   const [item, completed] = galleryFixture(2);
   readInfo.mockReturnValue(42);
@@ -3392,7 +3363,7 @@ async function interruptedRun() {
   const prior = { ...setup, activeRunId: 'foreground', pendingRequested: false, lastRunAt: Date.now() - 60000 };
   files.set(key, JSON.stringify(prior));
   files.set(
-    'device-media-sync-runtime-v1.json',
+    runtimeKey,
     JSON.stringify({
       status: 'running',
       runId: prior.activeRunId,
@@ -3447,7 +3418,7 @@ async function interruptedRun() {
       getBatteryStateAsync: async () => Number(pluggedIn),
     },
   };
-  for (const [name, exports] of Object.entries(modules)) onTestFinished(stubNativeModule(name, exports));
+  for (const [name, exports] of Object.entries(modules)) stubNativeModule(name, exports);
   const reconnect = vi.fn(async () => true);
   const album = {
     syncMembership: vi.fn(async () => ({ available: true, photoIds: [] })),
@@ -3456,10 +3427,7 @@ async function interruptedRun() {
   let offset = 0;
   const gallery = {
     checkDeviceMedia: vi.fn(async ({ assets }) => response(assets, 'local-only')),
-    startDeviceMediaUpload: vi.fn(async () => ({
-      outcome: 'upload',
-      session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: offset }] },
-    })),
+    startDeviceMediaUpload: vi.fn(async () => uploadSession(offset)),
     uploadDeviceMediaChunk: vi.fn(async () => {
       offset = 3;
       wifi({ isConnected: false });
@@ -3709,7 +3677,7 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   expect(album.syncMembership.mock.lastCall[1].photoIds).toEqual(['mapped-media']);
   expect(album.addPhotos).not.toHaveBeenCalled();
   expect(gallery.startDeviceMediaUpload).toHaveBeenCalledOnce();
-  expect((await readDeviceMediaStatuses('server', 'account', ['mapped'])).get('mapped')).toMatchObject({
+  expect((await storedStatuses(['mapped'])).get('mapped')).toMatchObject({
     status: 'on-server',
     receiptId: 'mapped-receipt',
     placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
@@ -3781,7 +3749,7 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
       fixture.key,
       JSON.stringify({ ...fixture.setup, chargingOnly, enabled, pendingRequested: enabled })
     );
-    fixture.files.delete('device-media-sync-runtime-v1.json');
+    fixture.files.delete(runtimeKey);
   }
   const { AppState } = await import('react-native');
   const { DeviceMediaUploadProvider, useDeviceMediaUpload } =
@@ -3828,13 +3796,11 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
     return Route ? createElement(Route) : null;
   }
   const render = async () => {
-    await act(async () =>
-      root.render(
-        createElement(
-          DeviceMediaUploadProvider,
-          null,
-          createElement(sync.DeviceMediaSyncProvider, null, createElement(Read))
-        )
+    await root.render(
+      createElement(
+        DeviceMediaUploadProvider,
+        null,
+        createElement(sync.DeviceMediaSyncProvider, null, createElement(Read))
       )
     );
     await advance(10);
@@ -3847,18 +3813,19 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
   if (!fresh) expect(view.uploads.items[0].status).toBe('suspended');
   expect(fixture.page).not.toHaveBeenCalled();
   connections.isLoading = false;
-  if (fresh) {
+  function connect(accountId = target.accountId) {
     server.client.status = 'logged_in';
-    server.client.account = { id: target.accountId };
+    server.client.account = { id: accountId };
     connections.servers = [server];
-    gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
   }
+  if (fresh) connect();
+  gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
   const reopen = async () => {
-    await act(async () => root.render(null));
+    await root.render(null);
     view.status = view.progress = view.emptyQueue = view.result = undefined;
     await render();
   };
-  return { ...fixture, view, server, render, reopen };
+  return { ...fixture, view, server, render, reopen, connect };
 }
 
 // Start both owners from the same interrupted profile and SQLite outcomes.
@@ -3868,11 +3835,7 @@ async function restoredBackup(owner) {
     return { ...fixture, start: fixture.task, restart: fixture.task };
   }
   const fixture = await mountInterruptedRun();
-  const { connections, server, gallery } = fixture;
-  server.client.status = 'logged_in';
-  server.client.account = { id: target.accountId };
-  connections.servers = [server];
-  gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
+  fixture.connect();
   return { ...fixture, start: fixture.render, restart: fixture.reopen };
 }
 
@@ -3884,7 +3847,7 @@ for (const owner of ['foreground', 'headless']) {
     expect(reconnect).not.toHaveBeenCalled();
     expect(page).not.toHaveBeenCalled();
     expect(profile().activeRunId).toBe(prior.activeRunId);
-    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+    expect(JSON.parse(files.get(runtimeKey))).toMatchObject({
       status: 'waiting',
       startedAt: prior.lastRunAt,
       summary: { uploaded: 1, pending: 1 },
@@ -3905,15 +3868,12 @@ for (const owner of ['foreground', 'headless']) {
     const { start, restart, profile, prior, gallery, files } = await restoredBackup(owner);
     gallery.uploadDeviceMediaChunk.mockRejectedValueOnce(new TypeError('lost reply'));
     await start();
-    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+    expect(JSON.parse(files.get(runtimeKey))).toMatchObject({
       status: 'waiting',
       startedAt: prior.lastRunAt,
       summary: { uploaded: 1, pending: 1 },
     });
-    gallery.startDeviceMediaUpload.mockResolvedValueOnce({
-      outcome: 'upload',
-      session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
-    });
+    gallery.startDeviceMediaUpload.mockResolvedValueOnce(uploadSession(3));
     await restart();
     expect(profile()).toMatchObject({
       activeRunId: null,
@@ -3949,7 +3909,7 @@ for (const owner of ['foreground', 'headless']) {
       lastRunAt: prior.lastRunAt,
       lastResult: null,
     });
-    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+    expect(JSON.parse(files.get(runtimeKey))).toMatchObject({
       status: canceled ? 'canceled' : 'interrupted',
       summary: { uploaded: 1, pending: canceled ? 0 : 1, canceled: canceled ? 1 : 0 },
     });
@@ -4078,8 +4038,7 @@ it('starts backup without prompting for photos or notifications again', async ()
 it('refreshes on resume after a headless run without invalidating Gallery on every app switch', async () => {
   const { view, files, key, profile, queryClient } = await mountDisabledSync();
   const { AppState } = await import('react-native');
-  const listener = vi.spyOn(AppState, 'addEventListener');
-  onTestFinished(() => listener.mockRestore());
+  using listener = vi.spyOn(AppState, 'addEventListener');
   await act(async () => view.state.setEnabled(true));
   await advance(10);
   const resume = listener.mock.lastCall[1];
@@ -4096,8 +4055,7 @@ it('refreshes on resume after a headless run without invalidating Gallery on eve
 it('waits after denial and resumes the same backup once on return from settings', async () => {
   const { view, media, gallery, page, profile } = await mountDisabledSync();
   const { AppState } = await import('react-native');
-  const listener = vi.spyOn(AppState, 'addEventListener');
-  onTestFinished(() => listener.mockRestore());
+  using listener = vi.spyOn(AppState, 'addEventListener');
   const denied = { ...firstUse, status: 'denied' };
   page.mockResolvedValueOnce({ permission: denied, items: [], error: 'permission-denied' });
   await act(async () => view.state.setEnabled(true));
@@ -4135,8 +4093,7 @@ it.each([
 
 it('shows the Sync notice before setup and rechecks notifications on return from settings', async () => {
   const { AppState } = await import('react-native');
-  const listener = vi.spyOn(AppState, 'addEventListener');
-  onTestFinished(() => listener.mockRestore());
+  using listener = vi.spyOn(AppState, 'addEventListener');
   const { view, notificationStatus, notifications, files, key, reopen, render } = await mountDisabledSync();
   expect(view.notificationsOff).toBeUndefined();
   files.delete(key);
@@ -4178,7 +4135,7 @@ it('keeps a newly saved disabled profile idle and its queue empty across relaunc
   expect(view.progress).toBeUndefined();
   view.showQueue = false;
   // Older versions wrote an empty completion when disabling or switching destinations.
-  files.set('device-media-sync-runtime-v1.json', JSON.stringify({ status: 'complete', runId: null }));
+  files.set(runtimeKey, JSON.stringify({ status: 'complete', runId: null }));
   await reopen();
   expect(view.status).toBe('sync.status.idle');
   expect(page).not.toHaveBeenCalled();
@@ -4237,10 +4194,7 @@ it('includes a chunk confirmed only on Wi-Fi return in the same foreground measu
   await render();
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   await act(async () => setWifi(false));
-  gallery.startDeviceMediaUpload.mockResolvedValueOnce({
-    outcome: 'upload',
-    session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
-  });
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce(uploadSession(3));
   setWifi(true);
   await advance(200);
   await act(async () => delayed.resolve({ bytesReceived: 3 }));
@@ -4407,13 +4361,12 @@ it.each(['in-server-trash', 'deleted-on-server'])('honors %s when a suspended it
 it.each(['cancel', 'disable', 'switch account'])(
   'keeps suspended work stopped on reconnect after %s',
   async (action) => {
-    const { gallery, render, view, setWifi, server, connections } = await suspendUpload();
+    const { gallery, render, view, setWifi, connect } = await suspendUpload();
     if (action === 'cancel') await act(async () => view.state.cancelRun());
     if (action === 'disable') await act(async () => view.state.setEnabled(false));
     if (action !== 'switch account') expect(view.status).toBe('sync.status.canceled');
     if (action === 'switch account') {
-      server.client.account = { id: 'other' };
-      connections.servers = [server];
+      connect('other');
       await render();
     }
     setWifi(true);
@@ -4426,8 +4379,7 @@ it.each(['cancel', 'disable', 'switch account'])(
 
 it('reopens the foreground providers and commits the suspended upload after queue and account restoration', async () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
-  const { item, completed, page, profile, prior, gallery, connections, view, server, render } =
-    await mountInterruptedRun();
+  const { item, completed, page, profile, prior, gallery, connect, view, render } = await mountInterruptedRun();
   expect(view.state.runtime).toMatchObject({
     status: 'interrupted',
     runId: prior.activeRunId,
@@ -4452,14 +4404,11 @@ it('reopens the foreground providers and commits the suspended upload after queu
       hasMore: false,
     })
   );
-  server.client.status = 'logged_in';
-  server.client.account = { id: 'other' };
-  connections.servers = [server];
+  connect('other');
   await render();
   expect(page).not.toHaveBeenCalled();
   expect(view.state.runtime).toMatchObject({ status: 'waiting', summary: { uploaded: 1, pending: 1 } });
-  server.client.account = { id: target.accountId };
-  connections.servers = [server];
+  connect();
   await render();
   expect(view.state.runtime).toMatchObject({ status: 'complete', error: null, startedAt: prior.lastRunAt });
   expect(view.state.baseline).toBeUndefined();
@@ -4473,16 +4422,14 @@ it('reopens the foreground providers and commits the suspended upload after queu
 });
 
 it('retries a failed launch connection, waits for access and reconciles a lost commit response on the same run', async () => {
-  const { page, profile, prior, gallery, connections, view, server, render, reconnect } = await mountInterruptedRun();
+  const { page, profile, prior, gallery, connect, view, server, render, reconnect } = await mountInterruptedRun();
   server.client.status = 'error';
   reconnect.mockResolvedValueOnce(false);
   await render();
   expect(reconnect).toHaveBeenCalledOnce();
   expect(page).not.toHaveBeenCalled();
   expect(view.state.runtime.status).toBe('waiting');
-  server.client.status = 'logged_in';
-  server.client.account = { id: target.accountId };
-  connections.servers = [server];
+  connect();
   page.mockResolvedValueOnce({ items: [], permission: { granted: false }, error: 'permission-denied' });
   await render();
   expect(view.state.runtime).toMatchObject({
@@ -4494,17 +4441,12 @@ it('retries a failed launch connection, waits for access and reconciles a lost c
   expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
 
   // Core has every byte even though the last chunk response was lost.
-  gallery.startDeviceMediaUpload
-    .mockResolvedValueOnce({
-      outcome: 'upload',
-      session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
-    })
-    .mockImplementationOnce(async () => ({
-      outcome: 'committed',
-      mediaId: 'existing-commit',
-      receiptId: 'confirmed',
-      creationKey: gallery.finalizeDeviceMediaUpload.mock.calls[0][1].creationKey,
-    }));
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce(uploadSession(3)).mockImplementationOnce(async () => ({
+    outcome: 'committed',
+    mediaId: 'existing-commit',
+    receiptId: 'confirmed',
+    creationKey: gallery.finalizeDeviceMediaUpload.mock.calls[0][1].creationKey,
+  }));
   gallery.finalizeDeviceMediaUpload.mockRejectedValueOnce(new TypeError('response lost'));
   await advance(2000);
   expect(view.state.runtime).toMatchObject({ status: 'waiting', error: null, startedAt: prior.lastRunAt });
@@ -4526,22 +4468,20 @@ it('retries a failed launch connection, waits for access and reconciles a lost c
 it.each(['complete', 'canceled', 'disabled'])(
   'does not restart a run already %s during restoration',
   async (status) => {
-    const { files, key, prior, page, gallery, connections, server, render, view } = await mountInterruptedRun();
+    const { files, key, prior, page, gallery, connect, render, view } = await mountInterruptedRun();
     // Another owner ended this run while the foreground was restoring its connection.
     files.set(
       key,
       JSON.stringify({ ...prior, enabled: status !== 'disabled', activeRunId: null, nextRunAt: Date.now() + 60000 })
     );
     files.set(
-      'device-media-sync-runtime-v1.json',
+      runtimeKey,
       JSON.stringify({
         runId: prior.activeRunId,
         status: status === 'disabled' ? 'complete' : status,
       })
     );
-    server.client.status = 'logged_in';
-    server.client.account = { id: target.accountId };
-    connections.servers = [server];
+    connect();
     await render();
     await advance(5000);
     expect(view.state.profile.activeRunId).toBeNull();

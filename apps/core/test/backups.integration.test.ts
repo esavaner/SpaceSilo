@@ -7,9 +7,9 @@ import { request, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
-import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { type CoreFixture, startCore, expectJson, httpRequest, importBuilt, setupAccounts } from './core-fixture';
+import { type CoreFixture, startCore, expectJson, httpRequest, prismaCli, setupAccounts } from './core-fixture';
+import { BackupRunner } from '#build/services/backup-runner.service';
 
 async function signIn(base: string) {
   const api = base + '/api';
@@ -51,12 +51,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     APPDATA_PATH: join(tempDir, 'receiver-data'),
     JWT_SECRET: 'separate-receiver-runtime-secret-for-tests',
   };
-  const shared = fileURLToPath(new URL('../../shared', import.meta.url));
-  execFileSync(process.execPath, [join(shared, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
-    env,
-    cwd: shared,
-    stdio: 'pipe',
-  });
+  prismaCli(['migrate', 'deploy'], env);
   const receiver = fork(new URL('./backup-receiver.mjs', import.meta.url), { env, execArgv: [] });
   cleanup.defer(async () => {
     if (!receiver.connected) return;
@@ -309,7 +304,6 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   expect((await readFile(join(folder, 'large.bin'))).equals(content)).toBe(true);
   await writeFile(metadata, saved);
 
-  const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const runner = app.get(BackupRunner);
   await prisma.backup.update({ where: { id: outgoing.id }, data: { running: true, lastRunAt: new Date(0) } });
   using find = vi.spyOn(prisma.backup, 'findMany').mockRejectedValueOnce(new Error('Offline'));

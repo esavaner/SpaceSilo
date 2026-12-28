@@ -128,6 +128,19 @@ export async function executeSyncAttempt(options: Attempt) {
     });
     if (!saved) controller.abort();
   };
+  const finish = (outcome: 'complete' | 'failed', summary = store.runtime.summary) => {
+    const failed = outcome === 'failed' || summary.failed > 0 || summary.attention > 0;
+    const saved = store.save({
+      profile: { ...store.profile, activeRunId: null, lastResult: summary },
+      runtime: {
+        ...store.runtime,
+        summary,
+        status: failed ? 'failed' : 'complete',
+        error: outcome === 'failed' ? 'sync.failed' : store.runtime.error,
+      },
+    });
+    return saved ? outcome : 'stopped';
+  };
   try {
     const installationId = await getDeviceMediaInstallationId();
     if (!shouldContinue()) return 'stopped';
@@ -169,27 +182,10 @@ export async function executeSyncAttempt(options: Attempt) {
     });
     if (!shouldContinue()) return 'stopped';
     if (controller.signal.aborted || result.waiting) return wait(result.waitingError);
-    if (!result.completed) return 'stopped';
-    const { summary } = result;
-    const failed = summary.failed > 0 || summary.attention > 0;
-    if (
-      !store.save({
-        profile: { ...store.profile, activeRunId: null, lastResult: summary },
-        runtime: { ...store.runtime, status: failed ? 'failed' : 'complete', summary },
-      })
-    )
-      return 'stopped';
-    return 'complete';
+    return result.completed ? finish('complete', result.summary) : 'stopped';
   } catch (error) {
     if (!shouldContinue()) return 'stopped';
     if (controller.signal.aborted || error instanceof DeviceMediaUnavailable) return wait();
-    if (
-      !store.save({
-        profile: { ...store.profile, activeRunId: null, lastResult: store.runtime.summary },
-        runtime: { ...store.runtime, status: 'failed', error: 'sync.failed' },
-      })
-    )
-      return 'stopped';
-    return 'failed';
+    return finish('failed');
   }
 }

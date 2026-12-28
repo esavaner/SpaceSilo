@@ -16,7 +16,7 @@ import type { MoveTarget } from '../utils/file-transfers';
 import { fileTransferTask } from '../utils/server-file-transfer';
 import type { TransferProgress } from '../utils/transfer-relay';
 import { galleryTransferTask, type GalleryTransferItem } from '../utils/gallery-transfer';
-import { createId } from '../utils/common';
+import { createId, findAccountServer } from '../utils/common';
 import type { ShelfLocation } from '../utils/shelf-transfers';
 
 type Location = { serverId: string; accountId: string; label: string };
@@ -62,9 +62,7 @@ function useTransferQueue() {
   const running = useRef<{ id: string; controller: AbortController; canceled: boolean } | null>(null);
   const patch = (id: string, value: Partial<TransferProgress & { batchId: string }>) =>
     setJobs((list) => list.map((job) => (job.id === id ? { ...job, ...value } : job)));
-  const resolve = (location: Location) =>
-    servers.find((server) => server.id === location.serverId && server.client.account?.id === location.accountId)
-      ?.client;
+  const resolve = (location: Location) => findAccountServer(servers, location)?.client;
   const belongs = (job: TransferJob) =>
     [job.source, job.destination].every(({ serverId, accountId }) => {
       const server = allServers.find((candidate) => candidate.id === serverId);
@@ -216,13 +214,8 @@ function useTransferQueue() {
       patch(id, { status: 'queued', batchId: createId(), error: undefined });
   };
   const dismiss = () => setJobs((list) => list.filter(active));
-  const visible = jobs.filter(
-    (job) =>
-      belongs(job) &&
-      [job.source, job.destination].every(
-        (location) =>
-          allServers.find((server) => server.id === location.serverId)?.client.account?.id === location.accountId
-      )
+  const visible = jobs.filter((job) =>
+    [job.source, job.destination].every((location) => findAccountServer(allServers, location))
   );
   const prompt = collision && visible.some((job) => job.id === collision.jobId) ? collision : null;
   useEffect(() => {

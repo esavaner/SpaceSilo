@@ -1,5 +1,5 @@
 import { act, createElement } from 'react';
-import { en, i18n, t } from './i18n';
+import { en } from './i18n';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { SummaryCard } from '../src/components/SummaryCard';
@@ -18,7 +18,7 @@ vi.mock('react-native-svg', () => ({
     return null;
   },
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+vi.mock('react-i18next', () => import('./i18n'));
 vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => {
   const Text = ({ children }) => {
@@ -49,7 +49,7 @@ async function renderSummary(element) {
   view.root = createTestRoot();
   view.text = [];
   view.button = view.dialog = undefined;
-  await act(async () => view.root.render(element));
+  await view.root.render(element);
 }
 
 function renderScan(scan) {
@@ -70,6 +70,7 @@ async function openDetails() {
 }
 
 const empty = { count: 0, bytes: 0 };
+const homeUsage = [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }];
 function renderStorage(shelves, files, { derivatives, backups, notes, failed = false } = {}) {
   view.fills = [];
   view.calculate = vi.fn();
@@ -91,9 +92,8 @@ function renderStorage(shelves, files, { derivatives, backups, notes, failed = f
 }
 
 it('shows Gallery and Notes before the manual Files and Backups scan', async () => {
-  const shelves = [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }];
   const notes = { active: { bytes: 512, count: 2 }, trash: { bytes: 512, count: 1 } };
-  await renderStorage(shelves, null, { notes, backups: { status: 'unmeasured', usage: null } });
+  await renderStorage(homeUsage, null, { notes, backups: { status: 'unmeasured', usage: null } });
   const legend = view.text.slice(0, view.text.indexOf('Storage by path'));
   expect(legend).toEqual(expect.arrayContaining(['2.0 KB', 'Originals', 'Notes', 'Note trash']));
   expect(legend).not.toContain('Files');
@@ -155,7 +155,7 @@ it('keeps the zero-byte Gallery chart visible during the first storage scan', as
 });
 
 it('offers a manual calculation instead of counting missing shelves as zero', async () => {
-  await renderStorage([{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }], []);
+  await renderStorage(homeUsage, []);
   expect(view.text).toContain(en.connections.filesExcluded);
   expect(view.text).not.toContain('FILES_PATH');
   expect(view.button.children).toBe(en.connections.scanStorage);
@@ -164,18 +164,13 @@ it('offers a manual calculation instead of counting missing shelves as zero', as
   expect(view.calculate).toHaveBeenCalledTimes(1);
 });
 
-it('keeps file storage visible when gallery stats fail', async () => {
-  await renderStorage(null, [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }]);
-  expect(view.text).toContain(en.connections.galleryStatsFailed);
-  expect(view.text).toContain('1.0 KB');
-  expect(view.text).not.toContain('Originals');
-});
-
-it('keeps gallery storage visible when file stats fail', async () => {
-  await renderStorage([], null, { failed: true });
-  expect(view.text).toContain(en.connections.fileStatsFailed);
-  expect(view.text).toContain('Originals');
-  expect(view.text).not.toContain('Files');
+it.each([
+  ['Files', 'Originals', en.connections.galleryStatsFailed, null, homeUsage],
+  ['Originals', 'Files', en.connections.fileStatsFailed, homeUsage, null],
+])('keeps %s storage visible when %s fails', async (visible, missing, message, gallery, files) => {
+  await renderStorage(gallery, files, { failed: !files });
+  expect(view.text).toEqual(expect.arrayContaining([message, visible, '1.0 KB']));
+  expect(view.text).not.toContain(missing);
 });
 
 it('uses the combined file count across shelves without a duplicate shelf view', async () => {

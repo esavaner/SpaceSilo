@@ -1,7 +1,15 @@
 import type { ApiMessageKey } from '../constants/api';
 import type { ShelfStorage, StorageUsage } from './files.dto';
-import { ArrayMaxSize, ArrayNotEmpty, IsIn, IsOptional, MaxLength } from 'class-validator';
-import { OptionalBoolean, OptionalString, OriginalValue, PageSize, QueryBoolean, QueryStrings } from './validation';
+import { ArrayMaxSize, ArrayNotEmpty, MaxLength } from 'class-validator';
+import {
+  OptionalBoolean,
+  OptionalIn,
+  OptionalString,
+  OriginalValue,
+  PageSize,
+  QueryBoolean,
+  QueryStrings,
+} from './validation';
 import {
   GALLERY_PAGE_SIZE,
   galleryScanModes,
@@ -29,8 +37,7 @@ export class FindGalleryImagesRequest {
   @OptionalString()
   parentAlbumId?: string | null;
 
-  @IsOptional()
-  @IsIn(galleryViewModes)
+  @OptionalIn(galleryViewModes)
   viewMode?: GalleryViewMode;
 
   @QueryBoolean()
@@ -44,8 +51,7 @@ export class FindGalleryImagesRequest {
 }
 
 export class GalleryScanRequest {
-  @IsOptional()
-  @IsIn(galleryScanModes)
+  @OptionalIn(galleryScanModes)
   mode?: GalleryScanMode;
 
   @OriginalValue()

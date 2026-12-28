@@ -17,14 +17,18 @@ import type {
   UserSearchResponse,
 } from '@repo/shared/server';
 import { compare } from 'bcrypt';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import fs from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { startCore, expectJson, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, uploadForm, sha256 } from './core-fixture';
+import { AuthService } from '#build/services/auth.service';
+import { UsersService } from '#build/services/users.service';
+import { mediaFileVersion } from '#build/common/media-assets';
+import { AppLogger } from '#build/common/app-logger';
 
 type NoteVersion = { id: string; updatedAt: string };
 const fileTransfers = [
@@ -33,8 +37,8 @@ const fileTransfers = [
 ] as const;
 
 let prisma: import('../src/common/prisma.service').PrismaService;
-let authService: import('../src/services/auth.service').AuthService;
-let usersService: import('../src/services/users.service').UsersService;
+let authService: AuthService;
+let usersService: UsersService;
 let jwtService: JwtService;
 let tempDir: string;
 let baseUrl: string;
@@ -168,8 +172,6 @@ beforeAll(async () => {
   const fixture = await startCore();
   const { app } = fixture;
   ({ prisma, tempDir, baseUrl } = fixture);
-  const { AuthService } = await importBuilt('services/auth.service');
-  const { UsersService } = await importBuilt('services/users.service');
   authService = app.get(AuthService);
   usersService = app.get(UsersService);
   jwtService = app.get(JwtService);
@@ -1115,7 +1117,7 @@ describe('backend permissions', () => {
     expect(shared.id).not.toBe(personal.id);
     expect(
       await prisma.mediaFile.count({
-        where: { hash: createHash('sha256').update(content).digest('hex') },
+        where: { hash: sha256(content) },
       })
     ).toBe(2);
   });
@@ -1174,7 +1176,7 @@ describe('backend permissions', () => {
       expect((await getTarget()).parentId).toBe(secondParent.id);
 
       // Another edit can finish between checking permissions and moving the children.
-      using lookup = vi.spyOn(prisma.album, 'findUnique').mockResolvedValueOnce(beforeMove);
+      using _staleLookup = vi.spyOn(prisma.album, 'findUnique').mockResolvedValueOnce(beforeMove);
       await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
 
       expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
@@ -1408,9 +1410,7 @@ describe('backend permissions', () => {
       where: { path: 'shared-shelf/collection/scan-photo.bin' },
     });
     expect(changed.mediaId).toBe(scannedMediaId);
-    expect(changed.hash).toBe(
-      createHash('sha256').update('changed scanned shelf data with a different size').digest('hex')
-    );
+    expect(changed.hash).toBe(sha256('changed scanned shelf data with a different size'));
 
     await rm(movedPath, { force: true });
     await scanGallery();
@@ -1538,7 +1538,6 @@ describe('backend permissions', () => {
     expect(organizedReport.failures.length).toBeGreaterThan(0);
 
     const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
-    const { mediaFileVersion } = await importBuilt('common/media-assets');
     const expectPair = async (id: string, fileIds: string[], path: string) => {
       const media = await prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
       expect(media.path).toBe(path);
@@ -1759,7 +1758,6 @@ describe('backend permissions', () => {
   });
 
   it('logs compact requests by severity without headers, query strings or bodies', async () => {
-    const { AppLogger } = await importBuilt('common/app-logger');
     const logger = new AppLogger({ colors: false, forceConsole: true, logLevels: ['log'] });
     using stdout = vi.spyOn(console, 'log').mockImplementation(() => {});
     using stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -2086,7 +2084,7 @@ describe('backend permissions', () => {
     expect(pages[0][1]).not.toHaveProperty('stats');
     expect(pages[0][1].version).toMatch(/^[a-f0-9]{64}$/);
     const info = await request('/files/info?shelfId=shared-shelf&fileUri=paged/same.txt', owner);
-    expect(await info.json()).toMatchObject({ md5: createHash('md5').update('abc').digest('hex') });
+    expect(await info.json()).toMatchObject({ md5: hash('md5', 'abc') });
     expect(await list({ directoriesOnly: true })).toEqual([pages[0][0]]);
     for (const sort of ['date', 'type']) {
       expect((await list({ sort, skip: 1, take: 1 }))[0].name).toBe('last.csv');
@@ -2905,7 +2903,7 @@ describe('session security', () => {
     expect(claims.exp - claims.iat).toBe(30 * 24 * 60 * 60);
 
     const stored = await prisma.session.findUniqueOrThrow({ where: { id: claims.sid } });
-    expect(stored.tokenHash).toBe(createHash('sha256').update(first.refreshToken).digest('hex'));
+    expect(stored.tokenHash).toBe(sha256(first.refreshToken));
     expect(stored.deviceLabel).toBe('Session test device');
 
     const previousExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -2939,7 +2937,7 @@ describe('session security', () => {
     expect(refreshedClaims.sid).toBe(claims.sid);
     expect(refreshedClaims.jti).not.toBe(claims.jti);
     const rotated = await prisma.session.findUniqueOrThrow({ where: { id: claims.sid } });
-    expect(rotated.tokenHash).toBe(createHash('sha256').update(refreshed.refreshToken).digest('hex'));
+    expect(rotated.tokenHash).toBe(sha256(refreshed.refreshToken));
     expect(rotated.lastUsedAt.getTime()).toBeGreaterThan(previousUse.getTime());
     expect(rotated.expiresAt.getTime()).toBeGreaterThan(previousExpiry.getTime());
 

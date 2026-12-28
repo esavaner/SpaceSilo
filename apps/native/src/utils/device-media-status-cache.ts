@@ -1,3 +1,4 @@
+import { DAY_MS } from '@repo/shared/common';
 import {
   buildDeviceMediaHashCacheKey,
   getDeviceMediaManifestRole,
@@ -24,7 +25,7 @@ export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) => {
   return JSON.stringify({ keys, roles });
 };
 
-export const DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS = 7 * DAY_MS;
 
 export async function reconcileUnconfirmedUploads(
   target: { serverId: string; accountId: string },
@@ -72,22 +73,26 @@ export async function isDeviceMediaStatusVersionCurrent(version: string, item: D
 
 export type DeviceMediaTarget = { serverId: string; accountId: string; installationId: string };
 
+export function readCachedStatuses(
+  { serverId, accountId }: DeviceMediaTarget,
+  entries: (DeviceMediaItem | { item: DeviceMediaItem })[]
+) {
+  const assetIds = entries.map((entry) => ('item' in entry ? entry.item : entry).platformAssetId);
+  return readDeviceMediaStatuses(serverId, accountId, assetIds);
+}
+
 export async function loadRoutineDeviceMediaStatusCache(
-  { serverId, accountId, installationId }: DeviceMediaTarget,
+  target: DeviceMediaTarget,
   items: DeviceMediaItem[],
   onMatch?: (item: DeviceMediaItem, row: DeviceMediaStatusRow) => void | Promise<void>
 ) {
   const now = Date.now();
-  const rows = await readDeviceMediaStatuses(
-    serverId,
-    accountId,
-    items.map((item) => item.platformAssetId)
-  );
+  const rows = await readCachedStatuses(target, items);
   const cache = new Map<string, DeviceMediaStatusRow>();
   const resolve = async (item: DeviceMediaItem) => {
     const row = rows.get(item.platformAssetId);
     if (!row || row.modificationTime !== item.modificationTime) return;
-    if (row.observation !== deviceMediaObservation(installationId, item)) return;
+    if (row.observation !== deviceMediaObservation(target.installationId, item)) return;
     if (!isFreshDeviceMediaStatus(row, now)) return;
     if (!(await isDeviceMediaStatusVersionCurrent(row.version, item))) return;
     cache.set(item.id, row);

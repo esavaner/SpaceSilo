@@ -37,10 +37,11 @@ function useFileNameForm(name: string, requiredMessage: string) {
       toast.success('fileSaved', fileUri === undefined ? t('files.folderCreated', { name }) : t('files.renamed'));
       void invalidateServerQueries(client, serverId, fileLists);
     },
-    onError: (error, { fileUri, name }) => {
-      const message = tApiErr(t, error, fileUri === undefined ? 'genericError' : 'files.renameFailed');
-      toast.error('fileSaveFailed', message === t('genericError') ? t('files.folderFailed', { name }) : message);
-    },
+    onError: (error, { fileUri, name }) =>
+      toast.error(
+        'fileSaveFailed',
+        tApiErr(t, error, fileUri === undefined ? 'files.folderFailed' : 'files.renameFailed', { name })
+      ),
   });
   const form = useForm({
     resolver: zodResolver(z.object({ name: nonBlankString(requiredMessage) })),

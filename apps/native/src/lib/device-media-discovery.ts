@@ -1,7 +1,6 @@
-import { DEVICE_MEDIA_CHECK_BATCH_MAX, isDeviceMediaSettled } from '@repo/shared/common';
+import { DEVICE_MEDIA_CHECK_BATCH_MAX, isDeviceMediaSettled, mediaStemKey } from '@repo/shared/common';
 import {
   deviceMediaHistory,
-  getDeviceMediaFilenameStem,
   getDeviceMediaSourceId,
   isStandalonePhoto,
   type DeviceMediaItem,
@@ -31,7 +30,7 @@ type Snapshot = NonNullable<Awaited<ReturnType<History>>>;
 // page scan. Do not copy filenames, URIs or upload manifests into discovery.
 function stem(item: DeviceMediaItem) {
   let hash = 0;
-  for (const char of getDeviceMediaFilenameStem(item.filename)) hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
+  for (const char of mediaStemKey(item.filename)) hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
   return hash;
 }
 

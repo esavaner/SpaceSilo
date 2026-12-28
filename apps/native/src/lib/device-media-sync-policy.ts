@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { DeviceMediaItem } from './device-media-library';
-import type { DeviceMediaSyncProfile } from '../utils/device-media-sync-state';
+import { syncDeadlineReached, type DeviceMediaSyncProfile } from '../utils/device-media-sync-state';
 import { deviceMediaUploadComponents } from '../utils/device-media-upload-state';
 
 export const watchConstraint = (
@@ -80,13 +80,8 @@ export function createSyncRetry(resume: () => void) {
   };
 }
 
-export function syncDue(profile: DeviceMediaSyncProfile, now = Date.now()) {
-  return (
-    profile.enabled &&
-    (profile.activeRunId !== null ||
-      profile.pendingRequested ||
-      (profile.nextRunAt !== null && profile.nextRunAt <= now))
-  );
+export function syncDue(profile: DeviceMediaSyncProfile) {
+  return profile.enabled && (profile.activeRunId !== null || profile.pendingRequested || syncDeadlineReached(profile));
 }
 
 export function sameSyncRun(current: DeviceMediaSyncProfile, binding: DeviceMediaSyncProfile) {

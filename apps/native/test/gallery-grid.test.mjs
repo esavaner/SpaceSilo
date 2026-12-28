@@ -154,7 +154,7 @@ async function mountGrid(os = 'android') {
     onScrollToOffset: vi.fn(),
   };
   function renderGroups(galleryGroups, key) {
-    act(() => root.render(createElement(GalleryGrid, { ...props, key, galleryGroups })));
+    root.render(createElement(GalleryGrid, { ...props, key, galleryGroups }));
     act(() => {
       measure({ nativeEvent: { layout: { width: 300, y: 0 } } });
       for (const heading of headings.splice(0)) heading({ nativeEvent: { layout: { y: 24 } } });

@@ -1,5 +1,5 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { TRASH_DAY_MS } from '@repo/shared/common';
+import { DAY_MS } from '@repo/shared/common';
 import type { GalleryPurge, Media, MediaFile, Prisma, TokenPayload, TrashRetention } from '@repo/shared/server';
 import { lstatSync, promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
@@ -88,7 +88,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
     if (recover) await this.recover();
     const { days: retentionDays } = await trashRetention(this.prisma);
     if (!retentionDays || retentionDays < 1) return;
-    const cutoff = new Date(Date.now() - retentionDays * TRASH_DAY_MS);
+    const cutoff = new Date(Date.now() - retentionDays * DAY_MS);
     let after: Target | undefined;
     while (!this.stopped) {
       // Advance past failed items too, even when an entire page shares a Trash timestamp.
@@ -194,7 +194,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
             if (
               !policy.length ||
               request.retentionDays <= 0 ||
-              +deletedAt > Date.now() - request.retentionDays * TRASH_DAY_MS
+              +deletedAt > Date.now() - request.retentionDays * DAY_MS
             )
               return;
           }

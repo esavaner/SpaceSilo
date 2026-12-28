@@ -1,6 +1,6 @@
 import { ArrayNotEmpty, IsEnum, IsISO8601, IsObject, IsOptional, MaxLength, Matches } from 'class-validator';
 import { ShareKind } from '../prisma/generated/enums';
-import { MAX_PASSWORD_BYTES } from '../constants/common';
+import { BASE64URL_32_BYTES, MAX_PASSWORD_BYTES } from '../constants/common';
 import type { getGuestPreview } from '../constants/mime';
 import {
   IfProvided,
@@ -55,7 +55,7 @@ export class UpdateShareRequest extends ShareSettingsRequest {
 }
 
 export class OpenShareRequest {
-  @Matches(/^[\w-]{43}$/)
+  @Matches(BASE64URL_32_BYTES)
   secret!: string;
 
   @OptionalString()

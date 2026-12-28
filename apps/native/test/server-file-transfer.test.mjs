@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createQueryRoot } from './query-root.mjs';
 import { CoreApiClient } from '../src/api/core.client';
@@ -233,19 +233,16 @@ async function setupQueue() {
   }));
   vi.doMock('../src/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, allServers: servers }) }));
   const { TransferProvider, useTransfers } = await import('../src/providers/TransferProvider');
-  const { client: cache, render: mount } = createQueryRoot();
+  const { client: cache, renderHook } = createQueryRoot();
   const invalidate = vi.spyOn(cache, 'invalidateQueries');
   let queue;
-  function Probe() {
+  const render = renderHook(() => {
     queue = useTransfers();
-    return null;
-  }
-  const render = () => mount(createElement(TransferProvider, null, createElement(Probe)));
+  }, TransferProvider);
   await render();
   return {
     source,
     destination,
-    cache,
     invalidate,
     render,
     servers,

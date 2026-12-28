@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
-import { ShelfIdentity } from '../ShelfIdentity';
+import { ShelfSummary } from '../ShelfIdentity';
 import { ShelfInviteFields, inviteMembers, type Invitee } from '../ShelfInviteFields';
-import { Row } from '../layout';
 
 export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
   const { t } = useTranslation();
@@ -23,9 +22,7 @@ export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
       confirmDisabled={!selected.length}
       onConfirm={() => addMembers({ id: shelf.id, serverId: shelf.serverId, members: inviteMembers(selected) })}
     >
-      <Row>
-        <ShelfIdentity shelf={shelf} subtitle={`#${shelf.id}`} />
-      </Row>
+      <ShelfSummary shelf={shelf} />
       <ShelfInviteFields
         serverId={shelf.serverId}
         excluded={[shelf.ownerId, ...shelf.members.map((member) => member.userId)]}

@@ -4,7 +4,7 @@ export const ACTIVITY_HISTORY_LIMIT = 50;
 export const NOTE_PAGE_SIZE = 40;
 export const TRASH_PAGE_SIZE = 10;
 export const MAX_TRASH_RETENTION_DAYS = 3650;
-export const TRASH_DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 
 export const trashSectionByKind = { photo: 'photos', album: 'photos', file: 'files', note: 'notes' } as const;
 export type TrashKind = keyof typeof trashSectionByKind;
@@ -29,7 +29,15 @@ export function appendToGroup<K, T>(groups: Map<K, T[]>, key: K, item: T) {
   else groups.set(key, [item]);
 }
 
+// Keep grouping available on clients without Map.groupBy.
+export function groupBy<T, K>(items: Iterable<T>, key: (item: T) => K) {
+  const groups = new Map<K, T[]>();
+  for (const item of items) appendToGroup(groups, key(item), item);
+  return groups;
+}
+
 export const SHA256_HEX = /^[a-f0-9]{64}$/;
+export const BASE64URL_32_BYTES = /^[\w-]{43}$/;
 export const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_HEX.test(value);
 
 // bcrypt ignores input after the first 72 UTF-8 bytes.

@@ -43,6 +43,7 @@ import { ignoreMissing } from '@/common/utils';
 import { getStemKey, getUploadDirectory, hashFile, mediaContentVersion } from '@/common/media-assets';
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageShelfPath } from '@/common/shelf-path';
+import { childPath } from '@/common/file-scope';
 import { PrismaService } from '@/common/prisma.service';
 import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
@@ -53,7 +54,7 @@ import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 import { planReplacement, publishReplacement, recoverReplacementFiles } from './device-media-replacement';
 
-const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
+const invalidUpload = () => Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_COMMIT_ATTEMPTS = 5;
 
@@ -87,6 +88,7 @@ const recordCommit = (
 @Injectable()
 export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DeviceMediaUploadService.name);
+  private readonly stagingRoot = path.resolve(environment.appDataPath, 'device-media-uploads');
   private cleanupTimer?: NodeJS.Timeout;
 
   constructor(
@@ -159,8 +161,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       where: { completedAt: null, expiresAt: { lte: now } },
       select: { id: true },
     });
-    const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
-    const entries = (await fs.promises.readdir(root, { withFileTypes: true }).catch(ignoreMissing)) ?? [];
+    const entries = (await fs.promises.readdir(this.stagingRoot, { withFileTypes: true }).catch(ignoreMissing)) ?? [];
     const ids = new Set([
       ...expired.map(({ id }) => id),
       ...entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
@@ -188,13 +189,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private sessionRoot(sessionId: string) {
-    const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
-    const resolved = path.resolve(root, sessionId);
-    const relative = path.relative(root, resolved);
-    if (!relative || relative === '..' || relative.includes(path.sep) || path.isAbsolute(relative)) {
-      throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
-    }
-    return resolved;
+    return childPath(this.stagingRoot, sessionId, invalidUpload);
   }
 
   private removeStaging(sessionId: string) {
@@ -202,10 +197,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private stagingPath(component: DeviceMediaUploadComponent) {
-    const root = this.sessionRoot(component.sessionId);
-    const file = path.resolve(root, `${component.position}-${component.id}`);
-    if (path.dirname(file) !== root) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
-    return file;
+    return childPath(this.sessionRoot(component.sessionId), `${component.position}-${component.id}`, invalidUpload);
   }
 
   private sessionResponse(session: SessionWithComponents): DeviceMediaUploadSessionResponse {
@@ -365,7 +357,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       throw Err.BadRequest('api.deviceMediaInvalidManifest');
     }
     const totalSize = totalFileSize(dto.components);
-    if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getMaxUploadSize()) {
+    if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getSettings().maxUploadSize) {
       throw Err.BadRequest('api.deviceMediaUploadLimit');
     }
     const personalShelfId = await this.shelfAccess.resolveShelfId(user);
@@ -502,11 +494,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       const stagingPath = this.stagingPath(component);
       const stagingRoot = path.dirname(stagingPath);
       await fs.promises.mkdir(stagingRoot, { recursive: true });
-      if (!(await fs.promises.lstat(stagingRoot)).isDirectory())
-        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+      if (!(await fs.promises.lstat(stagingRoot)).isDirectory()) throw invalidUpload();
       const existing = await fs.promises.lstat(stagingPath).catch(ignoreMissing);
-      if (existing && (!existing.isFile() || existing.nlink !== 1))
-        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+      if (existing && (!existing.isFile() || existing.nlink !== 1)) throw invalidUpload();
       if (offset > (existing?.size ?? 0)) {
         await this.resetComponent(component);
         throw Err.Conflict('api.deviceMediaUploadIncomplete');
@@ -556,7 +546,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
   private async verifyComponents(session: SessionWithComponents) {
     const root = await fs.promises.lstat(this.sessionRoot(session.id)).catch(ignoreMissing);
-    if (root && !root.isDirectory()) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+    if (root && !root.isDirectory()) throw invalidUpload();
     for (const component of session.components) {
       const expectedSize = Number(component.size);
       if (Number(component.bytesReceived) !== expectedSize) {

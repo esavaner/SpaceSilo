@@ -18,7 +18,7 @@ const moveFile = kernel?.func('int MoveFileW(str16, str16)');
 const renameAt =
   process.platform === 'linux' ? koffi.load(null).func('int renameat2(int, str, int, str, unsigned int)') : undefined;
 
-export function childPath(parent: string, name: string) {
+export function childPath(parent: string, name: string, invalid = invalidPath) {
   if (
     !name ||
     name === '.' ||
@@ -26,7 +26,7 @@ export function childPath(parent: string, name: string) {
     /[\\/\0]/.test(name) ||
     (kernel && (/:|[. ]$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)))
   )
-    throw invalidPath();
+    throw invalid();
   return path.join(parent, name);
 }
 

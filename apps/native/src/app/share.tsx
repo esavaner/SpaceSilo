@@ -170,24 +170,15 @@ function Preview({ item, base }: { item: GuestItem; base: string }) {
         <Text selectable>{text}</Text>
       </>
     );
-  const style = { width: '100%', maxHeight: '65vh', objectFit: 'contain' } as const;
-  const onError = () => setFailed(true);
-  if (item.preview === 'image')
-    return <img crossOrigin="use-credentials" alt={item.name} src={url} style={style} onError={onError} />;
-  if (item.preview === 'video')
-    return (
-      <video
-        crossOrigin="use-credentials"
-        controls
-        controlsList="nodownload"
-        src={url}
-        style={style}
-        onError={onError}
-      />
-    );
-  return (
-    <audio crossOrigin="use-credentials" controls controlsList="nodownload" src={url} style={style} onError={onError} />
-  );
+  const media = {
+    crossOrigin: 'use-credentials',
+    src: url,
+    style: { width: '100%', maxHeight: '65vh', objectFit: 'contain' },
+    onError: () => setFailed(true),
+  } as const;
+  if (item.preview === 'image') return <img {...media} alt={item.name} />;
+  const Player = item.preview === 'video' ? 'video' : 'audio';
+  return <Player {...media} controls controlsList="nodownload" />;
 }
 
 function SharedContent({ fragment }: { fragment: string }) {

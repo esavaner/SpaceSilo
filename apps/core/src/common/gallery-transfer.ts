@@ -1,13 +1,14 @@
 import {
   FILENAME_SEGMENT,
   getMediaFileStem,
+  mediaStemKey,
   numberedFilename,
   storedComponentRole,
   type CommitGalleryTransferRequest,
   type Media,
   type MediaFile,
 } from '@repo/shared/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { Err, invalidCopy, sourceChanged } from './api-message';
 import { asStoredMetadata } from './captured-at';
@@ -25,11 +26,11 @@ import { resolveStorageShelfPath } from './shelf-path';
 
 type Item = Media & { files: MediaFile[] };
 type Manifest = Pick<CommitGalleryTransferRequest, 'mediaId' | 'capturedAt' | 'captureDateEdited' | 'entries'>;
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hashManifest = (value: unknown) => hash('sha256', JSON.stringify(value));
 const incomplete = () => Err.Conflict('api.photo.transferIncomplete');
 
 export function galleryDigest({ mediaId, capturedAt, captureDateEdited, entries }: Manifest) {
-  return hash([
+  return hashManifest([
     mediaId,
     capturedAt,
     captureDateEdited,
@@ -66,7 +67,7 @@ export function describeMedia(item: Item) {
     entries,
   };
   const digest = galleryDigest(manifest);
-  const revision = hash([digest, item.updatedAt, files.map((file) => file.path), versions]);
+  const revision = hashManifest([digest, item.updatedAt, files.map((file) => file.path), versions]);
   return { manifest, digest, revision, locations };
 }
 
@@ -121,7 +122,7 @@ export async function publishMedia(
   }
 
   // An unindexed sidecar also reserves the entire stem, regardless of extension.
-  const taken = new Set((await fs.promises.readdir(directory)).map((name) => getMediaFileStem(name).toLowerCase()));
+  const taken = new Set((await fs.promises.readdir(directory)).map(mediaStemKey));
   for (let number = 0; ; number++) {
     const base = numberedFilename(stem, number, true);
     if (taken.has(base.toLowerCase())) continue;

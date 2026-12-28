@@ -108,7 +108,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     return createElement(Sync.Provider, { value: { profile: { enabled: true }, runtime: { status } } }, children);
   }
 
-  await act(async () => root.render(createElement(Progress, null, createElement(Layout))));
+  await root.render(createElement(Progress, null, createElement(Layout)));
   expect(drawer.open).toBe(false);
   expect([...items.keys()]).toEqual(['nav.gallery', 'nav.files', 'nav.notes', 'nav.sharing', 'nav.more']);
   expect(items.get('nav.gallery').accessibilityState.selected).toBe(true);

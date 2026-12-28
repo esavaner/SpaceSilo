@@ -1,4 +1,4 @@
-import { MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
+import { DAY_MS, MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
 import {
   Button,
   Checkbox,
@@ -112,11 +112,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
     setBusy(true);
     try {
       const expiresAt =
-        days === 'keep'
-          ? undefined
-          : days === '0'
-            ? null
-            : new Date(Date.now() + Number(days) * 86_400_000).toISOString();
+        days === 'keep' ? undefined : days === '0' ? null : new Date(Date.now() + Number(days) * DAY_MS).toISOString();
       const settings = { expiresAt, password: removePassword ? null : password || undefined };
       if ('id' in source) {
         await server.client.shares.update(source.id, { ...settings, revision: source.revision });

@@ -76,7 +76,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     using scope = new FileScope();
     const parent = scope.directory(dto.shelfId, dir, !dir);
     childPath(parent.path, dto.name);
-    return { ...startStaging(dto, user.sub), maxBytes: this.settings.getMaxUploadSize() };
+    return startStaging(dto, user.sub, this.settings.getSettings().maxUploadSize);
   }
 
   async snapshot(dto: TransferManifestRequest, user: TokenPayload, signal: AbortSignal): Promise<TransferSnapshot> {

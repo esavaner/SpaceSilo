@@ -6,11 +6,9 @@ import { createTestRoot } from './react-root.mjs';
 it('ignores stale collision answers and cancels pending prompts on unmount', async () => {
   const root = createTestRoot();
   let queue;
-  function Probe() {
+  await root.renderHook(() => {
     queue = useUploadCollision();
-    return null;
-  }
-  await act(async () => root.render(createElement(Probe)));
+  })();
   let answer;
   await act(async () => {
     answer = queue.requestCollision({ id: 'a' });
@@ -22,7 +20,7 @@ it('ignores stale collision answers and cancels pending prompts on unmount', asy
     queue.resolveCollision('a', 'replace');
   });
   expect(queue.collision.id).toBe('b');
-  await act(async () => root.render(null));
+  await root.render(null);
   await expect(answer).resolves.toBe('cancel');
 });
 
@@ -90,7 +88,7 @@ async function setupQueue() {
   const render = async () => {
     buttons.clear();
     labels.length = 0;
-    await act(async () => root.render(createElement(UploadDetailsModal)));
+    await root.render(createElement(UploadDetailsModal));
   };
   return { buttons, device, files, footer, job, labels, modal, progress, render, toggle, transfers };
 }

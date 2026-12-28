@@ -122,10 +122,6 @@ async function hash(_id, uri, size) {
   }
 }
 
-function stubModule(name, exports) {
-  onTestFinished(stubNativeModule(name, exports));
-}
-
 export function mountDevice(dir, assets) {
   Paths.document = Paths.cache = join(dir, 'device');
   const db = new DatabaseSync(join(dir, 'ledger.db'));
@@ -133,7 +129,7 @@ export function mountDevice(dir, assets) {
     db.close();
     sources.clear();
   });
-  stubModule('expo', {
+  stubNativeModule('expo', {
     requireOptionalNativeModule(name) {
       if (name !== 'StowfinchMediaSync') return null;
       return {
@@ -151,8 +147,8 @@ export function mountDevice(dir, assets) {
       return { hash };
     },
   });
-  stubModule('expo-sqlite', { openDatabaseAsync: async () => expoDatabase(db) });
-  stubModule('expo-media-library/legacy', {
+  stubNativeModule('expo-sqlite', { openDatabaseAsync: async () => expoDatabase(db) });
+  stubNativeModule('expo-media-library/legacy', {
     MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
     SortBy: { creationTime: 'creationTime' },
     getPermissionsAsync: async () => ({ status: 'granted', accessPrivileges: 'all', granted: true }),

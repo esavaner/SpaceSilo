@@ -1,5 +1,5 @@
 import {
-  isNonNegativeSafeInteger,
+  isResumeOffset,
   isDeletedOnServer,
   isDeviceMediaSettled,
   DEVICE_MEDIA_CHECK_BATCH_MAX,
@@ -212,7 +212,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     const expected = request.components[serverComponent.position];
     if (!localComponent || !expected) throw new LocalMessageError('phone.upload.missing');
     let offset = serverComponent.bytesReceived;
-    if (!isNonNegativeSafeInteger(offset) || offset > expected.size) throw new DeviceMediaUnavailable();
+    if (!isResumeOffset(offset, expected.size)) throw new DeviceMediaUnavailable();
     options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
     while (offset < expected.size) {
       const control = await controlTransfer(options);
@@ -244,11 +244,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
           options.signal,
           120_000
         ).finally(chunkDone ?? untimed);
-        if (
-          !Number.isSafeInteger(uploaded?.bytesReceived) ||
-          uploaded.bytesReceived <= offset ||
-          uploaded.bytesReceived > expected.size
-        )
+        if (!isResumeOffset(uploaded?.bytesReceived, expected.size) || uploaded.bytesReceived <= offset)
           throw new DeviceMediaUnavailable();
         transferred += uploaded.bytesReceived - offset;
         offset = uploaded.bytesReceived;

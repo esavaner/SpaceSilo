@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import {
   createCipheriv,
   createDecipheriv,
-  createHash,
+  hash,
   createHmac,
   createPrivateKey,
   createPublicKey,
@@ -15,7 +15,7 @@ import {
 } from 'node:crypto';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
-import { API_PREFIX_PATH, DEFAULT_MIME_TYPE } from '@repo/shared/common';
+import { API_PREFIX_PATH, BASE64URL_32_BYTES, DEFAULT_MIME_TYPE } from '@repo/shared/common';
 import type { Backup } from '@repo/shared/server';
 import { Err } from './api-message';
 import { environment } from './env.validation';
@@ -29,7 +29,7 @@ const maxMetadata = 256 * 1024;
 const maxBytes = 4 * 1024 * 1024;
 const clockSkew = 5 * 60_000;
 const route = API_PREFIX_PATH + '/backups/peer';
-const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('base64url');
+const bodyHash = (bytes: Buffer) => hash('sha256', bytes, 'base64url');
 
 function wrappingKey(pairId: string) {
   return hkdfSync('sha256', environment.jwtSecret, pairId, 'Stowfinch backup private key v1', 32);
@@ -50,7 +50,7 @@ export function createBackupKeys(pairId: string) {
 export function pairKey(backup: Pick<Backup, 'sealedKey' | 'pairId' | 'publicKey' | 'peerKey'>) {
   try {
     const { pairId, sealedKey, publicKey, peerKey } = backup;
-    if (!sealedKey || !peerKey || !/^[\w-]{43}$/.test(peerKey) || peerKey === publicKey) throw invalid();
+    if (!sealedKey || !peerKey || !BASE64URL_32_BYTES.test(peerKey) || peerKey === publicKey) throw invalid();
     const raw = Buffer.from(sealedKey, 'base64url');
     const open = createDecipheriv('aes-256-gcm', wrappingKey(pairId), raw.subarray(0, 12));
     open.setAAD(Buffer.from(publicKey));
@@ -112,7 +112,7 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
     const time = String(Date.now());
     const nonce = randomUUID();
     const length = String(metadata.length);
-    const digest = hash(body);
+    const digest = bodyHash(body);
     const signature = sign(key, 'POST', route, approval(backup), op, time, nonce, length, digest);
     const deadline = AbortSignal.timeout(120_000);
     const abort = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -145,7 +145,7 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
       const result = await readBody(res, maxBytes + maxMetadata, invalid);
       if (res.statusCode !== 200) throw invalid();
       const kind = String(res.headers['x-backup-kind']);
-      check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, hash(result)));
+      check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, bodyHash(result)));
       return (kind === 'bytes' ? result : JSON.parse(result.toString('utf8'))) as T;
     } catch {
       if (deadline.aborted || signal?.aborted) throw Err.ServiceUnavailable('api.backup.timeout');
@@ -189,7 +189,7 @@ export async function receivePeer(
   if (!claim.count) throw invalid();
   const timer = setTimeout(() => req.destroy(), 120_000);
   const body = await readBody(req, Number(length) + maxBytes, invalid).finally(() => clearTimeout(timer));
-  check(digest, hash(body));
+  check(digest, bodyHash(body));
   let data: unknown;
   try {
     data = JSON.parse(body.toString('utf8', 0, Number(length)));
@@ -201,6 +201,6 @@ export async function receivePeer(
   const result = Buffer.isBuffer(output) ? output : Buffer.from(JSON.stringify(output ?? null));
   if (result.length > maxBytes + maxMetadata) throw invalid();
   res.set('X-Backup-Kind', kind);
-  res.set('X-Backup-Signature', sign(key, 'receipt', signature, kind, hash(result)));
+  res.set('X-Backup-Signature', sign(key, 'receipt', signature, kind, bodyHash(result)));
   res.type(DEFAULT_MIME_TYPE).status(200).send(result);
 }

@@ -1,6 +1,6 @@
 import { canEditShelf, getShelfKey, type ShelfListItem } from '@/hooks/useShelfList';
 import type { ServerConnection } from '@/providers/ServerProvider';
-import { appendToGroup } from '@repo/shared/common';
+import { groupBy } from '@repo/shared/common';
 import { shelfLabel, serverLabel } from '@/utils/shelf-transfers';
 import type { GalleryAlbumItem, GalleryItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 
@@ -15,18 +15,12 @@ export type GallerySource = {
 
 // Home and Hillside become Ho and Hi. Identical names still need a numeric suffix.
 function prefixes(names: string[]) {
-  const initials = new Map<string, Set<string>>();
-  for (const name of names) {
-    const first = Array.from(name.trim())[0]?.toUpperCase() ?? '';
-    const peers = initials.get(first);
-    if (peers) peers.add(name);
-    else initials.set(first, new Set([name]));
-  }
+  const initials = groupBy(new Set(names), (name) => Array.from(name.trim())[0]?.toUpperCase() ?? '');
   const result = new Map<string, string>();
   for (const [first, peers] of initials) {
     for (const name of peers) {
       const second = Array.from(name.trim())[1];
-      result.set(name, peers.size > 1 && second ? first + second.toLowerCase() : first);
+      result.set(name, peers.length > 1 && second ? first + second.toLowerCase() : first);
     }
   }
   return result;
@@ -34,8 +28,7 @@ function prefixes(names: string[]) {
 
 export function gallerySources(servers: ServerConnection[], shelves: ShelfListItem[], items: GalleryItem[]) {
   const serverMarks = prefixes(servers.map((server) => server.label));
-  const serverShelves = new Map<string, ShelfListItem[]>();
-  for (const shelf of shelves) appendToGroup(serverShelves, shelf.serverId, shelf);
+  const serverShelves = groupBy(shelves, (shelf) => shelf.serverId);
   const sources = new Map<string, GallerySource>();
   const marks = new Set<string>();
   const add = (key: string, initials: string, label: string, shelf?: ShelfListItem) => {

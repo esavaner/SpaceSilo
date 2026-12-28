@@ -1,15 +1,14 @@
 // Run with Node from the repository root. Reuse Core's installed Sharp.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import en from '../src/i18n/locales/en.json' with { type: 'json' };
 import { lightColors, darkColors } from '../../shared/src/config/colors.ts';
 
-const sharp = createRequire(new URL('../../core/package.json', import.meta.url))('sharp');
-const asset = (path) => fileURLToPath(new URL('../src/assets/' + path, import.meta.url));
+const sharp = createRequire(join(import.meta.dirname, '../../core/package.json'))('sharp');
+const asset = (path) => join(import.meta.dirname, '../src/assets', path);
 const output = (name) => asset('images/' + name + '.png');
-
-const shared = (name) => fileURLToPath(new URL('../../shared/src/assets/' + name, import.meta.url));
+const shared = (name) => join(import.meta.dirname, '../../shared/src/assets', name);
 const logo = readFileSync(shared('perch.svg'));
 
 // React Native and the splash screen share the same transparent image.

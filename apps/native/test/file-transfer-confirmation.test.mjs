@@ -1,4 +1,4 @@
-import { en, t } from './i18n';
+import { en } from './i18n';
 import { act, Children, createElement, createRef, Fragment, isValidElement, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { advance } from './react-root.mjs';
@@ -56,7 +56,7 @@ async function setup() {
     View: container,
   }));
   vi.doMock('styled-components/native');
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
+  vi.doMock('react-i18next', () => import('./i18n'));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));

@@ -8,8 +8,10 @@ import {
   appendToGroup,
   getMediaFileStem,
   isRawImage,
+  isRawPair,
   isRecord,
   isSupportedImage,
+  mediaStemKey,
   numberedFilename,
   uniqueIds,
   type FileUploadCheckResponse,
@@ -22,7 +24,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
 import { notifyUpload } from '../lib/upload-notification';
-import { createId } from '@/utils/common';
+import { createId, findAccountServer } from '@/utils/common';
 
 type FileUploadStatus =
   'queued' | 'checking' | 'collision' | 'uploading' | 'uploaded' | 'skipped' | 'failed' | 'canceled';
@@ -65,11 +67,11 @@ function prepareGalleryUploads(batch: FileUploadItem[]) {
   batch.sort((left, right) => galleryUploadOrder(left.name) - galleryUploadOrder(right.name));
   const images = new Map<string, FileUploadItem[]>();
   for (const item of batch) {
-    if (isSupportedImage(item.name)) appendToGroup(images, getMediaFileStem(item.name).toLowerCase(), item);
+    if (isSupportedImage(item.name)) appendToGroup(images, mediaStemKey(item.name), item);
   }
   // Only link unambiguous pairs in this selection. The processed photo goes first.
   for (const [photo, raw, extra] of images.values()) {
-    if (!raw || extra || isRawImage(photo.name) || !isRawImage(raw.name)) continue;
+    if (!raw || extra || !isRawPair(photo.name, raw.name)) continue;
     photo.rawName = raw.name;
     raw.pairedPhotoId = photo.id;
   }
@@ -124,8 +126,8 @@ function useFileUploadQueue() {
   };
 
   const getClient = (item: FileUploadItem) => {
-    const server = serversRef.current.find((candidate) => candidate.id === item.target.serverId);
-    if (!server || server.client.account?.id !== item.accountId) throw new LocalMessageError('uploads.noTarget');
+    const server = findAccountServer(serversRef.current, { serverId: item.target.serverId, accountId: item.accountId });
+    if (!server) throw new LocalMessageError('uploads.noTarget');
     return server.client;
   };
 

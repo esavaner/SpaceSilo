@@ -1,9 +1,10 @@
 import type { GalleryImagePageResponse, TokenPayload } from '@repo/shared/server';
 import { beforeAll, expect, it } from 'vitest';
-import { startCore, expectJson, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { startCore, expectJson, expectStatus, httpRequest, setupOwner } from './core-fixture';
+import { GalleryService } from '#build/services/gallery.service';
 
 let prisma: import('../src/common/prisma.service').PrismaService;
-let gallery: import('../src/services/gallery.service').GalleryService;
+let gallery: GalleryService;
 let api: string;
 let token: string;
 let owner: TokenPayload;
@@ -14,11 +15,10 @@ beforeAll(async () => {
   const fixture = await startCore();
   prisma = fixture.prisma;
   api = fixture.apiUrl;
-  token = await setupOwner(api);
-  const user = await prisma.user.findFirstOrThrow();
+  const { accessToken, user } = await setupOwner(api);
+  token = accessToken;
   owner = { sub: user.id, role: user.role, email: user.email, sid: 'test', typ: 'access' };
   shelfId = (await prisma.shelf.findFirstOrThrow()).id;
-  const { GalleryService } = await importBuilt('services/gallery.service');
   gallery = fixture.app.get(GalleryService);
 }, 180000);
 

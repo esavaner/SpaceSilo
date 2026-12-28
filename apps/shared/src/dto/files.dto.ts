@@ -1,13 +1,14 @@
 import type { UserSearchResponse } from './user.dto';
 import type { ShelfAccessRequirement } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
-import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import { ArrayNotEmpty, IsIn, IsString, IsUUID } from 'class-validator';
 import {
   IfProvided,
   NestedArray,
   NonEmptyString,
   OptionalBoolean,
   OptionalCount,
+  OptionalIn,
   OptionalString,
   PageSize,
   QueryStrings,
@@ -60,8 +61,7 @@ export class MoveOrCopyFileRequest extends CreateEntryRequest {
   @NonEmptyString()
   destinationShelfId?: string;
 
-  @IsOptional()
-  @IsIn(['rename', 'replace'])
+  @OptionalIn(['rename', 'replace'])
   conflict?: 'rename' | 'replace';
 }
 
@@ -133,12 +133,10 @@ export class FindAllFilesRequest {
   @PageSize()
   take?: number;
 
-  @IsOptional()
-  @IsIn(fileSortFields)
+  @OptionalIn(fileSortFields)
   sort?: FileSort['sort'];
 
-  @IsOptional()
-  @IsIn([1, -1])
+  @OptionalIn([1, -1])
   order?: FileSort['order'];
 
   @OptionalBoolean()

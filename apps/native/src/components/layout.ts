@@ -40,13 +40,6 @@ export function useCardGrid(minWidth: number) {
   return { cardWidth, compact: width < minWidth, onLayout };
 }
 
-export const WrappingRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
 export const CompactStack = styled.View`
   gap: ${theme.spacing[200]};
 `;
@@ -55,6 +48,10 @@ export const ActionRow = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
   gap: ${theme.spacing[200]};
+`;
+
+export const WrappingRow = styled(ActionRow)`
+  align-items: center;
 `;
 
 export const FormActions = styled(ActionRow)`
@@ -75,10 +72,8 @@ export const InsetPanel = styled.View`
   background-color: ${theme.colors.surface.default};
 `;
 
-export const ItemDetails = styled.View`
-  flex: 1;
+export const ItemDetails = styled(TitleDetails)`
   min-width: 0;
-  gap: ${theme.spacing[50]};
 `;
 
 export const Row = styled.View`

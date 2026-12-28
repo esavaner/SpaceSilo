@@ -8,7 +8,7 @@ After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/c
 
 Run `pnpm.cmd --filter @repo/core test` for all [Core tests](test). Append `test/setup.integration.test.ts` to check first-run setup and compare the migrated database with the Prisma schema.
 
-The [fixture](test/core-fixture.ts) starts disposable PostgreSQL in Docker and uses temporary storage. The [two-server suite](test/backups.integration.test.ts) also needs OpenSSL on `PATH` or from Git for Windows.
+The [fixture](test/core-fixture.ts) starts disposable PostgreSQL in Docker and uses temporary storage. Import Core providers through [`#build/*`](package.json) so Nest and the tests use the same compiled classes. The [two-server suite](test/backups.integration.test.ts) also needs OpenSSL on `PATH` or from Git for Windows.
 
 ## Test first-owner setup
 
@@ -44,19 +44,24 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 **Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
 
-On the destination, owners and admins can delete a dated copy in **Backups → Snapshots**. Check the route and date before confirming. Even the newest or last copy can be deleted. The next run reuses the newest remaining healthy copy or transfers fresh data. The source and other snapshots keep their files.
+### Manage snapshots
 
-**Unlink** keeps the snapshots. **Clear retained backup** permanently removes the unlinked destination record, all its copies and unfinished transfers, even when the source is offline. Confirm the backup ID and dates. A new pair between the same servers has a separate directory.
+Destination owners and admins can manage copies in **Backups**.
 
-If [deletion](src/services/backup-storage.service.ts) stops, verify the destination storage mount and permissions. Choose **Retry cleanup** in **Snapshots** for one copy or on the retained card for the entire backup. The destination records the selection before removing files and excludes it from restores and new backups until cleanup finishes.
+- **Snapshots** lets you delete one dated copy, including the newest or last copy. Check the route and date. The source and other snapshots keep their files.
+- **Unlink** keeps snapshots but disables restore through that pair. Pairing again creates a separate directory.
+- **Clear retained backup** permanently removes the unlinked destination record, all copies and unfinished transfers, even with the source offline. Confirm the backup ID and dates.
+- **Retry cleanup** resumes [interrupted deletion](src/services/backup-storage.service.ts). Check the destination mount and permissions first. Retry in **Snapshots** for one copy or on the retained card for the entire backup. Core records the selection before deletion and excludes it from restores and backups until cleanup finishes.
 
-In **Connections → server → Overview → Storage usage**, choose **Scan storage** to measure Files and deleted files. For owners and admins, the same scan includes [local backups](src/services/backup-storage.service.ts). **Backups** counts metadata, damaged snapshots and copies kept after unlinking. Each hard-linked file counts once. Temporary transfers, copies on other servers and filesystem allocation overhead are excluded.
+Core uses the newest healthy snapshot for the next run or transfers fresh data if none remains. Automatic retention preserves damaged copies flagged in **Snapshots**. A missing or uncertain source date allows browsing only. A damaged manifest or invalid identifier prevents both browsing and restore.
 
-Opening or refreshing Overview loads Gallery and Notes totals for readable shelves and shows any cached Files and Backups measurements. The Notes total includes the bytes in titles and bodies. Trashed notes appear separately. Database overhead is excluded. Snapshot changes mark the last backup measurement as out of date. Choose **Rescan storage** to update Files and Backups.
+Core checks manifest structure and recalculates incorrect totals, including for older snapshots. New snapshots also record the snapshot ID and manifest SHA-256 in `stats.json`. Restore verifies selected file contents before publishing them.
 
-**Snapshots** flags damaged copies. If only the totals are wrong, Core recalculates them from the manifest. A missing or uncertain source date allows browsing only. A damaged manifest or invalid identifier prevents browsing and restore. Core preserves flagged copies outside automatic retention and uses the newest healthy snapshot for incremental backups. If none qualifies, it requests fresh data.
+### Storage usage
 
-New snapshots include the snapshot ID and manifest SHA-256 in `stats.json`. Core checks manifest structure and totals for older snapshots too. These checks cover metadata. Restore verifies the selected file contents before publishing them.
+Opening or refreshing **Connections → server → Overview** loads Gallery and Notes totals for readable shelves and shows cached Files and Backups measurements. Notes counts title and body bytes, excludes database overhead and lists trashed notes separately.
+
+Choose **Scan storage** to measure Files and deleted files. Owners and admins also measure [local backups](src/services/backup-storage.service.ts), including metadata, damaged snapshots and unlinked copies. Hard-linked files count once. Temporary transfers, remote copies and filesystem allocation overhead are excluded. Snapshot changes mark the measurement as stale. **Rescan storage** updates Files and Backups together.
 
 ### Test with two local servers
 
@@ -68,6 +73,6 @@ In Expo Web, add `https://127.0.0.1:3443` and `https://127.0.0.1:3444` as connec
 
 ### Restore
 
-- [Restore](src/common/backup-restore.ts) skips existing files and missing shelves. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair.
+- [Restore](src/common/backup-restore.ts) skips existing files and missing shelves. Notes merge by default. **Replace** overwrites matching notes, including trashed ones.
 - For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`.
 - For accounts, permissions, albums or phone backup receipts, follow [full instance recovery](../../docs/instance-recovery.md).

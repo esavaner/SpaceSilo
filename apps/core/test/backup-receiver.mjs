@@ -1,8 +1,8 @@
 // Run the second core in its own process. Each instance has one environment and Prisma client.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../build/app.module.js';
-import { configureApp } from '../build/common/configure-app.js';
+import { AppModule } from '#build/app.module';
+import { configureApp } from '#build/common/configure-app';
 
 const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 configureApp(app);

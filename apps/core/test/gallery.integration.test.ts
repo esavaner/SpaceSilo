@@ -1,15 +1,16 @@
 import type { TokenPayload } from '@repo/shared/server';
-import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { access, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { startCore, importBuilt } from './core-fixture';
+import { startCore, sha256 } from './core-fixture';
+import { MediaService } from '#build/services/media.service';
+import { GalleryService } from '#build/services/gallery.service';
 
 let prisma: import('../src/common/prisma.service').PrismaService;
-let mediaService: import('../src/services/media.service').MediaService;
-let gallery: import('../src/services/gallery.service').GalleryService;
+let mediaService: MediaService;
+let gallery: GalleryService;
 let tempDir: string;
 let user: TokenPayload;
 let shelfId: string;
@@ -85,7 +86,7 @@ async function indexFile(originalName: string, content: Buffer) {
     filePath,
     originalName,
     stemKey,
-    hash: createHash('sha256').update(content).digest('hex'),
+    hash: sha256(content),
     size: content.length,
     modifiedAt: new Date(),
   });
@@ -113,9 +114,7 @@ beforeAll(async () => {
   const fixture = await startCore();
   ({ prisma, tempDir } = fixture);
   const { app } = fixture;
-  const { MediaService } = await importBuilt('services/media.service');
   mediaService = app.get(MediaService);
-  const { GalleryService } = await importBuilt('services/gallery.service');
   gallery = app.get(GalleryService);
 
   const owner = await prisma.user.create({

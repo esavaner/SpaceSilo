@@ -1,17 +1,20 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { Platform } from 'react-native';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
 import { requestHomeSetup } from '../src/lib/home';
-import { createQueryRoot } from './query-root.mjs';
+import { capture, createQueryRoot } from './query-root.mjs';
 import { stubNativeModule } from './native-module.mjs';
 
 const stored = vi.hoisted(() => new Map());
-const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
+const writeStorage = vi.hoisted(() =>
+  vi.fn(async (key, value) => {
+    stored.set(key, value);
+  })
+);
 
 vi.mock('expo-file-system', () => ({
   File: class {},
@@ -22,13 +25,7 @@ vi.mock('../src/utils/storage', () => ({
   storage: {
     getSync: (key) => stored.get(key) ?? null,
     get: async (key) => stored.get(key) ?? null,
-    set: async (key, value) => {
-      if (storageControl.failNextWrite) {
-        storageControl.failNextWrite = false;
-        throw new Error('Storage unavailable');
-      }
-      stored.set(key, value);
-    },
+    set: writeStorage,
     delete: async (key) => {
       stored.delete(key);
     },
@@ -40,22 +37,7 @@ const refreshTokenStorageKey = (serverId) => `stowfinch-server-${serverId}-refre
 const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
 const home = { disabled: false, serverName: 'Home' };
 
-function serverContext() {
-  let context;
-  function CaptureContext() {
-    context = useServerContext();
-    return null;
-  }
-  renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client: new QueryClient() },
-      createElement(ServerProvider, null, createElement(CaptureContext))
-    )
-  );
-  if (!context) throw new Error('Server context was not provided');
-  return context;
-}
+const serverContext = () => capture(new QueryClient(), useServerContext, ServerProvider);
 
 const input = {
   baseUrl: 'http://stowfinch.test',
@@ -65,6 +47,7 @@ const input = {
 
 const firstInput = { ...input, baseUrl: 'http://first.test' };
 const secondInput = { ...input, baseUrl: 'http://second.test' };
+const savedHome = { type: 'core', baseUrl: input.baseUrl, label: 'Home', hidden: false };
 
 async function signedInClient(email = input.email) {
   const client = new CoreApiClient(refreshOptions());
@@ -182,13 +165,17 @@ beforeEach(() => {
   onTestFinished(() => vi.unstubAllGlobals());
   Platform.OS = 'web';
   stored.clear();
-  storageControl.failNextWrite = false;
+  writeStorage.mockReset();
 });
 
 describe('device default server', () => {
   async function mountConnections() {
+    const network = { offline: false };
     stubTwoServers(({ url, name, user }) => {
-      if (url.endsWith('/auth/refresh')) return loginResponse(user, name + '-access', name + '-refresh');
+      if (url.endsWith('/auth/refresh')) {
+        if (network.offline && name === 'second') throw new TypeError('Offline');
+        return loginResponse(user, name + '-access', name + '-refresh');
+      }
       if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
     });
     const { client, render } = createQueryRoot({ staleTime: 0 });
@@ -206,7 +193,8 @@ describe('device default server', () => {
       await login('second');
     });
     const [first, second] = context.servers;
-    return { current: () => context, first, second, restart, login, client };
+    const dismissed = () => Boolean(context.allServers.find((server) => server.id === second.id).dismissedError);
+    return { current: () => context, first, second, restart, login, client, network, dismissed };
   }
 
   it('restores a hidden default and only temporarily falls back while it is signed out', async () => {
@@ -259,39 +247,28 @@ describe('device default server', () => {
   });
 
   it('keeps an offline server starred across a restart and uses it after reconnecting', async () => {
-    const { current, first, second, restart } = await mountConnections();
-    let offline = true;
-    stubTwoServers(({ url, name, user }) => {
-      if (!url.endsWith('/auth/refresh')) return;
-      if (offline && name === 'second') throw new TypeError('Offline');
-      return loginResponse(user, name + '-access', name + '-refresh');
-    });
+    const { current, first, second, restart, network } = await mountConnections();
+    network.offline = true;
     await act(async () => second.client.reconnect());
     expect(second.client.status).toBe(ClientStatus.ERROR);
     await act(async () => current().setDefaultServer(second.id));
     await restart();
     expect(current().defaultServer.id).toBe(second.id);
     expect(current().defaultDestination.id).toBe(first.id);
-    offline = false;
+    network.offline = false;
     await act(async () => current().defaultServer.client.reconnect());
     expect(current().defaultDestination.id).toBe(second.id);
   });
 
   it('keeps a dismissal through failed retries and shows subsequent outages again', async () => {
-    const { current, first, second } = await mountConnections();
-    const dismissed = () => Boolean(current().allServers.find((server) => server.id === second.id).dismissedError);
-    let offline = true;
-    stubTwoServers(({ url, name, user }) => {
-      if (!url.endsWith('/auth/refresh')) return;
-      if (offline) throw new TypeError('Offline');
-      return loginResponse(user, name + '-access', name + '-refresh');
-    });
+    const { current, first, second, dismissed, network } = await mountConnections();
+    network.offline = true;
     await act(async () => second.client.reconnect());
     await act(async () => current().dismissServerError(second.id));
     await act(async () => second.client.reconnect());
     expect(dismissed()).toBe(true);
     expect(current().filteredServers.map((server) => server.id)).toEqual([first.id]);
-    offline = false;
+    network.offline = false;
     await act(async () => second.client.reconnect());
     expect(dismissed()).toBeFalsy();
     await act(async () => second.client.setServerDisabled(true));
@@ -303,8 +280,7 @@ describe('device default server', () => {
   });
 
   it('clears a dismissed request failure only after fetching that resource from that server again', async () => {
-    const { current, first, second, client } = await mountConnections();
-    const dismissed = () => Boolean(current().allServers.find((server) => server.id === second.id).dismissedError);
+    const { current, first, second, client, dismissed } = await mountConnections();
     const shelves = (server) => ['shelves', server.id];
     await act(async () => current().dismissServerError(second.id, 'shelves'));
     await act(async () => {
@@ -330,7 +306,7 @@ describe('device default server', () => {
 
   it('keeps the previous default if saving fails and allows another attempt', async () => {
     const { current, first, second } = await mountConnections();
-    storageControl.failNextWrite = true;
+    writeStorage.mockRejectedValueOnce(new Error('Storage unavailable'));
     await expect(current().setDefaultServer(second.id)).rejects.toThrow('Storage unavailable');
     expect(current().defaultServer.id).toBe(first.id);
     expect(stored.get('defaultServerId')).toBe(first.id);
@@ -456,45 +432,28 @@ describe('server connections', () => {
     expect(client.serverDisabled).toBe(false);
   });
 
-  it('adopts a setup auth response without logging in again', async () => {
-    const fetchMock = stubServer();
+  it.each([false, true])(
+    'adopts setup without logging in twice or duplicating the connection (existing %s)',
+    async (existing) => {
+      if (existing) {
+        const previous = { ...savedHome, id: 'home-id', baseUrl: input.baseUrl + '/old-path', label: 'Old label' };
+        stored.set('servers', JSON.stringify([previous]));
+      }
+      const fetchMock = stubServer();
 
-    const connection = await serverContext().adoptHomeAuthResponse(setupAuth, input.baseUrl);
+      const connection = await serverContext().adoptHomeAuthResponse(setupAuth, input.baseUrl);
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
-    expect(connection.client.account).toEqual(setupAuth.user);
-    expect(savedServers()).toEqual([expect.objectContaining({ baseUrl: input.baseUrl, label: 'Home' })]);
-    expect(savedServers()[0]).not.toHaveProperty('refreshToken');
-    expect(savedRefreshToken(connection.id)).toBe(setupAuth.refreshToken);
-  });
-
-  it('updates the existing home-origin connection without appending a duplicate', async () => {
-    const existing = {
-      id: 'home-id',
-      type: 'core',
-      baseUrl: 'http://stowfinch.test/old-path',
-      label: 'Old label',
-      hidden: false,
-    };
-    stored.set('servers', JSON.stringify([existing]));
-    stubServer();
-
-    const connection = await serverContext().adoptHomeAuthResponse(setupAuth, input.baseUrl);
-
-    expect(connection.id).toBe(existing.id);
-    expect(savedServers()).toHaveLength(1);
-    expect(savedServers()[0]).toMatchObject({
-      id: existing.id,
-      baseUrl: 'http://stowfinch.test',
-      label: 'Home',
-    });
-    expect(savedServers()[0]).not.toHaveProperty('refreshToken');
-    expect(savedRefreshToken(existing.id)).toBe(setupAuth.refreshToken);
-  });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
+      expect(connection.client.account).toEqual(setupAuth.user);
+      if (existing) expect(connection.id).toBe('home-id');
+      expect(savedServers()).toEqual([{ ...savedHome, id: connection.id }]);
+      expect(savedRefreshToken(connection.id)).toBe(setupAuth.refreshToken);
+    }
+  );
 
   it('rejects duplicate stored identities before restoring a token to the wrong server', async () => {
-    const server = { id: 'shared', type: 'core', label: 'Home', baseUrl: input.baseUrl, hidden: false };
+    const server = { ...savedHome, id: 'shared' };
     const saved = [server, { ...server, baseUrl: 'https://other.test' }];
     stored.set('servers', JSON.stringify(saved));
     stored.set(refreshTokenStorageKey(server.id), 'private');
@@ -531,11 +490,7 @@ describe('server connections', () => {
       `${input.baseUrl}/api/auth/login`,
       `${input.baseUrl}/api/users/${user.id}`,
     ]);
-    const saved = savedServers();
-    expect(saved).toEqual([expect.objectContaining({ id: connection.id, baseUrl: input.baseUrl, label: 'Home' })]);
-    expect(saved[0]).not.toHaveProperty('password');
-    expect(saved[0]).not.toHaveProperty('accessToken');
-    expect(saved[0]).not.toHaveProperty('refreshToken');
+    expect(savedServers()).toEqual([{ ...savedHome, id: connection.id }]);
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
 
     fetchMock.mockClear();
@@ -563,13 +518,7 @@ describe('server connections', () => {
   });
 
   it('preserves an existing connection if verification fails', async () => {
-    const existing = {
-      id: 'existing-id',
-      type: 'core',
-      baseUrl: input.baseUrl,
-      label: 'Home',
-      hidden: false,
-    };
+    const existing = { ...savedHome, id: 'existing-id' };
     stored.set('servers', JSON.stringify([existing]));
     stored.set(refreshTokenStorageKey(existing.id), 'previous-token');
     stubServer({
@@ -661,7 +610,7 @@ describe('server connections', () => {
     stubReplacementServer();
     const context = serverContext();
     const first = await context.loginAndSaveServer(input);
-    storageControl.failNextWrite = true;
+    writeStorage.mockRejectedValueOnce(new Error('Storage unavailable'));
 
     await expect(context.loginAndSaveServer(input)).rejects.toThrow('Storage unavailable');
     expect(await first.client.reconnect()).toBe(true);
@@ -887,7 +836,7 @@ it('streams the authenticated original photo through native fetch', async () => 
   Platform.OS = 'android';
   const response = new Response('original');
   const fetch = vi.fn(async () => response);
-  onTestFinished(stubNativeModule('expo/fetch', { fetch }));
+  stubNativeModule('expo/fetch', { fetch });
   stubServer();
   const client = await signedInClient();
   expect(await client.photo.download('photo')).toBe(response);

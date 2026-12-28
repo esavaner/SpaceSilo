@@ -1,5 +1,5 @@
 import { act, createElement } from 'react';
-import { en, i18n, t } from './i18n';
+import { en } from './i18n';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { MediaViewerInfo } from '../src/components/media/MediaViewerInfo';
@@ -48,7 +48,7 @@ const server = {
   client: { files: { download: vi.fn() }, photo: { download: vi.fn() } },
 };
 const view = {};
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+vi.mock('react-i18next', () => import('./i18n'));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
 vi.mock('@/lib/device-media-library', () => ({ resolveDeviceMediaItemVersionDetails: vi.fn() }));
 vi.mock('@/i18n/translate', () => ({}));
@@ -96,14 +96,12 @@ function mountDrawer() {
     view.labels = [];
     view.media = { ...media, files };
     view.actions = view.tabs = view.select = undefined;
-    await act(async () =>
-      root.render(
-        createElement(MediaViewerInfo, {
-          key: kind,
-          source: { kind, serverId: 's', mediaId: 'p', shelfId: 'g', fileUri: file.uri, gallery },
-          onSelectComponent,
-        })
-      )
+    await root.render(
+      createElement(MediaViewerInfo, {
+        key: kind,
+        source: { kind, serverId: 's', mediaId: 'p', shelfId: 'g', fileUri: file.uri, gallery },
+        onSelectComponent,
+      })
     );
   };
   return { render, onSelectComponent };

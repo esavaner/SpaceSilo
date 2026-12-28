@@ -3,6 +3,12 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "imports": {
+    "#build/*": {
+      "types": "./src/*.ts",
+      "default": "./build/*.js"
+    }
+  },
   "scripts": {
     "build": "rolldown -c",
     "start": "node build/main.js",

@@ -49,7 +49,7 @@ it.each([
   ],
   ['album', () => useAlbumSearch(context.filteredServers, true)],
 ])('keeps other %s hits and retries only the current failed search', async (_, useSearch) => {
-  const { render } = createQueryRoot({ fakeTimers: true, staleTime: 0 });
+  const { renderHook } = createQueryRoot({ fakeTimers: true, staleTime: 0 });
   const first = vi.fn().mockResolvedValue([{ id: 'hit' }]);
   const second = vi
     .fn()
@@ -61,11 +61,9 @@ it.each([
     client: { files: { search }, album: { search } },
   }));
   let search;
-  function Probe() {
+  await renderHook(() => {
     search = useSearch();
-    return null;
-  }
-  await render(createElement(Probe));
+  })();
   await act(async () => search.setQuery(' music '));
   await advance(1000);
   await advance(10);

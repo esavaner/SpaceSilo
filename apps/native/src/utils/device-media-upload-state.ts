@@ -22,12 +22,14 @@ export type DeviceMediaUploadStatus =
 export const isDeviceMediaUploadTerminal = (status: DeviceMediaUploadStatus) =>
   status === 'uploaded' || status === 'skipped' || status === 'canceled';
 
+export const isActiveDeviceMediaUpload = ({ status }: { status: DeviceMediaUploadStatus }) =>
+  status !== 'suspended' && !isUploadFinished(status);
+
 export function restoreDeviceMediaUploadQueue<T extends { status: DeviceMediaUploadStatus; automatic?: unknown }>(
   items: T[]
 ) {
   return items.map((item) => {
-    let { status } = item;
-    if (!isUploadFinished(status) && status !== 'suspended') status = item.automatic ? 'suspended' : 'queued';
+    const status = isActiveDeviceMediaUpload(item) ? (item.automatic ? 'suspended' : 'queued') : item.status;
     return { ...item, status, progress: status === 'uploaded' || status === 'skipped' ? 100 : 0 };
   });
 }

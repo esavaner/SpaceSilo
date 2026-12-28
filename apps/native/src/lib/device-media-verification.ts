@@ -12,12 +12,13 @@ import {
   type DeviceMediaItem,
   type DeviceMediaItemHashResult,
 } from './device-media-library';
-import { readDeviceMediaStatuses, type DeviceMediaStatusRow } from './device-media-store';
+import type { DeviceMediaStatusRow } from './device-media-store';
 import {
   deviceMediaObservation,
   getDeviceMediaStatusVersion,
   hasComponentVersions,
   isFreshDeviceMediaStatus,
+  readCachedStatuses,
   saveDeviceMediaStatusCache,
   type DeviceMediaTarget,
 } from '../utils/device-media-status-cache';
@@ -48,7 +49,7 @@ export const isFreshMatch = (row: DeviceMediaStatusRow, item: DeviceMediaItem, i
   isFreshDeviceMediaStatus(row) && hasComponentVersions(item) && matchesObservation(row, item, installationId);
 
 async function checkBatch(target: VerificationTarget, batch: Check[]) {
-  const { serverId, accountId, installationId } = target;
+  const { installationId } = target;
   const checkedAt = Date.now();
   // A Gallery consumer can still need the same check after backup pauses.
   const controller = new AbortController();
@@ -87,11 +88,7 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
   if (!records.length) return new Map<string, DeviceMediaStatusRow>();
   await saveDeviceMediaStatusCache(target, records, checkedAt);
   // A transfer can commit while HTTP is pending. Publish the winning SQLite row.
-  return readDeviceMediaStatuses(
-    serverId,
-    accountId,
-    records.map(({ item }) => item.platformAssetId)
-  );
+  return readCachedStatuses(target, records);
 }
 
 export async function verifyDeviceMedia(
@@ -106,11 +103,7 @@ export async function verifyDeviceMedia(
   // Another consumer can finish between the initial cache lookup and the last hash of a page.
   for (let offset = 0; offset < hashes.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
     const slice = hashes.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX);
-    const stored = await readDeviceMediaStatuses(
-      serverId,
-      accountId,
-      slice.map(({ item }) => item.platformAssetId)
-    );
+    const stored = await readCachedStatuses(target, slice);
     const batch: Check[] = [];
     const joined: Promise<void>[] = [];
     const publish = (item: DeviceMediaItem, row?: DeviceMediaStatusRow) => {

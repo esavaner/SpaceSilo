@@ -1,6 +1,6 @@
 import type { AlbumSearchPathItem } from '../dto/album.dto';
 import { compareDates, compareText, type DatedItem } from './common';
-import { fileBasename, getFileExtension, HEIF_IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS } from './mime';
+import { extensionIndex, fileBasename, getFileExtension, HEIF_IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS } from './mime';
 
 export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   '.jpg',
@@ -18,6 +18,8 @@ export const SUPPORTED_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mk
 
 export const isSupportedImage = (path: string) => SUPPORTED_IMAGE_EXTENSIONS.has(getFileExtension(path));
 export const isRawImage = (path: string) => RAW_IMAGE_EXTENSIONS.has(getFileExtension(path));
+export const isRawPair = (a: string, b: string) =>
+  isSupportedImage(a) && isSupportedImage(b) && isRawImage(a) !== isRawImage(b);
 export const isSupportedVideo = (path: string) => SUPPORTED_VIDEO_EXTENSIONS.has(getFileExtension(path));
 export const isSupportedMedia = (path: string) => {
   const extension = getFileExtension(path);
@@ -27,11 +29,12 @@ export const isSupportedMedia = (path: string) => {
 // Use the literal basename. A '#' or '?' can be part of a filename here.
 export function getMediaFileStem(filename: string) {
   const name = fileBasename(filename);
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const stem = name.slice(0, extensionIndex(name));
   // IMG.jpg.xmp belongs to IMG.jpg, but IMG.edit.xmp belongs to IMG.edit.jpg.
-  return isSupportedMedia(stem) ? stem.slice(0, stem.lastIndexOf('.')) : stem;
+  return isSupportedMedia(stem) ? stem.slice(0, extensionIndex(stem)) : stem;
 }
+
+export const mediaStemKey = (name: string) => getMediaFileStem(name).toLowerCase();
 
 export function buildAlbumPath(
   albums: ReadonlyMap<string, AlbumSearchPathItem & { parentId?: string | null }>,

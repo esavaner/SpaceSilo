@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 
@@ -31,7 +31,7 @@ it('opens Activity from a phone toast, keeping the original gesture and no extra
   vi.doMock('@repo/shared/native/toast', () => import('../../shared/src/components/toast.native'));
   const { ActivityToaster } = await import('../src/components/ActivityToaster');
   const root = createTestRoot();
-  const render = () => act(async () => root.render(createElement(ActivityToaster)));
+  const render = () => root.render(createElement(ActivityToaster));
   await render();
   const [props] = renderToast.mock.lastCall;
   expect(props.action).toBeUndefined();
@@ -73,7 +73,7 @@ it('uses the entire web toast for click, Enter and Space, ignoring drag, dismiss
   }));
   const { toast, Toaster } = await import('../../shared/src/components/toast.web');
   expect(toast.info('Starting', { id: 'batch' })).toBe('batch');
-  await act(async () => root.render(createElement(Toaster, { onPress, pressLabel: 'Open Activity' })));
+  await root.render(createElement(Toaster, { onPress, pressLabel: 'Open Activity' }));
   const cleanup = titleRef({ closest: (selector) => selector === '[data-sonner-toast]' && item });
   expect(item.setAttribute).toHaveBeenCalledWith('role', 'button');
   expect(item.setAttribute).toHaveBeenCalledWith('aria-description', 'Open Activity');

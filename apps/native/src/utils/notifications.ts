@@ -1,4 +1,4 @@
-import type { NotificationEvent, NotificationResponse } from '@repo/shared/common';
+import { groupBy, type NotificationEvent, type NotificationResponse } from '@repo/shared/common';
 import type { TFunction } from 'i18next';
 import { translateDescriptor } from '../i18n/translate';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
@@ -7,10 +7,11 @@ import { getUploadOutcome, uploadSourceLabel } from './upload-summary';
 type Entry = NotificationResponse & { serverId: string };
 
 export function groupNotifications(servers: ServerConnectionWithClient[], data: Entry[]) {
+  const byServer = groupBy(data, (item) => item.serverId);
   return servers.flatMap(({ id, client, label, baseUrl }) => {
     // Each source already returns its activity in newest-first order.
-    const entries = data.filter((item) => item.serverId === id);
-    if (!entries.length) return [];
+    const entries = byServer.get(id);
+    if (!entries) return [];
     const duplicate = servers.some((other) => other.id !== id && other.label === label);
     const url = duplicate ? new URL(baseUrl) : null;
     const address = url && url.origin + (url.pathname === '/' ? '' : url.pathname);

@@ -15,7 +15,8 @@ import {
   DEVICE_MEDIA_ROLE,
   FILENAME_SEGMENT,
   filenameExtension,
-  getMediaFileStem,
+  groupBy,
+  mediaStemKey,
   isSha256,
   RAW_IMAGE_EXTENSIONS,
   storedComponentRole,
@@ -253,8 +254,6 @@ export function subscribeDeviceMediaLibrary(listener: (signal: { updatedAssetIds
   }
 }
 
-export const getDeviceMediaFilenameStem = (filename: string) => getMediaFileStem(filename).toLowerCase();
-
 function getFilenameFromUri(uri: string): string {
   try {
     const withoutQuery = uri.split(/[?#]/, 1)[0];
@@ -326,7 +325,7 @@ function worstAvailability(assets: Array<{ availability: DeviceMediaAvailability
 
 // Source IDs are opaque. Two different buckets can have the same title.
 function groupKey(sourceId: string, filename: string) {
-  return JSON.stringify([sourceId, getDeviceMediaFilenameStem(filename)]);
+  return JSON.stringify([sourceId, mediaStemKey(filename)]);
 }
 
 function createDeviceMediaItem(
@@ -362,11 +361,7 @@ function createDeviceMediaItem(
 }
 
 function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaItem[] {
-  const groups = new Map<string, DeviceMediaAsset[]>();
-  for (const asset of assets) {
-    const key = groupKey(asset.sourceAlbums[0]?.id ?? asset.identity, asset.filename);
-    appendToGroup(groups, key, asset);
-  }
+  const groups = groupBy(assets, (asset) => groupKey(asset.sourceAlbums[0]?.id ?? asset.identity, asset.filename));
   const items = new Map<string, DeviceMediaItem>();
   for (const group of groups.values()) {
     // Pick the same owner and upload positions regardless of which page we read first.
@@ -501,7 +496,7 @@ function normalizeDeviceMediaAsset(
   if (!asset.mediaSubtypes?.includes('livePhoto') && !pairedVideoAsset) return normalized;
 
   const pairedUri = pairedVideoAsset ? chooseLocalAssetUri(pairedVideoAsset.uri, pairedInfo?.localUri) : null;
-  const fallbackPairedFilename = `${getDeviceMediaFilenameStem(filename)}.mov`;
+  const fallbackPairedFilename = `${mediaStemKey(filename)}.mov`;
   const pairedInCloud = Boolean(pairedUri && pairedInfo?.isNetworkAsset === true);
   const pairedLocalInfo = pairedUri
     ? inspectLocalFile(pairedUri, pairedInCloud)

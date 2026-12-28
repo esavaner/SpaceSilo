@@ -1,9 +1,4 @@
-import {
-  appendToGroup,
-  buildAlbumPath,
-  type AlbumChildDeletionAction,
-  type GalleryImageResponse,
-} from '@repo/shared/common';
+import { buildAlbumPath, groupBy, type AlbumChildDeletionAction, type GalleryImageResponse } from '@repo/shared/common';
 import type { CoreApiClient } from '@/api/core.client';
 import type { TFunction } from 'i18next';
 
@@ -85,11 +80,7 @@ export async function trashGallerySelection(
   const albums =
     childAction === 'delete-recursively' && selected.size > 1 ? await client.album.findAll({ shelfId }) : [];
   const byId = new Map(albums.map((album) => [album.id, album]));
-  const grouped = new Map<string, string[]>();
-  for (const id of selected) {
-    const root = buildAlbumPath(byId, id).find((album) => selected.has(album.id));
-    appendToGroup(grouped, root?.id ?? id, id);
-  }
+  const grouped = groupBy(selected, (id) => buildAlbumPath(byId, id).find((album) => selected.has(album.id))?.id ?? id);
   const tasks: GallerySelectionTask[] = [];
   for (const [id, albumIds] of grouped) {
     tasks.push({ albumIds, run: () => client.album.remove(id, { childAction }) });

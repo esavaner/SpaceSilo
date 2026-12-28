@@ -27,7 +27,8 @@ const combine = (...decorators: PropertyDecorator[]): PropertyDecorator => {
 
 const uploadConflicts = ['rename', 'replace', 'skip'] as const;
 export type UploadConflict = (typeof uploadConflicts)[number];
-export const OptionalConflict = () => combine(IsOptional(), IsIn(uploadConflicts));
+export const OptionalIn = (values: readonly unknown[]) => combine(IsOptional(), IsIn(values));
+export const OptionalConflict = () => OptionalIn(uploadConflicts);
 
 // IsOptional also skips null, which would silently accept an invalid value here.
 export const IfProvided = () => ValidateIf((_, value) => value !== undefined);
@@ -65,16 +66,13 @@ export const QueryStrings = () =>
     Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value])),
     OptionalStrings()
   );
-export const PageSize = () => combine(IsOptional(), IsInt(), Min(1), Max(200));
+export const PageSize = (max = 200) => combine(IsOptional(), IsInt(), Min(1), Max(max));
 
 export class SearchRequest {
   @NonEmptyString()
   query!: string;
 
-  @IsOptional()
   @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @PageSize(100)
   limit?: number;
 }

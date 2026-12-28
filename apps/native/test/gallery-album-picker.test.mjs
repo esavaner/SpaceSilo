@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 
@@ -9,10 +9,7 @@ it('explains unavailable album destinations while keeping the root and valid cho
   const onValueChange = vi.fn();
   const container = ({ children }) => children;
   vi.doMock('react-native', () => ({ View: container, ScrollView: container }));
-  vi.doMock('react-i18next', async () => {
-    const { t } = await import('./i18n');
-    return { useTranslation: () => ({ t }) };
-  });
+  vi.doMock('react-i18next', () => import('./i18n'));
   vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
@@ -24,15 +21,13 @@ it('explains unavailable album destinations while keeping the root and valid cho
   const render = async (props) => {
     empty.mockClear();
     button.mockClear();
-    await act(async () =>
-      root.render(
-        createElement(GalleryAlbumTreePicker, {
-          albums: [],
-          emptyLabel: 'No valid albums',
-          onValueChange,
-          ...props,
-        })
-      )
+    await root.render(
+      createElement(GalleryAlbumTreePicker, {
+        albums: [],
+        emptyLabel: 'No valid albums',
+        onValueChange,
+        ...props,
+      })
     );
   };
   await render({ loading: true });

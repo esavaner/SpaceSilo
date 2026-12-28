@@ -6,11 +6,19 @@ import {
   transferChunkSize,
 } from '@repo/shared/common';
 import type { Backup } from '@repo/shared/server';
-import { createHash, randomUUID, type Hash } from 'node:crypto';
+import { createHash, hash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { invalidCopy } from './api-message';
-import { comparePaths, countFile, emptyStats, snapshotPath, type SnapshotEntry } from './backup-manifest';
+import {
+  comparePaths,
+  countFile,
+  emptyStats,
+  snapshotDigestEntry,
+  snapshotPageSize,
+  snapshotPath,
+  type SnapshotEntry,
+} from './backup-manifest';
 import { environment } from './env.validation';
 import { ignoreMissing } from './utils';
 import {
@@ -100,7 +108,7 @@ class Incoming {
     if (!this.page.length) return;
     let lines = '';
     for (const entry of this.page) {
-      this.digest.update(JSON.stringify([entry.path, entry.size, entry.sha256]));
+      this.digest.update(snapshotDigestEntry(entry, entry.sha256));
       lines += JSON.stringify(entry) + '\n';
     }
     await fs.appendFile(path.join(this.staging, 'manifest.ndjson'), lines);
@@ -133,7 +141,7 @@ class Incoming {
   }
 
   async plan(entries: unknown, signal?: AbortSignal) {
-    if (!Array.isArray(entries) || !entries.length || entries.length > 128) throw invalidCopy();
+    if (!Array.isArray(entries) || !entries.length || entries.length > snapshotPageSize) throw invalidCopy();
     await this.flush();
     const replies: (number | string | null)[] = [];
     const previous = this.previous && snapshotDirectory(this.backup, this.previous);
@@ -174,9 +182,7 @@ class Incoming {
             continue;
           }
         }
-        const key = createHash('sha256')
-          .update(JSON.stringify([entry.path, entry.version, entry.size]))
-          .digest('hex');
+        const key = hash('sha256', JSON.stringify([entry.path, entry.version, entry.size]));
         const file = path.join(this.parts, key);
         let offset = await partialSize(file);
         if (offset > entry.size) {

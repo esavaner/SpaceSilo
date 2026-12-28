@@ -12,9 +12,10 @@ import {
   expectStatus,
   httpRequest,
   setupOwner,
-  importBuilt,
   uploadForm,
 } from './core-fixture';
+import { MediaDerivativesService } from '#build/services/media-derivatives.service';
+import { FileStorageService } from '#build/services/file-storage.service';
 
 let fixture: CoreFixture;
 let url: string;
@@ -23,7 +24,7 @@ let token: string;
 beforeAll(async () => {
   fixture = await startCore();
   url = fixture.apiUrl;
-  token = await setupOwner(url);
+  ({ accessToken: token } = await setupOwner(url));
 }, 120_000);
 
 const request = (path = '', method = 'GET', body?: object) =>
@@ -104,7 +105,6 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect((await storage()).previews.bytes).toBe(smaller.length);
   expect(await read(photo.id, 'thumbnail')).toEqual(old);
 
-  const { MediaDerivativesService } = await importBuilt('services/media-derivatives.service');
   const assets = app.get(MediaDerivativesService);
   const generate = assets.generate.bind(assets);
   const ready = Promise.withResolvers<void>();
@@ -258,7 +258,6 @@ it('drops cached totals when a shelf is removed and its ID is reused', async () 
 });
 
 it('shares in-flight measurements, discards them after writes and reconciles external edits on demand', async () => {
-  const { FileStorageService } = await importBuilt('services/file-storage.service');
   const usage = new FileStorageService();
   const shelf = 'file-cache';
   const root = join(fixture.tempDir, 'files', shelf);

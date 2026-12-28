@@ -2,7 +2,6 @@ import type { AuthResponse } from '@repo/shared/common';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { startCore, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
 
@@ -29,21 +28,20 @@ async function prepareWeb(dir: string) {
   for (const folder of ['_expo/static', 'connections', 'shelf']) {
     await mkdir(join(webDist, folder), { recursive: true });
   }
+  const page = (route: string, body: string) =>
+    writeFile(join(webDist, route + '.html'), `<html><head></head><body>${body}</body></html>`);
   await Promise.all([
-    writeFile(join(webDist, 'index.html'), '<html><head><title>Home</title></head><body>home</body></html>'),
-    writeFile(
-      join(webDist, 'setup.html'),
-      '<html><head><title>Setup</title></head><body>setup<script id="_R_">abc</script></body></html>'
-    ),
-    writeFile(join(webDist, 'login.html'), '<html><head><title>Login</title></head><body>login</body></html>'),
-    writeFile(join(webDist, 'connections/index.html'), '<html><head></head><body>connections</body></html>'),
-    writeFile(join(webDist, 'connections/[serverId].html'), '<html><head></head><body>server</body></html>'),
-    writeFile(join(webDist, 'shelf/[shelfId].html'), '<html><head></head><body>shelf</body></html>'),
-    writeFile(join(webDist, '+not-found.html'), '<html><head></head><body>missing</body></html>'),
+    page('index', 'home'),
+    page('setup', 'setup<script id="_R_">abc</script>'),
+    page('connections/index', 'connections'),
+    page('connections/[serverId]', 'server'),
+    page('shelf/[shelfId]', 'shelf'),
+    page('+not-found', 'missing'),
     writeFile(join(webDist, '_expo/static/app.js'), 'console.log("asset")'),
     writeFile(join(webDist, '_expo/static/app.js.map'), '{}'),
     writeFile(join(webDist, '.settings.json'), '{}'),
     writeFile(join(webDist, 'font.ttf'), 'font'),
+    writeFile(join(webDist, 'favicon.ico'), 'icon'),
   ]);
   vi.stubEnv('WEB_DIST_PATH', webDist);
   vi.stubEnv('TRUSTED_PROXY_IP', '127.0.0.1');
@@ -58,8 +56,8 @@ async function login(email: string): Promise<string> {
 }
 
 it('keeps the deployed migration in sync with the Prisma schema', () => {
-  prismaCli('validate');
-  prismaCli('migrate', 'diff', '--from-config-datasource', '--to-schema', 'src/prisma/schema.prisma', '--exit-code');
+  prismaCli(['validate']);
+  prismaCli(['migrate', 'diff', '--from-config-datasource', '--to-schema', 'src/prisma/schema.prisma', '--exit-code']);
 }, 60_000);
 
 describe('first-run setup', () => {
@@ -140,6 +138,7 @@ describe('first-run setup', () => {
     await expectStatus(404, request('/.settings.json'));
     const font = await expectStatus(200, request('/font.ttf'));
     expect(font.headers.get('content-type')).toBe('font/ttf');
+    expect((await request('/favicon.ico')).headers.get('content-type')).toBe('image/x-icon');
   });
 
   it('gates login, removes public registration, and rejects a cross-site setup request', async () => {
@@ -190,7 +189,7 @@ describe('first-run setup', () => {
 
   it('refuses to seed a development owner into a populated database', async () => {
     await prisma.user.create({ data: { email: 'seed-check@example.test', password: 'unused', role: 'user' } });
-    const seed = fileURLToPath(new URL('../../shared/src/prisma/seed.ts', import.meta.url));
+    const seed = join(import.meta.dirname, '../../shared/src/prisma/seed.ts');
     const result = spawnSync(process.execPath, [seed], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Seed only a fresh, empty development database');
@@ -328,6 +327,7 @@ describe('first-run setup', () => {
     expect(await home.text()).toContain('<meta name="stowfinch-home" content="configured">');
 
     const asset = await request('/_expo/static/app.js');
+    expect(asset.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
     expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(await asset.text()).toContain('console.log');
 

@@ -1,6 +1,6 @@
 import { createContext, forwardRef, useContext, type ReactNode } from 'react';
 import { Text as NativeText, type TextInstance } from 'react-native';
-import styled, { css, RuleSet } from 'styled-components/native';
+import styled, { type RuleSet } from 'styled-components/native';
 import { theme } from '../config/theme';
 
 const TextColorContext = createContext<string | undefined>(undefined);
@@ -28,16 +28,8 @@ const create = (style: RuleSet<object>, level?: number) => {
   const Component = styled.Text<StyledProps>`
     ${style}
     color: ${({ $color }) => $color ?? theme.colors.text.default};
-    ${({ $weight }) =>
-      $weight &&
-      css`
-        font-weight: ${$weight};
-      `};
-    ${({ $center }) =>
-      $center &&
-      css`
-        text-align: center;
-      `};
+    ${({ $weight }) => $weight && `font-weight: ${$weight};`}
+    ${({ $center }) => $center && 'text-align: center;'}
   `;
 
   const ForwardedTextComponent = forwardRef<TextInstance, TextProps>((props, ref) => {

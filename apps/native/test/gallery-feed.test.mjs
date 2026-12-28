@@ -119,22 +119,7 @@ it('abandons pending-thumbnail reads after scrolling away from a window', async 
   expect(client.getQueryData(['gallery', 's', 'a', {}, 'window', ['old']]).items).toEqual([pending]);
 });
 
-it('cancels the obsolete page request when the logged-in account changes', async () => {
-  const { renderHook } = createQueryRoot();
-  const findAll = vi.fn(() => new Promise(() => {}));
-  const render = renderHook(({ account }) => {
-    const server = { id: 'server', client: { account: { id: account }, gallery: { findAll } } };
-    useGalleryFeed({ servers: [server], getRequest: () => ({}) });
-  });
-  await render({ account: 'before' });
-  const first = findAll.mock.lastCall[1];
-  expect(first.aborted).toBe(false);
-  await render({ account: 'after' });
-  expect(first.aborted).toBe(true);
-  expect(findAll.mock.lastCall[1].aborted).toBe(false);
-});
-
-it('holds settled rows across slow cursor pages, bounds overlap and drops late results on account change', async () => {
+it('holds settled rows across slow pages, bounds overlap and cancels work on account change', async () => {
   const { renderHook } = createQueryRoot({ fakeTimers: true });
   const items = Array.from({ length: 60 }, (_, i) => ({ id: String(i), createdAt: new Date(100 - i) }));
   const delayed = Promise.withResolvers();
@@ -177,8 +162,12 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
   expect(feed.paused).toBe(true);
   expect(findAll).toHaveBeenCalledTimes(3);
   await act(async () => feed.loadMore());
+  const pending = findAll.mock.lastCall[1];
+  expect(pending.aborted).toBe(false);
   server.client.account = { id: 'second' };
   await render();
+  expect(pending.aborted).toBe(true);
+  expect(findAll.mock.lastCall[1].aborted).toBe(false);
   await flush();
   late.resolve({ items, hasMore: false });
   await flush();

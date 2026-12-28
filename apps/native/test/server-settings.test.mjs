@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { ServerSettings } from '../src/components/server-settings';
@@ -33,7 +33,7 @@ vi.mock('../src/components/server-media-settings', () => ({
 it('keeps server fields controlled on every render when settings arrive after mount', async () => {
   const root = createTestRoot();
   const server = { id: 'home', client: { settings: {} } };
-  const render = () => act(async () => root.render(createElement(ServerSettings, { server, visible: true })));
+  const render = () => root.render(createElement(ServerSettings, { server, visible: true }));
   await render();
   expect(input).not.toHaveBeenCalled();
 

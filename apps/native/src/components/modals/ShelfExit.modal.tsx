@@ -1,8 +1,7 @@
 import { useShelfActions } from '@/hooks/useShelfActions';
 import { type ShelfDetail } from '@/hooks/useShelfList';
 import { useTranslation } from 'react-i18next';
-import { ShelfIdentity } from '../ShelfIdentity';
-import { Row } from '../layout';
+import { ShelfSummary } from '../ShelfIdentity';
 import { FormModal } from './Confirm.modal';
 
 type Props = {
@@ -25,11 +24,9 @@ export const ShelfExitModal = ({ shelf, action, onSuccess }: Props) => {
       confirmLabel={leaving ? title : t('remove')}
       destructive
       loading={isPending}
-      onConfirm={() => confirm({ id: shelf.id, serverId: shelf.serverId }, { onSuccess })}
+      onConfirm={() => confirm(shelf, { onSuccess })}
     >
-      <Row>
-        <ShelfIdentity shelf={shelf} subtitle={`#${shelf.id}`} />
-      </Row>
+      <ShelfSummary shelf={shelf} />
     </FormModal>
   );
 };

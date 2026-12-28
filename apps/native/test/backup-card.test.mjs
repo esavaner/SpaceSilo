@@ -7,7 +7,7 @@ import BackupsPage from '../src/app/(tabs)/backups';
 import { BackupFormModal } from '../src/components/modals/BackupForm.modal';
 import { shortDateTimeFormatter } from '../src/utils/dates';
 import { createTestRoot } from './react-root.mjs';
-import { i18n, t } from './i18n';
+import { t } from './i18n';
 
 const openModal = vi.fn();
 const invalidateQueries = vi.fn();
@@ -18,7 +18,7 @@ let servers, data, errors, onLayout, scheduleProps;
 const styledHitTargets = [];
 
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n, t }) }));
+vi.mock('react-i18next', () => import('./i18n'));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries }) }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ filteredServers: servers }) }));
 vi.mock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data, errors }) }));
@@ -125,7 +125,7 @@ beforeEach(() => {
 
 function mount() {
   const root = createTestRoot();
-  const render = (element = createElement(BackupsPage)) => act(() => root.render(element));
+  const render = (element = createElement(BackupsPage)) => root.render(element);
   render();
   return render;
 }

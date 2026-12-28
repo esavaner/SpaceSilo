@@ -1,7 +1,10 @@
-import { compareText } from './common';
+import { compareText, isNonNegativeSafeInteger } from './common';
+import { extensionIndex } from './mime';
 
 export const transferChunkSize = 2 * 1024 * 1024;
 export const transferChunkLength = (size: number, offset: number) => Math.min(transferChunkSize, size - offset);
+export const isResumeOffset = (offset: unknown, size: number): offset is number =>
+  isNonNegativeSafeInteger(offset) && offset <= size;
 
 // A single literal filename in an upload or ZIP entry, never a path.
 export const FILENAME_SEGMENT = /^(?!\.{1,2}$)[^/\\:\0]+$/;
@@ -15,8 +18,7 @@ export const totalFileSize = (files: readonly { size: number | null }[]) =>
 // The input is a single filename. Keep the final extension, including its original case.
 export function numberedFilename(filename: string, index: number, directory = false) {
   if (!index) return filename;
-  const dot = directory ? -1 : filename.lastIndexOf('.');
-  const split = dot > 0 ? dot : filename.length;
+  const split = directory ? filename.length : extensionIndex(filename);
   return filename.slice(0, split) + ' (' + index + ')' + filename.slice(split);
 }
 

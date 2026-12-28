@@ -55,3 +55,11 @@ export function ShelfIdentity({ shelf, subtitle, large }: Props) {
     </Row>
   );
 }
+
+export function ShelfSummary({ shelf }: { shelf: Props['shelf'] & { id: string } }) {
+  return (
+    <Row>
+      <ShelfIdentity shelf={shelf} subtitle={`#${shelf.id}`} />
+    </Row>
+  );
+}

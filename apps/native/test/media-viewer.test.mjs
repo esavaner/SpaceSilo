@@ -181,17 +181,15 @@ async function mountViewer({
   const onIndexChange = vi.fn();
   const press = (eventType) => act(() => remote({ eventType, eventKeyAction: 1 }));
   const render = (items, index, onLoadMore) =>
-    act(() =>
-      root.render(
-        createElement(MediaViewer, {
-          items,
-          index,
-          onLoadMore,
-          onIndexChange,
-          onClose,
-          presentation,
-        })
-      )
+    root.render(
+      createElement(MediaViewer, {
+        items,
+        index,
+        onLoadMore,
+        onIndexChange,
+        onClose,
+        presentation,
+      })
     );
   return {
     back: () => act(() => back()),
@@ -358,22 +356,14 @@ const original = (id) => 'https://example.test/' + id + '/file';
 const displayPreview = (viewer, id) =>
   act(() => viewer.image.mock.calls.find(([p]) => p.source.uri === preview(id))[0].onDisplay());
 
-it.each(['android', 'ios', 'web'])('opens only the selected remote Gallery preview on %s', async (os) => {
-  const { render, requests, enabledQueries } = await mountViewer({ os, isTV: false });
-  render(serverPhotos, 1);
-  render(
-    serverPhotos.map((item) => ({ ...item, gallery: { ...item.gallery } })),
-    1
-  );
-  expect(requests).toEqual([preview('two')]);
-  expect(enabledQueries).not.toHaveBeenCalled();
-});
-
 it.each(['android', 'ios', 'web'])(
-  'switches the current Gallery image in place and remembers the choice on %s',
+  'loads just the selected Gallery preview and remembers switching to originals on %s',
   async (os) => {
     const viewer = await mountViewer({ os, isTV: false });
     viewer.render(serverPhotos, 1);
+    viewer.render(structuredClone(serverPhotos), 1);
+    expect(viewer.requests).toEqual([preview('two')]);
+    expect(viewer.enabledQueries).not.toHaveBeenCalled();
     act(() => viewer.buttons.get('viewer.info')());
     expect(viewer.toggle.mock.lastCall[0].checked).toBe(false);
     await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
@@ -431,21 +421,16 @@ it('switches tokenized image URLs without replacing the selected item', async ()
 
 it('keeps the previous image and switch value if local storage rejects the change', async () => {
   const viewer = await mountViewer({ os: 'web' });
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  using error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const toast = await import('@/lib/toast');
-  const notify = vi.spyOn(toast.toast, 'error').mockImplementation(() => {});
-  try {
-    viewer.storage.set.mockRejectedValueOnce(new Error('Unavailable'));
-    viewer.render(serverPhotos, 1);
-    act(() => viewer.buttons.get('viewer.info')());
-    await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
-    expect(viewer.toggle.mock.lastCall[0]).toMatchObject({ checked: false, disabled: false });
-    expect(viewer.requests).toEqual([preview('two')]);
-    expect(notify).toHaveBeenCalledWith('settingsSaveFailed', 'settings.saveFailed');
-  } finally {
-    error.mockRestore();
-    notify.mockRestore();
-  }
+  using notify = vi.spyOn(toast.toast, 'error').mockImplementation(() => {});
+  viewer.storage.set.mockRejectedValueOnce(new Error('Unavailable'));
+  viewer.render(serverPhotos, 1);
+  act(() => viewer.buttons.get('viewer.info')());
+  await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
+  expect(viewer.toggle.mock.lastCall[0]).toMatchObject({ checked: false, disabled: false });
+  expect(viewer.requests).toEqual([preview('two')]);
+  expect(notify).toHaveBeenCalledWith('settingsSaveFailed', 'settings.saveFailed');
 });
 
 it('loads only the requested original when previews are disabled and the user clicks Next', async () => {
@@ -455,11 +440,11 @@ it('loads only the requested original when previews are disabled and the user cl
     gallery: { ...gallery, previewPath: gallery.imagePath, thumbHash: undefined },
   }));
   viewer.render(originals, 1);
-  expect(viewer.requests).toEqual(['https://example.test/two/file']);
+  expect(viewer.requests).toEqual([original('two')]);
   act(() => viewer.buttons.get('viewer.next')());
   expect(viewer.onIndexChange).toHaveBeenCalledWith(2);
   viewer.render(originals, 2);
-  expect(viewer.requests).toEqual(['https://example.test/two/file', 'https://example.test/three/file']);
+  expect(viewer.requests).toEqual([original('two'), original('three')]);
 });
 
 it('starts the incoming preview during the swipe and keeps it mounted through selection and reversal', async () => {

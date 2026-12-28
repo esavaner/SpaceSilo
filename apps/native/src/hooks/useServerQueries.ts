@@ -122,12 +122,8 @@ export const useDebouncedServerSearch = <T extends object>({
   queryFn,
   enabled = true,
   delay = 1000,
-}: {
-  resource: string;
-  servers: ServerConnectionWithClient[];
-  params?: UseServerQueriesOptions<T>['params'];
+}: Pick<UseServerQueriesOptions<T>, 'resource' | 'servers' | 'params' | 'enabled'> & {
   queryFn: (server: ServerConnectionWithClient, query: string, signal: AbortSignal) => Promise<T[]>;
-  enabled?: boolean;
   delay?: number;
 }) => {
   const [input, setInput] = useState('');

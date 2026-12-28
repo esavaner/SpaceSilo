@@ -3,6 +3,7 @@ import {
   DEFAULT_MIME_TYPE,
   normalizeServerUrl,
   readApiMessage,
+  resourcePath,
   SERVER_DISABLED_MESSAGE,
   type ApiMessage,
   type UserResponse,
@@ -11,6 +12,7 @@ import {
 const JSON_TIMEOUT_MS = 15_000;
 
 type QueryValue = string | number | boolean | null | undefined;
+type WriteMethod = 'POST' | 'PATCH' | 'DELETE';
 
 export function buildQuery<K extends string>(path: string, query?: Partial<Record<K, QueryValue | QueryValue[]>>) {
   if (!query) return path;
@@ -215,27 +217,19 @@ export abstract class ApiClient {
   protected async authenticatedRequest<Res>(requestAction: () => Promise<Res>) {
     const requestToken = this.accessToken;
     const accountId = this.account?.id;
-    const retry = (error: ApiError) => {
-      // A token refresh may have loaded a different account while an upload was pending.
-      if (accountId && this.account?.id !== accountId) throw error;
-      return requestAction();
-    };
     try {
       return await requestAction();
     } catch (error) {
       this.markServerDisabledError(error);
-      if (!(error instanceof ApiError) || error.status !== 401) {
-        throw error;
-      }
-      if (this.accessToken && this.accessToken !== requestToken) {
-        return retry(error);
-      }
-      const refreshed = await this.reconnect();
-      if (!refreshed) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      const alreadyRefreshed = this.accessToken && this.accessToken !== requestToken;
+      if (!alreadyRefreshed && !(await this.reconnect())) {
         if (this.status !== ClientStatus.LOGGED_OUT && !this.refreshToken) await this.logout();
         throw this.loginError ?? error;
       }
-      return retry(error);
+      // A token refresh may have loaded a different account while an upload was pending.
+      if (accountId && this.account?.id !== accountId) throw error;
+      return requestAction();
     }
   }
 
@@ -248,8 +242,17 @@ export abstract class ApiClient {
     return response.text();
   }
 
-  protected send<Res>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal) {
+  protected send<Res>(method: WriteMethod, path: string, body?: unknown, signal?: AbortSignal) {
     return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method, body: JSON.stringify(body), signal }));
+  }
+
+  protected mutation<Request, Result>(path: string, method: WriteMethod = 'POST') {
+    return (dto: Request, signal?: AbortSignal) => this.send<Result>(method, path, dto, signal);
+  }
+
+  protected byId<Request, Result>(method: WriteMethod, base: string, ...segments: string[]) {
+    return (id: string, dto: Request, signal?: AbortSignal) =>
+      this.send<Result>(method, resourcePath(base, id, ...segments), dto, signal);
   }
 
   public abstract reconnect(): Promise<boolean>;

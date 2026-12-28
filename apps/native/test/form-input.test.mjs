@@ -50,7 +50,7 @@ async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, 
     useImperativeHandle(ref, () => ({ focus: () => focus(label) }));
     return null;
   });
-  await act(async () => root.render(createElement(OnboardingAuthForm, { submitting: false, ...props, onSubmit })));
+  await root.render(createElement(OnboardingAuthForm, { submitting: false, ...props, onSubmit }));
   const edit = (name, value) => act(async () => fields['form.' + name].onChangeText(value));
   const enter = (name) => act(async () => fields['form.' + name].onSubmitEditing());
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
@@ -219,8 +219,7 @@ it('ignores Enter while a login request is pending', async () => {
 it.each(['android', 'ios'])('keeps login scrollable with the keyboard open on %s', async (OS) => {
   platform.OS = OS;
   keyboardView.mockClear();
-  const root = createTestRoot();
-  await act(async () => root.render(createElement(FullScreenPage)));
+  await createTestRoot().render(createElement(FullScreenPage));
   expect(scrollView.mock.lastCall[0]).toMatchObject({
     keyboardShouldPersistTaps: 'handled',
     contentContainerStyle: { flexGrow: 1 },
@@ -234,13 +233,10 @@ it.each(['android', 'ios'])('keeps login scrollable with the keyboard open on %s
 });
 
 it('enforces password requirements during validation even with an enabled submit button', async () => {
-  const root = createTestRoot();
   let schema;
-  function Form() {
+  await createTestRoot().renderHook(() => {
     schema = usePasswordRequirements().passwordSchema;
-    return null;
-  }
-  await act(async () => root.render(createElement(Form)));
+  })();
   expect(schema.safeParse('').error.issues[0].message).toBe('form.passwordRequired');
   expect(schema.safeParse('weak').error.issues[0].message).toBe('password.rule.length');
   expect(schema.safeParse('password1').error.issues[0].message).toBe('password.rule.mixed-case');

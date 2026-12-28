@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -13,13 +12,45 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
+import { mkdtempDisposableSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { lastValueFrom, of } from 'rxjs';
 import { SettingsService } from '@/services/settings.service';
 import { Err } from './api-message';
 import { environment } from './env.validation';
+import { FileScope } from './file-scope';
 import { formatErrorCode } from './utils';
+
+async function receiveUpload(
+  context: ExecutionContext,
+  next: CallHandler,
+  dest: string,
+  fileSize: number,
+  fieldSize?: number
+) {
+  const Interceptor = FileInterceptor('file', { dest, limits: { fileSize, fieldSize, files: 1, fields: 4 } });
+  const result = await new Interceptor().intercept(context, next);
+  // Keep the staging directory alive through validation and the controller, including failures.
+  return of(await lastValueFrom(result));
+}
+
+@Injectable()
+export class FilesUploadInterceptor implements NestInterceptor {
+  constructor(private readonly settings: SettingsService) {}
+
+  async intercept(context: ExecutionContext, next: CallHandler) {
+    using scope = new FileScope();
+    using staging = mkdtempDisposableSync(join(scope.uploads().path, 'upload-'));
+    const maxBytes = this.settings.getSettings().maxUploadSize;
+    try {
+      return await receiveUpload(context, next, staging.path, maxBytes, 16 * 1024);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) throw Err.FileTooLarge(maxBytes);
+      throw error;
+    }
+  }
+}
 
 @Injectable()
 export class GalleryUploadInterceptor implements NestInterceptor, OnApplicationBootstrap {
@@ -55,20 +86,6 @@ export class GalleryUploadInterceptor implements NestInterceptor, OnApplicationB
     }
   }
 
-  private async parse(context: ExecutionContext, next: CallHandler, directory: string) {
-    const Interceptor = FileInterceptor('file', {
-      dest: directory,
-      limits: { fileSize: this.settings.getMaxUploadSize(), files: 1, fields: 4 },
-    });
-    try {
-      return await new Interceptor().intercept(context, next);
-    } catch (error) {
-      if (error instanceof PayloadTooLargeException) throw new PayloadTooLargeException('api.upload.tooLarge');
-      if (error instanceof BadRequestException) throw Err.BadRequest('api.commonErrorBadRequest');
-      throw error;
-    }
-  }
-
   async intercept(context: ExecutionContext, next: CallHandler) {
     const request = context.switchToHttp().getRequest<Request>();
     let directory: string | undefined;
@@ -76,9 +93,7 @@ export class GalleryUploadInterceptor implements NestInterceptor, OnApplicationB
       await this.ensureRoot();
       directory = await mkdtemp(join(this.root, 'upload-'));
       request.signal.throwIfAborted();
-      const result = await this.parse(context, next, directory);
-      // Include validation and the controller in the lifetime of the staged file.
-      return of(await lastValueFrom(result));
+      return await receiveUpload(context, next, directory, this.settings.getSettings().maxUploadSize);
     } catch (error) {
       if (request.signal.aborted) throw Err.BadRequest('api.upload.canceled');
       if (error instanceof HttpException) throw error;

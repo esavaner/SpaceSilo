@@ -1,9 +1,9 @@
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { transferChunkSize } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
-import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { stubNativeModule } from './native-module.mjs';
 import { createTestRoot } from './react-root.mjs';
 import { ArchiveButton } from '../src/components/ArchiveButton';
@@ -96,8 +96,8 @@ function press(button = view.button) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  onTestFinished(stubNativeModule('expo-sharing', { isAvailableAsync: async () => true, shareAsync: share }));
-  onTestFinished(stubNativeModule('expo-file-system', fileSystem));
+  stubNativeModule('expo-sharing', { isAvailableAsync: async () => true, shareAsync: share });
+  stubNativeModule('expo-file-system', fileSystem);
 });
 
 it.each([
@@ -107,14 +107,13 @@ it.each([
   'shares the %s device original without a download and allows retry after dismissal',
   async (os, localUri, sharedUri) => {
     platform.OS = os;
-    const root = createTestRoot();
     const media = {
       name: 'camera.jpg',
       mimeType: 'image/jpeg',
       localUri,
       download: vi.fn(),
     };
-    act(() => root.render(createElement(ViewerFileActions, { media, iconOnly: true })));
+    createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
     for (let attempt = 1; attempt <= 2; attempt++) {
       await press();
       expect(share).toHaveBeenCalledTimes(attempt);
@@ -128,11 +127,10 @@ it.each([
 
 it('shows a native error over the photo viewer and shares the streamed original on retry', async () => {
   platform.OS = 'android';
-  const root = createTestRoot();
   const bytes = new Uint8Array([255, 216, 255, 217]);
   const download = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(bytes));
   const media = { name: 'original.jpg', mimeType: 'image/jpeg', download };
-  act(() => root.render(createElement(ViewerFileActions, { media, iconOnly: true })));
+  createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
   await press();
   expect(removeDirectory).toHaveBeenCalled();
   expect(share).not.toHaveBeenCalled();
@@ -152,7 +150,7 @@ it('downloads a file or a folder ZIP from the read-only dropdown on web', async 
   vi.stubGlobal('document', { createElement: () => link, body: { appendChild: vi.fn() } });
   for (const isDirectory of [false, true]) {
     const file = isDirectory ? { ...item, name: 'dir', uri: 'dir', isDirectory } : item;
-    act(() => root.render(createElement(FileOptionsDropdown, { file, canEdit: false })));
+    root.render(createElement(FileOptionsDropdown, { file, canEdit: false }));
     expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloads.zip' : 'download']);
     await press(view.menu[1]);
     expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
@@ -170,7 +168,7 @@ it('streams ZIPs to the web save picker and skips the request when cancelled', a
     .fn()
     .mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
     .mockResolvedValueOnce({ createWritable: () => new WritableStream({ write: output }) });
-  act(() => root.render(createElement(ArchiveButton, { items: [item] })));
+  root.render(createElement(ArchiveButton, { items: [item] }));
   await press();
   expect(files.archive).not.toHaveBeenCalled();
   await press();
@@ -183,7 +181,7 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
   const root = createTestRoot();
   const first = { ...item, id: '1' };
   const second = { ...item, uri: 'dir/two.txt', id: '2' };
-  const render = (other) => act(() => root.render(createElement(ArchiveButton, { items: [first, other] })));
+  const render = (other) => root.render(createElement(ArchiveButton, { items: [first, other] }));
   render(second);
   expect(view.button.disabled).toBe(false);
   await press();
@@ -206,12 +204,9 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
 
 function galleryDownload(os) {
   platform.OS = os;
-  const root = createTestRoot();
-  function Download() {
+  createTestRoot().renderHook(() => {
     view.download = useDownload();
-    return null;
-  }
-  act(() => root.render(createElement(Download)));
+  })();
   const abort = vi.fn();
   const close = vi.fn();
   window.showSaveFilePicker = vi.fn(async () => ({
