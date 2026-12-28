@@ -10,6 +10,7 @@ import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds, setSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import {
   Button,
+  EmptyState,
   Icon,
   ListRow,
   Select,
@@ -94,7 +95,7 @@ export default function SettingsPage() {
 
         <SettingsPanel>
           <SettingsHeading icon={Icon.DatabaseBackup} title={t('limits.title')} />
-          {allServers.length === 0 && <SecondaryText>{t('connections.empty')}</SecondaryText>}
+          {allServers.length === 0 && <EmptyState compact description={t('connections.empty')} />}
           {allServers.map((server) => (
             <ListRow
               padded={false}

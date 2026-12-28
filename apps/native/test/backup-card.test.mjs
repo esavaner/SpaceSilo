@@ -72,6 +72,7 @@ vi.mock('@repo/shared/native', async () => {
     Text: { H3: label, L: label, M: label, S: label, Caption: label },
     Badge: label,
     Button: recordControl,
+    IconButton: recordControl,
     Input: () => null,
     Select: () => null,
     Checkbox: (props) => {
@@ -172,7 +173,11 @@ it('fits short server names and a compact unlink action on a narrow card', () =>
   act(() => onLayout({ nativeEvent: { layout: { width: 288 } } }));
   const start = labels.indexOf('Source');
   expect(labels.slice(start, start + 5)).toEqual(['Source', 'Home', 'ArrowRight', 'Destination', 'Vault']);
-  expect(controls.get('Unlink')).toMatchObject({ isIcon: true, title: 'Unlink', accessibilityLabel: 'Unlink' });
+  expect(controls.get('Unlink')).toMatchObject({
+    icon: expect.any(Function),
+    variant: 'link',
+    accessibilityLabel: 'Unlink',
+  });
 });
 
 it('names the direction and keeps editing, details, snapshots, unlink and a paused manual run independent', async () => {

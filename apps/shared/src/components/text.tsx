@@ -67,3 +67,11 @@ export const Text = Object.assign(create(theme.text.M), {
   FormPlaceholder: create(theme.text.formPlaceholder),
   FormMessage: create(theme.text.formMessage),
 });
+
+export function ErrorMessage({ children }: { children: ReactNode }) {
+  return (
+    <Text.FormMessage role="alert" color={theme.colors.text.error}>
+      {children}
+    </Text.FormMessage>
+  );
+}

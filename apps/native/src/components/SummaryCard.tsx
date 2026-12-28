@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Icon, Modal, ModalButtons, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  IconButton,
+  Modal,
+  ModalButtons,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import styled from 'styled-components/native';
 import { CompactStack, InsetPanel, ItemDetails, Panel, Row, SecondaryText, Section, WrappingGrid } from './layout';
 
@@ -72,17 +82,15 @@ export function SummaryDetailsButton({
   };
 
   return (
-    <Button
-      isIcon
+    <IconButton
+      icon={Icon.Info}
+      iconSize={20}
       center
-      variant="tertiary"
       size="small"
       accessibilityLabel={`${title} · ${t('details')}`}
       aria-haspopup="dialog"
       onPress={showDetails}
-    >
-      <Icon.Info size={20} aria-hidden />
-    </Button>
+    />
   );
 }
 

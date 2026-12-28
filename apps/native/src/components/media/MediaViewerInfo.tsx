@@ -16,7 +16,18 @@ import {
   type MediaFileInfoResponse,
   type ViewerFileKind,
 } from '@repo/shared/common';
-import { Button, Icon, type LucideIcon, Select, Tabs, Text, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Icon,
+  IconButton,
+  ErrorMessage,
+  LoadingState,
+  type LucideIcon,
+  Select,
+  Tabs,
+  Text,
+  theme,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode, useState } from 'react';
 import { Platform, ScrollView } from 'react-native';
@@ -289,23 +300,13 @@ export function MediaViewerInfo({
     <Panel>
       <Header>
         <Text.H3>{t('files.info.title')}</Text.H3>
-        <Button isIcon variant="tertiary" size="small" hitSlop={8} onPress={onClose} accessibilityLabel={t('close')}>
-          <Icon.X size={18} aria-hidden />
-        </Button>
+        <IconButton icon={Icon.X} size="small" hitSlop={8} onPress={onClose} accessibilityLabel={t('close')} />
       </Header>
       <ScrollView keyboardShouldPersistTaps="handled">
         <Details>
           {imageSettings}
-          {isLoading && (
-            <Text key="loading" color={theme.colors.text.secondary}>
-              {t('viewer.loading')}
-            </Text>
-          )}
-          {(isError || (!local && !server)) && (
-            <Text key="error" color={theme.colors.error.default}>
-              {t('viewer.noDetails')}
-            </Text>
-          )}
+          {isLoading && <LoadingState label={t('viewer.loading')} />}
+          {(isError || (!local && !server)) && <ErrorMessage>{t('viewer.noDetails')}</ErrorMessage>}
 
           {item && (
             <Fragment key="details">
@@ -343,15 +344,13 @@ export function MediaViewerInfo({
                 icon={Icon.CalendarDays}
                 action={
                   editable && !editing ? (
-                    <Button
-                      variant="tertiary"
+                    <IconButton
+                      icon={Icon.Pencil}
+                      iconSize={16}
                       size="small"
-                      isIcon
                       accessibilityLabel={t('gallery.capture.edit')}
                       onPress={() => setEditing(true)}
-                    >
-                      <Icon.Pencil size={16} aria-hidden />
-                    </Button>
+                    />
                   ) : null
                 }
                 rows={[

@@ -1,5 +1,5 @@
 import type { ShelfStorage, StorageUsage } from '@repo/shared/common';
-import { Button, Icon, LoadingState, Text, theme } from '@repo/shared/native';
+import { Button, Icon, ErrorMessage, LoadingState, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -241,12 +241,12 @@ export function ServerStorage({ server, focused, files }: Props) {
       <SettingsPanel>
         <SettingsHeading icon={Icon.Folder} title={t('connections.storage')} />
         {slices.length > 0 && <StoragePie slices={slices} />}
-        {galleryFailed && <SecondaryText>{t('connections.galleryStatsFailed')}</SecondaryText>}
-        {notesFailed && <SecondaryText>{t('connections.noteStatsFailed')}</SecondaryText>}
+        {galleryFailed && <ErrorMessage>{t('connections.galleryStatsFailed')}</ErrorMessage>}
+        {notesFailed && <ErrorMessage>{t('connections.noteStatsFailed')}</ErrorMessage>}
         {backups?.status === 'unreported' && <SecondaryText>{t('connections.backupStatsMissing')}</SecondaryText>}
         {backups?.status === 'stale' && <SecondaryText>{t('connections.backupStatsStale')}</SecondaryText>}
-        {backups?.status === 'unavailable' && <SecondaryText>{t('connections.backupStatsFailed')}</SecondaryText>}
-        {files.failed && <SecondaryText>{t('connections.fileStatsFailed')}</SecondaryText>}
+        {backups?.status === 'unavailable' && <ErrorMessage>{t('connections.backupStatsFailed')}</ErrorMessage>}
+        {files.failed && <ErrorMessage>{t('connections.fileStatsFailed')}</ErrorMessage>}
         {!files.measuring && (files.loading || galleryLoading || notesLoading) && <LoadingState label={t('loading')} />}
         {!files.measuring && !files.loading && !files.failed && (!totals || missingBackups) && (
           <SecondaryText>{t(scanHelp)}</SecondaryText>

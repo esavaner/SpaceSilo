@@ -1,10 +1,12 @@
 import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
+import { t } from './i18n';
 
 it('explains unavailable album destinations while keeping the root and valid choices selectable', async () => {
   const root = createTestRoot();
   const empty = vi.fn(() => null);
+  const loading = vi.fn(() => null);
   const button = vi.fn(() => null);
   const onValueChange = vi.fn();
   const container = ({ children }) => children;
@@ -14,6 +16,7 @@ it('explains unavailable album destinations while keeping the root and valid cho
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     EmptyState: empty,
+    LoadingState: loading,
     Button: button,
     Text: { S: () => null, M: container, FormLabel: container, Caption: container },
   }));
@@ -31,6 +34,7 @@ it('explains unavailable album destinations while keeping the root and valid cho
     );
   };
   await render({ loading: true });
+  expect(loading.mock.lastCall?.[0].label).toBe(t('albums.loading'));
   expect(empty).not.toHaveBeenCalled();
   await render({});
   expect(empty.mock.lastCall?.[0].description).toBe('No valid albums');

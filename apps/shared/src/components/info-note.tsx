@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import styled from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { theme, useThemeColors } from '../config/theme';
@@ -24,27 +24,31 @@ type Props = {
   details?: { label: string; text: string };
 };
 
+export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <Button variant="tertiary" size="small" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}>
+        {label}
+        {expanded ? <Icon.ChevronUp size={16} aria-hidden /> : <Icon.ChevronDown size={16} aria-hidden />}
+      </Button>
+      {expanded && children}
+    </>
+  );
+}
+
 export function InfoNote({ children, details }: Props) {
   const colors = useThemeColors();
-  const [expanded, setExpanded] = useState(false);
   return (
     <Note>
       <Icon.Info size={20} color={colors.primary.inverted} aria-hidden />
       <Content>
         <Text.S>{children}</Text.S>
         {details && (
-          <Button
-            variant="tertiary"
-            size="small"
-            style={{ backgroundColor: 'transparent', paddingHorizontal: 0 }}
-            accessibilityState={{ expanded }}
-            onPress={() => setExpanded(!expanded)}
-          >
-            {details.label}
-            {expanded ? <Icon.ChevronUp size={16} aria-hidden /> : <Icon.ChevronDown size={16} aria-hidden />}
-          </Button>
+          <Disclosure label={details.label}>
+            <Text.S color={theme.colors.text.secondary}>{details.text}</Text.S>
+          </Disclosure>
         )}
-        {details && expanded && <Text.S color={theme.colors.text.secondary}>{details.text}</Text.S>}
       </Content>
     </Note>
   );

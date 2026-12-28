@@ -19,7 +19,8 @@ vi.mock('@repo/shared/native', async () => {
     useModal: () => ({}),
     Text: { S: content, L: content, H3: ({ children }) => createElement('h3', null, children) },
     Badge: ({ children }) => createElement('span', null, children),
-    Button: ({ children, accessibilityLabel, isIcon }) => (isIcon ? accessibilityLabel : children),
+    Button: content,
+    IconButton: ({ accessibilityLabel }) => accessibilityLabel,
   };
 });
 

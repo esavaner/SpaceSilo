@@ -1,5 +1,5 @@
 import type { GalleryScanResponse } from '@repo/shared/common';
-import { ProgressBar, Text, theme } from '@repo/shared/native';
+import { ErrorMessage, ProgressBar, Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { CompactStack, SecondaryText } from '../layout';
 import { SummaryCard, SummaryRows } from '../SummaryCard';
@@ -96,9 +96,7 @@ export function GalleryScanSummary({ scan }: Props) {
       metrics={metrics}
       details={hasDetails && <ScanDetails scan={scan} breakdown={breakdown} />}
     >
-      {failed && (
-        <Text.S color={theme.colors.error.default}>{translateDescriptor(t, scan.errorKey, 'api.scan.failed')}</Text.S>
-      )}
+      {failed && <ErrorMessage>{translateDescriptor(t, scan.errorKey, 'api.scan.failed')}</ErrorMessage>}
       {unchanged && <SecondaryText>{t(scan.processedFiles ? 'scan.noNewFiles' : 'scan.empty')}</SecondaryText>}
     </SummaryCard>
   );

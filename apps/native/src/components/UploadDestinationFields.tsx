@@ -1,4 +1,4 @@
-import { Text, theme } from '@repo/shared/native';
+import { InputInfo } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -37,9 +37,7 @@ export const UploadDestinationFields = ({ destination, shelfRequired, submitted 
       <ShelfDestinationStatus destination={destination} submitted={submitted} shelfRequired={shelfRequired} />
 
       {destination.albumsError && includeAlbums ? (
-        <Text.S color={theme.colors.error.default}>
-          {t(deviceMedia ? 'phone.upload.loadFailed' : 'gallery.upload.loadFailed')}
-        </Text.S>
+        <InputInfo error>{t(deviceMedia ? 'phone.upload.loadFailed' : 'gallery.upload.loadFailed')}</InputInfo>
       ) : null}
     </>
   );

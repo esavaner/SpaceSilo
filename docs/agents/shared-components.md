@@ -9,10 +9,13 @@ Reuse and export controls in [`@repo/shared/native`](../../apps/shared/src/compo
 - Keep keyboard and D-pad focus visible with `${focusOutline()}` or `${outlineOffset('2px')}`. Raw `outline-offset` can crash Android TV.
 - Set accessible roles, labels and state, including expanded state on triggers. Hide decorative web SVGs with `aria-hidden`.
 - Register Lucide icons by original name in [icon-set.ts](../../apps/shared/src/assets/icon-set.ts). Buttons provide text and icon colors.
+- Use `IconButton` for a single icon and give it an `accessibilityLabel`. On web the shared button sets the tooltip on the underlying element because React Native Web filters out `title`.
+- Use `ListRow` for search results and `Disclosure` for expandable details. Use `EmptyState compact` inside panels. Modal bodies already use compact states.
 
 ## Dialogs and inputs
 
 - Use [FormModal](../../apps/native/src/components/modals/Confirm.modal.tsx) for cancel/confirm. Otherwise place `ModalButtons` directly under [Modal](../../apps/shared/src/components/modal.tsx). Right-align `FormActions` and `ModalButtons`, primary last. Let labels wrap.
+- Use `ErrorMessage` for load failures. Use the field's `error` prop or `InputInfo error` for validation.
 - Use `size="wide"` for editors, multi-column forms and detailed lists. Keep loading and empty states in the scrolling body. Only pickers may need separate scrolling.
 - Choose `Select` for input-like triggers or `Dropdown` for custom triggers. Set desktop popover insets and retain modal fallback on native, mobile web and unsupported browsers.
 - For inline menus set `keyboardShouldPersistTaps="handled"` on the scroll view. Handle backdrop hits with a plain `View` and `pointerEvents="box-none"`.

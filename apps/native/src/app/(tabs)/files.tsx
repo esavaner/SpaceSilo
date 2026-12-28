@@ -18,7 +18,7 @@ import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { FileShareModal } from '@/components/modals/ShareLink.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
-import { Button, Checkbox, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
+import { Checkbox, EmptyState, Icon, IconButton, LoadingState, Text, theme, useModal } from '@repo/shared/native';
 import { canEditShelf } from '@/hooks/useShelfList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
@@ -53,19 +53,6 @@ const Controls = styled.View`
   gap: ${theme.spacing[200]};
   padding: 0 ${theme.spacing[300]} ${theme.spacing[100]} ${theme.spacing[600]};
   width: 100%;
-`;
-
-const SearchResult = styled.Pressable`
-  flex-direction: row;
-  align-items: center;
-  padding: ${theme.spacing[300]};
-  margin-bottom: ${theme.spacing[100]};
-  border-radius: ${theme.radius[300]};
-  cursor: pointer;
-  &:hover,
-  &:active {
-    background-color: ${theme.colors.surface.default};
-  }
 `;
 
 type PaneState = { id: number; initial?: FileView; pane: PaneTargets };
@@ -183,7 +170,11 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
   };
 
   const renderResult = ({ item: file }: { item: FileSearchItem }) => (
-    <SearchResult
+    <FileItemDetails
+      item={file}
+      metadata={'/' + fileParentPath(file.uri)}
+      shelf={findShelf(file)}
+      source={folder ? undefined : sourceBadge(file)}
       ref={(view) => {
         if (view) pane.results.set(file, view);
         else pane.results.delete(file);
@@ -192,14 +183,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
         list.openItem(file);
         search.clearSearch();
       }}
-    >
-      <FileItemDetails
-        item={file}
-        metadata={'/' + fileParentPath(file.uri)}
-        shelf={findShelf(file)}
-        source={folder ? undefined : sourceBadge(file)}
-      />
-    </SearchResult>
+    />
   );
 
   const toggleAllCheckbox = (
@@ -339,14 +323,11 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
               />
             </View>
           </TitleDetails>
-          <Button
-            isIcon
-            variant="tertiary"
+          <IconButton
+            icon={split ? Icon.X : SplitIcon}
             accessibilityLabel={t(split ? 'files.closePane' : 'files.splitPane')}
             onPress={() => toggleSplit(list.view)}
-          >
-            {split ? <Icon.X size={18} aria-hidden /> : <SplitIcon size={18} aria-hidden />}
-          </Button>
+          />
         </Controls>
       }
     />

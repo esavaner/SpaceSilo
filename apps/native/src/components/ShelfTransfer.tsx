@@ -4,6 +4,7 @@ import {
   Button,
   Icon,
   InfoNote,
+  InputInfo,
   Modal,
   ModalButtons,
   Select,
@@ -23,7 +24,7 @@ import {
   serverLabel,
   type ShelfLocation,
 } from '@/utils/shelf-transfers';
-import { ShelfBadge } from './ShelfBadge';
+import { ShelfBadge, shelfOption } from './ShelfBadge';
 import { CompactStack, InsetPanel, Row, SecondaryText, Section, WrappingGrid, WrappingRow } from './layout';
 import { ServerErrors } from './ServerErrors';
 
@@ -77,10 +78,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
       return Boolean(files) || sources.size > 1 || !sources.has(key);
     })
     .sort(compareShelves)
-    .map((shelf) => {
-      const label = shelfLabel(shelf, shelves);
-      return { value: getShelfKey(shelf), label, content: <ShelfBadge shelf={shelf} label={label} wrap /> };
-    });
+    .map((shelf) => shelfOption(shelf, getShelfKey(shelf), shelfLabel(shelf, shelves)));
   const selected = target && options.find((option) => option.value === getShelfKey(target));
   const noShelves = isFetchingShelvesOn(serverId)
     ? t('loading')
@@ -174,11 +172,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
       <ServerErrors errors={shelfErrors} />
       <InsetPanel style={{ gap: 8 }}>
         {locations}
-        {error?.source && (
-          <Text.S role="alert" color={theme.colors.error.default}>
-            {error.source}
-          </Text.S>
-        )}
+        {error?.source && <InputInfo error>{error.source}</InputInfo>}
       </InsetPanel>
       <Section>
         <Row>
@@ -219,11 +213,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
           />
         </WrappingGrid>
         {selected && children}
-        {error?.folder && (
-          <Text.S role="alert" color={theme.colors.error.default}>
-            {error.folder}
-          </Text.S>
-        )}
+        {error?.folder && <InputInfo error>{error.folder}</InputInfo>}
       </Section>
       {note ? <InfoNote details={details ? { label: t('details'), text: details } : undefined}>{note}</InfoNote> : null}
       {files?.pending && <Text.S role="status">{t('transfers.status.local')}</Text.S>}

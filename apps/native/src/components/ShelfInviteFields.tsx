@@ -1,9 +1,9 @@
 import type { ShelfAccessLevel, UserSearchResponse } from '@repo/shared/common';
-import { Avatar, Button, DropdownMenu, Icon, Input, ListRow, useThemeColors } from '@repo/shared/native';
+import { Avatar, Button, DropdownMenu, Icon, Input, ListRow, Loader, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { useUserSearch } from '@/hooks/useUserSearch';
 import { ShelfMember } from './ShelfMember';
-import { SecondaryText, Section } from './layout';
+import { searchResultStyle, SecondaryText, Section } from './layout';
 
 export type Invitee = UserSearchResponse & { access: ShelfAccessLevel };
 export const inviteMembers = (selected: Invitee[]) => selected.map(({ id, access }) => ({ userId: id, access }));
@@ -59,21 +59,25 @@ export function ShelfInviteFields({ serverId, excluded, selected, onChange, disa
               label={t('invites.search')}
               placeholder={t('invites.nameOrEmail')}
               value={query}
+              error={errors.length ? t('genericError') : undefined}
               onChangeText={setQuery}
               disabled={disabled}
               autoCapitalize="none"
               autoCorrect={false}
               leftIcon={<Icon.Search size={16} color={colors.text.secondary} aria-hidden />}
             />
-            {query.trim() && (errors.length || isLoading || !available.length) ? (
-              <SecondaryText>
-                {t(errors.length ? 'genericError' : isLoading ? 'loading' : 'invites.empty')}
-              </SecondaryText>
+            {query.trim() && !errors.length && (isLoading || !available.length) ? (
+              isLoading ? (
+                <Loader accessibilityLabel={t('loading')} />
+              ) : (
+                <SecondaryText>{t('invites.empty')}</SecondaryText>
+              )
             ) : null}
             {available.map((user) => (
               <ListRow
                 key={user.id}
                 padded={false}
+                style={searchResultStyle}
                 leading={<Avatar size="sm" alt={user.name || user.email} accessible={false} />}
                 title={user.name || user.email}
                 description={user.name ? user.email : undefined}

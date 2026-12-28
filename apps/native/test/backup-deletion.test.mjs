@@ -4,7 +4,7 @@ import { createTestRoot } from './react-root.mjs';
 import { t } from './i18n';
 import { useThemeColors } from './theme.mjs';
 
-async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
+async function setup({ clearRetained = false, direction = 'incoming', restoreFrom } = {}) {
   const root = createTestRoot(() => vi.resetModules());
   const closeModal = vi.fn();
   const invalidateQueries = vi.fn();
@@ -45,6 +45,11 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     SecondaryText: label,
     WrappingRow: container,
   }));
+  const Button = (props) => {
+    const name = props.accessibilityLabel ?? [props.children].flat().find((child) => typeof child === 'string');
+    buttons.set(name, props);
+    return null;
+  };
   vi.doMock('@repo/shared/native', () => ({
     useThemeColors,
     Modal: modal,
@@ -57,11 +62,8 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     EmptyState: () => null,
     Icon: { DatabaseBackup: () => null, ChevronLeft: () => null, ChevronRight: () => null, Trash: () => null },
     useModal: () => ({ closeModal }),
-    Button: (props) => {
-      const name = props.accessibilityLabel ?? [props.children].flat().find((child) => typeof child === 'string');
-      buttons.set(name, props);
-      return null;
-    },
+    Button,
+    IconButton: Button,
   }));
   vi.doMock('@/utils/common', () => ({ fileSize: vi.fn() }));
   vi.doMock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -70,7 +72,7 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     useQuery: () => ({ data }),
   }));
   const { BackupSnapshotsModal } = await import('../src/components/modals/BackupSnapshots.modal');
-  root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained }));
+  root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained, restoreFrom }));
   const press = async (name) => {
     const button = buttons.get(name);
     expect(button, name).toBeDefined();
@@ -89,11 +91,33 @@ it('keeps deletion unavailable in a source-only session', async () => {
   expect([...buttons.keys()]).toEqual([t('close')]);
 });
 
+it('returns from restore confirmation to the same snapshot and locks both actions while restoring', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const restore = vi.fn(() => promise);
+  const restoreFrom = { id: 'sender', server: { id: 'home', client: { backups: { restore } } } };
+  const { buttons, rows, press, closeModal } = await setup({ restoreFrom });
+  await act(async () => rows[0].onPress());
+  await press(t('backups.snapshots.restoreAll'));
+  await press(t('cancel'));
+  expect(closeModal).not.toHaveBeenCalled();
+  expect(restore).not.toHaveBeenCalled();
+  await press(t('backups.snapshots.restoreAll'));
+  const label = t('backups.snapshots.restore');
+  await act(async () => {
+    buttons.get(label).onPress();
+  });
+  expect(buttons.get(label).loading).toBe(true);
+  expect(buttons.get(t('cancel')).disabled).toBe(true);
+  expect(restore).toHaveBeenCalledExactlyOnceWith('sender', { snapshot: 'second', path: '', notes: 'merge' });
+  await act(async () => resolve({ restored: 1, skipped: 0 }));
+  expect(closeModal).toHaveBeenCalledOnce();
+});
+
 it('keeps each dated delete action separate from browsing its snapshot', async () => {
   const { api, buttons, rows, press, dates, text } = await setup();
   expect(rows.map(({ title, description }) => `${title} · ${description}`)).toEqual(dates);
   const remove = t('backups.snapshots.deleteLabel', { date: dates[1] });
-  expect(buttons.get(remove)).toMatchObject({ isIcon: true, center: true });
+  expect(buttons.get(remove)).toMatchObject({ icon: expect.any(Function), center: true, tone: 'error' });
   await press(remove);
   expect(text).toContain(dates[1]);
   expect(text).not.toContain(dates[0]);

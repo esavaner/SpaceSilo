@@ -81,6 +81,7 @@ async function setupQueue() {
     EmptyState: ({ description }) => text({ children: description }),
     Text: { S: text, Label: text, M: text, Caption: text },
     ProgressBar: progress,
+    IconButton: button,
     Button: button,
   }));
   vi.doMock('../src/components/SummaryCard', () => ({ SummaryCard: empty }));

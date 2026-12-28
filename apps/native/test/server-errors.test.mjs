@@ -10,6 +10,10 @@ import { ServerErrors } from '../src/components/ServerErrors';
 const context = { allServers: [], filteredServers: [] };
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const buttons = [];
+function Button(props) {
+  buttons.push(props);
+  return null;
+}
 const messages = [];
 beforeEach(() => {
   buttons.length = 0;
@@ -30,10 +34,8 @@ vi.mock('@repo/shared/native', async () => ({
     messages.push(children);
     return null;
   },
-  Button: (props) => {
-    buttons.push(props);
-    return null;
-  },
+  Button,
+  IconButton: Button,
 }));
 
 it.each([

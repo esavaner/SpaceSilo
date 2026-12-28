@@ -1,3 +1,4 @@
+import { paginationLabels } from '@/i18n/control-labels';
 import { Pagination, Text, usePagination } from '@repo/shared/native';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +26,7 @@ export function FileSelection<T>({ files, title, children }: Props<T>) {
         totalCount={totalCount}
         perPage={itemsPerPage}
         paginate={paginate}
-        labels={{ previous: t('pagination.previous'), next: t('pagination.next'), jump: t('pagination.jump') }}
+        labels={paginationLabels(t)}
       />
     </InsetPanel>
   );

@@ -1,7 +1,7 @@
 import { notePreview, noteTitle } from '@/utils/common';
 import notesIllustration from '@/assets/images/notes.png';
 import searchIllustration from '@/assets/images/search.png';
-import { ItemDetails, Row, useCardGrid, WrappingGrid, WrappingRow } from '@/components/layout';
+import { CardTarget, ItemDetails, Row, useCardGrid, WrappingGrid, WrappingRow } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import styled from 'styled-components/native';
@@ -24,12 +24,12 @@ import {
   Button,
   EmptyState,
   Icon,
+  IconButton,
   LoadingState,
-  focusOutline,
+  ColorSwatch,
   Text,
   theme,
   useModal,
-  useThemeColors,
 } from '@repo/shared/native';
 
 const NoteCard = styled.View`
@@ -38,23 +38,8 @@ const NoteCard = styled.View`
   background-color: ${theme.colors.surface.weak};
 `;
 
-const NoteContent = styled.Pressable`
+const NoteContent = styled(CardTarget)`
   flex-grow: 1;
-  padding: ${theme.spacing[400]};
-  gap: ${theme.spacing[200]};
-  border-radius: ${theme.radius[400]};
-  cursor: pointer;
-  &:hover,
-  &:active {
-    background-color: ${theme.colors.surface.default};
-  }
-  ${focusOutline()}
-`;
-
-const NoteColor = styled.View`
-  width: ${theme.spacing[300]};
-  height: ${theme.spacing[300]};
-  border-radius: ${theme.radius.full};
 `;
 
 const NoteFooter = styled(Row)`
@@ -65,7 +50,6 @@ const NoteFooter = styled(Row)`
 
 export default function NotesPage() {
   const { i18n, t } = useTranslation();
-  const colors = useThemeColors();
   const { cardWidth, onLayout } = useCardGrid(300);
   const { openModal } = useModal();
   const { allServers, servers } = useServerContext();
@@ -173,30 +157,25 @@ export default function NotesPage() {
                   )}
                 </NoteContent>
                 <NoteFooter>
-                  {note.color && <NoteColor style={{ backgroundColor: note.color }} />}
+                  {note.color && <ColorSwatch style={{ backgroundColor: note.color }} aria-hidden />}
                   <ItemDetails>
-                    <Text.Caption color={colors.text.secondary}>
+                    <Text.Caption color={theme.colors.text.secondary}>
                       {t('notes.updatedAt', { value: date.format(new Date(note.updatedAt)) })}
                     </Text.Caption>
                   </ItemDetails>
                   {canEdit && (
                     <>
-                      <Button
-                        isIcon
-                        variant="tertiary"
+                      <IconButton
+                        icon={Icon.Pencil}
                         accessibilityLabel={`${t('notes.edit')} · ${title}`}
                         onPress={() => openModal(<NoteEditorModal note={note} shelves={shelves} />)}
-                      >
-                        <Icon.Pencil size={18} />
-                      </Button>
-                      <Button
-                        isIcon
-                        variant="tertiary"
+                      />
+                      <IconButton
+                        icon={Icon.Trash}
+                        tone="error"
                         accessibilityLabel={`${t('notes.trash')} · ${title}`}
                         onPress={() => openModal(<NoteDeleteModal note={note} />)}
-                      >
-                        <Icon.Trash size={18} color={colors.error.default} />
-                      </Button>
+                      />
                     </>
                   )}
                 </NoteFooter>

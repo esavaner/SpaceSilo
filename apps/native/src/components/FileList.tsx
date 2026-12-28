@@ -1,4 +1,4 @@
-import { ActivityIndicator, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
+import { FlatList, Platform, View, type ScrollViewProps, type ViewInstance } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { fileBasename, fileExtensionLabel } from '@repo/shared/common';
 import styled, { css } from 'styled-components/native';
@@ -12,8 +12,12 @@ import {
   Checkbox,
   EmptyState,
   Icon,
+  IconButton,
+  ListRow,
+  Loader,
   LoadingState,
   Text,
+  focusOutline,
   theme,
   useModal,
   useThemeColors,
@@ -24,17 +28,14 @@ import { fileParentPath } from '@/utils/file-pages';
 import { trashKey, type TrashEntry } from '@/utils/trash';
 import { canEditShelf, type ShelfListItem } from '@/hooks/useShelfList';
 import { useTranslation } from 'react-i18next';
-import { memo, useMemo, useState, type ReactElement } from 'react';
+import { memo, useMemo, useState, type ReactElement, type Ref } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileName.modal';
 import { ShelfBadge } from './ShelfBadge';
-import { WrappingRow } from './layout';
+import { ActionRow, searchResultStyle, WrappingRow } from './layout';
 
-const EmptyActions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
+const EmptyActions = styled(ActionRow)`
   justify-content: center;
-  gap: ${theme.spacing[200]};
 `;
 
 const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
@@ -65,6 +66,7 @@ const FileTarget = styled.Pressable`
   &:active {
     background-color: ${theme.colors.surface.medium};
   }
+  ${focusOutline('-2px')}
 `;
 
 const SelectionSlot = styled.View`
@@ -81,14 +83,6 @@ const FileIcon = styled.View<{ $folder: boolean }>`
   background-color: ${({ $folder }) => ($folder ? theme.colors.tertiary.hover : theme.colors.surface.default)};
   align-items: center;
   justify-content: center;
-  margin-right: ${theme.spacing[300]};
-`;
-
-const FileDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  margin-right: ${theme.spacing[200]};
-  gap: ${theme.spacing[100]};
 `;
 
 type FileItemDetailsProps = {
@@ -96,9 +90,11 @@ type FileItemDetailsProps = {
   metadata: string;
   source?: string;
   shelf?: ShelfListItem;
+  ref?: Ref<ViewInstance>;
+  onPress?: () => void;
 };
 
-export function FileItemDetails({ item, metadata, source, shelf }: FileItemDetailsProps) {
+export function FileItemDetails({ item, metadata, source, shelf, ref, onPress }: FileItemDetailsProps) {
   const colors = useThemeColors();
   const note = 'kind' in item && item.kind === 'note';
   const folder = 'kind' in item && item.kind === 'file' ? '/' + fileParentPath(item.name) : undefined;
@@ -106,18 +102,27 @@ export function FileItemDetails({ item, metadata, source, shelf }: FileItemDetai
   const extension = note ? '' : fileExtensionLabel(name);
   const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
   return (
-    <>
-      <FileIcon $folder={item.isDirectory} pointerEvents="none">
-        <FileTypeIcon
-          size={22}
-          color={item.isDirectory ? colors.primary.inverted : colors.text.secondary}
-          aria-hidden
-        />
-      </FileIcon>
-      <FileDetails pointerEvents="none">
+    <ListRow
+      ref={ref}
+      padded={false}
+      onPress={onPress}
+      pointerEvents={onPress ? 'auto' : 'none'}
+      style={onPress ? searchResultStyle : { flex: 1, marginRight: 8 }}
+      leading={
+        <FileIcon $folder={item.isDirectory}>
+          <FileTypeIcon
+            size={22}
+            color={item.isDirectory ? colors.primary.inverted : colors.text.secondary}
+            aria-hidden
+          />
+        </FileIcon>
+      }
+      title={
         <Text.M weight={600} numberOfLines={note ? 2 : undefined}>
           {name}
         </Text.M>
+      }
+      description={
         <WrappingRow>
           {source && <ShelfBadge shelf={shelf} label={source} />}
           {folder && (
@@ -129,8 +134,8 @@ export function FileItemDetails({ item, metadata, source, shelf }: FileItemDetai
             {metadata}
           </Text.S>
         </WrappingRow>
-      </FileDetails>
-    </>
+      }
+    />
   );
 }
 
@@ -194,16 +199,13 @@ export const FileRow = memo(function FileRow({
         shelf={shelf}
       />
       {onRestore && (
-        <Button
-          isIcon
+        <IconButton
+          icon={Icon.Undo2}
           size="small"
-          variant="tertiary"
           accessibilityLabel={t('trash.restoreItem', { name: label })}
           disabled={disabled}
           onPress={onRestore}
-        >
-          <Icon.Undo2 size={18} aria-hidden />
-        </Button>
+        />
       )}
       {!trash && onOpen && <FileOptionsDropdown file={item} canEdit={canEditShelf(shelf)} onOpenChange={setMenuOpen} />}
     </FileEntry>
@@ -257,7 +259,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
       contentContainerStyle={{ paddingBottom: 80 }}
       ListFooterComponent={
         listState === 'loadingMore' ? (
-          <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('loading')} />
+          <Loader style={{ alignSelf: 'center' }} color={colors.primary.default} accessibilityLabel={t('loading')} />
         ) : undefined
       }
       ListEmptyComponent={

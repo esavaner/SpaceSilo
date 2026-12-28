@@ -3723,6 +3723,8 @@ async function syncRoute(view) {
   vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
     Button: () => null,
+    IconButton: () => null,
+    ErrorMessage: Text,
     EmptyState: ({ description }) => Text({ children: description }),
     Modal: ({ pinnedHeader, children }) => createElement(Container, null, pinnedHeader, children),
     usePagination: (items) => ({ currentItems: items, totalCount: items.length, itemsPerPage: 20 }),

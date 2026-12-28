@@ -1,7 +1,17 @@
 import { router, usePathname } from 'expo-router';
 import { Platform, ScrollView, TVFocusGuideView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Badge, BrandMark, Button, Icon, Switch, Text, focusOutline, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Badge,
+  BrandMark,
+  Icon,
+  IconButton,
+  Switch,
+  Text,
+  focusOutline,
+  theme,
+  useThemeColors,
+} from '@repo/shared/native';
 import {
   activeRoute,
   managementRoutes,
@@ -273,9 +283,14 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
             <Text.L weight={700} role="heading">
               {t('nav.more')}
             </Text.L>
-            <Button center isIcon size="large" variant="tertiary" accessibilityLabel={t('close')} onPress={onClose}>
-              <Icon.X size={20} aria-hidden />
-            </Button>
+            <IconButton
+              icon={Icon.X}
+              iconSize={20}
+              center
+              size="large"
+              accessibilityLabel={t('close')}
+              onPress={onClose}
+            />
           </>
         ) : (
           <Row>

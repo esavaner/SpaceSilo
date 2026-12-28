@@ -1,6 +1,6 @@
 import { invalidateServerQueries } from '@/utils/list-state';
 import type { MediaJobAction } from '@repo/shared/common';
-import { Button, Icon, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Icon, ErrorMessage, ProgressBar, Text, useModal } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
@@ -90,7 +90,7 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
     );
   return (
     <Section>
-      {isError && <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>}
+      {isError && <ErrorMessage>{t('limits.loadFailed')}</ErrorMessage>}
       <FormActions>
         {(['thumbnails', 'previews'] as const).map((action) => (
           <Button
@@ -126,11 +126,11 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
           />
           <SecondaryText>{t('scan.processed', { processed: job.processed, total: job.total })}</SecondaryText>
           {job.status === 'failed' || job.failed > 0 ? (
-            <Text.S color={theme.colors.error.default}>
+            <ErrorMessage>
               {job.status === 'failed'
                 ? t('mediaSettings.failed')
                 : t('mediaSettings.issues', { failed: job.failed, total: job.total })}
-            </Text.S>
+            </ErrorMessage>
           ) : null}
         </CompactStack>
       )}

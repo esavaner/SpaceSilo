@@ -28,11 +28,12 @@ const Container = styled.Pressable<StyledProps>`
     css`
       cursor: pointer;
 
-      &:hover {
+      &:hover,
+      &:active {
         background-color: ${theme.colors.surface.stronger};
       }
 
-      ${focusOutline()}
+      ${focusOutline('-2px')}
     `}
 
   ${({ $active, $disabled, $pressable }) =>
@@ -50,6 +51,7 @@ const Accessory = styled.View`
 
 const Content = styled.View`
   flex: 1;
+  min-width: 0;
   gap: ${theme.spacing[100]};
 `;
 

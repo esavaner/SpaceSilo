@@ -11,6 +11,7 @@ type Props = {
   confirmLabel: string;
   destructive?: boolean;
   confirmDisabled?: boolean;
+  onCancel?: () => void;
   onConfirm: () => void | Promise<void>;
 };
 
@@ -24,6 +25,7 @@ export const FormModal = ({
   loading = false,
   confirmDisabled = false,
   disableClickOutside = loading,
+  onCancel,
   onConfirm,
 }: Props & { loading?: boolean; disableClickOutside?: boolean }) => {
   const { t } = useTranslation();
@@ -34,7 +36,7 @@ export const FormModal = ({
       {message ? <SecondaryText>{message}</SecondaryText> : null}
       {children}
       <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={loading}>
+        <Button variant="secondary" onPress={onCancel ?? closeModal} disabled={loading}>
           {t('cancel')}
         </Button>
         <Button

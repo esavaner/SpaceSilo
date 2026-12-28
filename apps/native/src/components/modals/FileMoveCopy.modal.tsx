@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, Icon, ListRow, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  InputInfo,
+  ListRow,
+  LoadingState,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { getFileKey, type FileFolder, type FileListItem, useFileList } from '@/hooks/useFileList';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { canEditShelf, compareShelves, getShelfKey, useShelfList, type ShelfListItem } from '@/hooks/useShelfList';
@@ -151,11 +162,7 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
             }}
             homeDirName={t('home')}
           />
-          {failure && (
-            <Text.S role="alert" color={theme.colors.error.default}>
-              {failure}
-            </Text.S>
-          )}
+          {failure && <InputInfo error>{failure}</InputInfo>}
         </FolderPath>
         <Folders
           key={currentPath}
@@ -165,9 +172,11 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
         >
           <ServerErrors errors={serverErrors} />
           {!serverErrors.length && !folders.length && !hasMore ? (
-            <Text.S center role="status" style={{ padding: 12 }} color={theme.colors.text.secondary}>
-              {t(isLoading ? 'loading' : unavailable ? 'files.unavailable' : 'files.noFolders')}
-            </Text.S>
+            isLoading ? (
+              <LoadingState label={t('loading')} />
+            ) : (
+              <EmptyState role="status" description={t(unavailable ? 'files.unavailable' : 'files.noFolders')} />
+            )
           ) : null}
           {folders.map((item) => (
             <ListRow

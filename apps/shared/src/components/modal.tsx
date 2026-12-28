@@ -285,9 +285,7 @@ const ModalTitle = styled(Text.H3)`
   align-self: center;
 `;
 
-export const ModalError = styled(Text.FormMessage).attrs({ role: 'alert' })`
-  color: ${theme.colors.text.error};
-`;
+export { ErrorMessage as ModalError } from './text';
 
 export const ModalButtons = styled.View`
   flex-direction: row;

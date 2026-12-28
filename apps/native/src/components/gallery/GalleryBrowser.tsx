@@ -1,4 +1,4 @@
-import { WrappingRow, CompactStack, SecondaryText, TitleDetails } from '../layout';
+import { WrappingRow, CompactStack, searchResultStyle, SecondaryText } from '../layout';
 import galleryIllustration from '@/assets/images/gallery.png';
 import { formatSelectionCount, type GallerySelectionActionResult } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
@@ -75,10 +75,11 @@ import {
   Button,
   EmptyState,
   Icon,
+  ErrorMessage,
+  ListRow,
   LoadingState,
   Select,
   Text,
-  focusOutline,
   theme,
   useModal,
   useThemeColors,
@@ -111,21 +112,6 @@ import {
 const AlbumHeader = styled.View`
   min-height: ${theme.spacing[1200]};
   justify-content: center;
-`;
-
-const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  border-width: ${theme.borderWeight[25]};
-  border-color: ${({ $focused }) => ($focused ? theme.colors.primary.default : 'transparent')};
-  background-color: ${({ $focused }) => ($focused ? theme.colors.surface.stronger : 'transparent')};
-  &:hover,
-  &:active {
-    background-color: ${theme.colors.surface.stronger};
-  }
-  ${focusOutline('-2px')}
 `;
 
 const DeviceMediaMessage = styled(Text.S)`
@@ -211,7 +197,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     lastFocusedItemKey.current = key;
     setPreferredItemKey(undefined);
   }, []);
-  const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
@@ -922,30 +907,28 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       const shelf = shelvesByKey.get(getShelfKey(album));
       return !shelf || isShelfIncluded(shelf);
     })
-    .map((album) => {
-      const key = `${album.serverId}:${album.id}`;
-      return (
-        <AlbumSearchResult
-          key={key}
-          $focused={focusedAlbumSearchKey === key}
-          onPress={() => handleSearchAlbumSelect(album)}
-          onFocus={() => setFocusedAlbumSearchKey(key)}
-          onBlur={() => setFocusedAlbumSearchKey(null)}
-          focusable
-        >
-          <Icon.Folder color={colors.primary.default} size={18} aria-hidden />
-          <TitleDetails>
-            <Text numberOfLines={1}>{album.name}</Text>
-            <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
-              {[
-                sources.get(getShelfKey(album))?.label ?? album.label,
-                ...album.path.map((pathItem) => pathItem.name),
-              ].join(' / ')}
-            </Text.Caption>
-          </TitleDetails>
-        </AlbumSearchResult>
-      );
-    });
+    .map((album) => (
+      <ListRow
+        key={`${album.serverId}:${album.id}`}
+        padded={false}
+        style={searchResultStyle}
+        onPress={() => handleSearchAlbumSelect(album)}
+        leading={<Icon.Folder color={colors.primary.default} size={18} aria-hidden />}
+        title={
+          <Text.M weight={600} numberOfLines={1}>
+            {album.name}
+          </Text.M>
+        }
+        description={
+          <Text.S color={theme.colors.text.secondary} numberOfLines={1}>
+            {[
+              sources.get(getShelfKey(album))?.label ?? album.label,
+              ...album.path.map((pathItem) => pathItem.name),
+            ].join(' / ')}
+          </Text.S>
+        }
+      />
+    ));
 
   const photoTasks = (photos: GalleryPhotoItem[]) => {
     const byServer = idsByServer(photos);
@@ -1564,9 +1547,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             </>
           ) : null}
           {deviceMedia.error && deviceMedia.error !== 'check' ? (
-            <Text.S color={theme.colors.error.default}>
-              {t(deviceMedia.error === 'load' ? 'phone.loadFailed' : 'phone.accessFailed')}
-            </Text.S>
+            <ErrorMessage>{t(deviceMedia.error === 'load' ? 'phone.loadFailed' : 'phone.accessFailed')}</ErrorMessage>
           ) : null}
         </Fragment>
       ) : null}
@@ -1640,9 +1621,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           </Text>
         )
       ) : null}
-      {showDeviceItems && deviceMedia.error === 'check' ? (
-        <Text.S color={theme.colors.error.default}>{t('phone.checkFailed')}</Text.S>
-      ) : null}
+      {showDeviceItems && deviceMedia.error === 'check' ? <ErrorMessage>{t('phone.checkFailed')}</ErrorMessage> : null}
       {listState === 'loadingMore' ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.loadingMore')}

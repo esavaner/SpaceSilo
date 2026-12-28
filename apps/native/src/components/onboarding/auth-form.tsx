@@ -1,3 +1,4 @@
+import { passwordLabels } from '@/i18n/control-labels';
 import { FormActions, Panel } from '@/components/layout';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import type { LoginRequest, SetupRequest } from '@repo/shared/common';
@@ -61,8 +62,7 @@ export function CredentialFields<T extends CredentialValues>({
           <PasswordInput
             {...formInputProps(password)}
             label={t('form.password')}
-            showPasswordLabel={t('password.show')}
-            hidePasswordLabel={t('password.hide')}
+            {...passwordLabels(t)}
             autoComplete={passwordAutoComplete}
             {...formInputActions(submit)}
           />

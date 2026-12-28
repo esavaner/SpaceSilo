@@ -8,25 +8,17 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { shelfLabel } from '@/utils/shelf-transfers';
 import { ShelfOptionsDropdown } from './dropdowns/ShelfOptions.dropdown';
 import { ShelfIdentity } from './ShelfIdentity';
-import { Row, Section, SecondaryText, useCardGrid, WrappingGrid } from './layout';
+import { CardTarget, Row, Section, SecondaryText, useCardGrid, WrappingGrid, WrappingRow } from './layout';
 
 const Slot = styled.View<{ $open: boolean }>`
   max-width: 100%;
   z-index: ${({ $open }) => ($open ? theme.zIndex.raised : theme.zIndex.base)};
 `;
 
-const Card = styled.Pressable`
+const Card = styled(CardTarget)`
   flex: 1;
   justify-content: space-between;
   gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.weak};
-  cursor: pointer;
-  &:hover,
-  &:focus-visible {
-    background-color: ${theme.colors.surface.default};
-  }
 `;
 
 const Menu = styled.View`
@@ -36,12 +28,8 @@ const Menu = styled.View`
   z-index: ${theme.zIndex.raised};
 `;
 
-const Membership = styled.View`
-  flex-direction: row;
-  align-items: center;
+const Membership = styled(WrappingRow)`
   justify-content: space-between;
-  gap: ${theme.spacing[200]};
-  flex-wrap: wrap;
   padding-top: ${theme.spacing[300]};
 `;
 
@@ -75,7 +63,7 @@ export function ShelfList({ shelves }: { shelves: ShelfListItem[] }) {
                   href={{ pathname: '/shelf/[shelfId]', params: { shelfId: shelf.id, serverId: shelf.serverId } }}
                   asChild
                 >
-                  <Card>
+                  <Card accessibilityRole="link">
                     <Row style={{ paddingRight: shelf.access === 'owner' ? 36 : 0 }}>
                       <ShelfIdentity shelf={{ ...shelf, name: shelfLabel(shelf, section) }} subtitle={subtitle} />
                       {shelf.access !== 'owner' && (

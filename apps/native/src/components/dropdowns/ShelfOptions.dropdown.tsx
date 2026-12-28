@@ -1,6 +1,15 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Icon, LoadingState, Modal, Text, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  LoadingState,
+  Modal,
+  ModalButtons,
+  ErrorMessage,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { ItemActionsDropdown } from './ItemActions.dropdown';
 import { ShelfAddMembersModal } from '../modals/ShelfAddMembers.modal';
@@ -29,13 +38,11 @@ function MemberAction({ shelf, transfer = false }: Pick<Props, 'shelf'> & { tran
     return transfer ? <ShelfTransferOwnershipModal shelf={detail} /> : <ShelfAddMembersModal shelf={detail} />;
   return (
     <Modal title={t(transfer ? 'shelves.transfer' : 'invites.add')} closeLabel={t('close')}>
-      {isError ? (
-        <>
-          <Text role="alert">{t('genericError')}</Text>
+      {isError ? <ErrorMessage>{t('genericError')}</ErrorMessage> : <LoadingState label={t('shelves.loading')} />}
+      {isError && (
+        <ModalButtons>
           <Button onPress={() => void refetch()}>{t('retry')}</Button>
-        </>
-      ) : (
-        <LoadingState label={t('shelves.loading')} />
+        </ModalButtons>
       )}
     </Modal>
   );

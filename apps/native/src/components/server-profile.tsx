@@ -1,3 +1,4 @@
+import { passwordLabels } from '@/i18n/control-labels';
 import { FormActions, ItemDetails, Row, SecondaryText, WrappingGrid } from './layout';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { formInputActions, formInputProps, formSubmit } from './FormInput';
@@ -14,6 +15,7 @@ import {
   Button,
   ColorPicker,
   Icon,
+  ErrorMessage,
   Input,
   LoadingState,
   PasswordInput,
@@ -106,7 +108,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
         {!userId || isPending ? (
           <LoadingState label={t('loading')} />
         ) : isError ? (
-          <Text.S>{tApiErr(t, error, 'profile.loadFailed')}</Text.S>
+          <ErrorMessage>{tApiErr(t, error, 'profile.loadFailed')}</ErrorMessage>
         ) : profile ? (
           <>
             <Row>
@@ -134,7 +136,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             </FormActions>
           </>
         ) : (
-          <Text.S>{t('profile.loadFailed')}</Text.S>
+          <ErrorMessage>{t('profile.loadFailed')}</ErrorMessage>
         )}
       </SettingsPanel>
       {userId && !isPending && !isError && profile && (
@@ -146,8 +148,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             {...formInputProps(currentPassword)}
             {...formInputActions(submitPassword, () => setFocus('newPassword'))}
             autoComplete="current-password"
-            showPasswordLabel={t('password.show')}
-            hidePasswordLabel={t('password.hide')}
+            {...passwordLabels(t)}
           />
           <SetPasswordInput
             label={t('password.new')}

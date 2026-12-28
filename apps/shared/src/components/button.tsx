@@ -1,8 +1,10 @@
 import { useContext, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
+import type { LucideIcon } from '../assets/icons';
+import type { ThemeColors } from '../config/colors';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
-import { ModalRegion, usePressableInteraction } from './component-utils';
+import { ModalRegion, usePressableInteraction, useWebTitle } from './component-utils';
 import { labelContent } from './label-content';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
@@ -215,6 +217,7 @@ export const Button = ({
   accessibilityState,
   accessibilityRole,
   accessible,
+  title,
   ...props
 }: Props) => {
   const colors = useThemeColors();
@@ -233,11 +236,13 @@ export const Button = ({
       : onPress;
   const unavailable = !!disabled || !!loading;
   const interaction = usePressableInteraction(!unavailable, props);
+  const titleRef = useWebTitle(title ?? (isIcon ? props.accessibilityLabel : undefined));
   const spinner = loading && <ActivityIndicator size={18} color={textColor} aria-hidden />;
 
   return (
     <StyledButton
       {...props}
+      ref={titleRef}
       href={Platform.OS === 'web' && !unavailable ? href : undefined}
       hrefAttrs={
         Platform.OS === 'web' && href
@@ -280,3 +285,24 @@ export const Button = ({
     </StyledButton>
   );
 };
+
+type IconButtonProps = Omit<CommonProps, 'children' | 'isIcon' | 'accessibilityLabel'> & {
+  icon: LucideIcon;
+  iconSize?: number;
+  tone?: keyof ThemeColors['text'];
+  accessibilityLabel: string;
+  title?: string;
+};
+
+export function IconButton({ icon: Glyph, iconSize, size, tone, ...props }: IconButtonProps) {
+  const colors = useThemeColors();
+  return (
+    <Button variant="tertiary" {...props} isIcon size={size}>
+      <Glyph
+        size={iconSize ?? (size === 'large' ? 21 : 18)}
+        color={tone && !props.disabled ? colors.text[tone] : undefined}
+        aria-hidden
+      />
+    </Button>
+  );
+}

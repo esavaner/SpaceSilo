@@ -6,7 +6,7 @@ import {
   type SettingsResponse,
 } from '@repo/shared/common';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Icon, LoadingState, Switch, Text, theme } from '@repo/shared/native';
+import { Button, Icon, ErrorMessage, LoadingState, Switch } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -121,11 +121,7 @@ export function ServerSettings({ server, visible, children }: Props) {
   if (isError || !data) {
     return (
       <>
-        {isError ? (
-          <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>
-        ) : (
-          <LoadingState label={t('loading')} />
-        )}
+        {isError ? <ErrorMessage>{t('limits.loadFailed')}</ErrorMessage> : <LoadingState label={t('loading')} />}
         {galleryMaintenance}
       </>
     );

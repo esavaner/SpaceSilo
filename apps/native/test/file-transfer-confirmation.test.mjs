@@ -68,8 +68,10 @@ async function setup() {
       return props.options.find((option) => option.value === props.value)?.content ?? null;
     },
     InfoNote: note,
+    InputInfo: capture,
+    LoadingState: empty,
     ListRow: folderRow,
-    EmptyState: empty,
+    EmptyState: ({ description }) => capture({ children: description }),
     Modal: container,
     ModalButtons: container,
     Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
@@ -163,8 +165,9 @@ it('validates Gallery fields on submit, shows shelf badges and queues the select
   await ui.select(en.server, 'other');
   expect(fields[en.shelf].value).toBe('');
   expect(fields[en.shelf].options.map((o) => o.value)).toEqual(['other:dest']);
-  const badge = fields[en.shelf].options[0].content;
+  const badge = fields[en.shelf].options[0].content.props.children[0];
   expect(badge.type.name).toBe('ShelfBadge');
+  expect(badge.props.compact).toBe(true);
   expect(badge.props.shelf.color).toBe('#123456');
   await ui.select(en.shelf, 'other:dest');
   expect(ui.text).toContain('Destination');

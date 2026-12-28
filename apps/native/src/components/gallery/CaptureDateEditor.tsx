@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, InputInfo, Modal, ModalButtons, useModal } from '@repo/shared/native';
+import { Button, Input, InputInfo, Tabs, useModal } from '@repo/shared/native';
+import { FormModal } from '../modals/Confirm.modal';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../../utils/capture-date';
-import { CompactStack, WrappingRow, SecondaryText } from '../layout';
+import { CompactStack, FormActions, WrappingRow, SecondaryText } from '../layout';
 
 export type CaptureDateChange = { capturedAt: string } | { offsetMinutes: number };
 type Props = {
@@ -19,13 +20,14 @@ export function CaptureDateEditor({
 }: Props & { onCancel: () => void; pending?: boolean; modalTitle?: string }) {
   const { t } = useTranslation();
   const [date, setDate] = useState(() => (initialDate ? formatCaptureDate(initialDate) : ''));
-  const [direction, setDirection] = useState<'earlier' | 'later'>('later');
+  const [direction, setDirection] = useState('later');
   const [offset, setOffset] = useState({ days: '', hours: '', minutes: '' });
   const [submitted, setSubmitted] = useState(false);
   const capturedAt = initialDate ? parseCaptureDate(date) : null;
   const offsetMinutes = captureOffsetMinutes(offset.days, offset.hours, offset.minutes, direction === 'earlier');
 
   const save = () => {
+    if (pending) return;
     setSubmitted(true);
     if (initialDate) {
       if (capturedAt) onSave({ capturedAt });
@@ -47,25 +49,22 @@ export function CaptureDateEditor({
         />
       ) : (
         <>
-          <WrappingRow>
-            {(['earlier', 'later'] as const).map((value) => (
-              <Button
-                key={value}
-                style={{ flexGrow: 1 }}
-                variant={direction === value ? 'primary' : 'secondary'}
-                accessibilityState={{ selected: direction === value }}
-                onPress={() => setDirection(value)}
-              >
-                {t(`gallery.capture.${value}`)}
-              </Button>
-            ))}
-          </WrappingRow>
+          <Tabs
+            accessibilityLabel={t('gallery.capture.offset')}
+            items={[
+              { value: 'earlier', label: t('gallery.capture.earlier'), disabled: pending },
+              { value: 'later', label: t('gallery.capture.later'), disabled: pending },
+            ]}
+            value={direction}
+            onValueChange={setDirection}
+          />
           <WrappingRow>
             {(['days', 'hours', 'minutes'] as const).map((unit) => (
               <Input
                 key={unit}
                 wrapperStyle={{ flexGrow: 1, flexBasis: 80 }}
                 keyboardType="number-pad"
+                disabled={pending}
                 label={t(`gallery.capture.${unit}`)}
                 placeholder="0"
                 value={offset[unit]}
@@ -79,25 +78,21 @@ export function CaptureDateEditor({
       <SecondaryText>{t('gallery.capture.help')}</SecondaryText>
     </CompactStack>
   );
-  const actions = (
-    <ModalButtons>
-      <Button variant="secondary" onPress={onCancel} disabled={pending}>
-        {t('cancel')}
-      </Button>
-      <Button onPress={save} loading={pending}>
-        {t('save')}
-      </Button>
-    </ModalButtons>
-  );
   return modalTitle ? (
-    <Modal closeLabel={t('close')} title={modalTitle}>
+    <FormModal title={modalTitle} confirmLabel={t('save')} loading={pending} onCancel={onCancel} onConfirm={save}>
       {fields}
-      {actions}
-    </Modal>
+    </FormModal>
   ) : (
     <CompactStack>
       {fields}
-      {actions}
+      <FormActions>
+        <Button variant="secondary" onPress={onCancel} disabled={pending}>
+          {t('cancel')}
+        </Button>
+        <Button onPress={save} loading={pending}>
+          {t('save')}
+        </Button>
+      </FormActions>
     </CompactStack>
   );
 }

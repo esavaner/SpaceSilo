@@ -25,7 +25,12 @@ vi.mock('@repo/shared/native', async () => {
     view.text.push([children].flat().join(''));
     return null;
   };
+  const Button = (props) => {
+    view.button = props;
+    return null;
+  };
   return {
+    ErrorMessage: Text,
     Text: { H2: Text, H3: Text, L: Text, M: Text, S: Text, Caption: Text },
     LoadingState: () => null,
     useModal: () => ({
@@ -37,10 +42,8 @@ vi.mock('@repo/shared/native', async () => {
       return children;
     },
     ModalButtons: ({ children }) => children,
-    Button: (props) => {
-      view.button = props;
-      return null;
-    },
+    Button,
+    IconButton: Button,
     ...(await import('./theme.mjs')),
   };
 });

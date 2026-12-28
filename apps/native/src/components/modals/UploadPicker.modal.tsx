@@ -1,5 +1,15 @@
-import { ItemDetails, Row, SecondaryText } from '../layout';
-import { Button, Dropzone, Icon, InputInfo, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Row, SecondaryText } from '../layout';
+import {
+  Dropzone,
+  Icon,
+  IconButton,
+  InputInfo,
+  ListRow,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { FileSelection } from './FileSelection';
 import { toast } from '@/lib/toast';
@@ -178,29 +188,35 @@ export const UploadPickerModal = ({
 
       <FileSelection files={files} title={t(`${translationPrefix}.selected`)}>
         {(file) => (
-          <Row key={file.id}>
-            {gallery ? (
-              <UploadPreview source={file.source} />
-            ) : (
-              <Icon.FileText size={18} color={colors.text.secondary} aria-hidden />
-            )}
-            <ItemDetails>
+          <ListRow
+            key={file.id}
+            padded={false}
+            leading={
+              gallery ? (
+                <UploadPreview source={file.source} />
+              ) : (
+                <Icon.FileText size={18} color={colors.text.secondary} aria-hidden />
+              )
+            }
+            title={
               <Text.S weight={600} numberOfLines={2}>
                 {file.name}
               </Text.S>
-              {typeof file.size === 'number' ? (
+            }
+            description={
+              typeof file.size === 'number' ? (
                 <Text.Caption color={colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
-              ) : null}
-            </ItemDetails>
-            <Button
-              isIcon
-              variant="tertiary"
-              accessibilityLabel={t('removeNamed', { name: file.name })}
-              onPress={() => setFiles((current) => current.filter((item) => item !== file))}
-            >
-              <Icon.X size={18} color={colors.text.muted} aria-hidden />
-            </Button>
-          </Row>
+              ) : null
+            }
+            trailing={
+              <IconButton
+                icon={Icon.X}
+                tone="muted"
+                accessibilityLabel={t('removeNamed', { name: file.name })}
+                onPress={() => setFiles((current) => current.filter((item) => item !== file))}
+              />
+            }
+          />
         )}
       </FileSelection>
 

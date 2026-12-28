@@ -1,4 +1,14 @@
-import { Button, Icon, Input, InputIconButton, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  IconButton,
+  Input,
+  InputIconButton,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useIsFocused } from 'expo-router';
 import { Fragment, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -111,29 +121,22 @@ export function PageHeader({
         {Platform.isTV ? (
           <TvNavigation />
         ) : navigation && !expanded && !selection && split !== 'second' ? (
-          <Button
-            isIcon
+          <IconButton
+            icon={Icon.PanelLeft}
             size="large"
-            variant="tertiary"
             accessibilityLabel={t('nav.toggle')}
-            title={t('nav.toggle')}
             accessibilityState={{ expanded: navigation.open }}
             onPress={navigation.toggle}
-          >
-            <Icon.PanelLeft size={21} aria-hidden />
-          </Button>
+          />
         ) : null}
         {selection ? (
           <Fragment key="selection">
-            <Button
-              isIcon
+            <IconButton
+              icon={Icon.X}
               size="large"
-              variant="tertiary"
               onPress={selection.onClear}
               accessibilityLabel={t('clearSelection')}
-            >
-              <Icon.X size={21} aria-hidden />
-            </Button>
+            />
             <Text weight={700} numberOfLines={1} style={{ flex: 1 }} accessibilityLiveRegion="polite">
               {selection.label}
             </Text>
@@ -142,17 +145,13 @@ export function PageHeader({
         ) : (
           <Fragment key="page">
             {leading?.label && (
-              <Button
+              <IconButton
+                icon={Icon.ArrowLeft}
                 center
-                isIcon
                 size="large"
-                variant="tertiary"
                 onPress={leading.onPress}
                 accessibilityLabel={leading.label}
-                title={leading.label}
-              >
-                <Icon.ArrowLeft size={21} aria-hidden />
-              </Button>
+              />
             )}
             {!expanded && !Platform.isTV && (
               <Text.L
@@ -169,16 +168,13 @@ export function PageHeader({
             {Platform.isTV && !search && <View style={{ flex: 1 }} />}
             {search &&
               (compact && !expanded ? (
-                <Button
-                  isIcon
+                <IconButton
+                  icon={Icon.Search}
                   size="large"
-                  variant="tertiary"
                   accessibilityLabel={search.label}
                   disabled={search.disabled}
                   onPress={() => setEditing(true)}
-                >
-                  <Icon.Search size={21} aria-hidden />
-                </Button>
+                />
               ) : (
                 <Field>
                   <Input

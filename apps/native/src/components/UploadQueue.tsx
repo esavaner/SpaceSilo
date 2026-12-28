@@ -1,8 +1,10 @@
+import { paginationLabels } from '@/i18n/control-labels';
 import { CompactStack, FormActions, ItemDetails, Row } from './layout';
 import {
   Button,
   EmptyState,
   Icon,
+  IconButton,
   Modal,
   ModalButtons,
   Pagination,
@@ -150,17 +152,14 @@ function UploadRow({ item, uploading, onCancel, onRetry }: QueueActions & { item
             {moving && <ProgressBar label={t(`${section}.itemProgress`, { name: item.name })} value={progress} />}
           </ItemDetails>
           {!isUploadFinished(item.status) && (
-            <Button
-              isIcon
+            <IconButton
+              icon={Icon.X}
+              tone="muted"
               center
-              variant="tertiary"
               hitSlop={4}
-              title={cancelLabel}
               accessibilityLabel={cancelLabel}
               onPress={() => onCancel(item.id)}
-            >
-              <Icon.X size={18} color={colors.text.muted} aria-hidden />
-            </Button>
+            />
           )}
           {canRetry && (
             <Button
@@ -248,7 +247,7 @@ export function UploadQueue({ title, empty, header, groups, actions }: UploadQue
             totalCount={totalCount}
             perPage={itemsPerPage}
             paginate={paginate}
-            labels={{ previous: t('pagination.previous'), next: t('pagination.next'), jump: t('pagination.jump') }}
+            labels={paginationLabels(t)}
           />
         )}
         <FormActions style={{ maxWidth: '100%' }}>

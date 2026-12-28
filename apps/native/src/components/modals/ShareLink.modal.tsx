@@ -1,3 +1,4 @@
+import { passwordLabels } from '@/i18n/control-labels';
 import { DAY_MS, MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
 import {
   Button,
@@ -174,8 +175,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           autoComplete="new-password"
           autoCapitalize="none"
           onChangeText={setPassword}
-          showPasswordLabel={t('password.show')}
-          hidePasswordLabel={t('password.hide')}
+          {...passwordLabels(t)}
           maxLength={MAX_PASSWORD_BYTES}
         />
         {current?.passwordProtected && (

@@ -29,14 +29,23 @@ const ActionWrapper = styled.View`
 
 type Props = Omit<ViewProps, 'children'> & {
   action?: ReactNode;
+  compact?: boolean;
   description?: string;
   illustration?: ImageSourcePropType;
   title?: string;
 };
 
-export const EmptyState = ({ action, description, illustration = EmptyImage, style, title, ...rest }: Props) => {
+export const EmptyState = ({
+  action,
+  compact: inline,
+  description,
+  illustration = EmptyImage,
+  style,
+  title,
+  ...rest
+}: Props) => {
   const { height } = useWindowDimensions();
-  const compact = useContext(ModalRegion) === 'body';
+  const compact = useContext(ModalRegion) === 'body' || !!inline;
   const size = Math.min(160, Math.round(height * 0.19));
   return (
     <Container $compact={compact} style={[!compact && { minHeight: height * 0.55 }, style]} {...rest}>

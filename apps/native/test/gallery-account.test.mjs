@@ -71,6 +71,10 @@ async function setupGallery(platform = 'android') {
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
+  function Button(props) {
+    buttons.push(props);
+    return null;
+  }
   vi.doMock('@repo/shared/native', async () => ({
     Loader({ fullPage }) {
       useEffect(() => {
@@ -80,6 +84,7 @@ async function setupGallery(platform = 'android') {
       return null;
     },
     LoadingState: loadingState,
+    ErrorMessage: captureText,
     Pagination: () => null,
     Checkbox: (props) => {
       checks.push(props);
@@ -95,10 +100,9 @@ async function setupGallery(platform = 'android') {
       M: captureText,
       S: captureText,
     }),
-    Button: (props) => {
-      buttons.push(props);
-      return null;
-    },
+    Button,
+    IconButton: Button,
+    ListRow: ({ title, description }) => createElement(Container, null, title, description),
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
   vi.doMock('expo-constants', () => ({ default: {} }));

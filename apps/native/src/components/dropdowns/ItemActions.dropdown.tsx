@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Dropdown, DropdownOption, Icon, Text } from '@repo/shared/native';
+import { Dropdown, DropdownOption, Icon, IconButton, Text } from '@repo/shared/native';
 
 export const ItemActionsDropdown = ({
   disabled,
@@ -26,19 +26,16 @@ export const ItemActionsDropdown = ({
       disabled={disabled}
       onClose={() => onOpenChange?.(false)}
       trigger={(props) => (
-        <Button
+        <IconButton
           {...props}
-          isIcon
-          variant="tertiary"
+          icon={Icon.EllipsisVertical}
           size="small"
           onPress={(event) => {
             event.stopPropagation();
             if (!props['aria-expanded']) onOpenChange?.(true);
             props.onPress();
           }}
-        >
-          <Icon.EllipsisVertical size={18} aria-hidden />
-        </Button>
+        />
       )}
     >
       {({ closeAndRun }) =>

@@ -1,7 +1,7 @@
 import { useServerContext, type ServerConnection } from '@/providers/ServerProvider';
 import { ConnectionStatus } from '@/api/_client';
 import { ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
-import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Icon, IconButton, Text, theme, useThemeColors } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -71,9 +71,5 @@ export function SetDefaultServerButton({ server }: { server: ServerConnection })
     }
   };
 
-  return (
-    <Button isIcon variant="tertiary" accessibilityLabel={label} title={label} onPress={handlePress}>
-      <Icon.Star size={18} fill="none" aria-hidden />
-    </Button>
-  );
+  return <IconButton icon={Icon.Star} accessibilityLabel={label} onPress={handlePress} />;
 }

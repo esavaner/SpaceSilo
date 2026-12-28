@@ -1,3 +1,4 @@
+import { passwordLabels } from '@/i18n/control-labels';
 import { defaultPasswordRequirements, newPasswordSchema } from '@repo/shared/common';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,8 +20,7 @@ export function usePasswordRequirements() {
       requirementsLabel: t('password.rules'),
       requirementStatusLabel: (requirement: string, met: boolean) =>
         t(met ? 'password.met' : 'password.unmet', { requirement }),
-      showPasswordLabel: t('password.show'),
-      hidePasswordLabel: t('password.hide'),
+      ...passwordLabels(t),
     },
   };
 }

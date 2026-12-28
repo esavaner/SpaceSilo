@@ -1,13 +1,15 @@
 import { SyncSummary } from '@/components/SyncSummary';
 import backupIllustration from '@/assets/images/backup.png';
-import { FormActions, InsetPanel, ItemDetails, SecondaryText, WrappingGrid, WrappingRow } from '@/components/layout';
+import { FormActions, ItemDetails, SecondaryText, WrappingGrid, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsPanel } from '@/components/settings-layout';
 import { Platform } from 'react-native';
 import { Redirect, useIsFocused } from 'expo-router';
 import {
   Button,
   EmptyState,
+  ErrorMessage,
   Icon,
+  IconButton,
   LoadingState,
   Switch,
   Text,
@@ -148,7 +150,7 @@ const SyncPage = () => {
             {['running', 'retrying'].includes(runtime.status) && runtime.limitedExecution ? (
               <SecondaryText>{t('sync.limited')}</SecondaryText>
             ) : null}
-            {runtime.error ? <Text.S color={colors.error.default}>{syncErrorText(t, runtime.error)}</Text.S> : null}
+            {runtime.error ? <ErrorMessage>{syncErrorText(t, runtime.error)}</ErrorMessage> : null}
             {active ? (
               <SecondaryText>
                 {formatSyncProgress(t, runtime)}
@@ -195,10 +197,7 @@ const SyncPage = () => {
             {profile.mappings.length > 0 && <SecondaryText>{t('sync.albumHelp')}</SecondaryText>}
 
             {profile.mappings.length === 0 ? (
-              <InsetPanel>
-                <Text.M weight={600}>{t('sync.empty')}</Text.M>
-                <SecondaryText>{t('sync.emptyHelp')}</SecondaryText>
-              </InsetPanel>
+              <EmptyState compact title={t('sync.empty')} description={t('sync.emptyHelp')} />
             ) : (
               profile.mappings.map((mapping) => {
                 const health =
@@ -220,17 +219,15 @@ const SyncPage = () => {
                         <Text.S color={colors.error.default}>{syncErrorText(t, mapping.lastError)}</Text.S>
                       ) : null}
                     </ItemDetails>
-                    <Button
-                      isIcon
-                      variant="tertiary"
+                    <IconButton
+                      icon={Icon.Trash}
+                      tone="secondary"
                       disabled={profile.enabled && mapping.status !== 'attention'}
                       accessibilityLabel={t('sync.album.remove', {
                         album: mapping.sourceAlbumTitle,
                       })}
                       onPress={() => void sync.removeMapping(mapping.id)}
-                    >
-                      <Icon.Trash color={colors.text.secondary} aria-hidden />
-                    </Button>
+                    />
                   </MappingCard>
                 );
               })

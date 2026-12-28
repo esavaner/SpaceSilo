@@ -1,5 +1,5 @@
-import { InsetPanel, SecondaryText } from './layout';
-import { EmptyState, InputInfo, Select, Text } from '@repo/shared/native';
+import { InsetPanel } from './layout';
+import { EmptyState, InputInfo, LoadingState, Select, Text } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { getShelfKey } from '@/hooks/useShelfList';
 import type { FileFolder } from '@/hooks/useFileList';
@@ -63,6 +63,6 @@ export function ShelfDestinationStatus({
 }: Pick<Props, 'destination'> & { submitted: boolean; shelfRequired: string }) {
   const { t } = useTranslation();
   if (destination.targetShelf) return null;
-  if (destination.isShelvesLoading) return <SecondaryText>{t('loading')}</SecondaryText>;
+  if (destination.isShelvesLoading) return <LoadingState label={t('loading')} />;
   return submitted ? <InputInfo error>{shelfRequired}</InputInfo> : <EmptyState description={shelfRequired} />;
 }

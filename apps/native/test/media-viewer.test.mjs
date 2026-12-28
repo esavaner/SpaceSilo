@@ -66,6 +66,13 @@ async function mountViewer({
   const listeners = {};
   const enabledQueries = vi.fn();
   const smallText = vi.fn(() => null);
+  function Button({ accessibilityLabel, onPress }) {
+    useLayoutEffect(() => {
+      buttons.set(accessibilityLabel, onPress);
+      return () => buttons.delete(accessibilityLabel);
+    });
+    return null;
+  }
   vi.doMock('@repo/shared/native', () => ({
     Loader: loader,
     theme: { ...theme, colors: darkColors },
@@ -73,13 +80,8 @@ async function mountViewer({
     Icon,
     SideDrawer: ({ panel }) => panel,
     Switch: toggle,
-    Button({ accessibilityLabel, onPress }) {
-      useLayoutEffect(() => {
-        buttons.set(accessibilityLabel, onPress);
-        return () => buttons.delete(accessibilityLabel);
-      });
-      return null;
-    },
+    Button,
+    IconButton: Button,
     Text: Object.assign(Empty, { S: smallText, H3: Empty }),
   }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));

@@ -1,4 +1,4 @@
-import { Text, theme } from '@repo/shared/native';
+import { Text, focusOutline, theme } from '@repo/shared/native';
 import { useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import styled from 'styled-components/native';
@@ -23,10 +23,26 @@ export const Section = styled.View`
   gap: ${theme.spacing[300]};
 `;
 
+export const searchResultStyle = { padding: 12, marginBottom: 4 };
+
 export const WrappingGrid = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
   gap: ${theme.spacing[300]};
+`;
+
+export const CardTarget = styled.Pressable`
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[400]};
+  border-radius: ${theme.radius[400]};
+  background-color: ${theme.colors.surface.weak};
+  cursor: pointer;
+  &:hover,
+  &:active,
+  &:focus-visible {
+    background-color: ${theme.colors.surface.default};
+  }
+  ${focusOutline('-2px')}
 `;
 
 // Measure the grid itself so the navigation drawer and scrollbars are accounted for.

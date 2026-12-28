@@ -57,7 +57,6 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
         isIcon
         center
         size="large"
-        title={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         variant="tertiary"
         accessibilityLabel={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         accessibilityState={{ busy: refreshing }}

@@ -1,3 +1,4 @@
+import { passwordLabels } from '@/i18n/control-labels';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, useWindowDimensions } from 'react-native';
@@ -10,10 +11,12 @@ import {
   Button,
   EmptyState,
   Icon,
+  ErrorMessage,
   ListRow,
   LoadingState,
   PasswordInput,
   Text,
+  focusOutline,
   theme,
 } from '@repo/shared/native';
 import sharingIllustration from '@/assets/images/sharing.png';
@@ -55,6 +58,7 @@ const Tile = styled.Pressable`
   border-radius: ${theme.radius[100]};
   margin: 2px;
   cursor: pointer;
+  ${focusOutline('-3px')}
 `;
 
 const Overlay = styled.View`
@@ -75,7 +79,6 @@ function DownloadIcon({ base, entry }: { base: string; entry: GuestItem }) {
       variant={entry.kind === 'media' ? 'secondary' : 'tertiary'}
       size={entry.kind === 'media' ? 'small' : 'medium'}
       accessibilityLabel={label}
-      title={label}
       href={downloadUrl(base, entry.item, entry.preview === 'folder')}
       download
     >
@@ -284,11 +287,11 @@ function SharedContent({ fragment }: { fragment: string }) {
             autoCapitalize="none"
             onChangeText={setPassword}
             onSubmitEditing={submit}
-            showPasswordLabel={t('password.show')}
-            hidePasswordLabel={t('password.hide')}
+            {...passwordLabels(t)}
+            error={error === 'sharing.wrongPassword' ? t(error) : undefined}
             maxLength={MAX_PASSWORD_BYTES}
           />
-          {!!error && <Text.S role="alert">{t(error)}</Text.S>}
+          {error && error !== 'sharing.wrongPassword' ? <ErrorMessage>{t(error)}</ErrorMessage> : null}
           <FormActions>
             <Button loading={busy} disabled={!password} onPress={submit}>
               {t('continue')}
@@ -297,7 +300,7 @@ function SharedContent({ fragment }: { fragment: string }) {
         </Unlock>
       ) : error ? (
         <Unlock>
-          <Text role="alert">{t(error)}</Text>
+          <ErrorMessage>{t(error)}</ErrorMessage>
           {secret && (
             <FormActions>
               <Button onPress={() => void load('', false, '')}>{t('retry')}</Button>

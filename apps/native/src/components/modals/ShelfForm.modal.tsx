@@ -3,25 +3,15 @@ import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import styled from 'styled-components/native';
 import { requiredTrimmedString } from '@repo/shared/common';
-import { ColorPicker, Icon, Select, Text, baseColors, theme } from '@repo/shared/native';
+import { ColorPicker, Select, Text, baseColors, theme } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { FormInput, formInputActions, formSubmit } from '../FormInput';
 import { ShelfInviteFields, inviteMembers, type Invitee } from '../ShelfInviteFields';
-import { Section, WrappingRow } from '../layout';
-
-const Swatch = styled.Pressable`
-  align-items: center;
-  justify-content: center;
-  width: ${theme.spacing[800]};
-  height: ${theme.spacing[800]};
-  border-radius: ${theme.radius.full};
-  cursor: pointer;
-`;
+import { Section } from '../layout';
 
 const palette = [
   baseColors.blue[500],
@@ -118,30 +108,14 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
           control={control}
           name="color"
           render={({ field }) => (
-            <WrappingRow style={{ alignItems: 'flex-end' }}>
-              <ColorPicker
-                label={t('shelves.color')}
-                closeLabel={t('close')}
-                value={field.value || baseColors.base.white}
-                onValueChange={field.onChange}
-                disabled={isPending}
-              />
-              <WrappingRow style={{ minHeight: 40 }}>
-                {palette.map((color) => (
-                  <Swatch
-                    key={color}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t('shelves.color')} ${color}`}
-                    accessibilityState={{ selected: field.value === color }}
-                    disabled={isPending}
-                    style={{ backgroundColor: color }}
-                    onPress={() => field.onChange(color)}
-                  >
-                    {field.value === color && <Icon.Check color={baseColors.base.white} size={18} aria-hidden />}
-                  </Swatch>
-                ))}
-              </WrappingRow>
-            </WrappingRow>
+            <ColorPicker
+              presets={palette}
+              label={t('shelves.color')}
+              closeLabel={t('close')}
+              value={field.value || baseColors.base.white}
+              onValueChange={field.onChange}
+              disabled={isPending}
+            />
           )}
         />
       </Section>

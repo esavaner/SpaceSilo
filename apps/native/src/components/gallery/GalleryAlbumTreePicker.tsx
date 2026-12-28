@@ -1,8 +1,7 @@
 import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
-import { SecondaryText } from '../layout';
 import { appendToGroup, compareDates, type AlbumSummary } from '@repo/shared/common';
-import { Button, EmptyState, Icon, InputInfo, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, Icon, InputInfo, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import styled from 'styled-components/native';
@@ -254,7 +253,7 @@ export const GalleryAlbumTreePicker = ({
                 aria-checked={selectionMode ? selected : undefined}
                 style={{ flex: 1 }}
               >
-                <Icon.Folder color={iconColor} size={18} />
+                <Icon.Folder size={18} aria-hidden />
                 <AlbumDetails>
                   <AlbumName color={iconColor ?? colors.text.default} numberOfLines={2}>
                     {label}
@@ -281,12 +280,12 @@ export const GalleryAlbumTreePicker = ({
                     </AlbumCounts>
                   ) : null}
                 </AlbumDetails>
-                {selected ? <Icon.Check color={iconColor} size={18} /> : <View style={{ width: 18, height: 18 }} />}
+                {selected ? <Icon.Check size={18} aria-hidden /> : <View style={{ width: 18, height: 18 }} />}
               </Button>
             </AlbumRow>
           );
         })}
-        {loading ? <SecondaryText>{t('albums.loading')}</SecondaryText> : null}
+        {loading && <LoadingState label={t('albums.loading')} />}
       </AlbumRows>
     );
   return (

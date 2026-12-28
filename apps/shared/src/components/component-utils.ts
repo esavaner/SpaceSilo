@@ -1,7 +1,28 @@
-import { createContext, useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Platform, type PressableProps, type KeyDownEvent } from 'react-native';
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { Platform, type PressableProps, type KeyDownEvent, type ViewInstance } from 'react-native';
 
 export const ModalRegion = createContext<'body' | 'sheetActions' | 'actions' | null>(null);
+
+// React Native Web filters title out of Pressable's DOM props.
+export function useWebTitle(title?: string) {
+  const attach = useCallback(
+    (view: ViewInstance | null) => {
+      if (!view) return;
+      const element = view as unknown as HTMLElement;
+      if (title) element.title = title;
+      else element.removeAttribute('title');
+    },
+    [title]
+  );
+  return Platform.OS === 'web' ? attach : undefined;
+}
 
 export const useControlId = (prefix: string, id?: string) => {
   const generated = useId();

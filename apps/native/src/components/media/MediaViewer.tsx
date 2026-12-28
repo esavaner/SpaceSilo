@@ -14,7 +14,7 @@ import {
   getViewerFileKind,
   type ViewerFileKind,
 } from '@repo/shared/common';
-import { Button, Icon, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, IconButton, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -1285,30 +1285,26 @@ function MediaViewerShell({
         }}
       >
         {navigationVisible ? (
-          <Button
-            isIcon
-            variant="tertiary"
+          <IconButton
+            icon={Icon.ChevronLeft}
+            iconSize={24}
             disabled={!canPrevious}
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(-1)}
             accessibilityLabel={t('viewer.previous')}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && canPrevious}
-          >
-            <Icon.ChevronLeft size={24} aria-hidden />
-          </Button>
+          />
         ) : null}
         {navigationVisible ? (
-          <Button
-            isIcon
-            variant="tertiary"
+          <IconButton
+            icon={Icon.ChevronRight}
+            iconSize={24}
             disabled={!canNext}
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(1)}
             accessibilityLabel={t('viewer.next')}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && !canPrevious && canNext}
-          >
-            <Icon.ChevronRight size={24} aria-hidden />
-          </Button>
+          />
         ) : null}
         {tvVideo && (
           <>
@@ -1320,16 +1316,14 @@ function MediaViewerShell({
             >
               −10
             </Button>
-            <Button
-              isIcon
-              variant="tertiary"
+            <IconButton
+              icon={playing ? Icon.Pause : Icon.Play}
+              iconSize={22}
               focusable={controlsFocused}
               hasTVPreferredFocus={controlsFocused}
               accessibilityLabel={t(playing ? 'viewer.pauseVideo' : 'viewer.playVideo')}
               onPress={() => setTvPlayback(!playing)}
-            >
-              {playing ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
-            </Button>
+            />
             <Button
               variant="tertiary"
               focusable={controlsFocused}
@@ -1376,21 +1370,16 @@ function MediaViewerShell({
           {!Platform.isTV ? (
             <ControlButtons>
               {media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
-              <Button
-                isIcon
-                variant="tertiary"
+              <IconButton
+                icon={Icon.Info}
                 onPress={() => {
                   stopSlideshow();
                   setInfoOpen(true);
                 }}
                 accessibilityLabel={t('viewer.info')}
                 accessibilityState={{ expanded: infoOpen }}
-              >
-                <Icon.Info size={18} aria-hidden />
-              </Button>
-              <Button isIcon variant="tertiary" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
-                <Icon.X size={18} aria-hidden />
-              </Button>
+              />
+              <IconButton icon={Icon.X} onPress={closeViewer} accessibilityLabel={t('viewer.close')} />
             </ControlButtons>
           ) : null}
         </TopControls>

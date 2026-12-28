@@ -1,6 +1,6 @@
 import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
-import { CompactStack, InsetPanel, SecondaryText, WrappingRow } from './layout';
+import { CompactStack, SecondaryText, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
@@ -11,13 +11,14 @@ import {
   Avatar,
   Badge,
   Button,
+  EmptyState,
+  ErrorMessage,
   Icon,
   ListRow,
   LoadingState,
   Select,
   SetPasswordInput,
   Text,
-  theme,
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
@@ -278,7 +279,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       </WrappingRow>
       {isError && (
         <WrappingRow>
-          <Text.S color={theme.colors.error.default}>{t('users.loadFailed')}</Text.S>
+          <ErrorMessage>{t('users.loadFailed')}</ErrorMessage>
           <Button style={{ marginLeft: 'auto' }} size="small" variant="secondary" onPress={refreshUsers}>
             {t('retry')}
           </Button>
@@ -312,12 +313,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
         );
       })}
       {isPending && <LoadingState label={t('loading')} />}
-      {showEmpty && (
-        <InsetPanel>
-          <Text.M weight={600}>{t('users.empty')}</Text.M>
-          <SecondaryText>{t('users.emptyHelp')}</SecondaryText>
-        </InsetPanel>
-      )}
+      {showEmpty && <EmptyState compact title={t('users.empty')} description={t('users.emptyHelp')} />}
     </SettingsPanel>
   );
 }

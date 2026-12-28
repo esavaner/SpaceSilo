@@ -1,15 +1,5 @@
 import type { ShelfAccessLevel, ShelfAccessRequirement, UserSearchResponse } from '@repo/shared/common';
-import {
-  Avatar,
-  Badge,
-  Button,
-  Dropdown,
-  DropdownOption,
-  Icon,
-  Text,
-  theme,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Avatar, Badge, Button, Dropdown, DropdownOption, Icon, IconButton, Text, theme } from '@repo/shared/native';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -41,7 +31,6 @@ type Props = {
 
 export function ShelfMember({ user, access, disabled, onChange, onRemove, inviting }: Props) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const name = user.name || user.email;
   const label = access === 'owner' ? t('owner') : t(`files.access.${access}`);
   const accessLabel = t('shelves.memberAccess', { name });
@@ -91,19 +80,13 @@ export function ShelfMember({ user, access, disabled, onChange, onRemove, inviti
             )}
           </Dropdown>
           {onRemove && (
-            <Button
-              isIcon
-              variant="tertiary"
+            <IconButton
+              icon={inviting ? Icon.X : Icon.Trash}
+              tone={inviting ? undefined : 'error'}
               disabled={disabled}
               accessibilityLabel={t('removeNamed', { name })}
               onPress={onRemove}
-            >
-              {inviting ? (
-                <Icon.X size={18} aria-hidden />
-              ) : (
-                <Icon.Trash size={18} color={colors.error.default} aria-hidden />
-              )}
-            </Button>
+            />
           )}
         </Row>
       ) : (

@@ -31,14 +31,15 @@ vi.mock('@repo/shared/native', async () => {
     useModal: () => ({ openModal }),
     ...(await import('./theme.mjs')),
     Avatar: stub,
+    ErrorMessage: ({ children }) => {
+      view.error = children;
+      return null;
+    },
     Badge: stub,
-    Text: {
-      H3: stub,
-      M: ({ children }) => {
-        if (children === 'users.empty') view.empty = children;
-        return null;
-      },
-      S: stub,
+    Text: { H3: stub, M: stub, S: stub },
+    EmptyState: (props) => {
+      view.empty = props;
+      return null;
     },
     Button: (props) => {
       if (props.children.includes('users.add')) view.add = props;
@@ -67,7 +68,7 @@ it('shows the owner above the empty state and offers account creation', async ()
   expect(rows).toHaveLength(1);
   expect(rows[0].leading.props.alt).toBe(owner.email);
   expect(rows[0].trailing).toBeFalsy();
-  expect(empty).toBe('users.empty');
+  expect(empty).toMatchObject({ compact: true, title: 'users.empty', description: 'users.emptyHelp' });
   add.onPress();
   expect(openModal).toHaveBeenCalledOnce();
 });
@@ -75,7 +76,8 @@ it('shows the owner above the empty state and offers account creation', async ()
 it.each([{ isPending: true }, { isError: true }])(
   'keeps the owner visible during %o without an empty state',
   async (result) => {
-    const { rows, empty } = await renderUsers(result);
+    const { rows, empty, error } = await renderUsers(result);
+    expect(error).toBe(result.isError ? 'users.loadFailed' : undefined);
     expect(rows.map((row) => row.leading.props.alt)).toEqual([owner.email]);
     expect(empty).toBeUndefined();
   }

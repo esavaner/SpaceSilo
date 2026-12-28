@@ -11,18 +11,17 @@ import { setMarkdownTaskChecked } from '@/utils/markdown';
 import {
   Badge,
   Button,
+  ColorSwatch,
   Icon,
   LoadingState,
   Modal,
   ModalButtons,
-  ModalError,
-  theme,
+  ErrorMessage,
   useModal,
 } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { type TaskListItemPressEvent } from 'react-native-enriched-markdown';
 import { useState } from 'react';
-import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import { NoteDeleteModal } from './NoteDelete.modal';
 import { NoteEditorModal } from './NoteEditor.modal';
@@ -51,7 +50,7 @@ export function TrashedNoteDetailsModal({ server, noteId, shelves, shelf }: Tras
   if (!data) {
     return (
       <Modal closeLabel={t('close')} title={t('nav.notes')} size="wide">
-        {error ? <ModalError>{tApiErr(t, error)}</ModalError> : <LoadingState label={t('loading')} />}
+        {error ? <ErrorMessage>{tApiErr(t, error)}</ErrorMessage> : <LoadingState label={t('loading')} />}
       </Modal>
     );
   }
@@ -64,13 +63,6 @@ export function TrashedNoteDetailsModal({ server, noteId, shelves, shelf }: Tras
     />
   );
 }
-
-const ColorSwatch = styled.View`
-  width: 12px;
-  height: 12px;
-  border-radius: ${theme.radius.full};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-`;
 
 const formatDate = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 

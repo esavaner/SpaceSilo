@@ -1,3 +1,4 @@
+import { paginationLabels } from '@/i18n/control-labels';
 import { Button, EmptyState, Icon, LoadingState, Pagination, Text, theme, useModal } from '@repo/shared/native';
 import trashIllustration from '@/assets/images/trash.png';
 import searchIllustration from '@/assets/images/search.png';
@@ -290,16 +291,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
                 {titles[section]} ({total})
               </Text.H3>
               <WrappingRow style={{ marginLeft: 'auto', maxWidth: '100%' }}>
-                <Pagination
-                  {...pagination}
-                  variant="simple"
-                  jumper
-                  labels={{
-                    previous: t('pagination.previous'),
-                    next: t('pagination.next'),
-                    jump: t('pagination.jump'),
-                  }}
-                />
+                <Pagination {...pagination} variant="simple" jumper labels={paginationLabels(t)} />
                 {!selected.size && restoreScope.length > 0 && (
                   <Button
                     variant="secondary"

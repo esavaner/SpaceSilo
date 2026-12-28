@@ -1,5 +1,5 @@
 import { hasServerWideAccess } from '@repo/shared/common';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, IconButton, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
 import styled from 'styled-components/native';
@@ -41,9 +41,14 @@ function RetryBanner({
         {t('retry')}
       </Button>
       {onDismiss && (
-        <Button variant="tertiary" center isIcon size="small" accessibilityLabel={t('close')} onPress={onDismiss}>
-          <Icon.X size={18} color={colors.text.light} aria-hidden />
-        </Button>
+        <IconButton
+          icon={Icon.X}
+          tone="light"
+          center
+          size="small"
+          accessibilityLabel={t('close')}
+          onPress={onDismiss}
+        />
       )}
     </Banner>
   );

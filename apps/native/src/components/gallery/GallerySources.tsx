@@ -1,5 +1,15 @@
-import { Button, Icon, Modal, ModalButtons, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
-import { useState } from 'react';
+import {
+  Button,
+  Disclosure,
+  Icon,
+  IconButton,
+  Modal,
+  ModalButtons,
+  Text,
+  theme,
+  useModal,
+  type LucideIcon,
+} from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
@@ -64,26 +74,7 @@ function Previews({ items }: { items: SelectedSource['items'] }) {
 }
 
 function SelectionNames({ items }: { items: SelectedSource['items'] }) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <>
-      {items.length > 3 && (
-        <Button
-          size="small"
-          variant="tertiary"
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded(!expanded)}
-        >
-          {t('details')}
-          {expanded ? <Icon.ChevronUp size={16} aria-hidden /> : <Icon.ChevronDown size={16} aria-hidden />}
-        </Button>
-      )}
-      {(items.length <= 3 || expanded) && (
-        <SecondaryText>{items.map((item) => item.name ?? item.id).join(', ')}</SecondaryText>
-      )}
-    </>
-  );
+  return <SecondaryText>{items.map((item) => item.name ?? item.id).join(', ')}</SecondaryText>;
 }
 
 function SourceName({ source, count }: { source: GallerySource; count?: number }) {
@@ -185,17 +176,13 @@ export function GallerySelectionReview({
                   >
                     {t('gallery.review.keepOnly')}
                   </Button>
-                  <Button
+                  <IconButton
+                    icon={Icon.X}
                     size="small"
-                    isIcon
-                    variant="tertiary"
                     hitSlop={4}
-                    title={t('gallery.review.deselectSource', { source: source.label })}
                     accessibilityLabel={t('gallery.review.deselectSource', { source: source.label })}
                     onPress={() => deselect(items)}
-                  >
-                    <Icon.X size={18} aria-hidden />
-                  </Button>
+                  />
                 </Row>
               )}
             </WrappingRow>
@@ -210,7 +197,13 @@ export function GallerySelectionReview({
                     <WrappingRow>
                       <TitleDetails style={{ flexBasis: 185 }}>
                         <Text.S weight={600}>{problem}</Text.S>
-                        <SelectionNames items={affected} />
+                        {affected.length > 3 ? (
+                          <Disclosure label={t('details')}>
+                            <SelectionNames items={affected} />
+                          </Disclosure>
+                        ) : (
+                          <SelectionNames items={affected} />
+                        )}
                       </TitleDetails>
                       {affected.length < items.length && (
                         <Button size="small" variant="tertiary" onPress={() => deselect(affected)}>

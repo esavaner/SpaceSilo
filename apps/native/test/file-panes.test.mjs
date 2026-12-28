@@ -100,6 +100,10 @@ async function setup(os = 'android') {
   vi.doMock('expo-router', () => ({ useIsFocused: () => true }));
   vi.doMock('expo-constants', () => ({ default: {} }));
   vi.doMock('react-i18next');
+  function Button(props) {
+    useContext(context)[props.accessibilityLabel] = props.onPress;
+    return null;
+  }
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     useModal: () => ({
@@ -116,10 +120,8 @@ async function setup(os = 'android') {
     Checkbox: empty,
     EmptyState: empty,
     LoadingState: empty,
-    Button: (props) => {
-      useContext(context)[props.accessibilityLabel] = props.onPress;
-      return null;
-    },
+    Button,
+    IconButton: Button,
   }));
   vi.doMock('@/components/navigation', () => ({ NavigationToggleContext: createContext(null) }));
   vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));

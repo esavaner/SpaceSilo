@@ -6,21 +6,15 @@ import { Button, Icon, theme, useModal, useThemeColors } from '@repo/shared/nati
 import { toast } from '@/lib/toast';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { type ServerConnection, useServerContext } from '@/providers/ServerProvider';
-import { Panel, Row, Section } from './layout';
+import { CardTarget, Panel, FormActions, Section } from './layout';
 import { SettingsHeading } from './settings-layout';
 import { ServerSummary, SetDefaultServerButton } from './server-default';
 import { ConfirmModal } from './modals/Confirm.modal';
 
-const CardLink = styled.Pressable`
+const CardLink = styled(CardTarget)`
   flex-direction: row;
   align-items: center;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[400]};
-  cursor: pointer;
-  &:hover,
-  &:focus-visible {
-    background-color: ${theme.colors.surface.default};
-  }
+  border-radius: ${theme.radius[200]};
 `;
 
 const CardSlot = styled(Panel)`
@@ -29,10 +23,9 @@ const CardSlot = styled(Panel)`
   overflow: hidden;
 `;
 
-const CardActions = styled(Row)`
+const CardActions = styled(FormActions)`
   margin: 0 ${theme.spacing[300]};
-  padding-bottom: ${theme.spacing[200]};
-  justify-content: flex-end;
+  padding: ${theme.spacing[200]} 0;
 `;
 
 function ConnectionCard({ server, status }: { server: ServerConnection; status: ConnectionStatus }) {

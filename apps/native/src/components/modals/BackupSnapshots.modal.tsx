@@ -8,6 +8,7 @@ import {
   Checkbox,
   EmptyState,
   Icon,
+  IconButton,
   InputInfo,
   ListRow,
   LoadingState,
@@ -24,6 +25,7 @@ import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { deletionWarning } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
 import { shortDateFormatter, timeFormatter } from '@/utils/dates';
+import { FormModal } from './Confirm.modal';
 
 type Props = {
   server: ServerConnectionWithClient;
@@ -160,10 +162,14 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     const retry = data?.pendingDeletion === (clearRetained ? 'all' : deletion?.id);
     const changed = deletion && revision && deletion.revision !== revision;
     return (
-      <Modal
-        closeLabel={t('close')}
+      <FormModal
         title={t(clearRetained ? 'backups.confirmClear' : 'backups.snapshots.confirmDelete')}
-        disableClickOutside={deleting}
+        destructive
+        confirmLabel={t(retry ? 'backups.retryCleanup' : clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}
+        confirmDisabled={!revision || !!changed || (!!data?.pendingDeletion && !retry)}
+        loading={deleting}
+        onCancel={clearRetained ? undefined : () => setDeletion(undefined)}
+        onConfirm={remove}
       >
         <Text.M weight={600}>{route}</Text.M>
         <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
@@ -172,7 +178,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
         {clearRetained ? (
           <>
             <Text.M>{t('backups.clearHelp')}</Text.M>
-            {data && !copies.length && !retry && <SecondaryText>{t('backups.snapshots.empty')}</SecondaryText>}
+            {data && !copies.length && !retry && <EmptyState description={t('backups.snapshots.empty')} />}
             <CompactStack>
               {copies.map((item, index) => (
                 <SecondaryText key={item.id ?? index}>{label(item)}</SecondaryText>
@@ -187,24 +193,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
           </>
         )}
         {retry && <SecondaryText>{t('backups.cleanupPending')}</SecondaryText>}
-        <ModalButtons>
-          <Button
-            variant="secondary"
-            disabled={deleting}
-            onPress={clearRetained ? closeModal : () => setDeletion(undefined)}
-          >
-            {t('cancel')}
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={!revision || !!changed || (!!data?.pendingDeletion && !retry)}
-            loading={deleting}
-            onPress={remove}
-          >
-            {t(retry ? 'backups.retryCleanup' : clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}
-          </Button>
-        </ModalButtons>
-      </Modal>
+      </FormModal>
     );
   }
 
@@ -213,7 +202,14 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
       ? selection.split('/')[0] === 'notes'
       : data?.entries.some((entry) => entry.name === 'notes');
     return (
-      <Modal closeLabel={t('close')} title={title} disableClickOutside={restoring}>
+      <FormModal
+        title={title}
+        destructive={replace}
+        confirmLabel={t(replace ? 'backups.snapshots.restoreReplace' : 'backups.snapshots.restore')}
+        loading={restoring}
+        onCancel={() => setSelection(undefined)}
+        onConfirm={restore}
+      >
         <Text.M weight={600}>
           {backup.sourceServerLabel} · {label(snapshot)}
         </Text.M>
@@ -228,15 +224,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
             onValueChange={setReplace}
           />
         )}
-        <ModalButtons>
-          <Button variant="secondary" disabled={restoring} onPress={() => setSelection(undefined)}>
-            {t('cancel')}
-          </Button>
-          <Button variant={replace ? 'destructive' : 'primary'} onPress={restore} loading={restoring}>
-            {t(replace ? 'backups.snapshots.restoreReplace' : 'backups.snapshots.restore')}
-          </Button>
-        </ModalButtons>
-      </Modal>
+      </FormModal>
     );
   }
 
@@ -307,17 +295,16 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                     />
                   </ItemDetails>
                   {revision && item.id && !data.pendingDeletion && (
-                    <Button
+                    <IconButton
+                      icon={Icon.Trash}
+                      tone="error"
                       variant="link"
-                      isIcon
                       center
                       style={{ marginRight: 8 }}
                       title={t('backups.snapshots.delete')}
                       accessibilityLabel={t('backups.snapshots.deleteLabel', { date: label(item) })}
                       onPress={() => setDeletion({ id: item.id!, revision })}
-                    >
-                      <Icon.Trash size={18} color={colors.text.error} aria-hidden />
-                    </Button>
+                    />
                   )}
                 </Row>
               );

@@ -10,6 +10,8 @@ import {
   Badge,
   BrandMark,
   Icon,
+  IconButton,
+  Disclosure,
   InfoNote,
   Text,
   Input,
@@ -24,7 +26,7 @@ import {
   ProgressBar,
   Modal,
   ModalButtons,
-  ModalError,
+  ErrorMessage,
   Select,
   Dropdown,
   DropdownOption,
@@ -162,7 +164,7 @@ export default function ComponentsPage() {
                 : 'Resize the window or open the keyboard to check the scrolling area and actions.'}
             </Text.M>
             <Input label="Modal value" placeholder="Check keyboard and focus" />
-            <ModalError>Example validation error.</ModalError>
+            <ErrorMessage>Example validation error.</ErrorMessage>
           </>
         )}
         {example === 'long' &&
@@ -243,15 +245,14 @@ export default function ComponentsPage() {
             <Button size="large">Large</Button>
           </Row>
           <Row>
-            <Button isIcon size="small" variant="tertiary" accessibilityLabel="Details">
-              <Icon.Info size={20} aria-hidden />
-            </Button>
-            <Button isIcon variant="secondary" accessibilityLabel="Refresh" loading>
-              <Icon.RefreshCw aria-hidden />
-            </Button>
-            <Button isIcon size="large" variant="destructive" accessibilityLabel="Delete" disabled>
-              <Icon.Trash aria-hidden />
-            </Button>
+            <IconButton
+              icon={Icon.Info}
+              size="small"
+              accessibilityLabel="Details"
+              onPress={() => setLastAction('details')}
+            />
+            <IconButton icon={Icon.RefreshCw} variant="secondary" accessibilityLabel="Refresh" loading />
+            <IconButton icon={Icon.Trash} size="large" variant="destructive" accessibilityLabel="Delete" disabled />
           </Row>
           {(['primary', 'secondary', 'tertiary', 'destructive', 'link'] as const).map((variant) => (
             <Row key={variant}>
@@ -304,6 +305,9 @@ export default function ComponentsPage() {
           <Text.FormMessage>Form message text</Text.FormMessage>
         </Section>
         <Section title="Info note">
+          <Disclosure label="Show details">
+            <Text.S>More information about the selected files.</Text.S>
+          </Disclosure>
           <InfoNote>Everyone with access to this shelf can see these files.</InfoNote>
           <InfoNote details={{ label: 'Details', text: 'You can retry a transfer during this session.' }}>
             Keep the app open until the transfer finishes.
@@ -335,7 +339,13 @@ export default function ComponentsPage() {
           />
         </Section>
         <Section title="Color picker">
-          <ColorPicker label="Accent color" closeLabel="Close" value={accentColor} onValueChange={setAccentColor} />
+          <ColorPicker
+            label="Accent color"
+            closeLabel="Close"
+            value={accentColor}
+            onValueChange={setAccentColor}
+            presets={[baseColors.blue[500], baseColors.teal[600], baseColors.purple[500]]}
+          />
           <ColorPicker
             label="Marker color"
             closeLabel="Close"
@@ -345,6 +355,7 @@ export default function ComponentsPage() {
           />
           <ColorPicker
             label="Disabled color"
+            presets={[baseColors.blue[500], baseColors.teal[600]]}
             closeLabel="Close"
             value={accentColor}
             onValueChange={setAccentColor}
@@ -468,6 +479,7 @@ export default function ComponentsPage() {
             action={<Button variant="secondary">Create project</Button>}
           />
           <EmptyState illustration={searchIllustration} title="No matching projects" />
+          <EmptyState compact title="No members" description="Invite someone to get started." />
         </Section>
         <Section title="List row">
           <ListRow

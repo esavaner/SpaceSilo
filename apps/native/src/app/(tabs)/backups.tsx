@@ -19,6 +19,7 @@ import {
   EmptyState,
   focusOutline,
   Icon,
+  IconButton,
   LoadingState,
   Switch,
   Text,
@@ -434,17 +435,15 @@ export default function BackupsPage() {
           style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 'auto' }}
         >
           {(!retained || outgoing) && (
-            <Button
+            <IconButton
+              icon={Icon.Unlink}
+              tone="secondary"
               variant="link"
-              isIcon
               accessibilityLabel={t('backups.unlink')}
-              title={t('backups.unlink')}
               disabled={disabled}
               onPress={unlink}
               style={{ marginRight: 'auto' }}
-            >
-              <Icon.Unlink size={18} color={colors.text.secondary} aria-hidden />
-            </Button>
+            />
           )}
           {access && incoming?.pendingDeletion !== 'all' && (
             <Button

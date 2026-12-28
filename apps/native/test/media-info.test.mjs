@@ -74,7 +74,7 @@ vi.mock('@repo/shared/native', async () => {
   return {
     Text: Object.assign(Text, { H3: Text, L: Text, S: Text, Caption: Text }),
     ...(await import('./theme.mjs')),
-    Button: ({ accessibilityLabel }) => {
+    IconButton: ({ accessibilityLabel }) => {
       if (accessibilityLabel) view.labels.push(accessibilityLabel);
       return null;
     },

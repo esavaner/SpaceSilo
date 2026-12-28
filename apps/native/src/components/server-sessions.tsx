@@ -4,7 +4,7 @@ import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getListState } from '@/utils/list-state';
-import { Badge, Button, Icon, LoadingState, Text, useModal } from '@repo/shared/native';
+import { Badge, Button, EmptyState, ErrorMessage, Icon, LoadingState, Text, useModal } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -54,11 +54,11 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     <SettingsPanel>
       <SettingsHeading icon={Icon.Smartphone} title={t('sessions.title')} />
       <SecondaryText>{t('sessions.help')}</SecondaryText>
-      {isError && <SecondaryText>{tApiErr(t, error, 'sessions.loadFailed')}</SecondaryText>}
+      {isError && <ErrorMessage>{tApiErr(t, error, 'sessions.loadFailed')}</ErrorMessage>}
       {listState === 'loading' ? (
         <LoadingState label={t('loading')} />
       ) : !isError && listState === 'empty' ? (
-        <SecondaryText>{t('sessions.empty')}</SecondaryText>
+        <EmptyState compact description={t('sessions.empty')} />
       ) : (
         sessions.map((session) => (
           <InsetPanel key={session.id}>

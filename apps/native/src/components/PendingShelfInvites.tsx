@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Badge, Button, Text } from '@repo/shared/native';
+import { Badge, Button, LoadingState, Text } from '@repo/shared/native';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -58,7 +58,7 @@ export const PendingShelfInvites = () => {
     <Section>
       <Text.H3>{t('invites.title')}</Text.H3>
       <ServerErrors errors={errors} />
-      {isLoading && !invites.length ? <SecondaryText>{t('invites.loading')}</SecondaryText> : null}
+      {isLoading && !invites.length ? <LoadingState label={t('invites.loading')} /> : null}
       {invites.map((invite) => {
         const serverLabel = allServers.find((server) => server.id === invite.serverId)?.label;
         return (
