@@ -29,6 +29,8 @@ export const toastHistory = {
   backupSaved: false,
   backupToggled: false,
   backupUnlinked: true,
+  backupCleared: true,
+  snapshotDeleted: true,
   backupPartiallyUnlinked: true,
   backupFailed: true,
   snapshotRestored: true,

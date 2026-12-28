@@ -44,6 +44,12 @@ Leave `.stowfinch-purge-*` files in place. Core restores staged files after roll
 
 **Never edit snapshots in place.** They share hard links. Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. Shortening [retention](src/common/backup-snapshot-store.ts) can permanently delete snapshots on the next successful run.
 
+On the destination, owners and admins can delete a dated copy in **Backups → Snapshots**. Check the route and date before confirming. Even the newest or last copy can be deleted. The next run reuses the newest remaining healthy copy or transfers fresh data. The source and other snapshots keep their files.
+
+**Unlink** keeps the snapshots. **Clear retained backup** permanently removes the unlinked destination record, all its copies and unfinished transfers, even when the source is offline. Confirm the backup ID and dates. A new pair between the same servers has a separate directory.
+
+If [deletion](src/services/backup-storage.service.ts) stops, verify the destination storage mount and permissions. Choose **Retry cleanup** in **Snapshots** for one copy or on the retained card for the entire backup. The destination records the selection before removing files and excludes it from restores and new backups until cleanup finishes.
+
 In **Connections → server → Overview → Storage usage**, choose **Scan storage** to measure Files and deleted files. For owners and admins, the same scan includes [local backups](src/services/backup-storage.service.ts). **Backups** counts metadata, damaged snapshots and copies kept after unlinking. Each hard-linked file counts once. Temporary transfers, copies on other servers and filesystem allocation overhead are excluded.
 
 Opening or refreshing Overview loads Gallery and Notes totals for readable shelves and shows any cached Files and Backups measurements. The Notes total includes the bytes in titles and bodies. Trashed notes appear separately. Database overhead is excluded. Snapshot changes mark the last backup measurement as out of date. Choose **Rescan storage** to update Files and Backups.

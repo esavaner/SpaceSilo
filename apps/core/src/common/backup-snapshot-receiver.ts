@@ -272,6 +272,10 @@ class Incoming {
 
 const active = new Map<string, Incoming>();
 
+export function receivingSnapshot(backup: Backup) {
+  return active.get(backup.id)?.matches(backup) ?? false;
+}
+
 function forget(id: string) {
   clearTimeout(active.get(id)?.expiry);
   active.delete(id);

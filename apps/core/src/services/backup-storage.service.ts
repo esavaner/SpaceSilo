@@ -1,11 +1,21 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import type { BackupStorageStats, StorageUsage } from '@repo/shared/common';
+import { Prisma, type Backup } from '@repo/shared/server';
 import fs from 'node:fs/promises';
-import { invalidPath } from '@/common/api-message';
+import { Err, invalidPath } from '@/common/api-message';
+import { listSnapshots, snapshotDate, snapshotRevision } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
-import { childPath, FileScope, holdChild, type FileEntry } from '@/common/file-scope';
+import { purge } from '@/common/file-operations';
+import { assertSameEntry, childPath, FileScope, holdChild, type FileEntry } from '@/common/file-scope';
 import { PrismaService } from '@/common/prisma.service';
 import { ignoreMissing } from '@/common/utils';
+
+async function directory(scope: FileScope, parent: FileEntry, name: string) {
+  if (!(await fs.lstat(childPath(parent.path, name)).catch(ignoreMissing))) return;
+  const entry = scope.child(parent, name);
+  if (!entry.stats.isDirectory()) throw invalidPath();
+  return entry;
+}
 
 async function measure(pairs: { id: string }[], signal: AbortSignal): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
@@ -38,16 +48,13 @@ async function measure(pairs: { id: string }[], signal: AbortSignal): Promise<St
   // Only an absent backup tree on an available mount means zero.
   using scope = new FileScope(environment.storagePath);
   const root = scope.root();
-  if (!(await fs.lstat(childPath(root.path, '_backups')).catch(ignoreMissing))) return usage;
-  const backups = scope.child(root, '_backups');
-  if (!backups.stats.isDirectory()) throw invalidPath();
+  const backups = await directory(scope, root, '_backups');
+  if (!backups) return usage;
   for (const { id } of pairs) {
     signal.throwIfAborted();
-    if (!(await fs.lstat(childPath(backups.path, id)).catch(ignoreMissing))) continue;
     using pair = new FileScope();
-    const directory = pair.child(backups, id);
-    if (!directory.stats.isDirectory()) throw invalidPath();
-    await walk(directory, true);
+    const entry = await directory(pair, backups, id);
+    if (entry) await walk(entry, true);
   }
   return usage;
 }
@@ -80,6 +87,56 @@ export class BackupStorageService implements OnModuleDestroy {
     } finally {
       this.writers--;
     }
+  }
+
+  // The caller holds the pair lock through validation, removal and finalization.
+  async deleteData(backup: Backup, revision: string, snapshot?: string) {
+    if (snapshot !== undefined && !snapshotDate(snapshot)) throw invalidPath();
+    if (!snapshot && !backup.unlinked) throw Err.Conflict('api.backup.unlinkFirst');
+    const { id, pendingDeletion } = backup;
+    const target = snapshot ?? 'all';
+    if (pendingDeletion && pendingDeletion !== target) throw Err.Conflict('api.backup.changed');
+
+    // Close the target handle before removal on Windows, but pin the parent
+    // through the last unlink. A missing pair is safe only on available storage.
+    using scope = new FileScope(environment.storagePath);
+    const root = scope.root();
+    const backups = await directory(scope, root, '_backups');
+    const parent = backups && snapshot ? await directory(scope, backups, id) : backups;
+    const name = snapshot ?? id;
+    if (parent) {
+      using check = new FileScope();
+      await directory(check, parent, name);
+    }
+
+    if (!pendingDeletion) {
+      const snapshots = await listSnapshots(backup);
+      const selected = snapshots.find((item) => item.id === snapshot);
+      if (snapshot && !selected) return;
+      if (selected?.damage === 'identifier') throw Err.Conflict('api.backup.damaged');
+      if (revision !== snapshotRevision(backup, snapshots)) throw Err.Conflict('api.backup.changed');
+      const latest = snapshot ? snapshots.find((item) => !item.damage && item.id !== snapshot) : undefined;
+      const date = latest?.createdAt ? new Date(latest.createdAt) : null;
+      // Hide the target from restore, hard-link reuse and retention even after a crash.
+      await this.prisma.backup.update({
+        where: { id },
+        data: {
+          pendingDeletion: target,
+          lastStats: latest?.stats ?? Prisma.DbNull,
+          ...(!latest || latest !== snapshots[0] ? { lastRunAt: date, lastSuccessAt: date } : {}),
+        },
+      });
+    }
+    await this.change(async () => {
+      // purge unlinks hard-linked leaves without following links or crossing mounts.
+      if (parent) {
+        await purge(parent, name);
+        if (await fs.lstat(childPath(parent.path, name)).catch(ignoreMissing)) throw invalidPath();
+      }
+      assertSameEntry(root.stats, await fs.lstat(environment.storagePath));
+      if (snapshot) await this.prisma.backup.update({ where: { id }, data: { pendingDeletion: null } });
+      else await this.prisma.backup.delete({ where: { id } });
+    });
   }
 
   read() {

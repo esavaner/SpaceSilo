@@ -103,6 +103,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     offline: false,
     dropWrite: false,
     stallWrite: false,
+    holdRestore: undefined as Promise<void> | undefined,
     tamper: false,
     bytes: 0,
     ready: undefined as IncomingHttpHeaders | undefined,
@@ -114,6 +115,15 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     if (op === 'snapshot.write')
       state.bytes += Number(req.headers['content-length']) - Number(req.headers['x-backup-length']);
     const upstream = request(base + req.url, { method: req.method, headers: req.headers }, (response) => {
+      if (state.holdRestore && op === 'restore.entries') {
+        const hold = state.holdRestore;
+        state.holdRestore = undefined;
+        void hold.then(() => {
+          res.writeHead(response.statusCode!, response.headers);
+          response.pipe(res);
+        });
+        return;
+      }
       if (state.stallWrite && op === 'snapshot.write') {
         state.stallWrite = false;
         response.resume();
@@ -292,7 +302,7 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   await writeFile(metadata, '{');
   const damaged = await browse();
   expect(damaged.snapshots).toMatchObject([second, { id: first, damage: 'metadata', createdAt: null }]);
-  expect(await destination.send(remote + '/browse', {})).toEqual(damaged);
+  expect(await destination.send(remote + '/browse', {})).toMatchObject(damaged);
   await source.send(target + '/restore', { snapshot: first, path: '', notes: 'merge' }, 'POST', 409);
   await unlink(join(folder, 'large.bin'));
   expect(await restore(second.id, 'files/personal-admin/folder/large.bin')).toEqual({ restored: 1, skipped: 0 });
@@ -312,6 +322,15 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
   state.stallWrite = true;
   await source.send(target + '/trigger', {});
   await vi.waitFor(() => expect(state.stallWrite).toBe(false), { timeout: 5000 });
+  const inventory = () => destination.send(remote + '/browse', {});
+  const removeSnapshot = async (id: string, status = 200, revision?: string) =>
+    destination.send(
+      remote + '/snapshots/' + id,
+      { revision: revision ?? (await inventory()).revision },
+      'DELETE',
+      status
+    );
+  await removeSnapshot(first, 409);
   await source.send(target + '/trigger', {}, 'POST', 409);
   {
     using clock = vi.spyOn(Date, 'now');
@@ -336,21 +355,70 @@ it('lets owners pair two cores, resume a failed HTTPS run, restore retained data
     sharedBytes + secondMetadata + content.length + 'original'.length + noteBytes + (await metadataBytes(third));
   expect(await destination.usage()).toMatchObject({ bytes: retainedBytes, count: 12 });
 
+  const release = Promise.withResolvers<void>();
+  state.holdRestore = release.promise;
+  const restoring = restore(third, 'files/personal-admin/folder');
+  try {
+    await vi.waitFor(() => expect(state.holdRestore).toBeUndefined(), { timeout: 5000 });
+    await removeSnapshot(third, 409);
+  } finally {
+    release.resolve();
+  }
+  await restoring;
+  const { revision } = await inventory();
+  await source.send(target + '/snapshots/' + third, { revision }, 'DELETE', 403);
+  await destination.send(remote + '/retained', { revision }, 'DELETE', 409);
+  expect(await destination.cached()).toMatchObject({ status: 'ready' });
+  await removeSnapshot(third);
+  expect(await destination.cached()).toMatchObject({ status: 'stale' });
+  expect((await inventory()).snapshots).toEqual([second]);
+  expect((await destination.send('', undefined, 'GET'))[0]).toMatchObject({ stats: { totalCount: 3 } });
+  await removeSnapshot(second.id, 409, revision);
+  await removeSnapshot(third, 200, revision);
+  expect((await readFile(large(second.id))).equals(content)).toBe(true);
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ runCount: 4, lastError: null });
+  const fourth = (await inventory()).snapshots[0].id;
+  const photoIn = (id: string) => join(directory, id, 'photos', 'personal-admin', 'example.jpg');
+  expect((await stat(photoIn(fourth))).ino).toBe((await stat(photoIn(second.id))).ino);
+  await removeSnapshot(second.id);
+  expect(await readFile(photoIn(fourth), 'utf8')).toBe('original photo');
+  await removeSnapshot(fourth);
+  expect((await destination.send('', undefined, 'GET'))[0]).toMatchObject({ stats: null, lastSuccessAt: null });
+  expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
+  state.bytes = 0;
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ runCount: 5, lastError: null });
+  expect(state.bytes).toBeGreaterThan(content.length);
+  const fifth = (await inventory()).snapshots[0].id;
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ runCount: 6, lastError: null });
+  const sixth = (await inventory()).snapshots[0].id;
+
   await destination.send(remote, undefined, 'DELETE');
   await source.send(target + '/browse', {}, 'POST', 503);
+  expect((await inventory()).snapshots).toHaveLength(2);
   for (let i = 0; i < 2; i++) {
     await destination.send(remote, undefined, 'DELETE');
     await source.send(target, undefined, 'DELETE');
   }
-  expect((await destination.send(remote + '/browse', {})).snapshots).toHaveLength(2);
+  expect((await inventory()).snapshots).toHaveLength(2);
   const again = await source.send('/outgoing', config);
   const pair = await destination.send('/incoming', { ...config, pairId: again.pairId, publicKey: again.publicKey });
   expect(pair.id).not.toBe(incoming.id);
-  expect(existsSync(large(second.id))).toBe(true);
-  expect(await destination.usage()).toMatchObject({ bytes: retainedBytes, count: 12 });
-
-  await rename(join(directory, third), join(directory, '.removing'));
-  expect(await destination.usage()).toMatchObject({ bytes: sharedBytes + secondMetadata, count: 6 });
-  await rename(directory, join(tempDir, 'removed-pair'));
+  expect(existsSync(large(fifth))).toBe(true);
+  const bytes = (await destination.usage()).bytes;
+  await rename(join(directory, sixth), join(directory, '.removing'));
+  expect((await destination.usage()).bytes).toBeLessThan(bytes);
+  await rename(join(directory, '.removing'), join(directory, sixth));
+  await removeSnapshot(fifth);
+  expect((await inventory()).snapshots).toMatchObject([{ id: sixth }]);
+  expect((await readFile(large(sixth))).equals(content)).toBe(true);
+  await destination.usage();
+  await destination.send(remote + '/retained', { revision: (await inventory()).revision }, 'DELETE');
+  expect(await destination.cached()).toMatchObject({ status: 'stale' });
+  expect(existsSync(directory)).toBe(false);
+  expect((await destination.send('', undefined, 'GET')).map((row: BackupResponse) => row.id)).toEqual([pair.id]);
+  expect(await readFile(photo, 'utf8')).toBe('original photo');
   expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
 }, 120_000);

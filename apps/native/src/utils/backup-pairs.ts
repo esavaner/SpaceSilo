@@ -4,6 +4,7 @@ import {
   sanitizeServerKey,
   type BackupResponse,
   type BackupSettings,
+  type BackupSnapshot,
 } from '@repo/shared/common';
 import type { ServerConnectionWithClient as Server } from '../providers/ServerProvider';
 
@@ -15,6 +16,23 @@ export type BackupPair = {
   outgoing?: RecordOnServer;
   incoming?: RecordOnServer;
 };
+
+// Browse locally when possible. Only the source can restore, and only the
+// destination can issue a revision for destructive actions.
+export function snapshotAccess({ source, destination, incoming, outgoing }: BackupPair, ready: boolean) {
+  const restoreFrom =
+    ready && source && outgoing && !outgoing.running && !incoming?.unlinked
+      ? { server: source, id: outgoing.id }
+      : undefined;
+  if (incoming && destination) return { server: destination, backup: incoming, restoreFrom };
+  if (restoreFrom && outgoing) return { server: restoreFrom.server, backup: outgoing, restoreFrom };
+}
+
+export function deletionWarning(snapshots: BackupSnapshot[], id: string) {
+  const dated = snapshots.filter((item) => item.id);
+  if (dated[0]?.id === id) return dated.length === 1 ? 'last' : 'newest';
+  if (dated.find((item) => !item.damage)?.id === id) return 'newestHealthy';
+}
 
 export function runningBackupServerIds(pairs: BackupPair[]) {
   const ids = new Set<string>();

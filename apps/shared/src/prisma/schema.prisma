@@ -124,6 +124,8 @@ model Backup {
   destinationServerKey     String
   pending                  Boolean         @default(true)
   unlinked                 Boolean         @default(false)
+  // Incoming only. Persist a dated snapshot ID or "all" before removing any files.
+  pendingDeletion          String?
   publicKey                String
   sealedKey                String?
   peerKey                  String?

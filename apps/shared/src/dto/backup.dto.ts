@@ -86,6 +86,14 @@ export interface BackupBrowseResponse {
   snapshots: BackupSnapshot[];
   entries: { name: string; directory: boolean; size: number }[];
   nextOffset?: number;
+  // Only a local destination listing can confirm deletion.
+  revision?: string;
+  pendingDeletion?: string | null;
+}
+
+export class DeleteBackupDataRequest {
+  @NonEmptyString()
+  revision!: string;
 }
 
 export class RestoreBackupRequest {
@@ -116,6 +124,7 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   direction: BackupDirection;
   pending: boolean;
   unlinked: boolean;
+  pendingDeletion: string | null;
   runCount: number;
   running: boolean;
   createdAt: Date;

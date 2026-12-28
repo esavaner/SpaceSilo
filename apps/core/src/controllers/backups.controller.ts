@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from '@ne
 import {
   BrowseBackupRequest,
   CreateBackupRequest,
+  DeleteBackupDataRequest,
   RestoreBackupRequest,
   type TokenPayload,
   UpdateBackupRequest,
@@ -60,5 +61,20 @@ export class BackupsController {
   @Delete(':id')
   remove(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.remove(id, user);
+  }
+
+  @Delete(':id/snapshots/:snapshot')
+  deleteSnapshot(
+    @Param('id') id: string,
+    @Param('snapshot') snapshot: string,
+    @Body() dto: DeleteBackupDataRequest,
+    @User() user: TokenPayload
+  ) {
+    return this.backupsService.deleteData(id, dto, user, snapshot);
+  }
+
+  @Delete(':id/retained')
+  clearRetained(@Param('id') id: string, @Body() dto: DeleteBackupDataRequest, @User() user: TokenPayload) {
+    return this.backupsService.deleteData(id, dto, user);
   }
 }

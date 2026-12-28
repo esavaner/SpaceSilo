@@ -38,6 +38,7 @@ import {
   finishPair,
   pendingEdit,
   runningBackupServerIds,
+  snapshotAccess,
   unlinkPair,
   updatePair,
   type BackupPair,
@@ -106,19 +107,12 @@ export default function BackupsPage() {
     const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
     const retained = incoming?.unlinked;
     const pending = !retained && (outgoing?.pending || incoming?.pending || pendingEdit(pair));
-    const stats = incoming?.stats ?? backup.stats;
+    const stats = incoming ? incoming.stats : backup.stats;
     const editable = outgoing && incoming && source && destination && !retained && !outgoing.pending;
     const ready = outgoing && source && !pending && !retained && !errors.some((error) => error.serverId === source.id);
     const disabled = Boolean(busy || backup.running);
-    const canBrowse = (incoming && destination) || ready;
-
-    const browse = () => {
-      if (ready && !backup.running) {
-        openModal(<BackupSnapshotsModal backup={outgoing} server={source} canRestore />);
-      } else if (incoming && destination) {
-        openModal(<BackupSnapshotsModal backup={incoming} server={destination} canRestore={false} />);
-      }
-    };
+    const destinationOffline = errors.some((error) => error.serverId === destination?.id);
+    const access = snapshotAccess(ready && destinationOffline ? { source, outgoing } : pair, Boolean(ready));
     const unlink = () =>
       openModal(
         <ConfirmModal
@@ -163,7 +157,7 @@ export default function BackupsPage() {
         </Section>
 
         <SummaryCard
-          title={t(backup.lastError ? 'backups.lastError' : 'backups.stats.title')}
+          title={t(backup.lastError ? 'backups.lastError' : incoming ? 'backups.stats.title' : 'backups.lastSuccess')}
           tone={backup.lastError ? 'error' : undefined}
           metrics={
             stats
@@ -189,7 +183,7 @@ export default function BackupsPage() {
                 {t('backups.runs')} · {backup.runCount.toLocaleString(i18n.language)}
               </SecondaryText>
               <SecondaryText>
-                {t('backups.lastSuccess')} · {date(backup.lastSuccessAt)}
+                {t('backups.lastSuccess')} · {date(incoming ? incoming.lastSuccessAt : backup.lastSuccessAt)}
               </SecondaryText>
               <SecondaryText>
                 {t('schedule')} · {backup.schedule}
@@ -216,6 +210,7 @@ export default function BackupsPage() {
           !editable && <SecondaryText>{t('backups.missingTarget')}</SecondaryText>
         )}
 
+        {incoming?.pendingDeletion && <SecondaryText>{t('backups.cleanupPending')}</SecondaryText>}
         <FormActions>
           {ready && (
             <Button
@@ -231,8 +226,12 @@ export default function BackupsPage() {
               {t('backups.trigger')}
             </Button>
           )}
-          {canBrowse && (
-            <Button variant="secondary" onPress={browse} disabled={Boolean(busy || (backup.running && !incoming))}>
+          {access && incoming?.pendingDeletion !== 'all' && (
+            <Button
+              variant="secondary"
+              onPress={() => openModal(<BackupSnapshotsModal {...access} />)}
+              disabled={Boolean(busy)}
+            >
               <Icon.Folder size={16} aria-hidden />
               {t('backups.snapshots.title')}
             </Button>
@@ -273,6 +272,16 @@ export default function BackupsPage() {
           {(!retained || outgoing) && (
             <Button variant="tertiary" disabled={disabled} onPress={unlink}>
               {t('backups.unlink')}
+            </Button>
+          )}
+          {retained && destination && (
+            <Button
+              variant="destructive"
+              disabled={Boolean(busy || (incoming.pendingDeletion && incoming.pendingDeletion !== 'all'))}
+              onPress={() => openModal(<BackupSnapshotsModal server={destination} backup={incoming} clearRetained />)}
+            >
+              <Icon.Trash size={16} aria-hidden />
+              {t(incoming.pendingDeletion ? 'backups.retryCleanup' : 'backups.clear')}
             </Button>
           )}
         </FormActions>

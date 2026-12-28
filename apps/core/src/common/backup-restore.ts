@@ -19,6 +19,7 @@ import {
   inspectSnapshot,
   listSnapshots,
   pairDirectory,
+  publicSnapshot,
   snapshotDate,
   snapshotEntries,
   validSnapshotDate,
@@ -94,18 +95,14 @@ async function readChunk(backup: Backup, snapshot: string, path: string, offset:
 }
 
 export async function receiveRestore(backup: Backup, op: string, data: unknown): Promise<unknown> {
-  if (op === 'restore.list') {
-    return (await listSnapshots(backup)).map(({ id, sourceCreatedAt: createdAt, damage, stats }) => {
-      if (damage === 'identifier') return { id: null, createdAt: null, damage };
-      if (damage === 'metadata') return { id, createdAt, damage, stats };
-      return { id, createdAt, damage };
-    });
-  }
+  if (op === 'restore.list') return (await listSnapshots(backup)).map(publicSnapshot);
   if (!isRecord(data)) throw invalidPath();
   const { snapshot, path, offset } = data;
   if (typeof snapshot !== 'string' || typeof path !== 'string' || !isNonNegativeSafeInteger(offset))
     throw invalidPath();
   if (!snapshotDate(snapshot)) throw invalidPath();
+  if (backup.pendingDeletion === 'all' || backup.pendingDeletion === snapshot)
+    throw Err.NotFound('api.backupsErrorNotFound');
   checkPath(path);
   if (op !== 'restore.browse' && op !== 'restore.entries' && op !== 'restore.chunk') throw invalidPath();
   const info = await inspectSnapshot(pairDirectory(backup), snapshot);

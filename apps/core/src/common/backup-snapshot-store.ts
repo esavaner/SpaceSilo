@@ -1,5 +1,6 @@
 import { isRecord } from '@repo/shared/common';
 import type { Backup, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
+import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,7 +34,7 @@ export function snapshotDate(id: string) {
 }
 
 export function pairDirectory(backup: Backup) {
-  const directory = resolveStorageNamespacePath('_backups', backup.id);
+  const directory = childPath(resolveStorageNamespacePath('_backups'), backup.id);
   const stats = lstatSync(directory, { throwIfNoEntry: false });
   if (stats && !stats.isDirectory()) throw invalidPath();
   return directory;
@@ -89,11 +90,26 @@ export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
   // Only a missing pair directory on available storage represents a first run.
   if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidPath();
   const directory = pairDirectory(backup);
+  if (backup.pendingDeletion === 'all') return [];
   const names = (await fs.readdir(directory).catch(ignoreMissing)) ?? [];
   const snapshots: Snapshot[] = [];
   for (const id of names.sort().reverse())
-    if (!id.startsWith('.')) snapshots.push(await inspectSnapshot(directory, id));
+    if (!id.startsWith('.') && id !== backup.pendingDeletion) snapshots.push(await inspectSnapshot(directory, id));
   return snapshots;
+}
+
+export function publicSnapshot({ id, sourceCreatedAt: createdAt, damage, stats }: Snapshot): BackupSnapshot {
+  if (damage === 'identifier') return { id: null, createdAt: null, damage };
+  if (damage === 'metadata') return { id, createdAt, damage, stats: stats! };
+  if (damage === 'manifest') return { id, createdAt, damage };
+  return { id, createdAt: createdAt! };
+}
+
+// Bind a confirmation to the receiver's current list, including any damaged copies.
+export function snapshotRevision(backup: Backup, snapshots: Snapshot[]) {
+  return createHash('sha256')
+    .update(JSON.stringify([backup.id, backup.unlinked, backup.pendingDeletion, snapshots]))
+    .digest('hex');
 }
 
 // One latest generation plus the newest *previous* generation in each UTC

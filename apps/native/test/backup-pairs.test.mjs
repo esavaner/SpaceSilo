@@ -3,9 +3,11 @@ import { expect, it, vi } from 'vitest';
 import {
   backupPairs,
   createPair,
+  deletionWarning,
   finishPair,
   pendingEdit,
   runningBackupServerIds,
+  snapshotAccess,
   unlinkPair,
   updatePair,
 } from '../src/utils/backup-pairs';
@@ -73,6 +75,29 @@ it('leaves interrupted pairing pending and retries approval with the same pair I
   expect(sender.update).toHaveBeenCalledWith(outgoing.id, { publicKey: 'receiver-key' });
   expect(sender.remove).not.toHaveBeenCalled();
   expect(receiver.remove).not.toHaveBeenCalled();
+});
+
+it('browses and deletes locally on the destination and restores through the source record', () => {
+  const { source, destination, outgoing, incoming } = fixture();
+  const pair = { source, destination, outgoing, incoming };
+  const restoreFrom = { server: source, id: outgoing.id };
+  expect(snapshotAccess(pair, true)).toEqual({ server: destination, backup: incoming, restoreFrom });
+  expect(snapshotAccess({ source, outgoing }, true)).toEqual({ server: source, backup: outgoing, restoreFrom });
+  expect(snapshotAccess({ destination, incoming }, false)).toEqual({ server: destination, backup: incoming });
+  incoming.unlinked = true;
+  expect(snapshotAccess(pair, true)).toEqual({ server: destination, backup: incoming });
+  expect(snapshotAccess({ source, outgoing }, false)).toBeUndefined();
+});
+
+it('warns for the newest, last and newest healthy copies even with damaged entries', () => {
+  const unknown = { id: null, damage: 'identifier' };
+  const damaged = { id: 'later', damage: 'manifest' };
+  const recent = { id: 'newest' };
+  const old = { id: 'older' };
+  expect(deletionWarning([unknown, recent, old], recent.id)).toBe('newest');
+  expect(deletionWarning([recent, old], old.id)).toBeUndefined();
+  expect(deletionWarning([unknown, old], old.id)).toBe('last');
+  expect(deletionWarning([damaged, recent, old], recent.id)).toBe('newestHealthy');
 });
 
 it('requires approval at the destination before applying scope, schedule or retention edits at the source', async () => {

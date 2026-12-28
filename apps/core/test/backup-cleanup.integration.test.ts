@@ -1,0 +1,116 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { expectJson, httpRequest, setupAccounts, startCore } from './core-fixture';
+
+it('resumes only the confirmed local deletion and keeps unavailable storage, other pairs and live files safe', async () => {
+  const { apiUrl, prisma, tempDir } = await startCore();
+  const { owner, token, userId } = await setupAccounts(apiUrl, 'admin');
+  const storage = join(tempDir, 'storage');
+  const live = join(storage, 'personal-admin', 'live.jpg');
+  await fs.writeFile(live, 'original');
+  const create = (id: string, unlinked: boolean) =>
+    prisma.backup.create({
+      data: {
+        id,
+        pairId: randomUUID(),
+        direction: 'incoming',
+        schedule: '0 1 * * *',
+        pending: false,
+        unlinked,
+        sourceServerLabel: 'Offline',
+        sourceServerKey: 'offline',
+        sourceServerBaseUrl: 'https://offline.invalid',
+        destinationServerLabel: 'Archive',
+        destinationServerKey: 'archive',
+        destinationServerBaseUrl: 'https://archive.test',
+        publicKey: 'fixture',
+        createdById: userId,
+      },
+    });
+  const old = await create('retained', false);
+  const url = apiUrl + '/backups/' + old.id;
+  const browse = (body = {}, status = 201) =>
+    expectJson(status, httpRequest(url + '/browse', { method: 'POST', token: owner, body }));
+  const remove = (path: string, revision: string, status = 200, auth = token) =>
+    expectJson(status, httpRequest(url + path, { method: 'DELETE', token: auth, body: { revision } }));
+  const dir = join(storage, '_backups', old.id);
+  const snapshot = '2026-03-02T03-04-05.000Z-' + randomUUID();
+  const path = '/snapshots/' + snapshot;
+  const copy = join(dir, snapshot);
+  await fs.mkdir(copy, { recursive: true });
+  await fs.writeFile(join(copy, 'broken'), 'damaged');
+  const { revision } = await browse();
+  await remove('/retained', revision, 409);
+  await remove('/snapshots/all', revision, 400);
+  await remove('/snapshots/.pending', revision, 400);
+  await prisma.user.update({ where: { id: userId }, data: { role: 'user' } });
+  await remove(path, revision, 401);
+  expect(existsSync(copy)).toBe(true);
+
+  // Only the destination unlinks. The source never needs to respond.
+  await expectJson(200, httpRequest(url, { method: 'DELETE', token: owner }));
+  const retained = await browse();
+  await remove('/retained', retained.revision, 401);
+  await prisma.user.update({ where: { id: userId }, data: { role: 'admin' } });
+  await remove(path, revision, 409);
+  const current = await create('current', false);
+  const other = join(storage, '_backups', current.id);
+  await fs.mkdir(other);
+  await fs.writeFile(join(other, 'keep'), 'new pair');
+
+  // Fail after the last file has gone but before the directory can be removed.
+  const rmdir = fs.rmdir;
+  using interrupted = vi.spyOn(fs, 'rmdir').mockImplementation(async (name) => {
+    if (String(name).endsWith(snapshot)) throw new Error('disk offline');
+    return rmdir(name);
+  });
+  expect(await remove(path, retained.revision, 503)).toMatchObject({ message: 'api.backup.cleanupFailed' });
+  interrupted.mockRestore();
+  expect(await fs.readdir(copy)).toEqual([]);
+  expect(await browse()).toMatchObject({ snapshots: [], pendingDeletion: snapshot });
+  await browse({ snapshot }, 404);
+  await remove('/retained', retained.revision, 409);
+  await remove(path, retained.revision);
+  expect(existsSync(copy)).toBe(false);
+  expect(await browse()).toMatchObject({ pendingDeletion: null });
+
+  for (const name of ['.parts', '.pending', '.removing', 'damaged']) {
+    await fs.mkdir(join(dir, name));
+    await fs.writeFile(join(dir, name, 'partial'), 'leftover');
+  }
+  await fs.writeFile(join(dir, 'temp'), 'temporary');
+  await fs.symlink(other, join(dir, '.pending', 'outside'), 'junction');
+  await fs.link(live, join(dir, '.parts', 'shared'));
+  await remove('/retained', retained.revision, 409);
+  const confirmed = await browse();
+  const clear = (status = 200) => remove('/retained', confirmed.revision, status);
+  const offline = join(tempDir, 'offline');
+  await fs.rename(storage, offline);
+  await clear(503);
+  expect(existsSync(storage)).toBe(false);
+  await fs.rename(offline, storage);
+  expect(existsSync(dir)).toBe(true);
+  const record = () => prisma.backup.findUnique({ where: { id: old.id } });
+  expect(await record()).toMatchObject({ pendingDeletion: null });
+  using failed = vi.spyOn(prisma.backup, 'delete').mockRejectedValueOnce(new Error('interrupted'));
+  await clear(503);
+  expect(existsSync(dir)).toBe(false);
+  expect(await record()).toMatchObject({ pendingDeletion: 'all' });
+  await clear();
+  await clear();
+  expect(await record()).toBeNull();
+  expect(await fs.readFile(live, 'utf8')).toBe('original');
+  expect(await fs.readFile(join(other, 'keep'), 'utf8')).toBe('new pair');
+  expect(await prisma.backup.count()).toBe(1);
+
+  for (const id of ['empty', 'missing']) {
+    await create(id, true);
+    if (id === 'empty') await fs.mkdir(join(storage, '_backups', id));
+    const base = apiUrl + '/backups/' + id;
+    const { revision } = await expectJson(201, httpRequest(base + '/browse', { token, method: 'POST', body: {} }));
+    await expectJson(200, httpRequest(base + '/retained', { token, method: 'DELETE', body: { revision } }));
+  }
+  expect(await prisma.backup.count()).toBe(1);
+}, 120_000);

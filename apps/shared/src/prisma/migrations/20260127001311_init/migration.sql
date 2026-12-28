@@ -265,6 +265,7 @@ CREATE TABLE "Backup" (
     "destinationServerKey" TEXT NOT NULL,
     "pending" BOOLEAN NOT NULL DEFAULT true,
     "unlinked" BOOLEAN NOT NULL DEFAULT false,
+    "pendingDeletion" TEXT,
     "publicKey" TEXT NOT NULL,
     "sealedKey" TEXT,
     "peerKey" TEXT,

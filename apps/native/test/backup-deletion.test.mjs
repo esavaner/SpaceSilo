@@ -1,0 +1,104 @@
+import { act, createElement } from 'react';
+import { expect, it, vi } from 'vitest';
+import { createTestRoot } from './react-root.mjs';
+import { i18n, t } from './i18n';
+
+async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
+  const root = createTestRoot(() => vi.resetModules());
+  const closeModal = vi.fn();
+  const invalidateQueries = vi.fn();
+  const api = { deleteSnapshot: vi.fn(), clearRetained: vi.fn() };
+  const server = { id: 'archive', client: { backups: api } };
+  const backup = {
+    id: 'receiver',
+    direction,
+    unlinked: clearRetained,
+    pairId: 'approved',
+    sourceServerLabel: 'Home',
+    destinationServerLabel: 'Archive',
+  };
+  const snapshots = [
+    { id: 'second', createdAt: '2026-03-02T03:04:05.000Z' },
+    { id: 'first', createdAt: '2026-03-01T03:04:05.000Z' },
+  ];
+  const data = { snapshots, entries: [], revision: 'confirmed' };
+  const text = [];
+  const buttons = new Map();
+  const container = ({ children }) => children;
+  const label = ({ children }) => {
+    text.push(children);
+    return null;
+  };
+  const modal = ({ children }) => {
+    buttons.clear();
+    text.length = 0;
+    return children;
+  };
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+  vi.doMock('@/components/layout', () => ({
+    CompactStack: container,
+    ItemDetails: container,
+    Row: container,
+    SecondaryText: label,
+    WrappingRow: container,
+  }));
+  vi.doMock('@repo/shared/native', () => ({
+    Modal: modal,
+    ModalButtons: container,
+    Text: { M: label },
+    ListRow: () => null,
+    Icon: { DatabaseBackup: () => null, ChevronRight: () => null, Trash: () => null },
+    useModal: () => ({ closeModal }),
+    Button: (props) => {
+      buttons.set(props.accessibilityLabel ?? props.children, props);
+      return null;
+    },
+  }));
+  vi.doMock('@/utils/common', () => ({ fileSize: vi.fn() }));
+  vi.doMock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+  vi.doMock('@tanstack/react-query', () => ({
+    useQueryClient: () => ({ invalidateQueries }),
+    useQuery: () => ({ data }),
+  }));
+  const { BackupSnapshotsModal } = await import('../src/components/modals/BackupSnapshots.modal');
+  act(() => root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained })));
+  const press = async (name) => {
+    const button = buttons.get(name);
+    expect(button, name).toBeDefined();
+    expect(button.disabled).toBeFalsy();
+    await act(async () => button.onPress());
+  };
+  const dates = snapshots.map(({ createdAt }) => new Date(createdAt).toLocaleString('en'));
+  return { api, text, buttons, press, dates, closeModal, invalidateQueries };
+}
+
+it('keeps deletion unavailable in a source-only session', async () => {
+  const { buttons } = await setup({ direction: 'outgoing' });
+  expect([...buttons.keys()]).toEqual([t('close')]);
+});
+
+it('confirms one dated snapshot, cancels safely and refreshes the destination after deletion', async () => {
+  const { api, text, dates, press, invalidateQueries } = await setup();
+  const remove = t('backups.snapshots.deleteLabel', { date: dates[0] });
+  await press(remove);
+  expect(text).toEqual(expect.arrayContaining(['Home to Archive', dates[0], t('backups.snapshots.newest')]));
+  await press(t('cancel'));
+  expect(api.deleteSnapshot).not.toHaveBeenCalled();
+  await press(remove);
+  await press(t('backups.snapshots.delete'));
+  expect(api.deleteSnapshot).toHaveBeenCalledExactlyOnceWith('receiver', 'second', { revision: 'confirmed' });
+  expect(api.clearRetained).not.toHaveBeenCalled();
+  for (const resource of ['backups', 'backup-snapshots', 'server-file-storage'])
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: [resource, 'archive'] });
+});
+
+it('names every retained copy and the pair before clearing, and leaves cancellation harmless', async () => {
+  const { api, text, dates, press, closeModal } = await setup({ clearRetained: true });
+  expect(text).toEqual(expect.arrayContaining(['Home to Archive', 'Backup ID · approved', ...dates]));
+  await press(t('cancel'));
+  expect(closeModal).toHaveBeenCalledOnce();
+  expect(api.clearRetained).not.toHaveBeenCalled();
+  await press(t('backups.clear'));
+  expect(api.clearRetained).toHaveBeenCalledExactlyOnceWith('receiver', { revision: 'confirmed' });
+  expect(api.deleteSnapshot).not.toHaveBeenCalled();
+});
