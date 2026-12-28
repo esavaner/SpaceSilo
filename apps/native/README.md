@@ -1,36 +1,27 @@
 # Stowfinch Expo app
 
-[Set up Core](../../README.md#development) first. Run commands from the root. If Core is already running, `pnpm.cmd --filter @repo/native dev` starts Expo Web alone.
-
-**Web sessions** store refresh tokens in `localStorage`. Scripts on the same origin can read them. Serve the web app on its own [trusted HTTPS origin](../../SECURITY.md#https-proxy) and sign out on shared browsers.
+[Set up Core](../../README.md#development). With Core running, start Expo Web from the root with `pnpm.cmd --filter @repo/native dev`. Use a [dedicated web origin](../../SECURITY.md#https-proxy) and sign out on shared browsers.
 
 ## Phone builds
 
-Start Core with `pnpm.cmd --filter @repo/core dev`. On a private network, connect the phone to `http://<computer-LAN-IP>:3100`.
+Connect to `http://<computer-LAN-IP>:3100` on a private network. Rebuild after changing native code, dependencies or config plugins.
 
-| Task                                 | Command                                  |
-| ------------------------------------ | ---------------------------------------- |
-| Build Android                        | `pnpm.cmd --filter @repo/native android` |
-| Choose an Android device             | `pnpm.cmd --filter @repo/native device`  |
-| Build iOS on macOS                   | `pnpm --filter @repo/native ios`         |
-| Restart Metro for an installed build | `pnpm.cmd --filter @repo/native client`  |
+| Task                                  | Run from the root                        |
+| ------------------------------------- | ---------------------------------------- |
+| Android build with automatic prebuild | `pnpm.cmd --filter @repo/native android` |
+| Choose an Android device              | `pnpm.cmd --filter @repo/native device`  |
+| iOS build on macOS                    | `pnpm --filter @repo/native ios`         |
+| Restart Metro for an installed build  | `pnpm.cmd --filter @repo/native client`  |
 
-Rebuild after changing native code, dependencies or config plugins. The [media-sync package](modules/media-sync) handles Camera Roll, media hashing and backups.
-
-- **Android builds** run Expo prebuild automatically. Full photo access requires a development build.
-- **Windows** needs JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
-- **iOS builds** need a [refreshed lockfile](../../SECURITY.md#reviewing-changes) after pod changes.
-
-Android and iOS use `com.stowfinch.app` and the `stowfinch` URL scheme. Android backup notifications open `stowfinch:///sync`. If your project still uses the Expo placeholder ID, save local native changes and regenerate it. The new ID installs a separate app with its own data.
+- **Windows** needs JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's `android/.cxx` cache.
+- **Android** needs a development build for full photo access. [media-sync](modules/media-sync) handles Camera Roll, hashing and backups. Backup notifications open `stowfinch:///sync`.
+- **iOS** needs a [lockfile refresh](../../SECURITY.md#reviewing-changes) after pod changes.
 
 ## Android TV
 
-Stop Metro before switching targets. **Save local native changes first.** A clean prebuild replaces the generated Android project.
+Stop Metro and **save local native changes**. Switching targets replaces the generated Android project.
 
-- Switch to TV with `$env:EXPO_TV = '1'`.
-- Switch back to phone with `Remove-Item Env:EXPO_TV`.
-
-After either switch, rebuild from the same shell.
+Set `$env:EXPO_TV = '1'` for TV or run `Remove-Item Env:EXPO_TV` to return to phone. Rebuild in the same shell after either switch.
 
 ```powershell
 pnpm.cmd --filter @repo/native prebuild:android
@@ -41,9 +32,8 @@ For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and us
 
 ## Localization and errors
 
-- In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes.
-- Address the reader as "you" and avoid "we". Use straight quotes and apostrophes. Give people the next step in error messages and keep server identifiers out of the text.
-- Compose counts as `${count} ${t('count.file', { count })}` using `_one` and `_other`. Reserve interpolation for sentences with named parameters.
-- Register backend keys in the [API catalog](../shared/src/constants/api.ts) and validate public parameters in `readApiMessage`. Use [`tApiErr` for API errors and `LocalMessageError` for client validation](src/i18n/translate.ts). Never expose exceptions, paths or secrets.
-- Let [server queries](src/hooks/useServerQueries.ts) throw. Key by `[resource, serverId, ...params]`. Keep successes visible beside [ServerErrors](src/components/ServerErrors.tsx), retry only failures and hide stale search errors. Use `disconnected="visible"` for visible connections.
-- Invalidate affected queries after mutations. Use the [app toast helper](src/lib/toast.ts) once per batch. Name failed servers and skip background successes. Enable [device history](src/constants/toast-history.ts) only for outcomes worth revisiting that server Activity doesn't already record.
+- In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes. Use "you", straight quotes and straight apostrophes.
+- Write counts as `${count} ${t('count.file', { count })}` with `_one` and `_other`. Reserve interpolation for sentences with named parameters.
+- Register backend keys in the [API catalog](../shared/src/constants/api.ts) and validate public parameters in `readApiMessage`. Use [`tApiErr` for API failures and `LocalMessageError` for client validation](src/i18n/translate.ts). Give a next step. Never show exceptions, server IDs, paths or secrets.
+- Let [queries](src/hooks/useServerQueries.ts) throw. Key by `[resource, serverId, ...params]`. Show successes beside [ServerErrors](src/components/ServerErrors.tsx), retry only failures and hide stale search errors. Use `disconnected="visible"` for visible connections.
+- Invalidate affected queries after mutations. [Toast](src/lib/toast.ts) once per batch, name failed servers and skip background successes. Reserve [device history](src/constants/toast-history.ts) for useful outcomes missing from server Activity.

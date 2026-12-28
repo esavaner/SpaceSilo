@@ -1,19 +1,13 @@
 # Device backup benchmark
 
-Install the [prerequisites](../../../README.md#prerequisites) and dependencies. Put distinct samples outside the repo. Allow space for copies, previews and disposable PostgreSQL.
+After [setup](../../../README.md#prerequisites), put distinct JPEGs in `$HOME/Documents/sample_photos`. Allow space for copies, previews and disposable PostgreSQL in Docker. Run `pnpm.cmd benchmark:device-media` from the root.
 
-```powershell
-$env:DEVICE_MEDIA_BENCHMARK_DIR = Join-Path $HOME 'Documents/sample_photos'
-$env:DEVICE_MEDIA_BENCHMARK_MODE = 'photos'
-pnpm.cmd benchmark:device-media
-```
+Optional [environment variables](node-device.mjs) control the sample.
 
-The example shows the defaults. Choose `photos` (JPEG), `videos` (MP4), `all` (both) or `heic`. The [adapter](node-device.mjs) skips subdirectories and links. Set `DEVICE_MEDIA_BENCHMARK_LIMIT` to a positive integer for the newest files by modification time.
+- `DEVICE_MEDIA_BENCHMARK_DIR` selects a directory. Subdirectories and links are skipped.
+- `DEVICE_MEDIA_BENCHMARK_MODE` accepts `photos` (default, JPEG), `videos` (MP4), `all` (both) or `heic`.
+- `DEVICE_MEDIA_BENCHMARK_LIMIT` selects the newest files by modification time. Use a positive integer.
 
-Compare runs on the same machine and samples. Share aggregates only. The adapter simulates Android with JavaScript hashing and loopback uploads. Measure native hashing, UI and network performance on a phone.
+Compare [Complete](device-media.mjs) `totalMs` and `MiBperSecond` on the same machine and samples. Timings include recovery and overlap in `summedMs`. Investigate P2034 retries. **Unchanged** must inspect every item without hashing, status requests or transfers.
 
-- **Complete** combines cold and recovery time, excluding [integrity checks](device-media.mjs). Compare `totalMs` and `MiBperSecond`.
-- **Cold** starts empty. Operations in `summedMs` overlap. `counts.chunk` includes whole photos.
-- **Recovery** retries P2034 conflicts up to three times without resending bytes. Investigate any retry.
-- **Processing** reports finalize and commit-to-ready p50/p95, backlog and drain time. CPU and memory cover Node only.
-- **Unchanged** must inspect every item with zero hashing, status requests or transfers.
+Share aggregates only. The benchmark uses JavaScript hashing and loopback uploads. Measure native performance on a phone.

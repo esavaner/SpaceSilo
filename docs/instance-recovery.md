@@ -1,30 +1,24 @@
 # Recover a Stowfinch server
 
-Use this procedure to move a whole server or recover from a lost host. It assumes the [production Compose setup](../README.md#production), one dedicated PostgreSQL database and a Linux host. The commands use Bash. Practice with an isolated copy before depending on a backup.
+**A full restore rolls everyone back to the capture time.** For a missing file, folder or note, try Trash or a [server snapshot](../apps/core/README.md#restore) first. A mirror follows source changes.
 
-For one missing file, folder or note, start with Trash or a [server snapshot](../apps/core/README.md#server-backups). A mirror follows changes at the source. A retained snapshot can recover earlier versions of selected files, Gallery originals, sidecars and active notes. Neither contains the complete database, access rules or runtime secrets. Restoring a whole instance rolls **everyone** back to the capture time.
+These Bash commands assume [production Compose](../README.md#production) on Linux with a dedicated PostgreSQL database. Test your own archive on an isolated host.
 
 ## What belongs together
 
-| Keep in one recovery set                                | Why                                                                                                                                                 |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entire PostgreSQL database, including migration history | Accounts, shelf permissions, notes, albums, media records, upload receipts, sessions, shares, backup pairs and schedules                            |
-| `FILES_PATH`                                            | All shelf files, `_trash` and `_uploads`                                                                                                            |
-| `STORAGE_PATH`                                          | Gallery originals and companions, hidden recovery files and received `_backups` snapshots. Preserve hard links within the archive.                  |
-| `APPDATA_PATH`                                          | Capture the whole directory. In particular, `device-media-uploads` holds staged bytes needed by upload sessions and interrupted replacements.       |
-| App image, Compose files and private configuration      | Exact app version, original `JWT_SECRET`, database connection, mount paths and numeric ownership, proxy settings, custom CA files and any overrides |
+Capture one consistent set while writes are stopped.
 
-You can regenerate thumbnails and previews from intact originals in **Gallery maintenance**. Keep the staging files even if you normally exclude caches. **Rebuild Gallery** removes albums and can reorganize originals. Avoid it during recovery.
+- **Entire database** including migration history, permissions, albums, upload receipts, sessions and backup pairs.
+- **All three [data roots](../SECURITY.md#storage)** including Trash, hidden recovery files, received snapshots and `APPDATA_PATH/device-media-uploads`. Preserve hard links and staged bytes for interrupted uploads and replacements.
+- **Exact app image and configuration** including Compose overrides, `.env`, numeric ownership, proxy settings, custom certificates and secret references. Losing `JWT_SECRET` invalidates sessions and guest URLs and makes backup keys unreadable.
 
-Protect the set like the live server. Use private encrypted storage outside the host and all three data roots. Keep a second copy and a separately recoverable encryption key. Losing or changing `JWT_SECRET` invalidates sessions and guest URLs and makes backup pair keys unreadable. Keep secrets out of command lines, logs, Git and support requests.
+Keep two encrypted copies off the server, outside the data roots. Store the key separately. Keep secrets out of commands, logs, Git and support requests.
 
 ## Capture a consistent set
 
-1. Choose a new, empty backup directory. Use a clean shell in the production Compose directory. Confirm the effective configuration matches the running container. The example assumes a single `compose.yml` and `.env`. Save any additional configuration, certificates or secret references in the same protected set.
-2. Set up `stowfinch_source` in the [PostgreSQL connection service file](https://www.postgresql.org/docs/16/libpq-pgservice.html) with the host, port, database name and role used by Core. Use a private [password file](https://www.postgresql.org/docs/16/libpq-pgpass.html) and client tools matching the server's major version. Record the version and database settings. A [database dump](https://www.postgresql.org/docs/16/backup-dump.html) omits cluster roles and tablespaces. Record any custom database grants separately.
-3. Pause incoming traffic and external writers. Let uploads, moves, restores and scheduled jobs finish. Stop the app before the dump and leave it stopped until the data archive completes. Keep PostgreSQL running. A database dump alone cannot coordinate writes to mounted files.
-
-Replace the example destination. Record checksums of representative originals for later verification. The container ID selects the exact image and mounts in use. The helper has read-only access to the stopped container's mounts.
+1. Open a clean shell in the production Compose directory. Confirm `compose.yml` and `.env` match the running app. Choose a new backup path below. Record checksums of representative originals and companions.
+2. Configure [PostgreSQL service](https://www.postgresql.org/docs/16/libpq-pgservice.html) `stowfinch_source` for Core's host, port, database and role. Use a private [password file](https://www.postgresql.org/docs/16/libpq-pgpass.html) and matching major-version clients. Record the version, settings, grants, roles and tablespaces. [pg_dump](https://www.postgresql.org/docs/16/backup-dump.html) omits cluster roles and tablespaces.
+3. Block traffic and external writers. Let uploads, moves, restores and scheduled jobs finish. Keep PostgreSQL running. The commands stop Core for both the dump and the read-only mount archive.
 
 ```bash
 set -eu
@@ -54,12 +48,13 @@ tar -tf data.tar > /dev/null
 sha256sum database.dump data.tar image.tar image.id account compose.yml .env > SHA256SUMS
 ```
 
-If capture fails after stopping the app, check the original instance and use `docker compose start app` there when safe. Treat the partial set as unusable. Resume traffic only on the original. Include any extra configuration files in the checksum list and protect the list with the backup. A successful archive listing still needs a restore test.
+**Discard partial sets.** If capture stops with Core offline, check the original instance and run `docker compose start app` there when safe. Resume traffic only on the original. Save any extra configuration alongside the archive, include it in `SHA256SUMS` and protect the checksum file.
 
 ## Restore on a clean host
 
-1. Keep the backup immutable. Work on a private host with the same CPU architecture. Block client traffic and outbound access to backup peers before starting Core. Due backup jobs and Gallery Trash expiry can run at startup. Keep the old instance isolated for an actual cutover.
-2. Verify the trusted set before loading anything. In a new shell, choose the backup path and a new deployment directory. Use a clean Docker host where the local recovery tag is unused.
+Keep the archive immutable. Use a private host with the same CPU architecture and an unused `stowfinch:recovery` tag. **Block clients and outbound backup traffic before starting Core.** Scheduled jobs and Gallery Trash expiry can run at startup. For cutover, isolate the original server too.
+
+In a new shell, adjust the paths and verify the trusted archive before loading it.
 
 ```bash
 set -eu
@@ -79,9 +74,9 @@ services:
 YAML
 ```
 
-3. Create a fresh database from `template0` on the same PostgreSQL major version. Give a dedicated app role ownership. Configure a separate client service `stowfinch_target` for **that empty database** as its owner. Confirm the target host and database independently. The check below catches an existing Stowfinch schema. Restore any custom roles or grants separately if needed.
-4. Create three empty, separate [local directories](../SECURITY.md#storage) owned by the numeric account recorded in `account`. In the **working copy** of `.env`, point `DATABASE_URL` at the new database and set all three host paths. Restore the original signing secret, UID/GID and any extra configuration. Keep `WEB_BIND=127.0.0.1` during validation. Check for shell variables that override `.env`.
-5. Restore the database and all mounts **before** starting Core. The [single-transaction restore](https://www.postgresql.org/docs/16/app-pgrestore.html) runs as the target owner. The archive helper runs as the Compose app account. Stop on any error or mismatch and retry on new empty targets. Never merge partial restores or run a development seed.
+1. On the same PostgreSQL major version, create an empty database from `template0` owned by a dedicated app role. Configure `stowfinch_target` for that database as its owner. Verify the host and database independently. Restore custom roles and grants separately as needed.
+2. Create three empty, separate [local directories](../SECURITY.md#storage) owned by the numeric account in `account`. In the **working copy** of `.env`, set the new `DATABASE_URL`, host paths and `WEB_BIND=127.0.0.1`. Restore the original `JWT_SECRET`, UID/GID and extra configuration. Check for shell overrides.
+3. Restore the [database in one transaction](https://www.postgresql.org/docs/16/app-pgrestore.html) and all mounts before starting Core. On any error or mismatch, stop and retry on new empty targets. Never merge partial restores or run a development seed.
 
 ```bash
 test "$(docker compose config --images)" = stowfinch:recovery
@@ -99,10 +94,8 @@ docker compose logs --tail 30 app
 
 ## Verify before reconnecting
 
-- Sign in as the existing owner. If setup opens, stop the app and check the database target and dump. Do not claim a new owner.
-- Confirm a read-only member can read a shared note and cannot create one. Check private shelves, album membership, phone backup status and received snapshot dates.
-- Download representative Files and Gallery originals and compare their SHA-256 checksums with values recorded before capture. Check companions as well. A thumbnail alone cannot prove the original survived.
-- Run `docker compose restart app`. Repeat sign-in and content checks. Review scheduled jobs, Trash retention, accounts, sessions and public links. A rollback can restore access revoked after the backup.
-- For a drill, leave the copy isolated. For a cutover, keep the old server offline and restore the proxy and peer connections only after validation. Keep the recovery set until a subsequent backup has been tested.
-
-The [production image smoke test](../README.md#production-image-smoke-test) exercises a disposable restore and restart, including a phone upload interrupted during capture. It uses synthetic data and a temporary signing key. Test your own archive, configuration and host separately.
+- Sign in as the existing owner. **If setup opens, stop Core and check the database target and dump.** Never claim a new owner.
+- Confirm a read-only member can read a shared note but cannot create one. Check private shelves, albums, phone backup status and received snapshot dates.
+- Download Files and Gallery originals and companions. Compare SHA-256 with the checksums taken before capture. Regenerate missing previews in **Gallery maintenance**. Avoid **Rebuild Gallery** during recovery because it removes albums and can reorganize originals.
+- Run `docker compose restart app` and repeat sign-in and content checks. Review jobs, Trash retention, accounts, sessions and public links. Rollback can restore revoked access.
+- Keep drills isolated. For cutover, keep the old server offline and reconnect the proxy and peers only after validation. Retain the recovery set until the next backup passes a restore test.
