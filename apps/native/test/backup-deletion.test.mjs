@@ -2,6 +2,7 @@ import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { i18n, t } from './i18n';
+import { useThemeColors } from './theme.mjs';
 
 async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
   const root = createTestRoot(() => vi.resetModules());
@@ -24,6 +25,7 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
   const data = { snapshots, entries: [], revision: 'confirmed' };
   const text = [];
   const buttons = new Map();
+  const rows = [];
   const container = ({ children }) => children;
   const label = ({ children }) => {
     text.push(children);
@@ -32,6 +34,7 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
   const modal = ({ children }) => {
     buttons.clear();
     text.length = 0;
+    rows.length = 0;
     return children;
   };
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
@@ -43,14 +46,20 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     WrappingRow: container,
   }));
   vi.doMock('@repo/shared/native', () => ({
+    useThemeColors,
     Modal: modal,
     ModalButtons: container,
     Text: { M: label },
-    ListRow: () => null,
-    Icon: { DatabaseBackup: () => null, ChevronRight: () => null, Trash: () => null },
+    ListRow: (props) => {
+      rows.push(props);
+      return null;
+    },
+    EmptyState: () => null,
+    Icon: { DatabaseBackup: () => null, ChevronLeft: () => null, ChevronRight: () => null, Trash: () => null },
     useModal: () => ({ closeModal }),
     Button: (props) => {
-      buttons.set(props.accessibilityLabel ?? props.children, props);
+      const name = props.accessibilityLabel ?? [props.children].flat().find((child) => typeof child === 'string');
+      buttons.set(name, props);
       return null;
     },
   }));
@@ -68,13 +77,32 @@ async function setup({ clearRetained = false, direction = 'incoming' } = {}) {
     expect(button.disabled).toBeFalsy();
     await act(async () => button.onPress());
   };
-  const dates = snapshots.map(({ createdAt }) => new Date(createdAt).toLocaleString('en'));
-  return { api, text, buttons, press, dates, closeModal, invalidateQueries };
+  const dates = snapshots.map(({ createdAt }) => {
+    const date = new Date(createdAt);
+    return `${date.toLocaleDateString('en-GB', { dateStyle: 'medium' })} · ${date.toLocaleTimeString('en-GB')}`;
+  });
+  return { api, text, buttons, rows, press, dates, closeModal, invalidateQueries };
 }
 
 it('keeps deletion unavailable in a source-only session', async () => {
   const { buttons } = await setup({ direction: 'outgoing' });
   expect([...buttons.keys()]).toEqual([t('close')]);
+});
+
+it('keeps each dated delete action separate from browsing its snapshot', async () => {
+  const { api, buttons, rows, press, dates, text } = await setup();
+  expect(rows.map(({ title, description }) => `${title} · ${description}`)).toEqual(dates);
+  const remove = t('backups.snapshots.deleteLabel', { date: dates[1] });
+  expect(buttons.get(remove)).toMatchObject({ isIcon: true, center: true });
+  await press(remove);
+  expect(text).toContain(dates[1]);
+  expect(text).not.toContain(dates[0]);
+  await press(t('cancel'));
+  await act(async () => rows[1].onPress());
+  expect(text).toContain(dates[1]);
+  expect(buttons.has(t('back'))).toBe(true);
+  expect(buttons.has(t('backups.snapshots.delete'))).toBe(false);
+  expect(api.deleteSnapshot).not.toHaveBeenCalled();
 });
 
 it('confirms one dated snapshot, cancels safely and refreshes the destination after deletion', async () => {

@@ -15,6 +15,7 @@ import {
   ModalButtons,
   Text,
   useModal,
+  useThemeColors,
 } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { CompactStack, ItemDetails, Row, SecondaryText, WrappingRow } from '@/components/layout';
@@ -22,6 +23,7 @@ import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { deletionWarning } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
+import { shortDateFormatter, timeFormatter } from '@/utils/dates';
 
 type Props = {
   server: ServerConnectionWithClient;
@@ -38,6 +40,9 @@ type Location = {
 
 export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetained }: Props) {
   const { t, i18n } = useTranslation();
+  const colors = useThemeColors();
+  const day = shortDateFormatter(i18n.language);
+  const time = timeFormatter(i18n.language);
   const { closeModal } = useModal();
   const queries = useQueryClient();
   const [history, setHistory] = useState<Location[]>([{ path: '', offset: 0 }]);
@@ -56,10 +61,11 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     gcTime: 0,
   });
   const title = t(selection === undefined ? 'backups.snapshots.title' : 'backups.snapshots.confirm');
-  const label = (item: BackupSnapshot) =>
-    item.createdAt
-      ? new Date(item.createdAt).toLocaleString(i18n.language)
-      : (item.id ?? t('backups.snapshots.unknown'));
+  const label = (item: BackupSnapshot) => {
+    if (!item.createdAt) return item.id ?? t('backups.snapshots.unknown');
+    const date = new Date(item.createdAt);
+    return `${day.format(date)} · ${time.format(date)}`;
+  };
   const warning = (item: BackupSnapshot) => {
     if (item.damage === 'identifier') return t('backups.snapshots.identifier');
     if (item.damage === 'manifest') return t('backups.snapshots.manifest');
@@ -282,25 +288,35 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                 item.damage === 'identifier' || item.damage === 'manifest'
                   ? undefined
                   : () => setHistory([...history, { snapshot: item, path: '', offset: 0 }]);
+              const date = item.createdAt && new Date(item.createdAt);
+              const description = [date && time.format(date), warning(item)].filter(Boolean).join(' · ');
               return (
-                <Row key={item.id ?? index}>
+                <Row
+                  key={item.id ?? index}
+                  style={{ backgroundColor: colors.surface.default, borderRadius: 12, gap: 0 }}
+                >
                   <ItemDetails>
                     <ListRow
-                      title={label(item)}
-                      description={warning(item)}
-                      leading={<Icon.DatabaseBackup size={20} aria-hidden />}
+                      padded={false}
+                      style={{ padding: 12 }}
+                      title={date ? day.format(date) : label(item)}
+                      description={description}
+                      leading={<Icon.DatabaseBackup size={20} color={colors.primary.inverted} aria-hidden />}
                       trailing={open && <Icon.ChevronRight size={16} aria-hidden />}
                       onPress={open}
                     />
                   </ItemDetails>
                   {revision && item.id && !data.pendingDeletion && (
                     <Button
-                      variant="tertiary"
+                      variant="link"
                       isIcon
+                      center
+                      style={{ marginRight: 8 }}
+                      title={t('backups.snapshots.delete')}
                       accessibilityLabel={t('backups.snapshots.deleteLabel', { date: label(item) })}
                       onPress={() => setDeletion({ id: item.id!, revision })}
                     >
-                      <Icon.Trash size={18} aria-hidden />
+                      <Icon.Trash size={18} color={colors.text.error} aria-hidden />
                     </Button>
                   )}
                 </Row>

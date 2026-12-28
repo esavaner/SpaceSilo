@@ -126,6 +126,7 @@ export function BackupFormModal({ servers, pair }: Props) {
           onValueChange={setDestinationId}
         />
       </WrappingGrid>
+      {current && <SecondaryText selectable>{t('backups.identifier', { id: current.pairId })}</SecondaryText>}
       {needsHttps && <InputInfo error>{t('api.backup.https')}</InputInfo>}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>

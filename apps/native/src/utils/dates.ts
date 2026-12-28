@@ -4,6 +4,12 @@ const dateLocale = (language: string) => (language === 'en' ? 'en-GB' : language
 export const shortDateFormatter = (language: string, timeZone?: string) =>
   new Intl.DateTimeFormat(dateLocale(language), { day: 'numeric', month: 'short', year: 'numeric', timeZone });
 
+export const shortDateTimeFormatter = (language: string) =>
+  new Intl.DateTimeFormat(dateLocale(language), { dateStyle: 'medium', timeStyle: 'short' });
+
+export const timeFormatter = (language: string) =>
+  new Intl.DateTimeFormat(dateLocale(language), { timeStyle: 'medium' });
+
 export type GroupBy = 'day' | 'week' | 'month' | 'year' | 'none';
 
 export function galleryDateFormatter(groupBy: GroupBy, language: string) {

@@ -11,7 +11,7 @@ Run `node apps/native/scripts/render-perch.mjs` from the repository root after c
 
 ## Where the logo appears
 
-[BrandMark](../../apps/shared/src/components/brand-mark.tsx) displays the generated [perch.png](../../apps/shared/src/assets/perch.png) at the requested size. [Expo](../../apps/native/app.config.js) uses the same PNG for the browser tab and the native splash screen. Only the splash background changes with the theme.
+[BrandMark](../../apps/shared/src/components/brand-mark.tsx) and the native splash screen share the generated [perch.png](../../apps/shared/src/assets/perch.png). Only the splash background changes with the theme. [Expo](../../apps/native/app.config.js) uses a [taller export of the same SVG](../../apps/native/src/assets/images/favicon.png) for browser tabs and home page shortcuts.
 
 | Location                                                                                                               | Presentation                                                                                                                                                                            |
 | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

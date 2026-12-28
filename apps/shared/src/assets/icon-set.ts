@@ -58,6 +58,7 @@ export {
   Trash,
   Undo2,
   TriangleExclamationPoint,
+  Unlink,
   Unplug,
   User,
   Users,

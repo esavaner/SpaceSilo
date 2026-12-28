@@ -12,8 +12,14 @@ const output = (name) => asset('images/' + name + '.png');
 const shared = (name) => fileURLToPath(new URL('../../shared/src/assets/' + name, import.meta.url));
 const logo = readFileSync(shared('perch.svg'));
 
-// One transparent image for React Native, the splash screen and Expo's favicon generator.
+// React Native and the splash screen share the same transparent image.
 await sharp(logo).resize(576).toFile(shared('perch.png'));
+
+// The beak and tail already span the tile. Use more of its height for browser shortcuts.
+await sharp(logo)
+  .resize(98, 112, { fit: 'fill' })
+  .extract({ left: 1, top: 8, width: 96, height: 96 })
+  .toFile(output('favicon'));
 
 function launcher(padding, background, stylesheet) {
   return sharp(logo, { svg: { stylesheet } })

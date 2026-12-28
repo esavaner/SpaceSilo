@@ -5,6 +5,7 @@ import {
   backupSettings,
   hasServerWideAccess,
   selectedBackupCategories,
+  type BackupResponse,
 } from '@repo/shared/common';
 import backupIllustration from '@/assets/images/backup.png';
 import { router, useIsFocused } from 'expo-router';
@@ -30,7 +31,6 @@ import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import {
   CompactStack,
-  FormActions,
   ItemDetails,
   Panel,
   Row,
@@ -45,7 +45,7 @@ import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal'
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { AddButton } from '@/components/page-header';
 import { ServerErrors } from '@/components/ServerErrors';
-import { SummaryCard } from '@/components/SummaryCard';
+import { SummaryDetailsButton } from '@/components/SummaryCard';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -60,17 +60,38 @@ import {
   type BackupPair,
 } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
+import { shortDateTimeFormatter } from '@/utils/dates';
 import { getListState } from '@/utils/list-state';
 
 const Card = styled(Panel)`
   max-width: 100%;
   border-radius: ${theme.radius[400]};
-  gap: ${theme.spacing[300]};
+  gap: ${theme.spacing[400]};
 `;
+
+const DirectionMark = styled.View`
+  align-items: center;
+  justify-content: center;
+  width: ${theme.spacing[800]};
+  height: ${theme.spacing[800]};
+  border-radius: ${theme.radius.full};
+  background-color: ${theme.colors.surface.weak};
+`;
+
+const RunTime = styled(Row)`
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: ${theme.spacing[50]};
+`;
+
+const mediaIcons = { photos: Icon.Image, files: Icon.Folder, notes: Icon.FileText };
 
 const EditTarget = styled.Pressable`
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   border-radius: ${theme.radius[400]};
   cursor: pointer;
   &:hover:not([aria-disabled='true']) {
@@ -82,14 +103,132 @@ const EditTarget = styled.Pressable`
   ${focusOutline()}
 `;
 
+function BackupRoute({ backup, route, compact }: { backup: BackupResponse; route: string; compact: boolean }) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const stacked = compact && Math.max(backup.sourceServerLabel.length, backup.destinationServerLabel.length) > 14;
+  const Direction = stacked ? CompactStack : Row;
+  const Arrow = stacked ? Icon.ArrowDown : Icon.ArrowRight;
+  const Endpoint = stacked ? View : ItemDetails;
+  return (
+    <Direction accessible accessibilityLabel={route}>
+      <Endpoint>
+        <Text.Caption weight={600} color={colors.text.secondary}>
+          {t('backups.source')}
+        </Text.Caption>
+        <Text.H3>{backup.sourceServerLabel}</Text.H3>
+      </Endpoint>
+      <DirectionMark>
+        <Arrow aria-hidden size={20} color={colors.primary.inverted} />
+      </DirectionMark>
+      <Endpoint>
+        <Text.Caption weight={600} color={colors.text.secondary} style={!stacked && { textAlign: 'right' }}>
+          {t('backups.destination')}
+        </Text.Caption>
+        <Text.H3 style={!stacked && { textAlign: 'right' }}>{backup.destinationServerLabel}</Text.H3>
+      </Endpoint>
+    </Direction>
+  );
+}
+
+function BackupSummary({
+  backup,
+  incoming,
+  route,
+  date,
+}: {
+  backup: BackupResponse;
+  incoming?: BackupResponse;
+  route: string;
+  date: (value?: Date | null) => string;
+}) {
+  const { t, i18n } = useTranslation();
+  const colors = useThemeColors();
+  const latest = incoming ?? backup;
+  const { stats } = latest;
+  const summaryTitle = t(
+    backup.lastError ? 'backups.lastError' : incoming ? 'backups.stats.title' : 'backups.lastSuccess'
+  );
+  const message = backup.lastError ? (
+    <Text.S color={colors.text.error}>{translateDescriptor(t, backup.lastError)}</Text.S>
+  ) : !stats ? (
+    <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
+  ) : null;
+
+  return (
+    <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Row pointerEvents="none" style={{ flex: 1, gap: 12 }}>
+        {backup.lastError ? (
+          <Icon.OctagonExclamationPoint size={20} color={colors.text.error} aria-hidden />
+        ) : (
+          <Icon.DatabaseBackup size={20} color={colors.primary.inverted} aria-hidden />
+        )}
+        <ItemDetails>
+          <Text.M weight={600}>{summaryTitle}</Text.M>
+          {message}
+          {stats && (
+            <SecondaryText>
+              {stats.totalCount.toLocaleString(i18n.language)} {t('count.item', { count: stats.totalCount })} ·{' '}
+              {fileSize(stats.totalSizeBytes)}
+            </SecondaryText>
+          )}
+        </ItemDetails>
+      </Row>
+      <SummaryDetailsButton
+        title={summaryTitle}
+        metrics={
+          stats
+            ? [
+                [t('backups.stats.items'), stats.totalCount],
+                [t('size'), fileSize(stats.totalSizeBytes)],
+              ]
+            : []
+        }
+        details={
+          <>
+            <Text.M weight={600}>{route}</Text.M>
+            <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
+            {stats &&
+              backupCategories.map((key) => {
+                const { count, sizeBytes } = stats[key];
+                return count > 0 ? (
+                  <SecondaryText key={key}>
+                    {t(`backups.media.${backupOption[key]}`)} · {count} · {fileSize(sizeBytes)}
+                  </SecondaryText>
+                ) : null;
+              })}
+            <SecondaryText>
+              {t('backups.runs')} · {backup.runCount.toLocaleString(i18n.language)}
+            </SecondaryText>
+            <SecondaryText>
+              {t('backups.lastRun')} · {date(backup.lastRunAt)}
+            </SecondaryText>
+            <SecondaryText>
+              {t('backups.lastSuccess')} · {date(latest.lastSuccessAt)}
+            </SecondaryText>
+            <SecondaryText>
+              {t('schedule')} · {backup.schedule}
+            </SecondaryText>
+            {backupPeriods.map((key) => (
+              <SecondaryText key={key}>
+                {t(`backups.retention.${key}`)} · {backup[key]}
+              </SecondaryText>
+            ))}
+          </>
+        }
+      >
+        {message}
+      </SummaryDetailsButton>
+    </View>
+  );
+}
+
 export default function BackupsPage() {
   const { i18n, t } = useTranslation();
   const { openModal } = useModal();
   const colors = useThemeColors();
   const { cardWidth, compact, onLayout } = useCardGrid(400);
-  const Direction = compact ? CompactStack : Row;
-  const Arrow = compact ? Icon.ArrowDown : Icon.ArrowRight;
-  const Endpoint = compact ? View : ItemDetails;
+  const formatter = shortDateTimeFormatter(i18n.language);
   const queries = useQueryClient();
   const { filteredServers } = useServerContext();
   const servers = filteredServers.filter((server) => hasServerWideAccess(server.client.account?.role));
@@ -118,7 +257,7 @@ export default function BackupsPage() {
   }, [focused, running]);
 
   const form = (pair?: BackupPair) => openModal(<BackupFormModal servers={servers} pair={pair} />);
-  const date = (value?: Date | null) => (value ? new Date(value).toLocaleString(i18n.language) : t('never'));
+  const date = (value?: Date | null) => (value ? formatter.format(new Date(value)) : t('never'));
   function card(pair: BackupPair) {
     const { outgoing, incoming, source, destination } = pair;
     const backup = incoming?.unlinked ? incoming : (outgoing ?? incoming);
@@ -146,9 +285,17 @@ export default function BackupsPage() {
       }
     };
     const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
-    const identifier = t('backups.identifier', { id: backup.pairId });
-    const stats = incoming ? incoming.stats : backup.stats;
     const editable = outgoing && incoming && source && destination && !retained && !outgoing.pending;
+    const showSwitch = editable && !pending;
+    const scheduleBadge = (
+      <Badge
+        backgroundColor={colors.surface.default}
+        textColor={backup.active ? colors.text.success : colors.text.secondary}
+        size="sm"
+      >
+        {t(backup.active ? 'enabled' : 'backups.paused')}
+      </Badge>
+    );
     const sourceOffline = errors.some((error) => error.serverId === source?.id);
     const destinationOffline = errors.some((error) => error.serverId === destination?.id);
     const ready = outgoing && source && !pending && !retained && !sourceOffline;
@@ -186,95 +333,83 @@ export default function BackupsPage() {
           />
         )}
         <Section pointerEvents="none">
-          <Direction accessible accessibilityLabel={route}>
-            <Endpoint>
-              <SecondaryText>{t('backups.source')}</SecondaryText>
-              <Text.H3>{backup.sourceServerLabel}</Text.H3>
-            </Endpoint>
-            <Arrow aria-hidden size={24} color={colors.primary.inverted} />
-            <Endpoint>
-              <SecondaryText>{t('backups.destination')}</SecondaryText>
-              <Text.H3>{backup.destinationServerLabel}</Text.H3>
-            </Endpoint>
-          </Direction>
-          <Row>
-            <ItemDetails>
-              <SecondaryText>{identifier}</SecondaryText>
-            </ItemDetails>
-            {editable && !editDisabled && <Icon.Pencil size={16} color={colors.text.secondary} aria-hidden />}
-          </Row>
-          <WrappingRow>
+          <BackupRoute backup={backup} route={route} compact={compact} />
+          <WrappingRow style={{ columnGap: 16 }}>
+            {selectedBackupCategories(backup).map((key) => {
+              const MediaIcon = mediaIcons[key];
+              return (
+                <Row key={key} style={{ gap: 5 }}>
+                  <MediaIcon size={16} color={colors.text.secondary} aria-hidden />
+                  <SecondaryText>{t(`backups.media.${backupOption[key]}`)}</SecondaryText>
+                </Row>
+              );
+            })}
             {retained ? (
               <Badge variant="info">{t('backups.retained')}</Badge>
             ) : pending ? (
               <Badge variant="warning">{t('backups.pending')}</Badge>
-            ) : (
-              <Badge variant={backup.active ? 'success' : 'neutral'}>
-                {t(backup.active ? 'backups.enabled' : 'backups.disabled')}
-              </Badge>
-            )}
+            ) : null}
             {!outgoing && !retained && <Badge>{t('backups.incoming')}</Badge>}
             {pairRunning && <Badge variant="warning">{t('running')}</Badge>}
-            {busy?.id === id && <Badge>{t('loading')}</Badge>}
-            {selectedBackupCategories(backup).map((key) => (
-              <Badge key={key}>{t(`backups.media.${backupOption[key]}`)}</Badge>
-            ))}
+            {!showSwitch && busy?.id === id && <Badge>{t('loading')}</Badge>}
           </WrappingRow>
-          {backup.lastRunAt && <SecondaryText>{t('backups.lastRun', { value: date(backup.lastRunAt) })}</SecondaryText>}
-          {ready && backup.nextRunAt && (
-            <SecondaryText>{t('backups.nextRun', { value: date(backup.nextRunAt) })}</SecondaryText>
-          )}
         </Section>
 
-        <SummaryCard
-          plain
-          passThrough={editable}
-          title={t(backup.lastError ? 'backups.lastError' : incoming ? 'backups.stats.title' : 'backups.lastSuccess')}
-          tone={backup.lastError ? 'error' : undefined}
-          metrics={
-            stats
-              ? [
-                  [t('backups.stats.items'), stats.totalCount],
-                  [t('size'), fileSize(stats.totalSizeBytes)],
-                ]
-              : []
-          }
-          details={
-            <>
-              <Text.M weight={600}>{route}</Text.M>
-              <SecondaryText selectable>{identifier}</SecondaryText>
-              {stats &&
-                backupCategories.map((key) => {
-                  const { count, sizeBytes } = stats[key];
-                  return count > 0 ? (
-                    <SecondaryText key={key}>
-                      {t(`backups.media.${backupOption[key]}`)} · {count} · {fileSize(sizeBytes)}
-                    </SecondaryText>
-                  ) : null;
-                })}
-              <SecondaryText>
-                {t('backups.runs')} · {backup.runCount.toLocaleString(i18n.language)}
-              </SecondaryText>
-              <SecondaryText>
-                {t('backups.lastSuccess')} · {date(incoming ? incoming.lastSuccessAt : backup.lastSuccessAt)}
-              </SecondaryText>
-              <SecondaryText>
-                {t('schedule')} · {backup.schedule}
-              </SecondaryText>
-              {backupPeriods.map((key) => (
-                <SecondaryText key={key}>
-                  {t(`backups.retention.${key}`)} · {backup[key]}
-                </SecondaryText>
-              ))}
-            </>
-          }
-        >
-          {backup.lastError ? (
-            <Text.S color={theme.colors.error.default}>{translateDescriptor(t, backup.lastError)}</Text.S>
-          ) : !stats ? (
-            <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
-          ) : null}
-        </SummaryCard>
+        {!retained && !pending && (
+          <View
+            pointerEvents="box-none"
+            style={{ backgroundColor: colors.surface.weak, borderRadius: 12, padding: 12, gap: 8 }}
+          >
+            <View
+              pointerEvents="box-none"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Row pointerEvents="none" style={{ gap: 6 }}>
+                <Icon.CalendarDays size={18} color={colors.primary.inverted} aria-hidden />
+                <Text.M weight={600}>{t('schedule')}</Text.M>
+              </Row>
+              {showSwitch ? (
+                <Switch
+                  reverse
+                  hitSlop={10}
+                  style={{ flexShrink: 1, marginLeft: 'auto', borderRadius: parseFloat(theme.radius.full) }}
+                  accessibilityLabel={`${t('backups.scheduled')} · ${route}`}
+                  aria-busy={busy?.id === id}
+                  checked={backup.active}
+                  disabled={editDisabled}
+                  onValueChange={(active) =>
+                    run('backups.saveFailed', async () => {
+                      await updatePair(pair, { ...backupSettings(backup), active });
+                      toast.success('backupToggled', t(active ? 'backups.enabled' : 'backups.disabled'));
+                    })
+                  }
+                >
+                  {scheduleBadge}
+                </Switch>
+              ) : (
+                <View pointerEvents="none">{scheduleBadge}</View>
+              )}
+            </View>
+            <RunTime pointerEvents="none" accessible>
+              <SecondaryText>{t('backups.lastRun')}</SecondaryText>
+              <Text.S weight={500}>{date(backup.lastRunAt)}</Text.S>
+            </RunTime>
+            {ready && (
+              <RunTime pointerEvents="none" accessible>
+                <SecondaryText>{t('backups.nextRun')}</SecondaryText>
+                <Text.S weight={500}>{backup.nextRunAt ? date(backup.nextRunAt) : '—'}</Text.S>
+              </RunTime>
+            )}
+          </View>
+        )}
+
+        <BackupSummary backup={backup} incoming={incoming} route={route} date={date} />
 
         {retained ? (
           <SecondaryText>{t('backups.retainedHelp')}</SecondaryText>
@@ -293,26 +428,39 @@ export default function BackupsPage() {
         )}
 
         {incoming?.pendingDeletion && <SecondaryText pointerEvents="none">{t('backups.cleanupPending')}</SecondaryText>}
-        {editable && !pending && (
-          <Switch
-            reverse
-            hitSlop={10}
-            style={{ paddingVertical: 10 }}
-            label={t('backups.scheduled')}
-            accessibilityLabel={`${t('backups.scheduled')} · ${route}`}
-            checked={backup.active}
-            disabled={editDisabled}
-            onValueChange={(active) =>
-              run('backups.saveFailed', async () => {
-                await updatePair(pair, { ...backupSettings(backup), active });
-                toast.success('backupToggled', t(active ? 'backups.enabled' : 'backups.disabled'));
-              })
-            }
-          />
-        )}
-        <FormActions pointerEvents="box-none">
+        {/* Only plain native Views translate box-none into the web hit-testing rules. */}
+        <View
+          pointerEvents="box-none"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 'auto' }}
+        >
+          {(!retained || outgoing) && (
+            <Button
+              variant="link"
+              isIcon
+              accessibilityLabel={t('backups.unlink')}
+              title={t('backups.unlink')}
+              disabled={disabled}
+              onPress={unlink}
+              style={{ marginRight: 'auto' }}
+            >
+              <Icon.Unlink size={18} color={colors.text.secondary} aria-hidden />
+            </Button>
+          )}
+          {access && incoming?.pendingDeletion !== 'all' && (
+            <Button
+              variant="secondary"
+              size={compact ? 'small' : 'medium'}
+              style={{ minHeight: 40 }}
+              onPress={() => openModal(<BackupSnapshotsModal {...access} />)}
+              disabled={Boolean(busy)}
+            >
+              {t('backups.snapshots.title')}
+            </Button>
+          )}
           {ready && (
             <Button
+              size={compact ? 'small' : 'medium'}
+              style={{ minHeight: 40 }}
               disabled={disabled}
               onPress={() =>
                 run('backups.triggerFailed', async () => {
@@ -321,18 +469,8 @@ export default function BackupsPage() {
                 })
               }
             >
-              <Icon.Play size={16} aria-hidden />
+              {!compact && <Icon.Play size={16} aria-hidden />}
               {t('backups.trigger')}
-            </Button>
-          )}
-          {access && incoming?.pendingDeletion !== 'all' && (
-            <Button
-              variant="secondary"
-              onPress={() => openModal(<BackupSnapshotsModal {...access} />)}
-              disabled={Boolean(busy)}
-            >
-              <Icon.Folder size={16} aria-hidden />
-              {t('backups.snapshots.title')}
             </Button>
           )}
           {pending && outgoing?.pending && source && destination && (
@@ -348,11 +486,6 @@ export default function BackupsPage() {
               {t('backups.retryPair')}
             </Button>
           )}
-          {(!retained || outgoing) && (
-            <Button variant="tertiary" disabled={disabled} onPress={unlink}>
-              {t('backups.unlink')}
-            </Button>
-          )}
           {retained && destination && (
             <Button
               variant="destructive"
@@ -363,7 +496,7 @@ export default function BackupsPage() {
               {t(incoming.pendingDeletion ? 'backups.retryCleanup' : 'backups.clear')}
             </Button>
           )}
-        </FormActions>
+        </View>
       </Card>
     );
   }

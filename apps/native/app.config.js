@@ -3,7 +3,6 @@ const { darkColors, lightColors } = require('../shared/src/config/colors.ts');
 
 const appId = 'com.stowfinch.app';
 const slug = 'stowfinch';
-const logo = '../shared/src/assets/perch.png';
 
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -43,7 +42,7 @@ module.exports = () => {
       web: {
         bundler: 'metro',
         output: 'static',
-        favicon: logo,
+        favicon: './src/assets/images/favicon.png',
       },
       plugins: [
         './plugins/with-build-integrity',
@@ -61,7 +60,7 @@ module.exports = () => {
         [
           'expo-splash-screen',
           {
-            image: logo,
+            image: '../shared/src/assets/perch.png',
             imageWidth: 144,
             resizeMode: 'contain',
             backgroundColor: lightColors.surface.default,

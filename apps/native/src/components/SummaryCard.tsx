@@ -42,34 +42,16 @@ type Props = {
   details?: ReactNode;
   inModal?: boolean;
   plain?: boolean;
-  passThrough?: boolean;
 };
 
-export function SummaryCard({
+export function SummaryDetailsButton({
   title,
-  tone,
   metrics = [],
   children,
   details,
-  inModal = false,
-  plain,
-  passThrough,
-}: Props) {
-  const Container = plain ? Section : Card;
-  // A card behind the summary can own presses everywhere except the details button.
-  const containerEvents = passThrough ? 'box-none' : undefined;
-  const contentEvents = passThrough ? 'none' : undefined;
-  const { t, i18n } = useTranslation();
-  const colors = useThemeColors();
+}: Pick<Props, 'title' | 'metrics' | 'children' | 'details'>) {
+  const { t } = useTranslation();
   const { openModal, closeModal } = useModal();
-  const visible = inModal ? metrics : metrics.slice(0, 3);
-  const hasDetails = !inModal && (metrics.length > visible.length || Boolean(details));
-  const StatusIcon =
-    tone === 'success'
-      ? Icon.CircleCheck
-      : tone === 'error'
-        ? Icon.OctagonExclamationPoint
-        : Icon.TriangleExclamationPoint;
 
   const showDetails = () => {
     openModal(
@@ -85,28 +67,49 @@ export function SummaryCard({
   };
 
   return (
-    <Container pointerEvents={containerEvents}>
-      <Row pointerEvents={containerEvents}>
-        {tone && <StatusIcon pointerEvents={contentEvents} size={20} color={colors[tone].default} aria-hidden />}
-        <ItemDetails pointerEvents={contentEvents}>
+    <Button
+      isIcon
+      center
+      variant="tertiary"
+      size="small"
+      accessibilityLabel={`${title} · ${t('details')}`}
+      aria-haspopup="dialog"
+      onPress={showDetails}
+    >
+      <Icon.Info size={20} aria-hidden />
+    </Button>
+  );
+}
+
+export function SummaryCard({ title, tone, metrics = [], children, details, inModal = false, plain }: Props) {
+  const Container = plain ? Section : Card;
+  const { i18n } = useTranslation();
+  const colors = useThemeColors();
+  const visible = inModal ? metrics : metrics.slice(0, 3);
+  const hasDetails = !inModal && (metrics.length > visible.length || Boolean(details));
+  const StatusIcon =
+    tone === 'success'
+      ? Icon.CircleCheck
+      : tone === 'error'
+        ? Icon.OctagonExclamationPoint
+        : Icon.TriangleExclamationPoint;
+
+  return (
+    <Container>
+      <Row>
+        {tone && <StatusIcon size={20} color={colors[tone].default} aria-hidden />}
+        <ItemDetails>
           <Text.H3>{title}</Text.H3>
         </ItemDetails>
         {hasDetails && (
-          <Button
-            isIcon
-            variant="tertiary"
-            size="small"
-            accessibilityLabel={`${title} · ${t('details')}`}
-            aria-haspopup="dialog"
-            onPress={showDetails}
-          >
-            <Icon.Info size={20} aria-hidden />
-          </Button>
+          <SummaryDetailsButton title={title} metrics={metrics} details={details}>
+            {children}
+          </SummaryDetailsButton>
         )}
       </Row>
-      {passThrough && children ? <Section pointerEvents="none">{children}</Section> : children}
+      {children}
       {visible.length > 0 && (
-        <WrappingGrid pointerEvents={contentEvents}>
+        <WrappingGrid>
           {visible.map(([label, value]) => (
             <Metric key={label} accessible>
               <Text.L weight={600}>{value.toLocaleString(i18n.language)}</Text.L>
