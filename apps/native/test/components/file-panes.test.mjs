@@ -156,8 +156,7 @@ async function setup(os = 'android') {
     OptionSection: empty,
   });
   vi.doMock('@/components/dropdowns/PageOptions.dropdown', menu);
-  vi.doMock('@/components/modals/FileName.modal', () => ({ FileCreateFolderModal: empty }));
-  vi.doMock('@/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
+  vi.doMock('@/components/dropdowns/Upload.dropdown', () => ({ UploadDropdown: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
   vi.doMock('@/components/modals/UploadPicker.modal', () => ({ UploadPickerModal: empty }));
   const startUploads = vi.fn();
@@ -198,14 +197,6 @@ async function setup(os = 'android') {
     },
   };
 }
-
-it('opens the existing upload queue on demand from the Files Add menu', async () => {
-  const screen = await setup();
-  const [pane] = screen.panes;
-  expect(screen.modal).toBeUndefined();
-  await screen.change(pane['uploads.queue']);
-  expect(screen.modal.type).toBe((await import('@/components/modals/UploadDetails.modal')).UploadDetailsModal);
-});
 
 function mountRows(pane, first = 0, left = 0) {
   const { selection } = pane;
@@ -285,26 +276,14 @@ it('keeps destinations explicit while hiding redundant personal and single-serve
   expect(pane.list.folder.label).toBe('Mine');
 });
 
-it('toggles with Ctrl or Cmd and sweeps only the starting pane, including skipped and already selected rows', async () => {
+it('sweeps only the starting pane, including skipped and already selected rows', async () => {
   const { panes, change } = await setup('web');
   const [left] = panes;
   await change(left['files.splitPane']);
   const [, right] = panes;
   const { target, viewport } = mountRows(left);
-  const tap = (index, modifiers = {}) =>
-    change(() => {
-      target(index).onPointerDown({ nativeEvent: { ...pointer(125 + 50 * index), ...modifiers } });
-      dispatch('pointerup', 125 + 50 * index);
-      target(index).onPress({ nativeEvent: { detail: 1, ...modifiers } });
-    });
-  for (const modifier of ['ctrlKey', 'metaKey']) {
-    await tap(1, { [modifier]: true });
-    expect(left.list.selectedItems).toEqual([left.list.items[1]]);
-    await tap(1);
-    expect(left.list.selectedItems).toEqual([]);
-    expect(left.list.folder).toBeUndefined();
-  }
-  await tap(1, { ctrlKey: true });
+  const toggle = (index) => change(() => left.selection.toggle(getFileKey(left.list.items[index])));
+  await toggle(1);
   target(0).onPointerDown({ nativeEvent: pointer(125) });
   await advance(330);
   expect(left.list.selectedItems).toHaveLength(2);
@@ -317,7 +296,7 @@ it('toggles with Ctrl or Cmd and sweeps only the starting pane, including skippe
   expect(left.list.selectedItems).toEqual(left.list.items);
   expect(right.list.selectedItems).toEqual([]);
   expect(viewport.scrollTop).toBe(0);
-  await tap(3);
+  await toggle(3);
   target(1).onPointerDown({ nativeEvent: pointer(175) });
   await advance(330);
   await change(() => {
@@ -345,7 +324,7 @@ it('ignores hover after release, even if the browser misses pointerup', async ()
   }
 });
 
-it('never arms a long press during repeated Ctrl or Cmd clicks', async () => {
+it('selects with Ctrl or Cmd without arming a hold and clears with a plain click', async () => {
   const { panes, change } = await setup('web');
   const [pane] = panes;
   const { target, viewport } = mountRows(pane);
@@ -361,6 +340,9 @@ it('never arms a long press during repeated Ctrl or Cmd clicks', async () => {
     });
     expect(pane.list.selectedItems).toEqual(pane.list.items.slice(0, index + 1));
   }
+  for (const index of [2, 1, 0]) await change(() => target(index).onPress({ nativeEvent: { detail: 1 } }));
+  expect(pane.list.selectedItems).toEqual([]);
+  expect(pane.list.folder).toBeUndefined();
   expect(viewport.setPointerCapture).not.toHaveBeenCalled();
 });
 
@@ -485,87 +467,43 @@ it('blocks browser drags even before the movement threshold and releases the gua
   }
 });
 
-it('routes external files to the receiving pane and asks for a destination at merged Home', async () => {
+it('ignores text drops, asks at merged Home and refuses an unavailable destination', async () => {
   const page = await setup('web');
   const { panes, change, startUploads } = page;
-  const [left] = panes;
-  await change(left['files.splitPane']);
-  const [, right] = panes;
-  await change(() => right.list.openFolder({ serverId: 'b', shelfId: 'two', uri: 'work' }));
+  const [pane] = panes;
   const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
-  const send = (pane, type, types = ['Files']) => {
+  const send = (type, types = ['Files']) => {
     const dataTransfer = { types, files, items: [] };
     const event = Object.assign(new Event(type, { cancelable: true }), { dataTransfer });
     pane.element.dispatchEvent(event);
     return event;
   };
   await change(() => {
-    expect(send(right, 'dragover', ['text/plain']).defaultPrevented).toBe(false);
-    expect(send(right, 'drop', ['text/plain']).defaultPrevented).toBe(false);
-    expect(send(right, 'dragover').dataTransfer.dropEffect).toBe('copy');
-    expect(send(right, 'drop').defaultPrevented).toBe(true);
+    expect(send('dragover', ['text/plain']).defaultPrevented).toBe(false);
+    expect(send('drop', ['text/plain']).defaultPrevented).toBe(false);
+    expect(send('dragover').dataTransfer.dropEffect).toBe('copy');
+    expect(send('drop').defaultPrevented).toBe(true);
   });
-  expect(startUploads).toHaveBeenCalledExactlyOnceWith(files, {
-    kind: 'file',
-    serverId: 'b',
-    shelfId: 'two',
-    path: 'work',
-  });
-  expect(page.modal).toBeUndefined();
-  await change(() => send(left, 'drop'));
   expect(page.modal.props).toMatchObject({ kind: 'file', initialFiles: files });
-  expect(startUploads).toHaveBeenCalledTimes(1);
+  expect(startUploads).not.toHaveBeenCalled();
   await change(() => {
-    for (const shelf of left.list.shelves) {
-      if (shelf.serverId !== 'a' || shelf.id !== 'two') left.list.handleToggleIncludedShelf(shelf);
+    for (const shelf of pane.list.shelves) {
+      if (shelf.serverId !== 'a' || shelf.id !== 'two') pane.list.handleToggleIncludedShelf(shelf);
     }
   });
-  await change(() => send(left, 'drop'));
-  expect(startUploads).toHaveBeenLastCalledWith(files, { kind: 'file', serverId: 'a', shelfId: 'two', path: '' });
-  await change(() => right.list.openFolder({ serverId: 'b', shelfId: 'missing', uri: 'unavailable' }));
+  await change(() => send('drop'));
+  expect(startUploads).toHaveBeenCalledExactlyOnceWith(files, {
+    kind: 'file',
+    serverId: 'a',
+    shelfId: 'two',
+    path: '',
+  });
+  await change(() => pane.list.openFolder({ serverId: 'b', shelfId: 'missing', uri: 'unavailable' }));
   await change(() => {
-    expect(send(right, 'dragover').dataTransfer.dropEffect).toBe('none');
-    expect(send(right, 'drop').defaultPrevented).toBe(true);
+    expect(send('dragover').dataTransfer.dropEffect).toBe('none');
+    expect(send('drop').defaultPrevented).toBe(true);
   });
-  expect(startUploads).toHaveBeenCalledTimes(2);
-});
-
-it('drags a single unselected row or the full mouse selection and resolves the exact folder on release', async () => {
-  const { panes, servers, client, change, overlay } = await setup('web');
-  const [pane] = panes;
-  servers[0].client.files.findAll.mockResolvedValue([
-    { shelfId: 'one', name: 'same', uri: 'same', isDirectory: true },
-    { shelfId: 'one', name: 'a', uri: 'a' },
-    { shelfId: 'one', name: 'b', uri: 'b' },
-  ]);
-  servers[1].client.files.findAll.mockResolvedValue([{ shelfId: 'one', name: 'same', uri: 'same', isDirectory: true }]);
-  await change(() => client.invalidateQueries({ queryKey: ['files'] }));
-  const { target } = mountRows(pane);
-  const first = pane.list.items.findIndex((item) => item.serverId === 'a' && item.isDirectory);
-  const other = 1 - first;
-  const drag = (from, to) =>
-    change(() => {
-      target(from).onPointerDown({ nativeEvent: pointer(125 + from * 50) });
-      dispatch('pointermove', 200, 80);
-      dispatch('pointerup', 125 + to * 50);
-      target(from).onPress({ nativeEvent: { detail: 1 } });
-    });
-  await change(() => pane.selection.toggle(getFileKey(pane.list.items[2])));
-  await drag(3, other);
-  expect(overlay.reject).not.toHaveBeenCalled();
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'b', shelfId: 'one', path: 'same' }]);
-  await drag(3, first);
-  expect(overlay.drop).toHaveBeenCalledWith({
-    items: [pane.list.items[3]],
-    targets: [expect.objectContaining({ serverId: 'a', shelfId: 'one', path: 'same' })],
-    onSuccess: undefined,
-  });
-  expect(pane.list.selectedItems).toEqual([pane.list.items[2]]);
-  await change(() => pane.selection.toggle(getFileKey(pane.list.items[3])));
-  await drag(2, first);
-  expect(overlay.drop.mock.lastCall[0].items).toEqual(pane.list.items.slice(2));
-  await change(overlay.drop.mock.lastCall[0].onSuccess);
-  expect(pane.list.selectedItems).toEqual([]);
+  expect(startUploads).toHaveBeenCalledOnce();
 });
 
 it('moves a new native hold across the divider and scrolls only the list under the pointer', async () => {
@@ -604,31 +542,6 @@ it('moves a new native hold across the divider and scrolls only the list under t
   expect(overlay.show.mock.lastCall[0]).toBeUndefined();
 });
 
-it('drops over files into the other pane and gives folders priority over the pane', async () => {
-  const { panes, servers, change, overlay } = await setup('web');
-  const [left] = panes;
-  await change(() => left.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'start' }));
-  await change(left['files.splitPane']);
-  const [, right] = panes;
-  servers[0].client.files.findAll.mockResolvedValue([
-    { shelfId: 'one', name: 'child', uri: 'dest/child', isDirectory: true },
-    { shelfId: 'one', name: 'file', uri: 'dest/file', isDirectory: false },
-  ]);
-  await change(() => right.list.handlePathClick('dest'));
-  const { target } = mountRows(left);
-  mountRows(right, 0, 320);
-  for (const [y, path, top] of [
-    [175, 'dest', 0],
-    [125, 'dest/child', 100],
-  ]) {
-    target(0).onPointerDown({ nativeEvent: pointer(125) });
-    await change(() => dispatch('pointermove', y, 400));
-    expect(overlay.show.mock.lastCall[0].bounds.top).toBe(top);
-    await change(() => dispatch('pointerup', y, 400));
-    expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path }]);
-  }
-});
-
 it('uses a scoped ancestor and asks for a destination at merged Home until the filters leave one choice', async () => {
   const { panes, change, overlay } = await setup('web');
   const [left] = panes;
@@ -659,46 +572,37 @@ it('uses a scoped ancestor and asks for a destination at merged Home until the f
   expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: '' }]);
 });
 
-it('drags a mixed Home selection into another shelf and rejects it if either source loses edit access', async () => {
+it('resolves identical drop targets by server and rechecks every selected shelf', async () => {
   const { panes, servers, client, change, overlay } = await setup('web');
   const [pane] = panes;
-  const shelves = [
-    { id: 'one', name: 'One', access: 'owner' },
-    { id: 'two', name: 'Two', access: 'owner' },
-    { id: 'three', name: 'Three', access: 'owner' },
-  ].map((shelf) => ({ ...shelf, serverId: 'a' }));
-  servers[0].client.files.findAll.mockResolvedValue([
-    { shelfId: 'three', name: 'dest', uri: 'dest', isDirectory: true },
-    { shelfId: 'one', name: 'file', uri: 'file', isDirectory: false },
-    { shelfId: 'two', name: 'file', uri: 'file', isDirectory: false },
-  ]);
-  servers[1].client.files.findAll.mockResolvedValue([]);
+  const dest = { shelfId: 'one', name: 'dest', uri: 'dest', isDirectory: true };
+  const file = { name: 'file', uri: 'file', isDirectory: false };
+  servers[0].client.files.findAll.mockResolvedValue([dest, { ...file, shelfId: 'one' }, { ...file, shelfId: 'two' }]);
+  servers[1].client.files.findAll.mockResolvedValue([dest]);
+  await change(() => client.invalidateQueries({ queryKey: ['files'] }));
   await change(() => {
-    client.setQueryData(['shelves', 'a'], shelves);
-    client.invalidateQueries({ queryKey: ['files'] });
-  });
-  await change(() => {
-    pane.selection.toggle(getFileKey(pane.list.items[1]));
-    pane.selection.toggle(getFileKey(pane.list.items[2]));
+    for (const item of pane.list.items.slice(2)) pane.selection.toggle(getFileKey(item));
   });
   const { target } = mountRows(pane);
-  const drag = () =>
+  const drag = (index) =>
     change(() => {
-      target(1).onPointerDown({ nativeEvent: pointer(175) });
-      dispatch('pointermove', 125);
-      dispatch('pointerup', 125);
+      target(2).onPointerDown({ nativeEvent: pointer(225) });
+      dispatch('pointermove', 200, 80);
+      dispatch('pointerup', 125 + 50 * index);
     });
-  await drag();
-  expect(overlay.drop.mock.lastCall[0]).toMatchObject({
-    items: [{ shelfId: 'one' }, { shelfId: 'two' }],
-    targets: [{ serverId: 'a', shelfId: 'three', path: 'dest' }],
-  });
+  for (const index of [0, 1]) {
+    await drag(index);
+    expect(overlay.drop.mock.lastCall[0]).toMatchObject({
+      items: [{ shelfId: 'one' }, { shelfId: 'two' }],
+      targets: [{ serverId: pane.list.items[index].serverId, shelfId: 'one', path: 'dest' }],
+    });
+  }
   await change(() =>
-    client.setQueryData(['shelves', 'a'], [shelves[0], { ...shelves[1], access: 'read' }, shelves[2]])
+    client.setQueryData(['shelves', 'a'], (shelves) => [shelves[0], { ...shelves[1], access: 'read' }])
   );
-  await drag();
+  await drag(0);
   expect(overlay.reject).toHaveBeenCalledWith('files.editRequired');
-  expect(overlay.drop).toHaveBeenCalledTimes(1);
+  expect(overlay.drop).toHaveBeenCalledTimes(2);
 });
 
 it('never commits a canceled, out-of-bounds or self-nested mixed-server drag', async () => {

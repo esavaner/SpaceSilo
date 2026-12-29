@@ -12,6 +12,7 @@
     "audit:deps": "pnpm audit && pnpm audit signatures",
     "lint": "eslint apps/core/src apps/native/src apps/shared/src",
     "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm --filter @repo/native export:web && pnpm --filter @repo/core test --config e2e/vitest.config.mjs",
     "typecheck": "pnpm -r --if-present typecheck",
     "check": "pnpm lint && pnpm typecheck"
   },

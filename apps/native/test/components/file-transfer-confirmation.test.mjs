@@ -292,13 +292,6 @@ it('limits ambiguous Home drops to the receiving pane and clears the previous fo
   expect(ui.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'move', target: home }));
 });
 
-it('still moves a direct same-shelf drop without a picker', async () => {
-  const ui = await setup();
-  await ui.drop([items[0]], [{ ...target, serverId: 's', shelfId: 'one' }]);
-  expect(ui.move).toHaveBeenCalledOnce();
-  expect(ui.modal.current).toBeUndefined();
-});
-
 it('preselects a writable shelf on another server when the file is read-only', async () => {
   const ui = await setup();
   ui.setShelves([{ ...ui.shelves[0], access: 'read' }, ...ui.shelves.slice(1)]);

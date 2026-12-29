@@ -14,7 +14,7 @@ Use Node.js 26 and pnpm 12.29.0 (`npm install --global pnpm@12.29.0`). From the 
 
 ## Validation
 
-Checks and tests run without starting the app. See the [testing guide](docs/agents/testing.md) to choose a suite or run one category. [Core integration tests](apps/core/README.md#tests) use disposable PostgreSQL in Docker. Two-server backup tests also need OpenSSL.
+Checks and tests need no running development server. [Core integration tests](apps/core/README.md#tests) and [browser E2E](docs/agents/testing.md#browser-e2e) use disposable PostgreSQL in Docker. Two-server backup tests also need OpenSSL.
 
 | Task                                                     | Run from the root                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -23,6 +23,7 @@ Checks and tests run without starting the app. See the [testing guide](docs/agen
 | Regenerate Prisma after schema edits                     | `pnpm.cmd --filter @repo/shared db:generate`                       |
 | Check migration against schema                           | `pnpm.cmd --filter @repo/core test test/integration/setup.test.ts` |
 | Check and test all packages                              | `pnpm.cmd check` then `pnpm.cmd test`                              |
+| Run [browser E2E](docs/agents/testing.md#browser-e2e)    | `pnpm.cmd test:e2e`                                                |
 | Test release tags and Compose                            | `node --test scripts/release.test.mjs`                             |
 | [Benchmark device backup](apps/core/benchmark/README.md) | `pnpm.cmd benchmark:device-media`                                  |
 

@@ -1,6 +1,6 @@
 # Testing Stowfinch
 
-Start with the failure a user would notice. Find the feature's existing tests and choose the smallest test that can reproduce that failure. For a bug, run the regression case against the broken code first.
+Start with the failure a user would notice. Extend an existing feature scenario when it covers the same outcome. For a bug, run the regression case against the broken code first.
 
 ## Choose a suite
 
@@ -24,6 +24,23 @@ Keep helpers local until another suite needs them. Put reusable setup in the pac
 - Repeat a workflow across platforms when the behavior differs, such as keyboard insets on Android and iOS. Check input variations like [server addresses](../../apps/native/test/unit/validators.test.mjs) directly at the validator.
 - Prefer observable results over mock call sequences. Check call counts when repeated work is itself the bug, such as a duplicate upload. Leave cosmetic layout and device feel to manual checks.
 - When a test duplicates an existing one, merge the unique cases into the feature suite. Keep the case that reproduces the original failure.
+
+## Browser E2E
+
+Use [Files](../../apps/core/e2e/files.e2e.ts) as the example when a workflow depends on the real screen, client and server working together. Keep each scenario independently runnable. Check what the user sees and what survives a reload. Remove overlapping mock assertions once the new scenario passes. Keep permission failures, interrupted work and device-specific behavior in focused tests.
+
+Run from the root with Docker available. Install Chromium once and repeat after Playwright upgrades.
+
+```powershell
+pnpm.cmd --filter @repo/core exec playwright install --only-shell chromium
+pnpm.cmd test:e2e
+```
+
+CI runs E2E separately from `pnpm.cmd test`. The E2E command exports Expo Web and builds Core. Concurrent cases share a temporary Core server and browser. Each case gets its own account, shelf and browser context. While editing tests, reuse an unchanged web export to run one scenario.
+
+```powershell
+pnpm.cmd --filter @repo/core test --config e2e/vitest.config.mjs -t "keeps both files"
+```
 
 ## Run and isolate tests
 
