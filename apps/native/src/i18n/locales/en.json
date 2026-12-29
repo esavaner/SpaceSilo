@@ -40,6 +40,7 @@
   "owner": "Owner",
   "path": "Path",
   "personal": "Personal",
+  "randomizeColor": "Randomize color",
   "read": "Read",
   "refresh": "Refresh page",
   "remove": "Remove",

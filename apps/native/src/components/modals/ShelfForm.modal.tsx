@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useController, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { requiredTrimmedString } from '@repo/shared/common';
-import { ColorPicker, Select, Text, baseColors } from '@repo/shared/native';
+import { ColorPicker, Select, Text, baseColors, randomHexColor } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
@@ -13,14 +13,6 @@ import { FormInput, formInputActions, formSubmit } from '../FormInput';
 import { ShelfInviteFields, inviteMembers, type Invitee } from '../ShelfInviteFields';
 import { SecondaryText, Section } from '../layout';
 
-const palette = [
-  baseColors.blue[500],
-  baseColors.teal[600],
-  baseColors.purple[500],
-  baseColors.blush[700],
-  baseColors.slate[600],
-];
-
 export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'serverId' | 'name' | 'color'> }) {
   const { t } = useTranslation();
   const { servers, defaultDestination } = useServerContext();
@@ -28,11 +20,11 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
   const [serverId, setServerId] = useState(shelf?.serverId ?? defaultDestination?.id ?? '');
   const server = servers.find(({ id }) => id === serverId);
   const [selected, setSelected] = useState<Invitee[]>([]);
+  const [color, setColor] = useState(() => (shelf ? shelf.color || undefined : randomHexColor()));
   const title = t(shelf ? 'shelves.edit' : 'shelves.create');
   const schema = z.object({
     name: requiredTrimmedString(t('shelves.nameRequired')),
     id: z.string().trim(),
-    color: z.string(),
   });
 
   const { handleSubmit, setFocus, control } = useForm({
@@ -40,17 +32,15 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
     defaultValues: {
       id: shelf?.id ?? '',
       name: shelf?.name ?? '',
-      color: shelf ? shelf.color || '' : palette[0],
     },
   });
 
-  const { field: colorField } = useController({ control, name: 'color' });
   const submit = formSubmit(
     handleSubmit,
-    ({ name, id, color }) => {
+    ({ name, id }) => {
       if (!server) return;
       if (shelf) {
-        updateShelf({ id: shelf.id, serverId, name, color: color || undefined });
+        updateShelf({ id: shelf.id, serverId, name, color });
       } else {
         createShelf({ serverId, name, id: id || undefined, color, members: inviteMembers(selected) });
       }
@@ -106,11 +96,11 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
           />
         )}
         <ColorPicker
-          presets={palette}
           label={t('shelves.color')}
           closeLabel={t('close')}
-          value={colorField.value || baseColors.base.white}
-          onValueChange={colorField.onChange}
+          randomizeLabel={t('randomizeColor')}
+          value={color || baseColors.base.white}
+          onValueChange={setColor}
           disabled={isPending}
         />
       </Section>

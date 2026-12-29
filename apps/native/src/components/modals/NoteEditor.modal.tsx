@@ -8,7 +8,7 @@ import { formInputActions } from '../FormInput';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Button, ColorPicker, Input, Switch, Textarea, useThemeColors } from '@repo/shared/native';
+import { Button, ColorPicker, Input, Switch, Textarea, randomHexColor, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 type NoteEditorModalProps = {
   shelves: ShelfListItem[];
@@ -27,7 +27,7 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
   const [submitted, setSubmitted] = useState(false);
   const contentRef = useRef<TextInputInstance>(null);
   const [pinned, setPinned] = useState(note?.pinned ?? false);
-  const [color, setColor] = useState(note?.color ?? '');
+  const [color, setColor] = useState(() => (note ? note.color : randomHexColor()));
   const { mutate, isPending } = useNoteActions();
 
   const handleSubmit = () => {
@@ -42,7 +42,7 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
       title,
       content: trimmedContent,
       pinned,
-      color: color || null,
+      color,
     };
     if (note) mutate({ action: 'update', serverId, id: note.id, data: { ...data, updatedAt: note.updatedAt } });
     else mutate({ action: 'create', serverId, data });
@@ -98,10 +98,11 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
           disabled={isPending}
           label={t('notes.color')}
           closeLabel={t('close')}
+          randomizeLabel={t('randomizeColor')}
           value={color || colors.surface.brandPrimary}
           onValueChange={setColor}
         />
-        <Button variant="tertiary" onPress={() => setColor('')} disabled={isPending || !color}>
+        <Button variant="tertiary" onPress={() => setColor(null)} disabled={isPending || !color}>
           {t('notes.clearColor')}
         </Button>
       </WrappingRow>

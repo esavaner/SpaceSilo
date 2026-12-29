@@ -87,22 +87,23 @@ it('announces errors outside dialogs as alerts', () => {
   expect(markup(createElement(ErrorMessage, null, 'Failed'))).toContain('role="alert"');
 });
 
-it('matches a saved hex color regardless of case and disables every preset while saving', () => {
-  using button = vi.spyOn(controls, 'Button').mockImplementation(() => null);
+it('keeps the saved color until randomize is pressed and disables randomizing while saving', () => {
+  using button = vi.spyOn(controls, 'IconButton').mockImplementation(() => null);
   const props = {
     label: 'Color',
     closeLabel: 'Close',
+    randomizeLabel: 'Randomize color',
     value: '#AABBCC',
-    presets: ['#aabbcc', '#112233'],
     onValueChange: vi.fn(),
   };
   markup(createElement(ColorPicker, props));
-  const [[first], [second]] = button.mock.calls;
-  expect(first.accessibilityState.selected).toBe(true);
-  expect(second.accessibilityState.selected).toBe(false);
-  second.onPress();
-  expect(props.onValueChange).toHaveBeenCalledExactlyOnceWith('#112233');
-  button.mockClear();
+  expect(props.onValueChange).not.toHaveBeenCalled();
+  const [randomize] = button.mock.lastCall;
+  expect(randomize.accessibilityLabel).toBe(props.randomizeLabel);
+  expect(randomize.style.backgroundColor).toBe(props.value);
+  using random = vi.spyOn(Math, 'random').mockReturnValue(0x001234 / 0x1000000);
+  randomize.onPress();
+  expect(props.onValueChange).toHaveBeenCalledExactlyOnceWith('#001234');
   markup(createElement(ColorPicker, { ...props, disabled: true }));
-  expect(button.mock.calls.map(([props]) => props.disabled)).toEqual([true, true]);
+  expect(button.mock.lastCall[0].disabled).toBe(true);
 });

@@ -286,18 +286,19 @@ export const Button = ({
 type IconButtonProps = Omit<CommonProps, 'children' | 'isIcon' | 'accessibilityLabel'> & {
   icon: LucideIcon;
   iconSize?: number;
+  iconColor?: string;
   tone?: keyof ThemeColors['text'];
   accessibilityLabel: string;
   title?: string;
 };
 
-export function IconButton({ icon: Glyph, iconSize, size, tone, ...props }: IconButtonProps) {
+export function IconButton({ icon: Glyph, iconSize, iconColor, size, tone, ...props }: IconButtonProps) {
   const colors = useThemeColors();
   return (
     <Button variant="tertiary" {...props} isIcon size={size}>
       <Glyph
         size={iconSize ?? (size === 'large' ? 21 : 18)}
-        color={tone && !props.disabled ? colors.text[tone] : undefined}
+        color={iconColor ?? (tone && !props.disabled ? colors.text[tone] : undefined)}
         aria-hidden
       />
     </Button>

@@ -21,7 +21,7 @@ import {
   PasswordInput,
   SetPasswordInput,
   Text,
-  useThemeColors,
+  randomHexColor,
 } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -30,11 +30,10 @@ import { useTranslation } from 'react-i18next';
 
 export function ServerProfile({ server }: { server: ServerConnectionWithClient }) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const queryClient = useQueryClient();
   const userId = server.client.account?.id;
   const queryKey = ['profile', server.id, userId];
-  const defaultColor = colors.primary.default;
+  const [defaultColor] = useState(randomHexColor);
   const [name, setName] = useState('');
   const [color, setColor] = useState(defaultColor);
   const { passwordSchema, passwordProps } = usePasswordRequirements();
@@ -125,7 +124,14 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 onChangeText={setName}
                 {...formInputActions(submitProfile)}
               />
-              <ColorPicker label={t('profile.color')} closeLabel={t('close')} value={color} onValueChange={setColor} />
+              <ColorPicker
+                label={t('profile.color')}
+                closeLabel={t('close')}
+                randomizeLabel={t('randomizeColor')}
+                value={color}
+                onValueChange={setColor}
+                disabled={isSaving}
+              />
             </WrappingGrid>
             <FormActions>
               <Button onPress={submitProfile} disabled={!changed} loading={isSaving}>

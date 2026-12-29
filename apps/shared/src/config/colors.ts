@@ -275,6 +275,11 @@ export const darkColors: ThemeColors = {
   },
 };
 
+export function randomHexColor() {
+  const rgb = Math.floor(Math.random() * 0x1000000);
+  return '#' + rgb.toString(16).padStart(6, '0');
+}
+
 export function contrastTextColor(hex: string, backdrop: string = baseColors.base.white) {
   const alpha = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1;
   function linear(offset: number) {

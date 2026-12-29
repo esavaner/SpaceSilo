@@ -38,6 +38,7 @@ import {
   Tabs,
   baseColors,
   contrastTextColor,
+  randomHexColor,
   theme,
   useModal,
   useThemeMode,
@@ -128,7 +129,7 @@ export default function ComponentsPage() {
   const [currentPage, setCurrentPage] = useState(0);
   const [selectedColor, setSelectedColor] = useState('blue');
   const [selectedColors, setSelectedColors] = useState<string[]>(['green']);
-  const [accentColor, setAccentColor] = useState<string>(baseColors.teal[500]);
+  const [accentColor, setAccentColor] = useState(randomHexColor);
   const [markerColor, setMarkerColor] = useState<string>(baseColors.base.white);
   const [lastAction, setLastAction] = useState('');
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
@@ -344,10 +345,11 @@ export default function ComponentsPage() {
             closeLabel="Close"
             value={accentColor}
             onValueChange={setAccentColor}
-            presets={[baseColors.blue[500], baseColors.teal[600], baseColors.purple[500]]}
+            randomizeLabel="Randomize accent color"
           />
           <ColorPicker
             label="Marker color"
+            randomizeLabel="Randomize marker color"
             closeLabel="Close"
             value={markerColor}
             onValueChange={setMarkerColor}
@@ -355,7 +357,7 @@ export default function ComponentsPage() {
           />
           <ColorPicker
             label="Disabled color"
-            presets={[baseColors.blue[500], baseColors.teal[600]]}
+            randomizeLabel="Randomize disabled color"
             closeLabel="Close"
             value={accentColor}
             onValueChange={setAccentColor}
