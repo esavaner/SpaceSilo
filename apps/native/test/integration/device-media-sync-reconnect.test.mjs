@@ -44,7 +44,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   await render();
   const original = profile();
   expect(view.progress).toContain('pending=1');
-  expect(view.progress).toContain('activity.uploading');
+  expect(view.activity).toBe('sync.activity.uploading');
   expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   await act(async () => setWifi(false));
@@ -77,7 +77,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   await act(async () => finalize.resolve({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' }));
   expect(view.progress).toContain('uploaded=1');
   expect(view.progress).toContain('deduplicated=1');
-  expect(view.progress).toContain('activity.scanning');
+  expect(view.activity).toBe('sync.activity.scanning');
   await act(async () => scan.resolve({ items: [completed, item], permission: { granted: true }, hasMore: false }));
   await act(async () => stalled.resolve({ bytesReceived: 3 }));
   expect(view.status).toBe('sync.status.complete');
@@ -124,7 +124,7 @@ it('rechecks after Wi-Fi loss during verification only when charging also resume
   });
   gallery.checkDeviceMedia.mockReturnValueOnce(new Promise(() => {}));
   await render();
-  expect(view.progress).toContain('activity.checking');
+  expect(view.activity).toBe('sync.activity.checking');
   await act(async () => {
     setWifi(false);
     setCharging(false);

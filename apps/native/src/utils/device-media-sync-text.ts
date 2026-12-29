@@ -10,8 +10,7 @@ export const syncIntervals: Record<number, string> = {
   10080: 'sync.weekly',
 };
 
-export function formatSyncProgress(t: TFunction, progress: SyncProgress & { status?: DeviceMediaSyncRunStatus }) {
-  const { summary, activity, status = 'running' } = progress;
+export function formatSyncCounts(t: TFunction, summary: SyncProgress['summary']) {
   const parts = [t('sync.progress.uploaded', { count: summary.uploaded })];
   for (const key of [
     'deduplicated',
@@ -28,8 +27,13 @@ export function formatSyncProgress(t: TFunction, progress: SyncProgress & { stat
   ] as const) {
     if (summary[key]) parts.push(t(`sync.progress.${key}`, { count: summary[key] }));
   }
-  parts.push(status === 'running' ? t(`sync.activity.${activity}`) : t(`sync.status.${status}`));
   return parts.join(' · ');
+}
+
+export function formatSyncProgress(t: TFunction, progress: SyncProgress & { status?: DeviceMediaSyncRunStatus }) {
+  const { summary, activity, status = 'running' } = progress;
+  const state = status === 'running' ? t(`sync.activity.${activity}`) : t(`sync.status.${status}`);
+  return `${formatSyncCounts(t, summary)} · ${state}`;
 }
 
 export const syncErrorText = (t: TFunction, error: string) => {

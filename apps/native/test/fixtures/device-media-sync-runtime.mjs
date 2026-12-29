@@ -193,7 +193,7 @@ async function syncRoute(view) {
   const Text = ({ children }) => {
     const text = [children].flat().join('');
     if (text.startsWith('sync.progress.uploaded')) view.progress = text;
-    if (text.startsWith('sync.status.')) view.status = text;
+    if (text.startsWith('sync.activity.')) view.activity = text;
     if (['sync.completed', 'sync.issues', 'sync.canceled'].includes(text)) view.result = text;
     if (text === 'sync.queue.empty') view.emptyQueue = true;
     if (text === 'sync.notificationsOff') view.notificationsOff = true;
@@ -201,8 +201,15 @@ async function syncRoute(view) {
   };
   vi.doMock('styled-components/native');
   vi.doMock('@repo/shared/native', async () => ({
+    Badge: ({ children }) => {
+      if (String(children).startsWith('sync.status.')) view.status = children;
+      return null;
+    },
     Button: () => null,
-    IconButton: () => null,
+    IconButton: ({ accessibilityLabel, disabled }) => {
+      if (accessibilityLabel === 'sync.editSettings') view.editDisabled = disabled;
+      return null;
+    },
     ErrorMessage: Text,
     EmptyState: ({ description }) => Text({ children: description }),
     Modal: ({ pinnedHeader, children }) => createElement(Container, null, pinnedHeader, children),
@@ -302,7 +309,7 @@ export async function mountInterruptedRun({ fresh = false, chargingOnly = false,
   gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
   const reopen = async () => {
     await root.render(null);
-    view.status = view.progress = view.emptyQueue = view.result = undefined;
+    view.status = view.progress = view.activity = view.emptyQueue = view.result = undefined;
     await render();
   };
   return { ...fixture, view, server, render, reopen, connect };

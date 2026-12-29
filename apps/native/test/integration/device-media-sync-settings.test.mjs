@@ -214,9 +214,11 @@ it('returns to idle if disabled while waiting for the first run to start', async
   setWifi(false, false);
   await render();
   expect(view.status).toBe('sync.status.waiting');
+  expect(view.editDisabled).toBe(true);
   await act(async () => view.state.setEnabled(false));
   await reopen();
   expect(view.status).toBe('sync.status.idle');
+  expect(view.editDisabled).toBe(false);
   expect(page).not.toHaveBeenCalled();
 });
 
