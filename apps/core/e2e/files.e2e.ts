@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
+import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { add, selectionAction, signIn } from '../test/fixtures/web';
 
@@ -134,9 +135,14 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
     .nth(1)
     .click();
   await row(/^existing\.txt,/).waitFor();
-  await row(/^todo\.txt,/).click({ modifiers: ['Control'] });
+  // Keep Control down so a slow drop target can't turn the drag into a long-press selection.
+  await page.keyboard.down('Control');
+  await row(/^todo\.txt,/).click();
+  const sourceFile = page.getByRole('checkbox', { name: /^Select list\.txt,/ });
+  await sourceFile.waitFor();
   await row(/^list\.txt,/).dragTo(row(/^existing\.txt,/));
-  await page.getByText('1 file moved to /Archive', { exact: true }).waitFor();
+  await page.keyboard.up('Control');
+  await sourceFile.waitFor({ state: 'hidden' });
   await page.getByText('1 selected', { exact: true }).waitFor();
   await row(/^plan\.txt,/).click({ modifiers: ['Control'] });
   await page.getByText('2 selected', { exact: true }).waitFor();
@@ -149,4 +155,27 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
   expect(await readText(archive, 'list.txt')).toBe('original');
   expect(await readText(archive, 'Drafts', 'todo.txt')).toBe('draft');
   expect(await readdir(folder)).toEqual(['Archive']);
+});
+
+it.concurrent('keeps viewer controls hidden through arrow navigation until Escape', async (ctx) => {
+  const { page, folder } = await signIn(ctx, 'viewer');
+  for (const [file, background] of Object.entries({ 'one.jpg': 'red', 'two.jpg': 'blue' })) {
+    await sharp({ create: { width: 12, height: 8, channels: 3, background } }).toFile(join(folder, file));
+  }
+  await page.goto('/files');
+  await page.getByRole('button', { name: /^one\.jpg,/ }).click();
+  const next = page.getByRole('button', { name: 'Next file' });
+  await next.waitFor();
+  await page.getByRole('img', { name: 'one.jpg' }).click({ force: true });
+  await next.waitFor({ state: 'hidden' });
+  for (const [key, file] of Object.entries({ ArrowRight: 'two.jpg', ArrowLeft: 'one.jpg' })) {
+    await page.keyboard.press(key);
+    await page.waitForURL((url) => url.searchParams.get('fileUri') === file);
+    expect(await next.isVisible()).toBe(false);
+  }
+  await page.keyboard.press('Escape');
+  await next.click();
+  await page.getByText('two.jpg', { exact: true }).filter({ visible: true }).waitFor();
+  await page.getByRole('img', { name: 'two.jpg' }).waitFor();
+  expect(await page.getByAltText('two.jpg').count()).toBe(0);
 });

@@ -17,10 +17,23 @@ beforeAll(async () => {
   return () => browser.close();
 });
 
-export async function signIn({ onTestFinished }: TestContext, name: string) {
-  const email = name + '@example.test';
-  const password = 'Test-password1';
-  const body = { email, password, name, shelfId: name };
+export const credentials = (name: string) => ({ email: name + '@example.test', password: 'Test-password1' });
+
+export async function signInExisting({ onTestFinished }: TestContext, name: string) {
+  const { email, password } = credentials(name);
+  const page = await browser.newPage({ baseURL: server.baseUrl });
+  onTestFinished(() => page.close());
+  page.setDefaultTimeout(10_000);
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL('**/gallery');
+  return page;
+}
+
+export async function signIn(ctx: TestContext, name: string) {
+  const body = { ...credentials(name), name, shelfId: name };
   const { id: userId } = await expectJson(
     201,
     httpRequest(server.apiUrl + '/users', { token: owner.accessToken, method: 'POST', body })
@@ -31,15 +44,13 @@ export async function signIn({ onTestFinished }: TestContext, name: string) {
     await mkdir(join(files, id));
     return join(files, id);
   }
-  const page = await browser.newPage({ baseURL: server.baseUrl });
-  onTestFinished(() => page.close());
-  page.setDefaultTimeout(10_000);
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/gallery');
+  const page = await signInExisting(ctx, name);
   return { page, folder: join(files, name), createShelf, prisma: server.prisma, userId, serverOwnerId: owner.user.id };
+}
+
+export async function openServerTab(page: Page, name: string) {
+  await page.getByRole('button', { name: /^Test, default server/ }).click();
+  await page.getByRole('tab', { name, exact: true }).click();
 }
 
 export async function selectionAction(page: Page, action: string) {

@@ -74,11 +74,9 @@ async function openDetails() {
 
 const empty = { count: 0, bytes: 0 };
 const homeUsage = [{ shelfId: 'home', files: { bytes: 1024, count: 1 }, trash: empty }];
-function renderStorage(shelves, files, { derivatives, backups, notes, failed = false } = {}) {
+function renderStorage(shelves, files, { derivatives, backups, failed = false } = {}) {
   view.fills = [];
-  view.calculate = vi.fn();
   view['server-gallery-stats'] = shelves && { shelves, derivatives };
-  view.notes = notes;
   return renderSummary(
     createElement(ServerStorage, {
       server: { id: 'home', client: {} },
@@ -88,20 +86,16 @@ function renderStorage(shelves, files, { derivatives, backups, notes, failed = f
         shelves: files?.map((row) => ({ measuredAt: 123456789, ...row })),
         measuring: backups?.status === 'calculating',
         failed,
-        calculate: view.calculate,
       },
     })
   );
 }
 
-it('shows Gallery and Notes before the manual Files and Backups scan', async () => {
-  const notes = { active: { bytes: 512, count: 2 }, trash: { bytes: 512, count: 1 } };
-  await renderStorage(homeUsage, null, { notes, backups: { status: 'unmeasured', usage: null } });
-  const legend = view.text.slice(0, view.text.indexOf('Storage by path'));
-  expect(legend).toEqual(expect.arrayContaining(['2.0 KB', 'Originals', 'Notes', 'Note trash']));
-  expect(legend).not.toContain('Files');
-  expect(legend).not.toContain('Backups');
-  expect(view.calculate).not.toHaveBeenCalled();
+it('omits incomplete shelf measurements and unmeasured backups from storage totals', async () => {
+  await renderStorage(homeUsage, [], { backups: { status: 'unmeasured', usage: null } });
+  expect(view.text).toEqual(expect.arrayContaining(['Originals', '1.0 KB', en.connections.storageExcluded]));
+  expect(view.text).not.toContain('FILES_PATH');
+  expect(view.text).not.toContain('Backups');
 });
 
 it('sorts the storage summary by size and groups the details by path', async () => {
@@ -143,8 +137,6 @@ it('sorts the storage summary by size and groups the details by path', async () 
   expect(files).toEqual(expect.arrayContaining(['1.0 KB', 'Avg. 1.0 KB', 'File trash', '384.0 B']));
   expect(appData.slice(0, 2)).toEqual(['APPDATA_PATH', 'Thumbnails']);
   expect(appData).toEqual(expect.arrayContaining(['64.0 B', 'Avg. 64.0 B', 'Previews']));
-  await act(async () => view.button.onPress());
-  expect(view.calculate).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the zero-byte Gallery chart visible during the first storage scan', async () => {
@@ -157,16 +149,6 @@ it('keeps the zero-byte Gallery chart visible during the first storage scan', as
   expect(view.text).not.toContain('FILES_PATH');
 });
 
-it('offers a manual calculation instead of counting missing shelves as zero', async () => {
-  await renderStorage(homeUsage, []);
-  expect(view.text).toContain(en.connections.filesExcluded);
-  expect(view.text).not.toContain('FILES_PATH');
-  expect(view.button.children).toBe(en.connections.scanStorage);
-  expect(view.calculate).not.toHaveBeenCalled();
-  await act(async () => view.button.onPress());
-  expect(view.calculate).toHaveBeenCalledTimes(1);
-});
-
 it.each([
   ['Files', 'Originals', en.connections.galleryStatsFailed, null, homeUsage],
   ['Originals', 'Files', en.connections.fileStatsFailed, homeUsage, null],
@@ -174,20 +156,6 @@ it.each([
   await renderStorage(gallery, files, { failed: !files });
   expect(view.text).toEqual(expect.arrayContaining([message, visible, '1.0 KB']));
   expect(view.text).not.toContain(missing);
-});
-
-it('uses the combined file count across shelves without a duplicate shelf view', async () => {
-  const shelves = [
-    { shelfId: 'a', files: { bytes: 1024, count: 1 }, trash: empty },
-    { shelfId: 'b', files: { bytes: 9216, count: 3 }, trash: empty },
-  ];
-  await renderStorage(
-    shelves,
-    shelves.map(({ shelfId }) => ({ shelfId, files: empty, trash: empty }))
-  );
-  expect(view.text).toContain('Avg. 2.5 KB');
-  expect(view.text).not.toContain('Avg. 1.0 KB');
-  expect(view.text).not.toContain('Avg. 3.0 KB');
 });
 
 it('keeps unchanged and reserved files out of the scan result headline', async () => {

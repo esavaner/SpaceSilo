@@ -53,7 +53,6 @@ function mockViewerGestures(Container) {
     gestures,
     finishSwipe: (finished) => act(() => finishAnimation(finished)),
     transform: () => [...transforms].map((read) => read().transform).find((t) => t?.some((v) => 'scale' in v)),
-    tapImage: () => act(() => gestures.tap.onEnd({}, true)),
     swipeLeft: (success = true) => act(() => gestures.swipe.onEnd({ translationX: -600, velocityX: 0 }, success)),
     pinch: (scale, focalX = 600, focalY = 400) =>
       act(() => {
@@ -580,8 +579,8 @@ it('zooms a web Gallery preview under the pointer and returns to fit for a slide
   expect(viewer.gestures.tap.enabled).toBe(true);
 });
 
-it.each(['web', 'android'])('keeps a single light filename when navigating right in dark mode on %s', async (os) => {
-  const viewer = await mountViewer({ os, isTV: false });
+it('keeps the light filename and image label in sync in Android dark mode', async () => {
+  const viewer = await mountViewer({ isTV: false });
   const items = [
     { ...photos[0], gallery },
     { ...photos[1], gallery: { ...gallery, id: 'two', name: 'two.jpg', previewPath: '/two' } },
@@ -591,11 +590,7 @@ it.each(['web', 'android'])('keeps a single light filename when navigating right
   viewer.click('viewer.next');
   viewer.render(items, 1);
   const incoming = viewer.imageAt('https://example.test/two');
-  if (os === 'web') {
-    expect(incoming).toMatchObject({ accessibilityLabel: '', role: 'img', 'aria-label': 'two.jpg' });
-  } else {
-    expect(incoming.accessibilityLabel).toBe('two.jpg');
-  }
+  expect(incoming.accessibilityLabel).toBe('two.jpg');
   act(() => incoming.onDisplay());
   expect(viewer.smallText.current()).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
 });
@@ -860,28 +855,6 @@ it('keeps TV controls hidden through next and previous until the user requests t
     expect(viewer.controls()).toHaveLength(0);
   }
   viewer.press('up');
-  expect(viewer.button('viewer.next')).toBeDefined();
-});
-
-it('keeps web controls hidden through arrow navigation and reveals them on Escape', async () => {
-  const viewer = await mountViewer({ os: 'web' });
-  const press = (key) =>
-    act(() => {
-      window.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
-    });
-  viewer.render(photos, 1);
-  viewer.tapImage();
-  expect(viewer.controls()).toHaveLength(0);
-  for (const [key, index] of [
-    ['ArrowRight', 2],
-    ['ArrowLeft', 1],
-  ]) {
-    press(key);
-    expect(viewer.onIndexChange).toHaveBeenLastCalledWith(index);
-    viewer.render(photos, index);
-    expect(viewer.controls()).toHaveLength(0);
-  }
-  press('Escape');
   expect(viewer.button('viewer.next')).toBeDefined();
 });
 

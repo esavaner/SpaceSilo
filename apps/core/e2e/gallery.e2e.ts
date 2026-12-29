@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import type { Page } from 'playwright';
 import sharp from 'sharp';
 import { expect, it, type TestContext } from 'vitest';
+import { sha256 } from '../test/fixtures/core';
 import { add, selectionAction, signIn } from '../test/fixtures/web';
 
 async function jpeg(name: string, background: string) {
@@ -20,18 +22,77 @@ async function upload(page: Page, ...files: (UploadFile | Promise<UploadFile>)[]
   await page.getByRole('button', { name: `Upload ${files.length} photo${files.length === 1 ? '' : 's'}` }).click();
 }
 
-it.concurrent('shows the JPEG as the main photo with its RAW and metadata after reload', async (ctx) => {
+it.concurrent('keeps the JPEG as the main photo and downloads its selected RAW after reload', async (ctx) => {
   const { page } = await signIn(ctx, 'companions');
   await upload(page, companion('A.JPG.xmp'), companion('A.RAF'), companion('B.dng'), jpeg('A.JPG', 'red'));
   await page.getByText('4 uploaded', { exact: true }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: /^B\.dng/ }).waitFor();
   await page.getByRole('button', { name: /^A\.JPG/ }).click();
-  await page.getByRole('button', { name: 'Show details' }).click();
+  const details = page.getByRole('button', { name: 'Show details' });
+  await details.click();
   await page.getByRole('tab', { name: 'Main · A.JPG', selected: true }).waitFor();
   await page.getByRole('tab', { name: 'Related file · A.JPG.xmp' }).waitFor();
   await page.getByRole('tab', { name: 'Related file · A.RAF' }).click();
   await page.getByText('A.RAF', { exact: true }).waitFor();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByText('Download', { exact: true }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe('A.RAF');
+  const raw = await readFile(await file.path(), 'utf8');
+  expect(raw).toBe('A.RAF');
+  await page.getByText(sha256(raw)).waitFor();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await details.click();
+  await page.getByRole('tab', { name: 'Related file · A.RAF', selected: true }).waitFor();
+});
+
+it.concurrent('keeps focus in photo details opened immediately and saves the capture date on Enter', async (ctx) => {
+  const { page } = await signIn(ctx, 'correction');
+  await upload(page, jpeg('spring.jpg', 'red'));
+  const openDate = async () => {
+    await page.getByRole('button', { name: /^spring\.jpg/ }).click();
+    await page.getByRole('button', { name: 'Show details' }).click();
+    await page.getByRole('button', { name: 'Edit capture date' }).click();
+  };
+  await openDate();
+  const update = Promise.withResolvers<void>();
+  await page.route('**/api/gallery/photo/capture-date', (route) => update.promise.then(() => route.continue()));
+  const date = page.getByLabel('Capture date and time');
+  await date.click();
+  expect(await date.evaluate((input) => input === document.activeElement)).toBe(true);
+  await date.fill('2025-01-02 03:04:05');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save', disabled: true }).waitFor();
+  expect(await date.isEditable()).toBe(false);
+  update.resolve();
+  await page.getByText('Capture date updated').waitFor();
+  await page.reload();
+  await openDate();
+  expect(await date.inputValue()).toBe('2025-01-02 03:04:05');
+});
+
+it.concurrent('shifts each selected photo thirty minutes earlier', async (ctx) => {
+  const { page, prisma } = await signIn(ctx, 'dates');
+  await upload(page, jpeg('first.jpg', 'red'), jpeg('second.jpg', 'blue'));
+  await page.getByText('2 uploaded', { exact: true }).waitFor();
+  await page.reload();
+  const photos = () =>
+    prisma.media.findMany({ where: { shelfId: 'dates' }, orderBy: { id: 'asc' }, select: { capturedAt: true } });
+  const before = await photos();
+  expect(before).toHaveLength(2);
+  await page.getByRole('button', { name: /^first\.jpg/ }).press('Space');
+  await page.getByRole('button', { name: /^second\.jpg/ }).press('Space');
+  await selectionAction(page, 'Shift capture dates');
+  await page.getByRole('tab', { name: 'Later', selected: true }).waitFor();
+  await page.getByRole('tab', { name: 'Earlier' }).click();
+  await page.getByLabel('Minutes').fill('30');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Updated capture dates for 2 items').waitFor();
+  expect(await photos()).toEqual(
+    before.map(({ capturedAt }) => ({ capturedAt: new Date(capturedAt.getTime() - 30 * 60_000) }))
+  );
 });
 
 it.concurrent('skips a RAW pair and keeps the next pair together under the available name', async (ctx) => {

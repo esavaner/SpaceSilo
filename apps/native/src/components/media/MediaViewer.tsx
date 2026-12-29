@@ -1472,11 +1472,12 @@ function MediaViewerShell({
     </Root>
   );
 
+  // React Native Web claims focus when the fade ends, even if the details drawer has already opened.
   return presentation === 'modal' ? (
     <Modal
       visible
       transparent
-      animationType={originalKey.startsWith('device:') ? 'none' : 'fade'}
+      animationType={Platform.OS === 'web' || originalKey.startsWith('device:') ? 'none' : 'fade'}
       statusBarTranslucent
       onRequestClose={() => void handleEscapeOrBack()}
     >

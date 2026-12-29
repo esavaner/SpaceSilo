@@ -1,6 +1,6 @@
-import type { UserResponse, UserSearchResponse } from '@repo/shared/server';
+import type { UserResponse } from '@repo/shared/server';
 import { compare } from 'bcrypt';
-import { lstat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
 import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
@@ -11,334 +11,221 @@ beforeAll(async () => {
   team = await startSharedShelf();
 }, 120_000);
 
-it('rejects unauthenticated user management requests', async () => {
-  const { expectRequest } = team;
-  const response = await expectRequest(401, '/users');
-  expect(response.headers.get('x-powered-by')).toBeNull();
-  expect(response.headers.get('cache-control')).toContain('no-store');
-});
+async function expectStoredPassword(user: UserResponse, password: string) {
+  expect(user).not.toHaveProperty('password');
+  const stored = await team.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  expect(await compare(password, stored.password)).toBe(true);
+  await expect(team.authService.login({ email: user.email, password })).resolves.toMatchObject({
+    user: { id: user.id, role: user.role },
+  });
+}
 
-it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
-  const { prisma, serverOwner, serverAdmin, reader, authService, requestJson, expectRequest } = team;
-  expect(
-    await requestJson(400, '/users', serverOwner, 'POST', {
-      email: 'weak@example.test',
-      password: 'short',
-    })
-  ).toMatchObject({ message: 'api.usersPasswordWeak' });
+it('only lets the owner create admins and provisions a personal shelf for new users', async () => {
+  const { prisma, serverOwner, serverAdmin, reader, requestJson, expectRequest } = team;
+  const weak = await requestJson(400, '/users', serverOwner, 'POST', { email: 'weak@example.test', password: 'short' });
+  expect(weak.message).toBe('api.usersPasswordWeak');
+  const password = 'New-account-password1';
   await expectRequest(403, '/users', reader, 'POST', {
     email: 'unexpected@example.test',
-    password: 'Test-password1',
+    password,
     shelfId: 'unexpected',
   });
 
-  const adminCreated: UserResponse = await requestJson(201, '/users', serverAdmin, 'POST', {
-    email: 'created-by-admin@example.test',
-    password: 'Admin-created-password1',
-    name: 'Created By Admin',
-    role: 'admin',
-  });
-  expect(adminCreated.role).toBe('user');
-  expect(adminCreated).not.toHaveProperty('password');
+  const requestedAdmin = { role: 'admin', password, email: 'created-by-admin@example.test', name: 'Created By Admin' };
+  const regular: UserResponse = await requestJson(201, '/users', serverAdmin, 'POST', requestedAdmin);
+  expect(regular).toMatchObject({ email: requestedAdmin.email, role: 'user' });
+  await expectStoredPassword(regular, password);
+  expect(await prisma.shelf.count({ where: { ownerId: regular.id, personal: true, deletedAt: null } })).toBe(1);
 
-  const storedAdminCreated = await prisma.user.findUniqueOrThrow({ where: { id: adminCreated.id } });
-  expect(await compare('Admin-created-password1', storedAdminCreated.password)).toBe(true);
-  expect(
-    await prisma.shelf.findFirst({
-      where: { ownerId: adminCreated.id, personal: true, deletedAt: null },
-    })
-  ).not.toBeNull();
-  await expect(
-    authService.login({ email: 'created-by-admin@example.test', password: 'Admin-created-password1' })
-  ).resolves.toMatchObject({ user: { id: adminCreated.id, role: 'user' } });
-
-  const ownerCreatedAdmin: UserResponse = await requestJson(201, '/users', serverOwner, 'POST', {
+  const admin: UserResponse = await requestJson(201, '/users', serverOwner, 'POST', {
     email: 'created-admin@example.test',
-    password: 'Owner-created-password1',
+    password,
     role: 'admin',
   });
-  expect(ownerCreatedAdmin.role).toBe('admin');
-  expect(ownerCreatedAdmin).not.toHaveProperty('password');
-
+  expect(admin.role).toBe('admin');
+  expect(admin).not.toHaveProperty('password');
   await expectRequest(403, '/users', serverOwner, 'POST', {
     email: 'second-owner@example.test',
-    password: 'Owner-created-password1',
+    password,
     role: 'owner',
     shelfId: 'personal-second-owner',
   });
 });
 
-it('restricts user listing and user detail lookups while keeping search minimal', async () => {
+it('restricts account details to authorized callers and exposes only public fields in search', async () => {
   const { serverAdmin, editor, reader, requestJson, expectRequest } = team;
+  const response = await expectRequest(401, '/users');
+  expect(response.headers.get('x-powered-by')).toBeNull();
+  expect(response.headers.get('cache-control')).toContain('no-store');
   await expectRequest(403, '/users', reader);
-  const listedUsers: UserResponse[] = await requestJson(200, '/users', serverAdmin);
-  expect(listedUsers.length).toBeGreaterThan(0);
-  for (const item of listedUsers) {
-    expect(item).not.toHaveProperty('password');
-  }
+  const listed: UserResponse[] = await requestJson(200, '/users', serverAdmin);
+  expect(listed).toContainEqual(expect.objectContaining({ id: reader.user.id }));
+  for (const user of listed) expect(user).not.toHaveProperty('password');
 
   expect(await requestJson(200, `/users/${reader.user.id}`, reader)).not.toHaveProperty('password');
-
   await expectRequest(403, `/users/${editor.user.id}`, reader);
-  await expectRequest(200, `/users/${editor.user.id}`, serverAdmin);
+  expect(await requestJson(200, `/users/${editor.user.id}`, serverAdmin)).not.toHaveProperty('password');
 
-  const searchResults: UserSearchResponse[] = await requestJson(200, '/users/search/reader@example.test', editor);
-  expect(searchResults.length).toBeGreaterThan(0);
-  for (const item of searchResults) {
-    expect(Object.keys(item).sort()).toEqual(['email', 'id', 'name']);
-  }
+  const { id, email, name } = reader.user;
+  expect(await requestJson(200, `/users/search/${email}`, editor)).toEqual([{ id, email, name }]);
 });
 
-it('enforces PATCH /users/:id ownership, owner-only role updates, and bcrypt password hashing', async () => {
-  const {
-    prisma,
-    serverOwner,
-    serverAdmin,
-    editor,
-    reader,
-    authService,
-    requestJson,
-    expectRequest,
-    createAuthorizedAccount,
-  } = team;
-  const selfUpdated: UserResponse = await requestJson(200, `/users/${reader.user.id}`, reader, 'PATCH', {
-    name: 'Reader Self Name',
-    settings: { theme: 'dark' },
-  });
-  expect(selfUpdated).toMatchObject({ id: reader.user.id, name: 'Reader Self Name', settings: { theme: 'dark' } });
-  expect(selfUpdated).not.toHaveProperty('password');
+it('enforces account edit permissions as the owner promotes and demotes a user', async () => {
+  const { serverOwner, serverAdmin, editor, requestJson, expectRequest, createAuthorizedAccount } = team;
+  const account = await createAuthorizedAccount('role-change');
+  const path = `/users/${account.user.id}`;
+  const ownerPath = `/users/${serverOwner.user.id}`;
+  const profile = { name: 'Updated name', settings: { theme: 'dark' } };
+  const updated: UserResponse = await requestJson(200, path, account, 'PATCH', profile);
+  expect(updated).toMatchObject({ id: account.user.id, ...profile });
+  expect(updated).not.toHaveProperty('password');
 
-  await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { role: 'admin' });
-  await expectRequest(403, `/users/${editor.user.id}`, reader, 'PATCH', { name: 'Tampered' });
-  await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { email: 'new-reader@example.test' });
-  await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { password: 'unverified-password' });
+  for (const fields of [{ role: 'admin' }, { email: 'changed@example.test' }, { password: 'unverified-password' }]) {
+    await expectRequest(403, path, account, 'PATCH', fields);
+  }
+  await expectRequest(403, `/users/${editor.user.id}`, account, 'PATCH', { name: 'Tampered' });
+  await expectRequest(403, path, serverAdmin, 'PATCH', { role: 'admin' });
+  await expectRequest(403, ownerPath, serverAdmin, 'PATCH', { password: 'admin-takeover-password' });
+  await expectRequest(403, ownerPath, serverOwner, 'PATCH', { role: 'admin' });
+  await expectRequest(403, path, serverOwner, 'PATCH', { role: 'owner' });
 
-  await expectRequest(403, `/users/${editor.user.id}`, serverAdmin, 'PATCH', { role: 'admin' });
-  await expectRequest(403, `/users/${serverOwner.user.id}`, serverAdmin, 'PATCH', {
-    password: 'admin-takeover-password',
-  });
-
-  const target = await createAuthorizedAccount('role-change');
-  const changeRole = (role: 'admin' | 'user') =>
-    requestJson(200, `/users/${target.user.id}`, serverOwner, 'PATCH', { role });
+  const changeRole = (role: 'admin' | 'user') => requestJson(200, path, serverOwner, 'PATCH', { role });
   expect(await changeRole('admin')).toMatchObject({ role: 'admin' });
-  await expectRequest(403, `/users/${target.user.id}`, serverAdmin, 'PATCH', { name: 'Admin Vs Admin' });
+  await expectRequest(403, path, serverAdmin, 'PATCH', { name: 'Admin Vs Admin' });
   expect(await changeRole('user')).toMatchObject({ role: 'user' });
 
-  await expectRequest(403, `/users/${target.user.id}`, serverOwner, 'PATCH', { role: 'owner' });
-  await expectRequest(403, `/users/${serverOwner.user.id}`, serverOwner, 'PATCH', { role: 'admin' });
-
-  expect(
-    await requestJson(200, `/users/${target.user.id}`, serverAdmin, 'PATCH', {
-      password: 'Rotated-by-admin-password1',
-    })
-  ).not.toHaveProperty('password');
-
-  const stored = await prisma.user.findUniqueOrThrow({ where: { id: target.user.id } });
-  expect(await compare('Rotated-by-admin-password1', stored.password)).toBe(true);
-  await expect(
-    authService.login({ email: target.user.email, password: 'Rotated-by-admin-password1' })
-  ).resolves.toMatchObject({ user: { id: target.user.id } });
+  const password = 'Rotated-by-admin-password1';
+  const reset: UserResponse = await requestJson(200, path, serverAdmin, 'PATCH', { password });
+  expect(reset).toMatchObject({ id: account.user.id, email: account.user.email, role: 'user' });
+  await expectStoredPassword(reset, password);
 });
 
-it('supports /users/me profile color updates and verified password changes', async () => {
+it('updates a profile and revokes other sessions only after a verified password change', async () => {
   const { serverOwner, serverAdmin, authService, requestJson, expectRequest, createAuthorizedAccount } = team;
   for (const privileged of [serverAdmin, serverOwner]) {
     await expectRequest(403, `/users/${privileged.user.id}`, privileged, 'PATCH', { password: 'unverified' });
   }
   const account = await createAuthorizedAccount('profile-flow');
-  const other = await authService.login({ email: account.user.email, password: 'Test-password1' });
+  const { id, email } = account.user;
+  const login = (password: string) => authService.login({ email, password });
+  const current = 'Test-password1';
+  const next = 'NewPassword1';
+  const other = await login(current);
 
-  expect(await requestJson(200, '/users/me', account)).toMatchObject({
-    id: account.user.id,
-    email: account.user.email,
-    color: null,
-  });
+  expect(await requestJson(200, '/users/me', account)).toMatchObject({ id, email, color: null });
+  await expectRequest(400, '/users/me', account, 'PATCH', { color: 'not-a-color' });
+  const profile = { name: 'Profile Flow', color: '#7c3aed' };
+  expect(await requestJson(200, '/users/me', account, 'PATCH', profile)).toMatchObject({ id, ...profile });
+  await expectRequest(400, '/users/me', account, 'PATCH', { email: 'changed@example.test' });
 
-  await expectRequest(400, '/users/me', account, 'PATCH', {
-    color: 'not-a-color',
-  });
-
-  expect(
-    await requestJson(200, '/users/me', account, 'PATCH', {
-      name: 'Profile Flow',
-      color: '#7c3aed',
-    })
-  ).toMatchObject({
-    id: account.user.id,
-    name: 'Profile Flow',
-    color: '#7c3aed',
-  });
-
-  await expectRequest(400, '/users/me', account, 'PATCH', {
-    email: 'changed@example.test',
-  });
-  await expectRequest(403, '/users/me/password', account, 'POST', {
-    currentPassword: 'incorrect',
-    newPassword: 'NewPassword1',
-  });
-  await expectRequest(400, '/users/me/password', account, 'POST', {
-    currentPassword: 'Test-password1',
-    newPassword: 'weak',
-  });
-
+  const changePassword = (status: number, currentPassword: string, newPassword: string) =>
+    expectRequest(status, '/users/me/password', account, 'POST', { currentPassword, newPassword });
+  await changePassword(403, 'incorrect', next);
+  await changePassword(400, current, 'weak');
   await expectRequest(200, '/users/me', other);
-  await expectRequest(204, '/users/me/password', account, 'POST', {
-    currentPassword: 'Test-password1',
-    newPassword: 'NewPassword1',
-  });
+  await changePassword(204, current, next);
   await expectRequest(200, '/users/me', account);
   await expectRequest(401, '/users/me', other);
   await expect(authService.refresh({ refreshToken: other.refreshToken })).rejects.toMatchObject({ status: 401 });
-  await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
-    status: 401,
-  });
-  await expect(authService.login({ email: account.user.email, password: 'NewPassword1' })).resolves.toMatchObject({
-    user: { id: account.user.id, color: '#7c3aed' },
-  });
+  await expect(login(current)).rejects.toMatchObject({ status: 401 });
+  await expect(login(next)).resolves.toMatchObject({ user: { id, color: profile.color } });
 });
 
 it('disables regular users immediately and allows an authorized admin to enable them again', async () => {
-  const {
-    prisma,
-    serverOwner,
-    serverAdmin,
-    reader,
-    authService,
-    request,
-    requestJson,
-    expectRequest,
-    createAuthorizedAccount,
-  } = team;
+  const { prisma, serverOwner, serverAdmin, reader, authService, requestJson, expectRequest, createAuthorizedAccount } =
+    team;
   const account = await createAuthorizedAccount('disable-target');
+  const { id, email } = account.user;
+  const path = `/users/${id}`;
+  const login = () => authService.login({ email, password: 'Test-password1' });
 
-  await expectRequest(403, `/users/${account.user.id}`, reader, 'PATCH', {
-    disabled: true,
-  });
-  await expectRequest(403, `/users/${serverAdmin.user.id}`, serverAdmin, 'PATCH', {
-    disabled: true,
-  });
-
-  const disabled = await expectRequest(200, `/users/${account.user.id}`, serverAdmin, 'PATCH', {
-    disabled: true,
-  });
-  expect(await disabled.json()).toMatchObject({ id: account.user.id, disabledAt: expect.any(String) });
-  expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
+  await expectRequest(403, path, reader, 'PATCH', { disabled: true });
+  await expectRequest(403, `/users/${serverAdmin.user.id}`, serverAdmin, 'PATCH', { disabled: true });
+  const disabled = await requestJson(200, path, serverAdmin, 'PATCH', { disabled: true });
+  expect(disabled).toMatchObject({ id, disabledAt: expect.any(String) });
+  expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
   await expectRequest(401, '/users/me', account);
   await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken });
-  await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
-    status: 401,
-  });
-  const disabledSearch = await request('/users/search/disable-target@example.test', serverOwner);
-  expect(await disabledSearch.json()).toEqual([]);
+  await expect(login()).rejects.toMatchObject({ status: 401 });
+  expect(await requestJson(200, `/users/search/${email}`, serverOwner)).toEqual([]);
 
-  expect(
-    await requestJson(200, `/users/${account.user.id}`, serverAdmin, 'PATCH', {
-      disabled: false,
-    })
-  ).toMatchObject({ id: account.user.id, disabledAt: null });
-  await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).resolves.toMatchObject({
-    user: { id: account.user.id },
-  });
+  const enabled = await requestJson(200, path, serverAdmin, 'PATCH', { disabled: false });
+  expect(enabled).toMatchObject({ id, disabledAt: null });
+  await expect(login()).resolves.toMatchObject({ user: { id } });
 });
 
-it('allows owner and admin to delete regular users while protecting owner and admin accounts', async () => {
+it('limits account deletion by role even when the target has no personal shelf', async () => {
   const { prisma, serverOwner, serverAdmin, reader, requestJson, expectRequest } = team;
-  const targetUser = await prisma.user.create({
-    data: { email: 'removable-user@example.test', password: 'removable-password', role: 'user' },
-  });
-  const targetAdmin = await prisma.user.create({
-    data: { email: 'removable-admin@example.test', password: 'removable-password', role: 'admin' },
-  });
-
-  for (const [actor, targetId] of [
-    [reader, targetUser.id],
-    [serverAdmin, serverOwner.user.id],
-    [serverAdmin, targetAdmin.id],
-    [serverOwner, serverOwner.user.id],
-  ] as const) {
-    await expectRequest(403, `/users/${targetId}`, actor, 'DELETE', { personalShelfAction: 'transfer' });
-  }
+  const createTarget = (role: 'user' | 'admin') =>
+    prisma.user.create({ data: { email: `removable-${role}@example.test`, password: 'unused', role } });
+  const user = await createTarget('user');
+  const admin = await createTarget('admin');
+  const transfer = { personalShelfAction: 'transfer' };
 
   for (const [actor, id] of [
-    [serverAdmin, targetUser.id],
-    [serverOwner, targetAdmin.id],
+    [reader, user.id],
+    [serverAdmin, serverOwner.user.id],
+    [serverAdmin, admin.id],
+    [serverOwner, serverOwner.user.id],
   ] as const) {
-    const deleted = await requestJson(200, `/users/${id}`, actor, 'DELETE', { personalShelfAction: 'transfer' });
+    await expectRequest(403, `/users/${id}`, actor, 'DELETE', transfer);
+  }
+  for (const [actor, id] of [
+    [serverAdmin, user.id],
+    [serverOwner, admin.id],
+  ] as const) {
+    const deleted = await requestJson(200, `/users/${id}`, actor, 'DELETE', transfer);
     expect(deleted).not.toHaveProperty('password');
     expect((await prisma.user.findUniqueOrThrow({ where: { id } })).deletedAt).toBeInstanceOf(Date);
   }
 });
 
-it('transfers a deleted user personal shelf and content to the managing account', async () => {
-  const { prisma, serverAdmin, authService, requestJson, expectRequest, createAuthorizedAccount, findPersonalShelf } =
-    team;
-  const account = await createAuthorizedAccount('transfer-target');
-  const personalShelf = await findPersonalShelf(account);
-  const note = await prisma.note.create({
-    data: {
-      content: 'Transfer this note',
-      ownerId: account.user.id,
-      shelfId: personalShelf.id,
-    },
-  });
+async function createAccountWithData(name: string) {
+  const { prisma, tempDir, createAuthorizedAccount, findPersonalShelf, createGalleryMedia } = team;
+  const account = await createAuthorizedAccount(name);
+  const { id: shelfId } = await findPersonalShelf(account);
+  const ownership = { ownerId: account.user.id, shelfId };
+  const note = await prisma.note.create({ data: { ...ownership, content: 'Personal note' } });
+  const media = await createGalleryMedia('keep', ownership);
+  const files = join(tempDir, 'files', shelfId);
+  const storage = join(tempDir, 'storage', shelfId);
+  await writeFile(join(files, 'keep.txt'), 'personal data');
+  await writeFile(join(storage, 'keep.jpg'), 'gallery data');
+  return { account, shelfId, note, media, files, storage };
+}
 
-  expect(
-    await requestJson(200, `/users/${account.user.id}`, serverAdmin, 'DELETE', {
-      personalShelfAction: 'transfer',
-    })
-  ).toMatchObject({
-    id: account.user.id,
-    disabledAt: expect.any(String),
-    deletedAt: expect.any(String),
-  });
-  expect(await prisma.shelf.findUniqueOrThrow({ where: { id: personalShelf.id } })).toMatchObject({
-    ownerId: serverAdmin.user.id,
+it('transfers the personal shelf and its contents while revoking access for the deleted user', async () => {
+  const { prisma, serverAdmin, authService, requestJson, expectRequest } = team;
+  const { account, shelfId, note, media, files, storage } = await createAccountWithData('transfer-target');
+  const { id, email } = account.user;
+  const deleted = await requestJson(200, `/users/${id}`, serverAdmin, 'DELETE', { personalShelfAction: 'transfer' });
+  expect(deleted).toMatchObject({ id, disabledAt: expect.any(String), deletedAt: expect.any(String) });
+  const ownerId = serverAdmin.user.id;
+  expect(await prisma.shelf.findUniqueOrThrow({ where: { id: shelfId } })).toMatchObject({
+    ownerId,
     personal: false,
     deletedAt: null,
   });
-  expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).ownerId).toBe(serverAdmin.user.id);
-  expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
+  expect(await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).toMatchObject({ ownerId, shelfId });
+  expect(await prisma.media.findUniqueOrThrow({ where: { id: media.id } })).toMatchObject({ ownerId, shelfId });
+  expect(await readFile(join(files, 'keep.txt'), 'utf8')).toBe('personal data');
+  expect(await readFile(join(storage, 'keep.jpg'), 'utf8')).toBe('gallery data');
+  expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
   await expectRequest(401, '/users/me', account);
-  await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
-    status: 401,
-  });
+  await expect(authService.login({ email, password: 'Test-password1' })).rejects.toMatchObject({ status: 401 });
 });
 
-it('deletes a user personal shelf data and keeps the account as a soft-deleted record', async () => {
-  const { prisma, tempDir, serverOwner, requestJson, expectRequest, createAuthorizedAccount, findPersonalShelf } = team;
-  const account = await createAuthorizedAccount('delete-data-target');
-  const personalShelf = await findPersonalShelf(account);
-  const fileShelfPath = join(tempDir, 'files', personalShelf.id);
-  const storageShelfPath = join(tempDir, 'storage', personalShelf.id);
-  await writeFile(join(fileShelfPath, 'keep.txt'), 'personal data');
-  await writeFile(join(storageShelfPath, 'keep.jpg'), 'gallery data');
-  const note = await prisma.note.create({
-    data: {
-      content: 'Delete this note',
-      ownerId: account.user.id,
-      shelfId: personalShelf.id,
-    },
-  });
-  const media = await prisma.media.create({
-    data: {
-      path: `${personalShelf.id}/keep.jpg`,
-      hash: 'delete-data-hash',
-      stemKey: 'keep',
-      ownerId: account.user.id,
-      shelfId: personalShelf.id,
-    },
-  });
-
-  await expectRequest(200, `/users/${account.user.id}`, serverOwner, 'DELETE', {
-    personalShelfAction: 'delete',
-  });
-  expect((await prisma.user.findUniqueOrThrow({ where: { id: account.user.id } })).deletedAt).toBeInstanceOf(Date);
-  expect((await prisma.shelf.findUniqueOrThrow({ where: { id: personalShelf.id } })).deletedAt).toBeInstanceOf(Date);
+it('removes personal shelf data and keeps a soft-deleted account out of the user list', async () => {
+  const { prisma, serverOwner, requestJson, expectRequest } = team;
+  const { account, shelfId, note, media, files, storage } = await createAccountWithData('delete-data-target');
+  const { id } = account.user;
+  await expectRequest(200, `/users/${id}`, serverOwner, 'DELETE', { personalShelfAction: 'delete' });
+  expect((await prisma.user.findUniqueOrThrow({ where: { id } })).deletedAt).toBeInstanceOf(Date);
+  expect((await prisma.shelf.findUniqueOrThrow({ where: { id: shelfId } })).deletedAt).toBeInstanceOf(Date);
   expect(await prisma.note.findUnique({ where: { id: note.id } })).toBeNull();
   expect(await prisma.media.findUnique({ where: { id: media.id } })).toBeNull();
-  await expect(lstat(fileShelfPath)).rejects.toMatchObject({ code: 'ENOENT' });
-  await expect(lstat(storageShelfPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(lstat(files)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(lstat(storage)).rejects.toMatchObject({ code: 'ENOENT' });
   const listed: UserResponse[] = await requestJson(200, '/users', serverOwner);
-  expect(listed.some((user) => user.id === account.user.id)).toBe(false);
+  expect(listed.some((user) => user.id === id)).toBe(false);
 });

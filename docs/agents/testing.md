@@ -36,7 +36,9 @@ pnpm.cmd --filter @repo/core exec playwright install --only-shell chromium
 pnpm.cmd test:e2e
 ```
 
-CI runs E2E separately from `pnpm.cmd test`. The E2E command exports Expo Web and builds Core. The [web fixture](../../apps/core/test/fixtures/web.ts) starts one disposable Core server and Chromium browser per test file. Give each concurrent case a unique name in `signIn` for its own account, shelf and browser context. While editing tests, reuse an unchanged web export to run one scenario.
+CI runs E2E separately from `pnpm.cmd test`. The E2E command exports Expo Web and builds Core. The [web fixture](../../apps/core/test/fixtures/web.ts) starts one disposable Core server and Chromium browser per test file. Use `signIn(ctx, uniqueName)` for a new account and shelf. Use `signInExisting(ctx, name)` for a second device or the [server owner](../../apps/core/e2e/server.e2e.ts). Each sign-in gets its own browser context.
+
+While editing tests, reuse an unchanged web export to run one scenario.
 
 ```powershell
 pnpm.cmd --filter @repo/core test --config e2e/vitest.config.mjs -t "keeps both files"

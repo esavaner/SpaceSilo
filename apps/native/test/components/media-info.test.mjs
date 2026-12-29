@@ -12,35 +12,7 @@ const file = {
   md5: 'md5',
   shelf: { id: 'g', name: 'Trip', access: 'owner', owner: { name: 'Hidden owner' } },
 };
-const media = {
-  id: 'p',
-  shelfId: 'g',
-  shelfName: 'Trip',
-  access: 'read',
-  files: [
-    {
-      id: 'main',
-      originalName: file.name,
-      createdAt: file.createdAt,
-      isMain: true,
-      available: true,
-      extension: '.jpg',
-      size: 1024,
-      hash: 'sha',
-      path: 'g/photo.jpg',
-    },
-    {
-      id: 'side',
-      originalName: 'photo.xmp',
-      createdAt: file.createdAt,
-      extension: '.xmp',
-      available: true,
-      size: 12,
-      hash: 'side-hash',
-      path: 'g/photo.xmp',
-    },
-  ],
-};
+const main = { id: 'main', originalName: file.name, isMain: true, available: true, extension: '.jpg' };
 const server = {
   id: 's',
   label: 'Home',
@@ -48,6 +20,12 @@ const server = {
   client: { files: { download: vi.fn() }, photo: { download: vi.fn() } },
 };
 const view = {};
+function capture(key) {
+  return (props) => {
+    view[key] = props;
+    return null;
+  };
+}
 vi.mock('react-i18next', () => import('../fixtures/i18n'));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
 vi.mock('@/lib/device-media-library', () => ({ resolveDeviceMediaItemVersionDetails: vi.fn() }));
@@ -59,12 +37,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
   useMutation: () => ({}),
 }));
-vi.mock('@/components/media/ViewerFileActions', () => ({
-  ViewerFileActions: (props) => {
-    view.actions = props;
-    return null;
-  },
-}));
+vi.mock('@/components/media/ViewerFileActions', () => ({ ViewerFileActions: capture('actions') }));
 vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => {
   const Text = ({ children }) => {
@@ -78,45 +51,42 @@ vi.mock('@repo/shared/native', async () => {
       if (accessibilityLabel) view.labels.push(accessibilityLabel);
       return null;
     },
-    Tabs: (props) => {
-      view.tabs = props;
-      return null;
-    },
-    Select: (props) => {
-      view.select = props;
-      return null;
-    },
+    Tabs: capture('tabs'),
+    Select: capture('select'),
   };
 });
 
 function mountDrawer() {
   const root = createTestRoot();
-  const onSelectComponent = vi.fn();
-  const render = async (kind, files = media.files, gallery) => {
+  return async (kind, { files = [main], gallery } = {}) => {
     view.labels = [];
-    view.media = { ...media, files };
+    view.media = { id: 'p', shelfId: 'g', shelfName: 'Trip', access: 'read', capturedAt: file.createdAt, files };
     view.actions = view.tabs = view.select = undefined;
     await root.render(
       createElement(MediaViewerInfo, {
         key: kind,
         source: { kind, serverId: 's', mediaId: 'p', shelfId: 'g', fileUri: file.uri, gallery },
-        onSelectComponent,
+        onSelectComponent: vi.fn(),
       })
     );
   };
-  return { render, onSelectComponent };
 }
 
 it('shows the destination and the separate Personal backup state in photo details', async () => {
-  const { render } = mountDrawer();
-  await render('media', media.files, { personalStatus: 'in-server-trash' });
+  const render = mountDrawer();
+  await render('media', { gallery: { personalStatus: 'in-server-trash' } });
   expect(view.labels.join(' ')).toContain('Shelf Trip Phone Stored on another shelf Personal backup In server Trash');
 });
 
-it('keeps downloads for single files and photos without showing Select', async () => {
-  const { render } = mountDrawer();
+it('shows access and downloads for single files and photos without exposing private details', async () => {
+  const render = mountDrawer();
   for (const kind of ['file', 'media']) {
-    await render(kind, [media.files[0]]);
+    await render(kind);
+    expect(view.labels.join(' ')).toContain('Server Home Shelf Trip Your access');
+    expect(view.labels.join(' ')).not.toMatch(/Hidden owner|hidden.example|files\.access\.|gallery\.info\./);
+    expect(view.labels).toContain(kind === 'file' ? 'Full access' : 'Read only');
+    expect(view.labels).not.toContain('Edit capture date');
+    expect(view.labels).not.toContain('Camera settings');
     expect(view.tabs).toBeUndefined();
     expect(view.select).toBeUndefined();
     expect(view.actions.onSelect).toBeUndefined();
@@ -127,32 +97,11 @@ it('keeps downloads for single files and photos without showing Select', async (
   expect(server.client.photo.download).toHaveBeenCalledWith('p', 'main');
 });
 
-it('shows access without disclosing owner or server details and targets the selected component', async () => {
-  const { render, onSelectComponent } = mountDrawer();
-  for (const kind of ['file', 'media']) {
-    await render(kind);
-    expect(view.labels.join(' ')).toContain('Server Home Shelf Trip Your access');
-    expect(view.labels.join(' ')).not.toMatch(/Hidden owner|hidden.example|files\.access\.|gallery\.info\./);
-    expect(view.labels).toContain(kind === 'file' ? 'Full access' : 'Read only');
-  }
-  expect(view.labels).not.toContain('Edit capture date');
-  expect(view.labels).not.toContain('Camera settings');
-  expect(view.tabs.items.map(({ label }) => label)).toEqual(['Main · JPG', 'Related file · XMP']);
-  expect(view.tabs.value).toBe('main');
-  expect(view.actions.media.name).toBe('photo.jpg');
-  await act(async () => view.tabs.onValueChange('side'));
-  expect(view.tabs.value).toBe('side');
-  view.actions.onSelect();
-  await view.actions.media.download();
-  expect(onSelectComponent).toHaveBeenCalledWith('side');
-  expect(server.client.photo.download).toHaveBeenCalledWith('p', 'side');
-  expect(view.labels).toContain('side-hash');
-});
-
 it('distinguishes matching sidecar types by filename and hides actions for unavailable files', async () => {
-  const { render } = mountDrawer();
-  const other = { ...media.files[1], id: 'other', originalName: 'edited.xmp', available: false };
-  await render('media', [...media.files, other]);
+  const render = mountDrawer();
+  const sidecar = { id: 'side', originalName: 'photo.xmp', extension: '.xmp', available: true };
+  const other = { ...sidecar, id: 'other', originalName: 'edited.xmp', available: false };
+  await render('media', { files: [main, sidecar, other] });
   expect(view.select.options.map(({ label }) => label)).toEqual([
     'Main · photo.jpg',
     'Related file · photo.xmp',
