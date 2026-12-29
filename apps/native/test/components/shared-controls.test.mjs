@@ -1,0 +1,108 @@
+import { act, createElement } from 'react';
+import { renderToStaticMarkup as markup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { useWebTitle } from '../../../shared/src/components/component-utils';
+import * as controls from '../../../shared/src/components/button';
+import { Disclosure } from '../../../shared/src/components/info-note';
+import { ListRow } from '../../../shared/src/components/list-row';
+import { ErrorMessage } from '../../../shared/src/components/text';
+import { ColorPicker } from '../../../shared/src/components/color-picker';
+import { createTestRoot } from '../fixtures/react-root.mjs';
+
+vi.mock('react-native', () => import('react-native-web'));
+vi.mock('../../../shared/node_modules/reanimated-color-picker', () => ({}));
+vi.mock('../../../shared/src/components/dropdown', () => ({ DropdownMenu: () => null }));
+vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}) }));
+// Render the controls against RN Web without a browser stylesheet.
+vi.mock('styled-components/native', async (importOriginal) => {
+  const { css, createTheme } = await importOriginal();
+  const { Pressable, Text, View } = await import('react-native-web');
+  const styled = (component) => () => component;
+  styled.Pressable = styled(Pressable);
+  styled.Text = styled(Text);
+  styled.View = styled(View);
+  return { default: styled, css, createTheme };
+});
+vi.mock('../../../shared/src/assets/icons', async () => ({
+  ...(await import('../fixtures/theme.mjs')),
+  IconProvider: ({ children }) => children,
+}));
+
+it('labels the icon button once and keeps disabled actions out of the tab order', () => {
+  const icon = vi.fn(() => null);
+  const props = { icon, accessibilityLabel: 'Move', onPress: vi.fn(), tone: 'secondary' };
+  const html = markup(createElement(controls.IconButton, props));
+  expect(html).toContain('role="button"');
+  expect(html).toContain('aria-label="Move"');
+  expect(icon.mock.lastCall[0]['aria-hidden']).toBe(true);
+  expect(icon.mock.lastCall[0].color).toBeTruthy();
+  const disabled = markup(createElement(controls.IconButton, { ...props, disabled: true }));
+  expect(disabled).toContain('aria-disabled="true"');
+  expect(disabled).toContain('tabindex="-1"');
+  expect(icon.mock.lastCall[0].color).toBeUndefined();
+});
+
+it('updates the web tooltip when an action changes or its label goes away', async () => {
+  const element = { removeAttribute: vi.fn() };
+  let attach;
+  const render = createTestRoot().renderHook(({ title }) => {
+    attach = useWebTitle(title);
+  });
+  await render({ title: 'Play' });
+  attach(element);
+  expect(element.title).toBe('Play');
+  await render({ title: 'Pause' });
+  attach(element);
+  expect(element.title).toBe('Pause');
+  await render({});
+  attach(element);
+  expect(element.removeAttribute).toHaveBeenCalledWith('title');
+});
+
+it('mounts details only while the disclosure is expanded', async () => {
+  using press = vi.spyOn(controls, 'Button').mockImplementation(() => null);
+  const details = vi.fn(() => null);
+  const root = createTestRoot();
+  await root.render(createElement(Disclosure, { label: 'Details' }, createElement(details)));
+  expect(press.mock.lastCall[0].accessibilityState.expanded).toBe(false);
+  expect(details).not.toHaveBeenCalled();
+  await act(async () => press.mock.lastCall[0].onPress());
+  expect(press.mock.lastCall[0].accessibilityState.expanded).toBe(true);
+  expect(details).toHaveBeenCalledOnce();
+  await act(async () => press.mock.lastCall[0].onPress());
+  expect(press.mock.lastCall[0].accessibilityState.expanded).toBe(false);
+});
+
+it('gives selectable search results a button role and leaves passive file details out of the tab order', () => {
+  const onPress = vi.fn();
+  const result = markup(createElement(ListRow, { title: 'Album', onPress }));
+  expect(result).toContain('role="button"');
+  expect(result).toContain('tabindex="0"');
+  const details = markup(createElement(ListRow, { title: 'File' }));
+  expect(details).not.toContain('role="button"');
+  expect(details).not.toContain('tabindex="0"');
+});
+
+it('announces errors outside dialogs as alerts', () => {
+  expect(markup(createElement(ErrorMessage, null, 'Failed'))).toContain('role="alert"');
+});
+
+it('matches a saved hex color regardless of case and disables every preset while saving', () => {
+  using button = vi.spyOn(controls, 'Button').mockImplementation(() => null);
+  const props = {
+    label: 'Color',
+    closeLabel: 'Close',
+    value: '#AABBCC',
+    presets: ['#aabbcc', '#112233'],
+    onValueChange: vi.fn(),
+  };
+  markup(createElement(ColorPicker, props));
+  const [[first], [second]] = button.mock.calls;
+  expect(first.accessibilityState.selected).toBe(true);
+  expect(second.accessibilityState.selected).toBe(false);
+  second.onPress();
+  expect(props.onValueChange).toHaveBeenCalledExactlyOnceWith('#112233');
+  button.mockClear();
+  markup(createElement(ColorPicker, { ...props, disabled: true }));
+  expect(button.mock.calls.map(([props]) => props.disabled)).toEqual([true, true]);
+});

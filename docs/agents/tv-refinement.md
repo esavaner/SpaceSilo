@@ -1,7 +1,7 @@
 # Android TV and Google TV checks
 
 ```powershell
-pnpm.cmd --filter @repo/native test test/tv-config.test.mjs test/viewer.test.ts
+pnpm.cmd --filter @repo/native test test/integration/tv-config.test.mjs test/unit/viewer.test.ts
 ```
 
 ## Remote-only checks

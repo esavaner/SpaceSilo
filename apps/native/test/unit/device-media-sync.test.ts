@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { recordDeviceMediaSyncScope, summarizeDeviceMediaSyncBatch } from '@/utils/device-media-sync-run';
+import {
+  createDefaultSyncProfile,
+  createEmptySyncRunSummary,
+  createSyncMapping,
+  getNextSyncDeadline,
+  parsePersistedSyncProfile,
+  serializeSyncProfile,
+  startSyncRun,
+} from '@/utils/device-media-sync-state';
+
+const profileBindings = { serverId: 'server-a', accountId: 'account-a', personalShelfId: 'shelf-a' };
+const albumBindings = {
+  sourceAlbumId: 'camera-stable',
+  sourceAlbumTitle: 'Camera',
+  targetAlbumId: 'gallery-a',
+  targetAlbumName: 'Phone camera',
+};
+
+describe('device media sync state', () => {
+  it('keeps the original start and scheduled deadline on restore and advances only a new run', () => {
+    const first = startSyncRun({ ...createDefaultSyncProfile(profileBindings), nextRunAt: 10 }, 'first', 10, null);
+    const restored = parsePersistedSyncProfile(serializeSyncProfile(first))!;
+    const resumed = startSyncRun(restored, 'first', first.nextRunAt! + 1, 10);
+    expect(resumed).toMatchObject({ lastRunAt: 10, nextRunAt: first.nextRunAt });
+    expect(startSyncRun({ ...restored, lastRunAt: 15 }, 'first', 20, 10).lastRunAt).toBe(10);
+    const next = startSyncRun({ ...resumed, activeRunId: null }, 'second', first.nextRunAt! + 2, 10);
+    expect(next.lastRunAt).toBe(first.nextRunAt! + 2);
+    expect(next.nextRunAt).toBeGreaterThan(first.nextRunAt!);
+  });
+  it('anchors and advances deadlines without creating missed schedule history', () => {
+    const enabledAt = Date.UTC(2026, 11, 9, 10);
+    const hour = 60 * 60_000;
+    const due = getNextSyncDeadline(enabledAt, 60);
+    expect(due).toBe(enabledAt + hour);
+    expect(getNextSyncDeadline(enabledAt + hour / 2, 60, due)).toBe(due);
+    expect(getNextSyncDeadline(enabledAt + 3 * hour + 1, 60, due)).toBe(enabledAt + 4 * hour);
+  });
+
+  it('defensively parses invalid and valid persisted profiles', () => {
+    expect(parsePersistedSyncProfile('{bad json')).toBeNull();
+    expect(
+      parsePersistedSyncProfile({
+        version: 2,
+        ...profileBindings,
+        enabled: true,
+        mappings: [],
+      })
+    ).toBeNull();
+
+    const mapping = {
+      id: 'mapping-a',
+      ...albumBindings,
+      status: 'attention',
+      lastError: 'target unavailable',
+    };
+    const parsed = parsePersistedSyncProfile({ version: 1, ...profileBindings, enabled: false, mappings: [mapping] });
+
+    expect(parsed).toMatchObject({
+      version: 1,
+      ...profileBindings,
+      intervalMinutes: 1440,
+      wifiOnly: true,
+      chargingOnly: false,
+      collisionPolicy: 'rename',
+      revision: 1,
+      pendingRequested: false,
+      activeRunId: null,
+      lastResult: null,
+      mappings: [mapping],
+    });
+  });
+
+  it('only restores known, non-negative counts from a saved backup', () => {
+    const lastResult = { uploaded: 2.5, excluded: -1, failed: '3', extra: 7 };
+    expect(parsePersistedSyncProfile({ ...createDefaultSyncProfile(), lastResult })?.lastResult).toEqual({
+      ...createEmptySyncRunSummary(),
+      uploaded: 2,
+    });
+  });
+});
+
+describe('device media sync run results', () => {
+  it('marks an album pending during its scan and reports incomplete results', () => {
+    const mapping = createSyncMapping({ ...albumBindings, status: 'healthy' });
+    const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
+    expect(recordDeviceMediaSyncScope(profile, mapping.id).mappings[0].status).toBe('pending');
+    const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'read failed' }], false);
+
+    expect(recordDeviceMediaSyncScope(profile, mapping.id, result).mappings).toEqual([
+      { ...mapping, status: 'attention', lastError: 'read failed' },
+    ]);
+  });
+
+  it('requires a complete scan with no unresolved items before marking an album healthy', () => {
+    expect(summarizeDeviceMediaSyncBatch([], true).health).toBe('healthy');
+    expect(summarizeDeviceMediaSyncBatch([], false).health).toBe('attention');
+    for (const item of [
+      { status: 'uncertain' },
+      { status: 'canceled' },
+      { status: 'skipped', collisionAction: 'skip' },
+      { status: 'uploaded', placement: 'not-in-target-album' },
+    ] as const) {
+      expect(summarizeDeviceMediaSyncBatch([item], true).health).toBe('attention');
+    }
+  });
+});

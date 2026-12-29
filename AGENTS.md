@@ -16,6 +16,7 @@ Target fresh installs until MVP. Work from shared contracts and schema to Core, 
 
 ## Validation
 
-- Run [focused checks and tests](README.md#validation) from the root with `pnpm.cmd` in PowerShell. Include affected consumers of shared changes. Use [disposable PostgreSQL](apps/core/test/core-fixture.ts) for Core tests. Add regression tests that fail before the fix.
+- Follow the [testing guide](docs/agents/testing.md) to choose the suite and extend existing coverage. Add regression tests that fail before the fix. Use [disposable PostgreSQL](apps/core/test/fixtures/core.ts) for Core integration tests.
+- Run [focused checks and tests](README.md#validation) from the root with `pnpm.cmd` in PowerShell. Include affected consumers of shared changes.
 - Reserve `export:web` for dependency, package export, Metro, Babel or bundling changes. The user tests UI. Start dev servers, Expo, Playwright or browsers only on request or for necessary web-only reproduction. Never kill the backend on port 3100.
 - Report changes, validation, manual checks and risks. Omit empty sections.

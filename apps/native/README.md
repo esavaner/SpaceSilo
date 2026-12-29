@@ -2,6 +2,10 @@
 
 [Set up Core](../../README.md#development). With Core running, start Expo Web from the root with `pnpm.cmd --filter @repo/native dev`. Use a [dedicated web origin](../../SECURITY.md#https-proxy) and sign out on shared browsers.
 
+## Tests
+
+`pnpm.cmd --filter @repo/native test` runs [unit](test/unit), [integration](test/integration) and [component](test/components) tests in Node. See the [testing guide](../../docs/agents/testing.md) for focused runs, shared controls and device checks.
+
 ## Phone builds
 
 Connect to `http://<computer-LAN-IP>:3100` on a private network. Rebuild after changing native code, dependencies or config plugins.

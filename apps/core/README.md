@@ -4,18 +4,9 @@ After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/c
 
 ## Tests
 
-`pnpm.cmd --filter @repo/core test` builds Core and runs [the suite](test) with [disposable PostgreSQL and storage](test/core-fixture.ts). [Two-server tests](test/backups.integration.test.ts) need OpenSSL on `PATH` or from Git for Windows.
+`pnpm.cmd --filter @repo/core test` builds Core and runs both [standalone](test/standalone) and [integration](test/integration) tests. Integration tests use [disposable PostgreSQL and storage](test/fixtures/core.ts). [Two-server tests](test/integration/backups.test.ts) need OpenSSL on `PATH` or from Git for Windows.
 
-Import providers via [`#build/*`](package.json) so tests and Nest use the same compiled classes. [Check migrations and first-owner setup](../../README.md#validation) with `test/setup.integration.test.ts`.
-
-Group tests by feature. Use `<feature>.integration.test.ts` for scenarios that need a running Core instance and `<feature>.test.ts` for checks that can run without one. A file can share a disposable server. Each test should create the data it needs, restore shared state it changes and pass on its own. Keep dependent steps of a single workflow together.
-
-Run one case by name or shuffle the tests to check for shared state. Reuse the seed to reproduce the same order.
-
-```powershell
-pnpm.cmd --filter @repo/core test test/setup.integration.test.ts -t "rate limits setup writes"
-pnpm.cmd --filter @repo/core test --sequence.shuffle.tests --sequence.seed=42
-```
+Import providers via [`#build/*`](package.json) so integration tests and Nest use the same compiled classes. See the [testing guide](../../docs/agents/testing.md) for isolation and focused runs. [Check migrations and first-owner setup](../../README.md#validation) with `test/integration/setup.test.ts`.
 
 ## Test first-owner setup
 

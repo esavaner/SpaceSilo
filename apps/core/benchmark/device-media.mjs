@@ -2,7 +2,7 @@ import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_MIME_TYPE, DEVICE_MEDIA_PATH, totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import { startCore, httpRequest, setupDevice } from '../test/core-fixture';
+import { startCore, httpRequest, setupDevice } from '../test/fixtures/core';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';

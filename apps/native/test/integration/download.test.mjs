@@ -1,0 +1,360 @@
+import { createElement } from 'react';
+import { createHash } from 'node:crypto';
+import { unzipSync } from 'fflate';
+import { transferChunkSize } from '@repo/shared/common';
+import { toast } from '@repo/shared/native/toast';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { stubNativeModule } from '../fixtures/native-module.mjs';
+import { createTestRoot } from '../fixtures/react-root.mjs';
+import { ArchiveButton } from '@/components/ArchiveButton';
+import { FileOptionsDropdown } from '@/components/dropdowns/FileOptions.dropdown';
+import { ViewerFileActions } from '@/components/media/ViewerFileActions';
+import { useDownload } from '@/hooks/useDownload';
+import { galleryArchive } from '@/utils/gallery-archive';
+
+const platform = vi.hoisted(() => ({ OS: 'web' }));
+const files = {
+  download: vi.fn(async () => new Response('contents')),
+  archive: vi.fn(async () => new Response('zip bytes')),
+};
+const share = vi.fn();
+const alert = vi.hoisted(() => vi.fn());
+const copy = vi.fn();
+const removeDirectory = vi.fn();
+const write = vi.fn();
+const view = {};
+const item = { serverId: 's', shelfId: 'g', name: 'one.txt', uri: 'dir/one.txt' };
+
+vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
+vi.mock('expo-constants', () => ({ default: {} }));
+vi.mock('react-i18next');
+vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@tanstack/react-query', () => ({
+  useMutation: ({ mutationFn, onError }) => ({
+    mutate: (target) => {
+      view.pending = mutationFn(target).catch(onError);
+    },
+  }),
+}));
+vi.mock('@/providers/ServerProvider', () => ({
+  useServerContext: () => ({ servers: [{ id: 's', client: { files } }] }),
+}));
+vi.mock('@repo/shared/native', async () => ({
+  useModal: () => ({}),
+  Text: {
+    S: ({ children }) => {
+      view.hint = children;
+      return null;
+    },
+  },
+  ...(await import('../fixtures/theme.mjs')),
+  Button: captureButton,
+}));
+vi.mock('@/components/dropdowns/PageOptions.dropdown', () => ({
+  MenuAction: captureButton,
+}));
+vi.mock('styled-components/native');
+vi.mock('@/components/modals/FileName.modal', () => ({}));
+vi.mock('@/components/modals/FileRemove.modal', () => ({}));
+vi.mock('@/components/modals/FileMoveCopy.modal', () => ({}));
+vi.mock('@/components/drawers/FileInfo.drawer', () => ({ FileInfoDrawer: () => null }));
+vi.mock('@/components/dropdowns/ItemActions.dropdown', () => ({
+  ItemActionsDropdown: ({ items }) => {
+    view.menu = items;
+    return null;
+  },
+}));
+const fileSystem = {
+  Paths: { cache: 'cache' },
+  Directory: class {
+    create() {}
+    delete = removeDirectory;
+  },
+  File: class {
+    constructor(_dir, name) {
+      this.uri = name ? 'cache/' + name : _dir;
+    }
+    copy(destination) {
+      return copy(this.uri, destination.uri);
+    }
+    create() {}
+    writableStream() {
+      return new WritableStream({ write });
+    }
+  },
+};
+
+function captureButton(props) {
+  view.button = props;
+  return null;
+}
+
+function press(button = view.button) {
+  button.onPress();
+  return view.pending;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  stubNativeModule('expo-sharing', { isAvailableAsync: async () => true, shareAsync: share });
+  stubNativeModule('expo-file-system', fileSystem);
+});
+
+it.each([
+  ['android', 'content://media/external/images/media/42', 'cache/camera.jpg'],
+  ['ios', 'file:///camera.jpg', 'file:///camera.jpg'],
+])(
+  'shares the %s device original without a download and allows retry after dismissal',
+  async (os, localUri, sharedUri) => {
+    platform.OS = os;
+    const media = {
+      name: 'camera.jpg',
+      mimeType: 'image/jpeg',
+      localUri,
+      download: vi.fn(),
+    };
+    createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await press();
+      expect(share).toHaveBeenCalledTimes(attempt);
+      expect(share).toHaveBeenLastCalledWith(sharedUri, { mimeType: 'image/jpeg', dialogTitle: 'downloads.saveShare' });
+    }
+    if (os === 'android') expect(copy).toHaveBeenLastCalledWith(localUri, sharedUri);
+    else expect(copy).not.toHaveBeenCalled();
+    expect(media.download).not.toHaveBeenCalled();
+  }
+);
+
+it('shows a native error over the photo viewer and shares the streamed original on retry', async () => {
+  platform.OS = 'android';
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  const download = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(bytes));
+  const media = { name: 'original.jpg', mimeType: 'image/jpeg', download };
+  createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
+  await press();
+  expect(removeDirectory).toHaveBeenCalled();
+  expect(share).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'viewer.downloadFailed');
+  await press();
+  expect(write.mock.lastCall[0]).toEqual(bytes);
+  expect(share).toHaveBeenCalledWith('cache/original.jpg', {
+    mimeType: 'image/jpeg',
+    dialogTitle: 'downloads.saveShare',
+  });
+});
+
+it('downloads a file or a folder ZIP from the read-only dropdown on web', async () => {
+  platform.OS = 'web';
+  const root = createTestRoot();
+  const link = { click: vi.fn(), remove: vi.fn(), style: {} };
+  vi.stubGlobal('document', { createElement: () => link, body: { appendChild: vi.fn() } });
+  for (const isDirectory of [false, true]) {
+    const file = isDirectory ? { ...item, name: 'dir', uri: 'dir', isDirectory } : item;
+    root.render(createElement(FileOptionsDropdown, { file, canEdit: false }));
+    expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloads.zip' : 'download']);
+    await press(view.menu[1]);
+    expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
+  }
+  expect(link.click).toHaveBeenCalledTimes(2);
+  expect(files.download).toHaveBeenCalledWith({ shelfId: 'g', fileUri: item.uri });
+  expect(files.archive).toHaveBeenCalledWith({ shelfId: 'g', source: 'files', items: ['dir'] });
+});
+
+it('streams ZIPs to the web save picker and skips the request when cancelled', async () => {
+  platform.OS = 'web';
+  const root = createTestRoot();
+  const output = vi.fn();
+  window.showSaveFilePicker = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
+    .mockResolvedValueOnce({ createWritable: () => new WritableStream({ write: output }) });
+  root.render(createElement(ArchiveButton, { items: [item] }));
+  await press();
+  expect(files.archive).not.toHaveBeenCalled();
+  await press();
+  expect(window.showSaveFilePicker).toHaveBeenCalledWith({ suggestedName: 'files.zip' });
+  expect(output.mock.lastCall[0]).toEqual(new TextEncoder().encode('zip bytes'));
+});
+
+it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () => {
+  platform.OS = 'android';
+  const root = createTestRoot();
+  const first = { ...item, id: '1' };
+  const second = { ...item, uri: 'dir/two.txt', id: '2' };
+  const render = (other) => root.render(createElement(ArchiveButton, { items: [first, other] }));
+  render(second);
+  expect(view.button.disabled).toBe(false);
+  await press();
+  expect(files.archive).toHaveBeenLastCalledWith({
+    shelfId: 'g',
+    source: 'files',
+    items: [first.uri, second.uri],
+  });
+  expect(write.mock.lastCall[0]).toEqual(new TextEncoder().encode('zip bytes'));
+  expect(share).toHaveBeenLastCalledWith('cache/files.zip', expect.objectContaining({ mimeType: 'application/zip' }));
+  for (const other of [
+    { ...second, shelfId: 'other' },
+    { ...second, serverId: 'other' },
+  ]) {
+    render(other);
+    expect(view.button.disabled).toBe(true);
+    expect(view.hint).toBe('downloads.oneShelf');
+  }
+});
+
+function galleryDownload(os) {
+  platform.OS = os;
+  createTestRoot().renderHook(() => {
+    view.download = useDownload();
+  })();
+  const abort = vi.fn();
+  const close = vi.fn();
+  window.showSaveFilePicker = vi.fn(async () => ({
+    createWritable: () => new WritableStream({ write, close, abort }),
+  }));
+  const selected = [
+    ['a', 'g'],
+    ['b', 'g'],
+    ['a', 'other'],
+  ].map(([serverId, shelfId]) => {
+    const photo = { serverId, shelfId, baseUrl: serverId, accountId: serverId, id: 'same' };
+    return { label: 'Home / Family', shelf: { access: 'read' }, items: [photo, photo] };
+  });
+  const data = { ag: Buffer.from('one'), bg: Buffer.alloc(transferChunkSize + 1, 42), aother: Buffer.from('three') };
+  const servers = ['a', 'b'].map((id) => {
+    const archiveOriginals = vi.fn(async ({ shelfId }) => {
+      const bytes = data[id + shelfId];
+      return [
+        {
+          mediaId: 'same',
+          fileId: 'main',
+          name: id === 'b' ? 'IMG.jpg' : 'img.jpg',
+          size: bytes.length,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        },
+      ];
+    });
+    const readArchiveChunk = vi.fn(async ({ shelfId, offset }) => {
+      const bytes = data[id + shelfId].subarray(offset, offset + transferChunkSize);
+      return new Response(bytes, { headers: { 'Content-Length': String(bytes.length) } });
+    });
+    return { id, baseUrl: id, client: { account: { id }, files: { ...files, archiveOriginals, readArchiveChunk } } };
+  });
+  const save = (sources = selected) => {
+    view.download.mutate(galleryArchive(sources, servers));
+    return view.pending;
+  };
+  return { selected, servers, data, save, abort, close, second: servers[1].client.files };
+}
+
+it('preserves the single-source Gallery ZIP on mobile', async () => {
+  const { selected, save } = galleryDownload('android');
+  await save([selected[0]]);
+  expect(files.archive).toHaveBeenCalledWith(
+    { shelfId: 'g', source: 'gallery', items: ['same'] },
+    expect.any(AbortSignal)
+  );
+  expect(share).toHaveBeenCalledWith('cache/photos.zip', expect.objectContaining({ mimeType: 'application/zip' }));
+});
+
+it.each(['android', 'web'])(
+  'writes one verified %s ZIP across read-only sources with identical labels and IDs',
+  async (os) => {
+    const { save, close, data, second } = galleryDownload(os);
+    await save();
+    expect(second.archiveOriginals).toHaveBeenCalledWith({ shelfId: 'g', items: ['same'] }, expect.any(AbortSignal));
+    expect(second.readArchiveChunk.mock.calls.map(([dto]) => dto.offset)).toEqual([0, transferChunkSize]);
+    const entries = unzipSync(Buffer.concat(write.mock.calls.map(([bytes]) => bytes)));
+    expect(Object.keys(entries)).toEqual(['img.jpg', 'IMG (1).jpg', 'img (2).jpg']);
+    for (const [i, bytes] of Object.values(entries).entries()) {
+      expect(Buffer.from(bytes).equals(Object.values(data)[i])).toBe(true);
+    }
+    if (os === 'web') {
+      expect(close).toHaveBeenCalledOnce();
+      expect(toast.success).toHaveBeenCalledOnce();
+    } else expect(share).toHaveBeenCalledOnce();
+  }
+);
+
+it.each(['android', 'web'])(
+  'aborts incomplete %s output on denied access, then retries the same selection',
+  async (os) => {
+    const { save, abort, close, second } = galleryDownload(os);
+    second.readArchiveChunk.mockRejectedValueOnce(new Error('access revoked'));
+    await save();
+    expect(write).toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    if (os === 'web') {
+      expect(toast.error).toHaveBeenCalledWith('downloads.archive.failed');
+      expect(abort).toHaveBeenCalledOnce();
+    } else {
+      expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'downloads.archive.failed');
+      expect(removeDirectory).toHaveBeenCalledOnce();
+    }
+    await save();
+    expect(os === 'web' ? close : share).toHaveBeenCalledOnce();
+  }
+);
+
+it.each(['android', 'web'])('cancels the in-flight source and discards the partial %s ZIP', async (os) => {
+  const { save, abort, close, second } = galleryDownload(os);
+  second.readArchiveChunk.mockImplementationOnce(
+    (_dto, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('canceled'))))
+  );
+  const pending = save();
+  await vi.waitFor(() => expect(second.readArchiveChunk).toHaveBeenCalled());
+  view.download.cancel();
+  await pending;
+  expect(os === 'web' ? abort : removeDirectory).toHaveBeenCalledOnce();
+  expect(share).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it.each(['changed account', 'missing ID', 'unsafe name', 'truncated chunk', 'wrong hash'])(
+  'discards the ZIP on failure (%s)',
+  async (problem) => {
+    const { save, second, servers, abort, close } = galleryDownload('web');
+    if (problem === 'changed account') servers[1].client.account = { id: 'another' };
+    if (problem === 'missing ID') second.archiveOriginals.mockResolvedValueOnce([]);
+    if (problem === 'unsafe name')
+      second.archiveOriginals.mockResolvedValueOnce([
+        { mediaId: 'same', fileId: 'main', name: '../photo.jpg', size: 12 },
+      ]);
+    if (problem === 'truncated chunk')
+      second.readArchiveChunk.mockResolvedValueOnce(
+        new Response('cut', { headers: { 'Content-Length': String(transferChunkSize) } })
+      );
+    if (problem === 'wrong hash')
+      second.readArchiveChunk.mockResolvedValueOnce(
+        new Response(Buffer.alloc(transferChunkSize), { headers: { 'Content-Length': String(transferChunkSize) } })
+      );
+    await save();
+    expect(abort).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('downloads.archive.failed');
+    if (problem === 'changed account') expect(second.archiveOriginals).not.toHaveBeenCalled();
+    if (problem === 'unsafe name') expect(second.readArchiveChunk).not.toHaveBeenCalled();
+    if (problem === 'wrong hash') expect(second.readArchiveChunk).toHaveBeenCalledTimes(2);
+  }
+);
+
+it('cleans up a failed browser staging file without starting a download', async () => {
+  const { save, second } = galleryDownload('web');
+  window.showSaveFilePicker = undefined;
+  const removeEntry = vi.fn(async () => {});
+  const getFile = vi.fn();
+  const getFileHandle = vi.fn(async () => ({ getFile, createWritable: () => new WritableStream({ write }) }));
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getFileHandle, removeEntry }) } });
+  second.readArchiveChunk.mockRejectedValueOnce(new Error('interrupted'));
+  await save();
+  expect(write).toHaveBeenCalled();
+  expect(removeEntry).toHaveBeenCalledWith(getFileHandle.mock.calls[0][0]);
+  expect(getFile).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+});

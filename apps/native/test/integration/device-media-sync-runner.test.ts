@@ -1,0 +1,420 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { photo as devicePhoto } from '../fixtures/device-media';
+import type { DeviceMediaItem } from '@/lib/device-media-library';
+import { runDeviceMediaSync, runDeviceMediaUploadBatch } from '@/lib/device-media-sync-runner';
+import { deviceMediaObservation, getDeviceMediaStatusVersion } from '@/utils/device-media-status-cache';
+import { createSyncProgress } from '@/lib/device-media-sync-progress';
+import { createDefaultSyncProfile, createSyncMapping } from '@/utils/device-media-sync-state';
+
+const mocks = vi.hoisted(() => ({
+  hashItems: vi.fn(),
+  listAlbums: vi.fn(),
+  listPage: vi.fn(),
+  saveStatuses: vi.fn(),
+  statuses: new Map<string, unknown>(),
+  writePlacements: vi.fn(),
+}));
+
+vi.mock('expo-file-system', () => ({}));
+vi.mock('react-native', () => ({}));
+vi.mock(import('@/lib/device-media-library'), async (original) => ({
+  ...(await original()),
+  deviceMediaHistory: () => undefined,
+  hashDeviceMediaItems: mocks.hashItems,
+  listDeviceMediaAlbums: mocks.listAlbums,
+  listDeviceMediaPage: mocks.listPage,
+}));
+
+vi.mock('@/lib/device-media-store', () => ({
+  writeDeviceMediaPlacements: mocks.writePlacements,
+  readDeviceMediaStatuses: async () => mocks.statuses,
+  writeDeviceMediaStatuses: mocks.saveStatuses,
+}));
+
+const permission = {
+  status: 'granted' as const,
+  accessPrivileges: 'all' as const,
+  canAskAgain: true,
+  granted: true,
+};
+
+const photo = (id: string) => devicePhoto({ id, modificationTime: 2 });
+
+function syncOptions() {
+  return {
+    client: { gallery: {} } as never,
+    profile: createDefaultSyncProfile(),
+    installationId: 'install',
+    runId: 'run',
+    shouldContinue: () => true,
+    canContinue: async () => true,
+  };
+}
+
+function localChecks(counts: number[]) {
+  return async ({ assets }: { assets: object[] }) => {
+    counts.push(assets.length);
+    return {
+      personalShelfId: 'shelf',
+      results: assets.map((asset) => ({
+        ...asset,
+        status: 'local-only',
+        requiredComponents: 1,
+        verifiedComponents: 0,
+      })),
+    };
+  };
+}
+
+const target = { serverId: 'server', accountId: 'account', personalShelfId: 'shelf' };
+
+function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'local-only') {
+  mocks.statuses.set(item.platformAssetId, {
+    assetId: item.platformAssetId,
+    observation: deviceMediaObservation(installationId, item),
+    version: getDeviceMediaStatusVersion(item),
+    modificationTime: item.modificationTime,
+    status,
+    mediaId: status === 'on-server' ? 'server-photo' : null,
+    placementMappingIds: [],
+    lastVerifiedAt: Date.now(),
+  });
+}
+
+const hashed = (item: DeviceMediaItem) => ({
+  item,
+  complete: true,
+  availability: 'available' as const,
+  componentResults: [
+    {
+      componentId: item.components[0].identity,
+      role: item.components[0].role,
+      result: {
+        status: 'cached' as const,
+        cacheKey: item.components[0].identity,
+        sha256: 'a'.repeat(64),
+        size: 3,
+      },
+    },
+  ],
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.statuses.clear();
+  mocks.saveStatuses.mockImplementation(async (_server, _account, rows: { assetId: string }[]) => {
+    for (const row of rows) mocks.statuses.set(row.assetId, row);
+  });
+  mocks.writePlacements.mockResolvedValue(undefined);
+  mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
+    for (const item of items) await options.onResult(hashed(item));
+    return items.map(hashed);
+  });
+});
+
+describe('device media sync runner', () => {
+  it('requires an outcome for every listed file even without a history token', async () => {
+    const item = photo('original');
+    cacheStatus(item, 'install', 'on-server');
+    mocks.listPage.mockResolvedValueOnce({
+      items: [item],
+      assetIds: ['original', 'missing'],
+      hasMore: false,
+      permission,
+    });
+    const onScopeComplete = vi.fn();
+    const result = await runDeviceMediaSync({ ...syncOptions(), onScopeComplete, uploadBatch: vi.fn() });
+    expect(result.summary).toMatchObject({ deduplicated: 1, incompleteScopes: 1, attention: 1 });
+    expect(onScopeComplete.mock.lastCall![2].health).toBe('attention');
+  });
+
+  it('discards a late hash batch when the run is canceled during a read', async () => {
+    let active = true;
+    const item = photo('asset');
+    mocks.listPage.mockResolvedValueOnce({ items: [item], hasMore: false, permission });
+    mocks.hashItems.mockImplementationOnce(async (_items, options) => {
+      expect(options.shouldContinue()).toBe(true);
+      active = false;
+      expect(options.shouldContinue()).toBe(false);
+      return [hashed(item)];
+    });
+    const checkDeviceMedia = vi.fn();
+    const uploadBatch = vi.fn();
+    const result = await runDeviceMediaSync({
+      ...syncOptions(),
+      client: { gallery: { checkDeviceMedia } } as never,
+      installationId: 'installation',
+      profile: createDefaultSyncProfile(target),
+      shouldContinue: () => active,
+      uploadBatch,
+    });
+    expect(result).toMatchObject({ completed: false, waiting: false });
+    expect(checkDeviceMedia).not.toHaveBeenCalled();
+    expect(uploadBatch).not.toHaveBeenCalled();
+    expect(mocks.saveStatuses).not.toHaveBeenCalled();
+  });
+
+  it('checks and uploads a mapped asset once across Camera Roll and multiple mappings', async () => {
+    const item = photo('shared');
+    const mappings = ['first', 'second'].map((id) =>
+      createSyncMapping({
+        sourceAlbumId: 'camera',
+        sourceAlbumTitle: 'Camera',
+        targetAlbumId: id,
+        targetAlbumName: id,
+      })
+    );
+    mocks.listAlbums.mockResolvedValue({ permission, albums: [{ id: 'camera', title: 'Camera' }] });
+    mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
+    cacheStatus(item, 'installation', 'on-server');
+    const check = vi.fn();
+    const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, shelfId: 'shelf', photoIds }));
+    const syncMembership = vi.fn(async () => ({ available: true, photoIds: [] }));
+    const uploadBatch = vi.fn();
+    const profile = { ...createDefaultSyncProfile(target), mappings };
+
+    const result = await runDeviceMediaSync({
+      ...syncOptions(),
+      client: {
+        album: { addPhotos, syncMembership },
+        gallery: { checkDeviceMedia: check },
+      } as never,
+      installationId: 'installation',
+      profile,
+      uploadBatch,
+    });
+
+    expect(result.completed).toBe(true);
+    expect(result.summary).toMatchObject({ deduplicated: 1, uploaded: 0 });
+    expect(mocks.listPage).toHaveBeenCalledTimes(3);
+    expect(check).not.toHaveBeenCalled();
+    expect(uploadBatch).not.toHaveBeenCalled();
+    expect(addPhotos).toHaveBeenCalledTimes(2);
+    expect(mocks.writePlacements).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts past 100 while the library grows, with page read-ahead, and marks a limited scan', async () => {
+    const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
+    const counts: number[] = [];
+    const progress = createSyncProgress(({ summary }) => counts.push(summary.uploaded));
+    let remaining = 200;
+    mocks.listPage.mockImplementation(async ({ cursor = '0' }) => {
+      const start = Number(cursor);
+      if (start) expect(progress.summary.uploaded).toBeLessThan(start);
+      if (start === 100) remaining = 205;
+      return {
+        items: items.slice(start, start + 100),
+        permission: { ...permission, accessPrivileges: 'limited' },
+        hasMore: start + 100 < remaining,
+        nextCursor: start + 100 < remaining ? String(start + 100) : null,
+      };
+    });
+    for (const item of items) cacheStatus(item, 'install');
+    const run = await runDeviceMediaSync({
+      ...syncOptions(),
+      progress,
+      uploadBatch: async (batch) => {
+        const results = batch.map((item) => ({
+          item,
+          status: 'uploaded',
+          result: 'uploaded' as const,
+          mediaId: item.id,
+        }));
+        for (const result of results) await progress.record([result]);
+        return results;
+      },
+    });
+    expect([...new Set(counts)]).toEqual(Array.from({ length: 206 }, (_, i) => i));
+    expect(run.summary).toMatchObject({ uploaded: 205, pending: 0, incompleteScopes: 1, attention: 1 });
+  });
+
+  it('retains the rest of a suspended page, including successes after the first paused item', async () => {
+    const items = ['waiting', 'committed', 'failed', 'canceled'].map(photo);
+    mocks.listPage.mockResolvedValueOnce({ items, permission, hasMore: false });
+    for (const item of items) cacheStatus(item, 'install');
+    const progress = createSyncProgress();
+    const result = await runDeviceMediaSync({
+      ...syncOptions(),
+      progress,
+      uploadBatch: async () => [
+        { item: items[0], status: 'suspended' },
+        { item: items[1], status: 'uploaded', result: 'uploaded', mediaId: 'media' },
+        { item: items[2], status: 'failed' },
+        { item: items[3], status: 'canceled' },
+      ],
+    });
+    expect(result).toMatchObject({
+      completed: false,
+      waiting: true,
+      summary: { pending: 1, uploaded: 1, failed: 1, canceled: 1 },
+    });
+    expect(await progress.finish()).toMatchObject({ pending: 0, uncertain: 1, uploaded: 1, failed: 1, canceled: 1 });
+  });
+
+  it('grows checks under load and avoids one request per asset', async () => {
+    const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
+    mocks.listPage.mockResolvedValue({ items, permission, hasMore: false });
+    const batches: number[] = [];
+    const checkDeviceMedia = localChecks(batches);
+    const uploadBatch = vi.fn(async (uploadItems: DeviceMediaItem[]) =>
+      uploadItems.map((item) => ({
+        item,
+        status: 'uploaded',
+        result: 'uploaded' as const,
+        mediaId: `server-${item.platformAssetId}`,
+      }))
+    );
+
+    await runDeviceMediaSync({
+      ...syncOptions(),
+      client: { gallery: { checkDeviceMedia } } as never,
+      installationId: 'installation',
+      profile: createDefaultSyncProfile(target),
+      uploadBatch,
+    });
+
+    expect(batches[0]).toBe(3);
+    expect(Math.max(...batches)).toBeLessThanOrEqual(100);
+    expect(batches.length).toBeLessThan(15);
+    expect(uploadBatch.mock.calls.flatMap(([items]) => items)).toEqual(items);
+  });
+});
+
+it('reports a failed upload even when another upload finishes in the same turn', async () => {
+  const batch = runDeviceMediaUploadBatch(
+    [photo('first'), photo('second')],
+    async (item) => {
+      if (item.platformAssetId === 'second') throw new Error('upload failed');
+      return item.id;
+    },
+    2
+  );
+  await expect(batch).rejects.toThrow('upload failed');
+});
+
+it('starts photos while video hashing is blocked, bounds a slow server and drains before completing', async () => {
+  const video = { ...photo('video'), type: 'video' as const };
+  const secondVideo = { ...photo('second-video'), type: 'video' as const };
+  const photos = Array.from({ length: 100 }, (_, i) => photo(String(i)));
+  const videoHash = Promise.withResolvers<void>();
+  const firstTransfer = Promise.withResolvers<void>();
+  const server = Promise.withResolvers<void>();
+  const checks: number[] = [];
+  const completed: string[] = [];
+  const activities = new Set<string>();
+  let reads = 0;
+  const videoTransfer = Promise.withResolvers<void>();
+  let activeWorkers = 0;
+  let peakWorkers = 0;
+  let videoActive = false;
+  let parallelPhotos = 0;
+  let waitingOnVideo = false;
+  mocks.listPage
+    .mockResolvedValueOnce({
+      items: [video, secondVideo, ...photos.slice(0, 99)],
+      permission,
+      hasMore: true,
+      nextCursor: 'next',
+    })
+    .mockResolvedValueOnce({ items: photos.slice(99), permission, hasMore: false });
+  mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
+    for (const item of items) {
+      if (item === video) {
+        waitingOnVideo = true;
+        await videoHash.promise;
+        waitingOnVideo = false;
+      }
+      reads++;
+      await options.onResult(hashed(item));
+    }
+  });
+  const onScopeComplete = vi.fn();
+  const run = runDeviceMediaSync({
+    ...syncOptions(),
+    client: { gallery: { checkDeviceMedia: localChecks(checks) } } as never,
+    progress: createSyncProgress(({ activity }) => activities.add(activity)),
+    onScopeComplete,
+    uploadBatch: async (items, _scope, prepared, workers) => {
+      expect(items.length).toBeLessThanOrEqual(24);
+      firstTransfer.resolve();
+      await server.promise;
+      return runDeviceMediaUploadBatch(
+        items,
+        async (item) => {
+          expect(prepared.get(item.id)).toEqual(hashed(item));
+          peakWorkers = Math.max(peakWorkers, ++activeWorkers);
+          if (item.type === 'video') {
+            expect(videoActive).toBe(false);
+            videoActive = true;
+            await videoTransfer.promise;
+            videoActive = false;
+          } else if (videoActive) parallelPhotos++;
+          await Promise.resolve();
+          activeWorkers--;
+          completed.push(item.id);
+          return { item, status: 'uploaded', result: 'uploaded' as const, mediaId: item.id };
+        },
+        workers
+      );
+    },
+  });
+  await firstTransfer.promise;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(waitingOnVideo).toBe(true);
+  expect(mocks.listPage).toHaveBeenCalledTimes(2);
+  expect(checks).toEqual([3, 6]);
+  expect(reads).toBeLessThanOrEqual(3 + 6 + 12 + 1);
+  expect(onScopeComplete).not.toHaveBeenCalled();
+  videoHash.resolve();
+  server.resolve();
+  await vi.waitFor(() => expect(parallelPhotos).toBeGreaterThan(24));
+  expect(peakWorkers).toBe(3);
+  expect(onScopeComplete).not.toHaveBeenCalled();
+  videoTransfer.resolve();
+  expect(await run).toMatchObject({ completed: true, summary: { uploaded: 102, pending: 0 } });
+  expect(new Set(completed).size).toBe(102);
+  expect(completed.indexOf(video.id)).toBeGreaterThan(0);
+  expect(checks.length).toBeLessThan(12);
+  expect(onScopeComplete).toHaveBeenCalledOnce();
+  expect(activities).toEqual(new Set(['scanning', 'hashing', 'checking', 'uploading']));
+});
+
+it('abandons an interrupted check and ignores its late answer after resume', async () => {
+  const item = photo('interrupted');
+  mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
+  const pending = Promise.withResolvers<unknown>();
+  const checking = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const check = vi
+    .fn()
+    .mockImplementationOnce((_request, signal) => {
+      signal.addEventListener('abort', () => pending.resolve({ results: [] }));
+      checking.resolve();
+      return pending.promise;
+    })
+    .mockImplementationOnce(async ({ assets }) => ({
+      results: [
+        { ...assets[0], requiredComponents: 1, verifiedComponents: 1, status: 'on-server', mediaId: 'matched' },
+      ],
+    }));
+  const options = {
+    ...syncOptions(),
+    client: { gallery: { checkDeviceMedia: check } } as never,
+    runId: 'same',
+    uploadBatch: vi.fn(),
+    progress: createSyncProgress(),
+    onScopeComplete: vi.fn(),
+  };
+  const interrupted = runDeviceMediaSync({ ...options, signal: controller.signal });
+  await checking.promise;
+  controller.abort();
+  expect(await interrupted).toMatchObject({ completed: false, waiting: true });
+  expect(options.onScopeComplete).not.toHaveBeenCalled();
+  expect(mocks.saveStatuses).not.toHaveBeenCalled();
+  expect(await runDeviceMediaSync(options)).toMatchObject({
+    completed: true,
+    summary: { deduplicated: 1, pending: 0 },
+  });
+  expect(options.uploadBatch).not.toHaveBeenCalled();
+  expect(mocks.saveStatuses).toHaveBeenCalledOnce();
+});

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { expoDatabase, stubNativeModule } from '../../native/test/native-module.mjs';
+import { expoDatabase, stubNativeModule } from '../../native/test/fixtures/native-module.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
