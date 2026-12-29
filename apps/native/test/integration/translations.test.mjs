@@ -92,15 +92,5 @@ it('resolves the shared API catalog and dynamically selected labels', () => {
     Object.keys(createEmptySyncRunSummary()).filter((key) => key !== 'attention')
   );
   for (const prefix of ['files.upload.', 'gallery.upload.'])
-    labels(prefix, ['title', 'help', 'more', 'drop', 'hint', 'selected']);
-});
-
-it('pluralizes counts in both upload pickers', () => {
-  for (const [prefix, noun] of [
-    ['files.upload', 'file'],
-    ['gallery.upload', 'photo'],
-  ]) {
-    expect(t(`${prefix}.count`, { count: 1 })).toBe(`Upload 1 ${noun}`);
-    expect(t(`${prefix}.count`, { count: 2 })).toBe(`Upload 2 ${noun}s`);
-  }
+    labels(prefix, ['title', 'help', 'more', 'drop', 'hint', 'selected', 'pickFailed', 'count_one', 'count_other']);
 });

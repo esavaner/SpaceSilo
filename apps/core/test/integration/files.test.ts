@@ -3,17 +3,12 @@ import { hash } from 'node:crypto';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, uploadForm } from '../fixtures/core';
-import { type SharedShelf, startSharedShelf, fileTransfers } from '../fixtures/shared-shelf';
+import { team, fileTransfers } from '../fixtures/shared-shelf';
 
 const previewOrigin = 'https://viewer.example';
-let team: SharedShelf;
-
-beforeAll(async () => {
-  vi.stubEnv('CORS_ORIGINS', previewOrigin);
-  team = await startSharedShelf();
-}, 120_000);
+vi.stubEnv('CORS_ORIGINS', previewOrigin);
 
 const viewerRange = (status: number, query: URLSearchParams, range: string) =>
   team.expectRequest(status, '/files/download?' + query, undefined, 'GET', undefined, { Range: 'bytes=' + range });

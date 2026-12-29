@@ -1,9 +1,9 @@
 import { passwordLabels } from '@/i18n/control-labels';
 import { FormActions, Panel } from '@/components/layout';
-import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import type { LoginRequest, SetupRequest } from '@repo/shared/common';
 import { BrandMark, Button, PasswordInput, Text, theme } from '@repo/shared/native';
-import { Controller, useForm, type Control, type Path } from 'react-hook-form';
+import { useForm, type Control, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSyncExternalStore } from 'react';
 import { Keyboard, useWindowDimensions, View } from 'react-native';
@@ -55,18 +55,14 @@ export function CredentialFields<T extends CredentialValues>({
         autoComplete="email"
         {...formInputActions(submit, () => setFocus('password'))}
       />
-      <Controller
+      <FormInput
+        as={PasswordInput}
         control={control}
         name={'password' as Path<T>}
-        render={(password) => (
-          <PasswordInput
-            {...formInputProps(password)}
-            label={t('form.password')}
-            {...passwordLabels(t)}
-            autoComplete={passwordAutoComplete}
-            {...formInputActions(submit)}
-          />
-        )}
+        label={t('form.password')}
+        {...passwordLabels(t)}
+        autoComplete={passwordAutoComplete}
+        {...formInputActions(submit)}
       />
     </>
   );

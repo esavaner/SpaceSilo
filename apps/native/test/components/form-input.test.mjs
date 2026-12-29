@@ -54,12 +54,6 @@ async function mountAuth({ OS = 'web', height = 844, ...props } = {}) {
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
 }
 
-it('leaves room for the extra setup fields on short screens', async () => {
-  const { fields } = await mountAuth({ setup: true, height: 600 });
-  expect(image).not.toHaveBeenCalled();
-  expect(fields['form.password']).toBeDefined();
-});
-
 it('makes room for the keyboard and restores the welcome image after dismissal', async () => {
   await mountAuth({ OS: 'android', height: 600 });
   expect(image).toHaveBeenCalled();
@@ -109,7 +103,8 @@ it('validates every visible login field, focuses the first error and submits cor
 });
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {
-  const { fields, edit, enter, onSubmit } = await mountAuth({ setup: true });
+  const { fields, edit, enter, onSubmit } = await mountAuth({ setup: true, height: 600 });
+  expect(image).not.toHaveBeenCalled();
   await edit('server', '   ');
   await enter('name');
   expect(fields['form.server'].error).toBe('api.server.name');

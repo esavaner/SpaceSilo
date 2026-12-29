@@ -1,17 +1,7 @@
 import { BASE64URL_32_BYTES, SHA256_HEX } from '../constants/common';
-import {
-  ArrayNotEmpty,
-  IsBoolean,
-  IsDateString,
-  IsIn,
-  IsString,
-  IsUUID,
-  Matches,
-  MaxLength,
-  ValidateIf,
-} from 'class-validator';
+import { ArrayNotEmpty, IsBoolean, IsDateString, IsIn, IsString, IsUUID, Matches, ValidateIf } from 'class-validator';
 import { CreateEntryRequest, FilePathRequest } from './files.dto';
-import { IfProvided, NestedArray, NonEmptyString, NonNegativeInt } from './validation';
+import { BoundedString, IfProvided, NestedArray, NonEmptyString, NonNegativeInt } from './validation';
 
 const transferActions = ['move', 'copy'] as const;
 export type TransferAction = (typeof transferActions)[number];
@@ -99,8 +89,7 @@ export class CommitTransferRequest extends TransferCommit {
 export type TransferReceipt = { filePath: string; digest: string; signature: string };
 
 export class CompleteTransferRequest {
-  @NonEmptyString()
-  @MaxLength(32000)
+  @BoundedString(32000)
   ticket!: string;
 
   @Matches(/^[\w-]{86}$/)
@@ -165,12 +154,10 @@ class GalleryTransferEntry {
   @Matches(/^[\w-]+$/)
   path!: string;
 
-  @NonEmptyString()
-  @MaxLength(255)
+  @BoundedString(255)
   name!: string;
 
-  @NonEmptyString()
-  @MaxLength(255)
+  @BoundedString(255)
   role!: string;
 
   @Matches(SHA256_HEX)

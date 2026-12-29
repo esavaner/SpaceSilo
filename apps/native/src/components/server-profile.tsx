@@ -1,11 +1,11 @@
 import { passwordLabels } from '@/i18n/control-labels';
 import { FormActions, ItemDetails, Row, SecondaryText, WrappingGrid } from './layout';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
-import { formInputActions, formInputProps, formSubmit } from './FormInput';
+import { FormInput, formInputActions, formSubmit } from './FormInput';
 import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useController, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { tApiErr } from '@/i18n/translate';
@@ -47,8 +47,6 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       })
     ),
   });
-  const currentPassword = useController({ control, name: 'currentPassword' });
-  const newPassword = useController({ control, name: 'newPassword' });
 
   const {
     data: profile,
@@ -143,16 +141,20 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
         <SettingsPanel>
           <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
           <SecondaryText>{t('password.help')}</SecondaryText>
-          <PasswordInput
+          <FormInput
+            as={PasswordInput}
+            control={control}
+            name="currentPassword"
             label={t('password.current')}
-            {...formInputProps(currentPassword)}
             {...formInputActions(submitPassword, () => setFocus('newPassword'))}
             autoComplete="current-password"
             {...passwordLabels(t)}
           />
-          <SetPasswordInput
+          <FormInput
+            as={SetPasswordInput}
+            control={control}
+            name="newPassword"
             label={t('password.new')}
-            {...formInputProps(newPassword)}
             {...passwordProps}
             {...formInputActions(submitPassword)}
           />

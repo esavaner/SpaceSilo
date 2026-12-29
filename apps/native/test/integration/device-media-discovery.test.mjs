@@ -12,7 +12,7 @@ import {
   target,
   withCompanion,
 } from '../fixtures/device-media-ledger.mjs';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { photo } from '../fixtures/device-media';
 import { gallerySession } from '../fixtures/device-media-gallery.mjs';
@@ -25,7 +25,7 @@ import {
   scopedRunner,
 } from '../fixtures/device-media-sync.mjs';
 import { stubNativeModule } from '../fixtures/native-module.mjs';
-import { phoneCompanions } from '../../../shared/test/phone-companions';
+import { phoneCompanions, phoneManifest } from '../../../shared/test/phone-companions';
 import { restoreGalleryPairs } from '@/lib/device-media-gallery';
 import * as library from '@/lib/device-media-library';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
@@ -183,7 +183,7 @@ it('hands a fresh local-only Gallery digest to backup without another read or ch
   uploadBatch.mockImplementation(async ([item], _, prepared) => {
     expect(prepared.get(item.id).componentResults[0].result).toMatchObject({
       status: 'cached',
-      sha256: createHash('sha256').update('new').digest('hex'),
+      sha256: hash('sha256', 'new'),
     });
     return [{ item, status: 'uploaded', result: 'uploaded', mediaId: 'new' }];
   });
@@ -204,9 +204,7 @@ it('requires a new digest after a volume reset, uncertain evidence or limited ac
   const read = (changeVersion) => cameraRollMembers.mockResolvedValueOnce([{ ...rows[0], size: 3, changeVersion }]);
   read('primary:rebuilt:1:1');
   await run();
-  expect(checkDeviceMedia.mock.lastCall[0].assets[0].components[0].sha256).toBe(
-    createHash('sha256').update('new').digest('hex')
-  );
+  expect(checkDeviceMedia.mock.lastCall[0].assets[0].components[0].sha256).toBe(hash('sha256', 'new'));
   read(undefined);
   await run();
   read(undefined);
@@ -272,12 +270,6 @@ it('verifies a non-adjacent manifest once across Gallery, manual upload, resumed
   const rows = Array.from({ length: 205 }, (_, i) => providerRow('image' + i + '.jpg'));
   for (const { position, filename, bytes } of phoneCompanions) rows[position - 1] = providerRow(filename, bytes);
   const { run, pages, checkDeviceMedia } = phoneLibrary(rows);
-  const manifest = phoneCompanions.map(({ filename, role, bytes }) => ({
-    role,
-    filename,
-    size: Buffer.byteLength(bytes),
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-  }));
   const gallery = [];
   let page;
   do {
@@ -289,13 +281,13 @@ it('verifies a non-adjacent manifest once across Gallery, manual upload, resumed
     });
     gallery.push(...page.items);
   } while (page.nextCursor);
-  const [main] = manifest;
+  const [main] = phoneManifest;
   expect(gallery).toHaveLength(202);
   const item = gallery.find((i) => i.filename === main.filename);
-  const hash = await library.hashDeviceMediaItem(item);
-  const manual = buildDeviceMediaUploadRequest(hash, { clientUploadId: 'manual', installationId: 'phone' });
-  expect(manual.components).toHaveLength(manifest.length);
-  for (const part of manifest) expect(manual.components).toContainEqual(expect.objectContaining(part));
+  const hashed = await library.hashDeviceMediaItem(item);
+  const manual = buildDeviceMediaUploadRequest(hashed, { clientUploadId: 'manual', installationId: 'phone' });
+  expect(manual.components).toHaveLength(phoneManifest.length);
+  for (const part of phoneManifest) expect(manual.components).toContainEqual(expect.objectContaining(part));
   let live = true;
   expect(
     (
@@ -346,7 +338,7 @@ it('reopens the original for late RAW and compound sidecars, then rehashes a sam
   expect(checkDeviceMedia.mock.calls).toHaveLength(4);
   expect(checkDeviceMedia.mock.lastCall[0].assets[0].components).toContainEqual({
     role: 'sidecar:xmp',
-    sha256: createHash('sha256').update(bytes).digest('hex'),
+    sha256: hash('sha256', bytes),
   });
   expect(readBytes).toHaveBeenCalledTimes(4);
   bytesByUri.set(rows[0].uri, Buffer.from('EDIT.jpg'));

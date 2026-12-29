@@ -239,11 +239,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
     const { isActive, ...interactionHandlers } = useNativeInteraction(props);
     const labelId = `${inputId}-label`;
     const isDisabled = !!disabled || editable === false;
-    const { messages, describedBy, accessibilityHint } = getFieldA11y(inputId, {
-      info,
-      error,
-      disabled: isDisabled,
-    });
+    const { messages, describedBy, accessibilityHint } = getFieldA11y(inputId, { info, error, disabled: isDisabled });
     const fieldProps = {
       nativeID: inputId,
       $isError: !!error,
@@ -264,12 +260,8 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       ...fieldProps,
       ref: (node: TextInputInstance | null) => {
         inputRef.current = node;
-        if (typeof ref === 'function') {
-          return ref(node);
-        }
-        if (ref) {
-          ref.current = node;
-        }
+        if (typeof ref === 'function') return ref(node);
+        if (ref) ref.current = node;
       },
       editable: !isDisabled,
       focusable: !isDisabled,
@@ -315,7 +307,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
             ) : (
               <StyledInput {...inputProps} />
             )}
-            {iconComponent ? iconComponent : icon && <IconSlot>{icon}</IconSlot>}
+            {iconComponent || (icon && <IconSlot>{icon}</IconSlot>)}
           </InputField>
           {messages}
         </InputContainer>

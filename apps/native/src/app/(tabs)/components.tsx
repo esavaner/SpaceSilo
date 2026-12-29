@@ -286,7 +286,7 @@ export default function ComponentsPage() {
           <Row style={{ alignItems: 'center' }}>
             <ShelfBadge shelf={{ name: 'Shelf', personal: false, color: baseColors.teal[500] }} />
             <ShelfBadge shelf={{ name: 'Compact shelf', personal: false, color: baseColors.teal[500] }} compact />
-            <ShelfBadge shelf={{ name: 'Personal', personal: true }} />
+            <ShelfBadge shelf={{ name: 'Personal', personal: true, color: null }} />
           </Row>
         </Section>
 

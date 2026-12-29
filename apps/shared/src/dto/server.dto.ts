@@ -5,7 +5,6 @@ export class UpdateServerStateRequest {
   disabled!: boolean;
 }
 
-export interface ServerStateResponse {
-  disabled: boolean;
+export interface ServerStateResponse extends UpdateServerStateRequest {
   serverName: string;
 }

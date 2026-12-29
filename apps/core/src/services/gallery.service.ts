@@ -78,19 +78,11 @@ type OrganizationMove = {
   targetName: string;
 };
 
-type OrganizationPlan = {
-  collisionRenamed: boolean;
-  moves: OrganizationMove[];
-  mainMove: OrganizationMove;
-  stemKey: string;
-  alreadyOrganized: boolean;
-};
-
-const newScanStatus = (mode: GalleryScanResponse['mode'] = 'index', reset = false): GalleryScanResponse => ({
+const newScanStatus = (dto: GalleryScanRequest = {}): GalleryScanResponse => ({
   status: 'idle',
   phase: 'idle',
-  mode,
-  reset,
+  mode: dto.mode ?? 'index',
+  reset: dto.reset ?? false,
   progress: 0,
   totalFiles: 0,
   processedFiles: 0,
@@ -160,12 +152,10 @@ export class GalleryService {
       throw Err.Conflict('api.galleryScanInProgress');
     }
 
-    const mode = dto.mode ?? 'index';
-    const reset = dto.reset ?? false;
     this.scanStatus = {
-      ...newScanStatus(mode, reset),
+      ...newScanStatus(dto),
       status: 'running',
-      phase: reset ? 'resetting' : 'discovering',
+      phase: dto.reset ? 'resetting' : 'discovering',
       startedAt: new Date(),
     };
 
@@ -298,12 +288,13 @@ export class GalleryService {
 
     for (const file of files) {
       const existingAtPath = filesByPath.get(file.storedPath);
-      const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
+      const media = existingAtPath && mediaById.get(existingAtPath.mediaId);
+      const main = media?.path === file.storedPath ? media : undefined;
       const needsDerivativeIndexing = Boolean(
         existingAtPath &&
         file.image &&
-        !(existingMain?.path === existingAtPath.path && existingMain.derivativeDueAt) &&
-        (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
+        !main?.derivativeDueAt &&
+        (!existingAtPath.displayable || (main && !main.thumbnailPath))
       );
       try {
         if (existingAtPath?.available && existingAtPath.fileVersion === file.fileVersion && !needsDerivativeIndexing) {
@@ -319,9 +310,7 @@ export class GalleryService {
         }
 
         const hashMatches = filesByHash.get(hash) ?? [];
-        const movedFile = hashMatches.find(
-          (candidate) => candidate.path !== file.storedPath && !discoveredPaths.has(candidate.path)
-        );
+        const movedFile = hashMatches.find((candidate) => !discoveredPaths.has(candidate.path));
         if (!movedFile && existingAtPath?.hash === hash && !needsDerivativeIndexing) {
           await this.prisma.mediaFile.update({
             where: { id: existingAtPath.id },
@@ -404,9 +393,11 @@ export class GalleryService {
     return BigInt(stats.size) !== file.size || (await hashFile(targetPath)) !== file.hash;
   }
 
-  private async planMediaOrganization(shelfId: string, media: OrganizationMedia): Promise<OrganizationPlan> {
-    const main = media.files.find((file) => file.path === media.path) ?? media.files.find((file) => file.displayable);
-    const mainFile = main ?? media.files[0];
+  private async planMediaOrganization(shelfId: string, media: OrganizationMedia) {
+    const mainFile =
+      media.files.find((file) => file.path === media.path) ??
+      media.files.find((file) => file.displayable) ??
+      media.files[0];
     const baseStem = getMediaFileStem(mainFile.originalName);
     const suffixes = componentSuffixes(
       media.files.map((file) => file.originalName),
@@ -438,13 +429,7 @@ export class GalleryService {
       const stemKey = getStemKeyForStoredPath(mainMove.targetStoredPath, shelfId);
       if (await this.mediaService.stemOccupied(shelfId, stemKey, media.id)) continue;
 
-      return {
-        collisionRenamed: collisionIndex > 0,
-        moves,
-        mainMove,
-        stemKey,
-        alreadyOrganized: moves.every((move) => !path.relative(move.sourcePath, move.targetPath)),
-      };
+      return { collisionRenamed: collisionIndex > 0, moves, mainMove, stemKey };
     }
   }
 
@@ -492,9 +477,13 @@ export class GalleryService {
     }
   }
 
-  private async organizeMedia(shelfId: string, media: OrganizationMedia, plan: OrganizationPlan) {
+  private async organizeMedia(shelfId: string, media: OrganizationMedia, failedPaths: Set<string>) {
+    if (!media.files.length || media.files.some((file) => failedPaths.has(file.path))) return 'skipped';
+    const { moves, mainMove, stemKey, collisionRenamed } = await this.planMediaOrganization(shelfId, media);
+    if (moves.every((move) => !path.relative(move.sourcePath, move.targetPath))) return 'skipped';
+
     const updates = [];
-    for (const move of plan.moves) {
+    for (const move of moves) {
       const verified = await this.moveOrganizationFile(move);
       updates.push(
         this.prisma.mediaFile.update({
@@ -504,7 +493,6 @@ export class GalleryService {
       );
     }
 
-    const { mainMove } = plan;
     // Moving the same main file leaves its hash-based derivatives in place.
     let thumbnailPath: string | undefined;
     if (
@@ -534,11 +522,12 @@ export class GalleryService {
         data: {
           path: mainMove.targetStoredPath,
           hash: mainMove.file.hash,
-          stemKey: plan.stemKey,
+          stemKey,
           thumbnailPath,
         },
       }),
     ]);
+    return collisionRenamed ? 'renamed' : 'moved';
   }
 
   private async organizeShelfFiles(shelfId: string, failedPaths: Set<string>) {
@@ -549,31 +538,18 @@ export class GalleryService {
       select: organizationSelect,
     });
 
-    let processedItems = 0;
-    for (const media of mediaItems) {
+    for (const [index, media] of mediaItems.entries()) {
       try {
-        if (!media.files.length || media.files.some((file) => failedPaths.has(file.path))) {
-          scan.skippedItems++;
-          continue;
-        }
-
-        const plan = await this.planMediaOrganization(shelfId, media);
-        if (plan.alreadyOrganized) {
-          scan.skippedItems++;
-          continue;
-        }
-
-        await this.organizeMedia(shelfId, media, plan);
-        scan.movedItems++;
-        if (plan.collisionRenamed) scan.collisionRenamedItems++;
+        const outcome = await this.organizeMedia(shelfId, media, failedPaths);
+        if (outcome === 'skipped') scan.skippedItems++;
+        else scan.movedItems++;
+        if (outcome === 'renamed') scan.collisionRenamedItems++;
       } catch (error) {
         scan.failedItems++;
         this.addFailure(media.path, 'api.galleryScanOrganizeFailed');
         this.logger.warn(`Gallery scan could not organize ${media.path}`, error);
-      } finally {
-        processedItems += 1;
-        scan.progress = 95 + Math.floor((processedItems * 4) / mediaItems.length);
       }
+      scan.progress = 95 + Math.floor(((index + 1) * 4) / mediaItems.length);
     }
   }
 

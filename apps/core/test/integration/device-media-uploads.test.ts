@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { assert, beforeAll, expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, sha256 } from '../fixtures/core';
 import { type DeviceMediaFixture, startDeviceMedia, manifestFor } from '../fixtures/device-media';
-import { phoneCompanions } from '../../../shared/test/phone-companions';
+import { phoneCompanions, phoneManifest } from '../../../shared/test/phone-companions';
 
 let device: DeviceMediaFixture;
 
@@ -19,17 +19,11 @@ beforeAll(async () => {
 
 it('resumes a split phone set and verifies every stored byte, role and receipt on replay', async () => {
   const { prisma, tempDir, galleryRequest, checkAssets, sendUploadChunk, finalizeUpload } = device;
-  const components = phoneCompanions.map(({ filename, role, bytes }) => ({
-    role,
-    filename,
-    size: Buffer.byteLength(bytes),
-    sha256: sha256(bytes),
-  }));
   const identity = { sourceId: 'camera-194', assetId: 'asset-194', installationId: 'phone-194' };
   const start = async (): Promise<DeviceMediaUploadStartResponse> => {
     const request = galleryRequest('/device-media/upload', 'POST', {
       ...identity,
-      components,
+      components: phoneManifest,
       clientUploadId: 'split-194',
     });
     return expectJson(201, request);
@@ -47,14 +41,14 @@ it('resumes a split phone set and verifies every stored byte, role and receipt o
   const resumed = await start();
   assert.isDefined(resumed.session);
   expect(resumed.session.id).toBe(session.id);
-  expect(resumed.session.components.map((c) => c.bytesReceived)).toEqual([components[0].size, 3, 0, 0]);
+  expect(resumed.session.components.map((c) => c.bytesReceived)).toEqual([phoneManifest[0].size, 3, 0, 0]);
   for (const component of resumed.session.components) {
     if (component.bytesReceived < component.size) await send(component.position, component.bytesReceived);
   }
   const { mediaId, receiptId } = await finalizeUpload(session.id);
   assert.isDefined(mediaId);
   assert.isDefined(receiptId);
-  const manifest = components.map(({ role, sha256 }) => ({ role, sha256 }));
+  const manifest = phoneManifest.map(({ role, sha256 }) => ({ role, sha256 }));
   for (let pass = 0; pass < 2; pass++) {
     if (pass) expect(await start()).toMatchObject({ outcome: 'committed', mediaId, receiptId });
     const results = await checkAssets(

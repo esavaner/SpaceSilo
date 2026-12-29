@@ -10,8 +10,6 @@ import { ShelfAccessLevel, type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 
-export type { ShelfAccessRequirement };
-
 @Injectable()
 export class ShelfAccessService {
   constructor(private readonly prisma: PrismaService) {}

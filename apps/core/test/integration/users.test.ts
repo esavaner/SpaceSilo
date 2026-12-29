@@ -2,14 +2,8 @@ import type { UserResponse } from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, expect, it } from 'vitest';
-import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
-
-let team: SharedShelf;
-
-beforeAll(async () => {
-  team = await startSharedShelf();
-}, 120_000);
+import { expect, it } from 'vitest';
+import { team } from '../fixtures/shared-shelf';
 
 async function expectStoredPassword(user: UserResponse, password: string) {
   expect(user).not.toHaveProperty('password');

@@ -6,6 +6,7 @@ import {
   hasServerWideAccess,
   numberedFilename,
   type FileStorageResponse,
+  type ShelfAccessRequirement,
 } from '@repo/shared/common';
 import {
   type Prisma,
@@ -54,7 +55,7 @@ import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { BackupStorageService } from './backup-storage.service';
 import { ShelvesService } from './shelves.service';
-import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 import { Err, invalidPath, invalidCopy, sourceChanged } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
 import { assertFileName, assertValidShelfId, fileUri } from '@/common/shelf-path';
@@ -111,7 +112,7 @@ export class FilesService {
     return { ...files, backups: backups?.read() };
   }
 
-  private async assertShelfAccess(shelfId: string, user: TokenPayload, required: ShelfAccessRequirement = 'read') {
+  assertShelfAccess(shelfId: string, user: TokenPayload, required: ShelfAccessRequirement = 'read') {
     assertValidShelfId(shelfId);
     return this.shelfAccess.assert(user, shelfId, required);
   }

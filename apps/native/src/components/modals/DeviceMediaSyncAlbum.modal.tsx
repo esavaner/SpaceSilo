@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { EmptyState, InputInfo, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
-import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
+import { albumTree, GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import { PermissionNotice } from '@/components/PermissionNotice';
 import { useForegroundValue } from '@/hooks/useForegroundValue';
@@ -88,10 +88,10 @@ export const DeviceMediaSyncAlbumModal = () => {
         <>
           {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}
           <GalleryAlbumTreePicker
-            albums={destination.albums}
+            tree={albumTree(destination.albums)}
             label={t('sync.album.target')}
             value={destination.requestedAlbumId}
-            onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
+            onValueChange={destination.setRequestedAlbumId}
             loading={destination.isAlbumsPending}
             emptyLabel={t('sync.album.empty')}
           />

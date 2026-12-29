@@ -48,7 +48,6 @@ async function setupGallery(platform = 'android') {
     },
     useGalleryPairReservations: () => ({ pending: false, reserved: device.reserved ?? new Set() }),
   }));
-  vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   vi.doMock('@/lib/device-media-library', () => ({}));
   vi.doMock('@/utils/device-media-upload-state', () => ({}));
   vi.doMock('@/components/modals/GalleryAlbum.modal', () => ({ GalleryAddToAlbumModal: Container }));
@@ -244,7 +243,7 @@ it('holds the touched column and updates a selected phone tile to the current fi
 });
 
 it('shows a verified move on the phone day with only current destination actions and an explicit backup option', async () => {
-  const { action, grid, device, shelves, loadedShelfServers, feed, show, openModal, startUploads } =
+  const { action, grid, device, shelves, loadedShelfServers, feed, show, openModal, startUploads, options } =
     await setupGallery();
   const shelf = { id: 'family', name: 'Family', serverId: 's', access: 'read' };
   shelves.push(shelf);
@@ -282,13 +281,11 @@ it('shows a verified move on the phone day with only current destination actions
   expect(startUploads).not.toHaveBeenCalled();
   act(() => openModal.mock.lastCall[0].props.onSelect({ serverId: 's' }));
   expect(startUploads).toHaveBeenCalledExactlyOnceWith([device.items[0]], { serverId: 's' });
-  shelf.excluded = true;
-  show();
+  act(() => options.current().shelfFilter.handleToggleIncludedShelf(shelf));
   expect(tiles()).toMatchObject([{ type: 'device-photo', id: 'one', badgeStatus: 'in-server-trash' }]);
   expect(JSON.stringify(tiles())).not.toContain('Family');
-  shelf.excluded = false;
   feed.items = [{ ...photo, contentVersion: 'different' }];
-  show();
+  act(() => options.current().shelfFilter.handleToggleIncludedShelf(shelf));
   expect(tiles().map(({ id }) => id)).toEqual(['copy', 'one']);
   feed.items = [photo];
   shelves.pop();
@@ -353,36 +350,28 @@ it('warns once for multiple shelves on a server with automatic expiry', async ()
   expect(trashMany).toHaveBeenCalledWith({ photoIds: expect.arrayContaining(['copy', 'other']) });
 });
 
-it('keeps the warning for the available server when another expiry check fails', async () => {
-  const { action, feed, grid, shelves, openModal, server, servers, show } = await setupGallery();
+it('warns about an offline server and clears only successfully trashed photos and their matches', async () => {
+  const page = await setupGallery();
+  const { action, feed, grid, shelves, openModal, server, servers, show, toast } = page;
   server.client.trash.retention.mockResolvedValue({ days: 7 });
-  const retention = vi.fn().mockRejectedValue(new Error('offline'));
-  servers.push({ id: 's2', label: 'Work', client: { ...server.client, trash: { retention } } });
-  shelves.push({ ...shelves[0], serverId: 's2' });
-  feed.items.push({ ...feed.items[0], serverId: 's2' });
-  show();
-  selectServerItems(grid);
-  await act(async () => action('trash.move').onPress());
-  expect(openModal.mock.lastCall[0].props.message).toBe(
-    'trash.expiry.source\ntrash.expiry.checkFailed\ntrash.expiry.warning'
-  );
-});
-
-it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
-  const { action, feed, grid, shelves, invalidateDeviceMediaMatches, invalidateQueries, server, servers, show, toast } =
-    await setupGallery();
   server.client.photo = { trashMany: vi.fn().mockResolvedValue({ count: 1 }) };
-  const failed = vi.fn().mockRejectedValue(new Error('offline'));
-  servers.push({ id: 's2', label: 'Work', client: { ...server.client, photo: { trashMany: failed } } });
+  const retention = vi.fn().mockRejectedValue(new Error('offline'));
+  const trashMany = vi.fn().mockRejectedValue(new Error('offline'));
+  const client = { ...server.client, trash: { retention }, photo: { trashMany } };
+  servers.push({ id: 's2', label: 'Work', client });
   shelves.push({ ...shelves[0], serverId: 's2' });
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
   await act(async () => action('trash.move').onPress());
-  expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
-  expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
+  const confirmation = openModal.mock.lastCall[0].props;
+  expect(confirmation.message).toBe('trash.expiry.source\ntrash.expiry.checkFailed\ntrash.expiry.warning');
+  expect(trashMany).not.toHaveBeenCalled();
+  await act(async () => confirmation.onConfirm());
+  expect(trashMany).toHaveBeenCalledWith({ photoIds: ['copy'] });
+  expect(page.invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
   expect(grid().selectedItemKeys).toEqual(new Set(['s2:copy']));
-  const refreshed = invalidateQueries.mock.calls.map(([{ queryKey }]) => queryKey);
+  const refreshed = page.invalidateQueries.mock.calls.map(([{ queryKey }]) => queryKey);
   expect(refreshed).toContainEqual(['gallery', 's']);
   expect(refreshed.every(([, serverId]) => serverId === 's')).toBe(true);
   expect(toast.success).toHaveBeenCalledWith('gallery.trashed');

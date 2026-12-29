@@ -12,13 +12,11 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { uploadForm, sha256 } from '../fixtures/core';
-import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
+import { team } from '../fixtures/shared-shelf';
 
-let team: SharedShelf;
 const extraShelfId = 'extra-albums';
 
 beforeAll(async () => {
-  team = await startSharedShelf();
   await team.prisma.shelf.create({
     data: {
       id: extraShelfId,

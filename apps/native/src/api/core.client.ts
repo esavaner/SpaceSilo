@@ -20,12 +20,12 @@ const uploadPath = `${DEVICE_MEDIA_PATH}/upload`;
 
 export type FileUploadSource = globalThis.File | ExpoFile;
 
-export function withSessionLock<T>(key: string | undefined, action: () => Promise<T>): Promise<T> {
-  if (key && typeof navigator !== 'undefined' && navigator.locks) {
-    return navigator.locks.request(`stowfinch-session:${key}`, action);
-  }
-  return action();
+export function withWebLock<T>(key: string | undefined, action: () => Promise<T>): Promise<T> {
+  return key && typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, action) : action();
 }
+
+export const withSessionLock = <T>(key: string | undefined, action: () => Promise<T>) =>
+  withWebLock(key && `stowfinch-session:${key}`, action);
 
 function getDownloadFetch() {
   if (Platform.OS === 'web') return fetch;

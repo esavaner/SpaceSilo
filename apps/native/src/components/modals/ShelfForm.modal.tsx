@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -44,6 +44,7 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
     },
   });
 
+  const { field: colorField } = useController({ control, name: 'color' });
   const submit = formSubmit(
     handleSubmit,
     ({ name, id, color }) => {
@@ -104,19 +105,13 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
             {...formInputActions(submit)}
           />
         )}
-        <Controller
-          control={control}
-          name="color"
-          render={({ field }) => (
-            <ColorPicker
-              presets={palette}
-              label={t('shelves.color')}
-              closeLabel={t('close')}
-              value={field.value || baseColors.base.white}
-              onValueChange={field.onChange}
-              disabled={isPending}
-            />
-          )}
+        <ColorPicker
+          presets={palette}
+          label={t('shelves.color')}
+          closeLabel={t('close')}
+          value={colorField.value || baseColors.base.white}
+          onValueChange={colorField.onChange}
+          disabled={isPending}
         />
       </Section>
       {!shelf && server && (

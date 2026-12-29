@@ -1,14 +1,8 @@
 import type { AuthResponse as Account, ShelfListResponse, ShelfResponse } from '@repo/shared/server';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, expect, it } from 'vitest';
-import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
-
-let team: SharedShelf;
-
-beforeAll(async () => {
-  team = await startSharedShelf();
-}, 120_000);
+import { expect, it } from 'vitest';
+import { team } from '../fixtures/shared-shelf';
 
 const membership = (shelfId: string, account: Account) =>
   team.prisma.shelfMember.findUnique({ where: { shelfId_userId: { shelfId, userId: account.user.id } } });

@@ -95,18 +95,12 @@ export function setupGalleryPage(platform) {
   }));
   const shelves = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
   const loadedShelfServers = new Set();
-  vi.doMock('@/hooks/useShelfList', () => ({
-    useShelfList: () => ({
-      shelves,
-      shelvesByKey: new Map(shelves.map((shelf) => [shelf.serverId + ':' + shelf.id, shelf])),
-      findShelf: (item) => shelves.find((shelf) => shelf.serverId === item.serverId && shelf.id === item.shelfId),
-      loadedShelfServers,
-      shelfErrors: [],
-      includedShelves: shelves,
-      isShelfIncluded: (shelf) => !shelf.excluded,
+  vi.doMock('@/hooks/useServerQueries', () => ({
+    useServerQueries: () => ({
+      data: shelves,
+      sources: [...loadedShelfServers].map((serverId) => ({ serverId, pages: [shelves] })),
+      errors: [],
     }),
-    getShelfKey: (shelf) => shelf.serverId + ':' + (shelf.shelfId ?? shelf.id),
-    canEditShelf: (shelf) => !!shelf && shelf.access !== 'read',
   }));
   const invalidateQueries = vi.fn();
   const invalidateDeviceMediaMatches = vi.fn().mockResolvedValue([]);

@@ -1,3 +1,4 @@
+import type { Prisma } from '../prisma/generated/client';
 import { IsEmail, Matches } from 'class-validator';
 import { NonEmptyString, OptionalString } from './validation';
 
@@ -33,11 +34,11 @@ export interface AuthResponse {
   server: ServerStateResponse;
 }
 
-export interface SessionResponse {
-  id: string;
-  deviceLabel: string | null;
-  createdAt: Date;
-  lastUsedAt: Date;
-  expiresAt: Date;
-  isCurrent: boolean;
-}
+export const SESSION_SELECT = {
+  id: true,
+  deviceLabel: true,
+  createdAt: true,
+  lastUsedAt: true,
+  expiresAt: true,
+} satisfies Prisma.SessionSelect;
+export type SessionResponse = Prisma.SessionGetPayload<{ select: typeof SESSION_SELECT }> & { isCurrent: boolean };

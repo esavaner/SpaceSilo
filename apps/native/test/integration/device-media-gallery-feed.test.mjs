@@ -8,7 +8,7 @@ import {
   readBytes,
   target,
 } from '../fixtures/device-media-ledger.mjs';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { photo } from '../fixtures/device-media';
@@ -139,7 +139,7 @@ it('drops the old Gallery match and digest when only the separately listed compa
   await advance(100);
   expect(check.mock.lastCall[0].assets[0].components[1]).toEqual({
     role: 'sidecar:dng',
-    sha256: createHash('sha256').update(edited).digest('hex'),
+    sha256: hash('sha256', edited),
   });
   expect(readBytes).toHaveBeenCalledTimes(3);
 });
@@ -323,6 +323,27 @@ it('lets the next Camera Roll page paint while an earlier pair is restoring', as
   expect(check).not.toHaveBeenCalled();
 });
 
+function mixedTiles(state, photos, reserved, hasMore) {
+  const local = state.items.map(({ id }, i) => ({
+    type: 'device-photo',
+    serverId: 'device',
+    id,
+    createdAt: new Date(200 - i),
+  }));
+  const { items } = mergeGalleryFeedSources([
+    { id: 'server', items: photos, hasMore, pending: false },
+    { id: 'device', items: local, hasMore: state.hasMore, pending: state.loading },
+  ]);
+  return mergeGalleryPairs(
+    items,
+    target.serverId,
+    state.mediaIds,
+    (remote, device) => ({ ...remote, deviceId: device.id, createdAt: device.createdAt }),
+    reserved,
+    photos
+  );
+}
+
 it('keeps the same verified prefix across independently delayed server and Camera Roll pages', async () => {
   const originals = galleryFixture(127);
   const member = (id) => ({
@@ -350,30 +371,8 @@ it('keeps the same verified prefix across independently delayed server and Camer
     state = useDeviceMediaGallery({ enabled: true, server });
     const photos = cloud.slice(0, count);
     const { reserved } = useGalleryPairReservations(state, server, photos);
-    const { items } = mergeGalleryFeedSources([
-      { id: 'server', items: photos, hasMore: count < cloud.length, pending: false },
-      {
-        id: 'device',
-        items: state.items.map(({ id }, i) => ({
-          type: 'device-photo',
-          serverId: 'device',
-          id,
-          createdAt: new Date(200 - i),
-        })),
-        hasMore: state.hasMore,
-        pending: state.loading,
-      },
-    ]);
-    frames.push(
-      mergeGalleryPairs(
-        items,
-        server.id,
-        state.mediaIds,
-        (remote, local) => ({ ...remote, deviceId: local.id, createdAt: local.createdAt }),
-        reserved,
-        photos
-      ).map((tile) => [tile.deviceId ?? tile.id, +tile.createdAt])
-    );
+    const tiles = mixedTiles(state, photos, reserved, count < cloud.length);
+    frames.push(tiles.map((tile) => [tile.deviceId ?? tile.id, +tile.createdAt]));
   });
   await show({ count: 60 });
   expect(cameraRollMembers.mock.calls[0][0]).toHaveLength(20);
@@ -478,32 +477,7 @@ it('publishes one tile from the first cold frame across relaunch, staggered page
   const render = renderHook(() => {
     state = useDeviceMediaGallery({ enabled: true, server });
     const { reserved } = useGalleryPairReservations(state, server, photos);
-    const mixed = mergeGalleryFeedSources([
-      { id: 'server', items: photos, hasMore: false, pending: false },
-      {
-        id: 'device',
-        items: state.items.map(({ id }) => ({
-          id,
-          serverId: 'device',
-          type: 'device-photo',
-          createdAt: new Date(id === first.id ? 200 : 100),
-        })),
-        hasMore: state.hasMore,
-        pending: state.loading && !state.items.length,
-      },
-    ]);
-    frames.push(
-      mergeGalleryPairs(
-        mixed.items,
-        'server',
-        state.mediaIds,
-        (photo, local) => ({
-          ...photo,
-          deviceId: local.id,
-        }),
-        reserved
-      ).map((tile) => tile.deviceId ?? tile.id)
-    );
+    frames.push(mixedTiles(state, photos, reserved, false).map((tile) => tile.deviceId ?? tile.id));
   });
   const visible = async (...ids) => {
     await act(async () => state.onVisibleDeviceIds(ids));

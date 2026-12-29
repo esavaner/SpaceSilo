@@ -1,12 +1,6 @@
 import type { AuthResponse as Account } from '@repo/shared/server';
-import { beforeAll, expect, it } from 'vitest';
-import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
-
-let team: SharedShelf;
-
-beforeAll(async () => {
-  team = await startSharedShelf();
-}, 120_000);
+import { expect, it } from 'vitest';
+import { team } from '../fixtures/shared-shelf';
 
 type NoteVersion = { id: string; updatedAt: string };
 const shelfId = 'shared-shelf';

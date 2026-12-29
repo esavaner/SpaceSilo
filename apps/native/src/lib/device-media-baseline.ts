@@ -1,6 +1,7 @@
 import type { DeviceMediaItemHashResult } from './device-media-library';
 
-type Stage = 'discovery' | 'hash' | 'check' | 'start' | 'chunk' | 'finalize' | 'waiting' | 'osWaiting';
+const timings = { discovery: 0, hash: 0, check: 0, start: 0, chunk: 0, finalize: 0, waiting: 0, osWaiting: 0 };
+type Stage = keyof typeof timings;
 
 // One foreground run. Only numeric aggregates leave this in-memory probe.
 export function startDeviceMediaBaseline() {
@@ -22,14 +23,7 @@ export function startDeviceMediaBaseline() {
     retries: 0,
     pages: 0,
     reused: 0,
-    discovery: 0,
-    hash: 0,
-    check: 0,
-    start: 0,
-    chunk: 0,
-    finalize: 0,
-    waiting: 0,
-    osWaiting: 0,
+    ...timings,
   }));
   const current = () => windows[elapsed() < 300_000 ? 0 : elapsed() < 1_800_000 ? 1 : 2];
   const duration = (stage: Stage, start: number, untilTime = performance.now()) => {
@@ -74,17 +68,11 @@ export function startDeviceMediaBaseline() {
     windows() {
       return windows
         .filter(({ minute }) => minute * 60_000 <= elapsed())
-        .map((window) => ({
-          ...window,
-          discovery: Math.round(window.discovery),
-          hash: Math.round(window.hash),
-          check: Math.round(window.check),
-          start: Math.round(window.start),
-          chunk: Math.round(window.chunk),
-          finalize: Math.round(window.finalize),
-          waiting: Math.round(window.waiting),
-          osWaiting: Math.round(window.osWaiting),
-        }));
+        .map((window) => {
+          const snapshot = { ...window };
+          for (const stage of Object.keys(timings) as Stage[]) snapshot[stage] = Math.round(window[stage]);
+          return snapshot;
+        });
     },
     inspect(count: number) {
       inspected += count;

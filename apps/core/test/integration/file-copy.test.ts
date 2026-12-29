@@ -1,15 +1,9 @@
 import fs from 'node:fs';
 import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { expectJson, expectStatus } from '../fixtures/core';
-import { type SharedShelf, startSharedShelf, fileTransfers } from '../fixtures/shared-shelf';
-
-let team: SharedShelf;
-
-beforeAll(async () => {
-  team = await startSharedShelf();
-}, 120_000);
+import { team, fileTransfers } from '../fixtures/shared-shelf';
 
 it('copies and moves between shelves without merging or replacing, updating both cached totals', async () => {
   const { tempDir, editor, requestJson, expectRequest } = team;

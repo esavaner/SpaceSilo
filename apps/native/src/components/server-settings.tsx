@@ -10,7 +10,7 @@ import { Button, Icon, ErrorMessage, LoadingState, Switch } from '@repo/shared/n
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { z } from 'zod';
@@ -85,6 +85,7 @@ export function ServerSettings({ server, visible, children }: Props) {
       : { serverName: '', maxUploadSizeMb: '', previewsEnabled: false, thumbnailMaxSize: '', previewMaxSize: '' },
   });
 
+  const { field: previews } = useController({ control, name: 'previewsEnabled' });
   const { mutate, isPending: isSaving } = useMutation({
     mutationFn: server.client.settings.update,
     onSuccess: (settings) => {
@@ -170,18 +171,12 @@ export function ServerSettings({ server, visible, children }: Props) {
         <Section>
           <SettingsHeading icon={Icon.Image} title={t('mediaSettings.title')} />
           <CompactStack>
-            <Controller
-              control={control}
-              name="previewsEnabled"
-              render={({ field }) => (
-                <Switch
-                  reverse
-                  label={t('mediaSettings.enable')}
-                  checked={field.value}
-                  disabled={mediaBusy}
-                  onValueChange={field.onChange}
-                />
-              )}
+            <Switch
+              reverse
+              label={t('mediaSettings.enable')}
+              checked={previews.value}
+              disabled={mediaBusy}
+              onValueChange={previews.onChange}
             />
             <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
           </CompactStack>

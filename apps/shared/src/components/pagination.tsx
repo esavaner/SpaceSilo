@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
-import { Button } from './button';
+import { Button, IconButton } from './button';
 import { Input } from './input';
 import { Icon } from '../assets/icons';
 import { Text } from './text';
@@ -38,11 +38,9 @@ const PageJumpInput = ({
   const updatedRef = useRef(false);
 
   const jump = () => {
-    if (updatedRef.current) {
-      return;
-    }
+    if (updatedRef.current) return;
     const page = parseInt(value, 10);
-    if (!isNaN(page) && page >= 1 && page <= totalPages) {
+    if (page >= 1 && page <= totalPages) {
       updatedRef.current = true;
       onJump(page - 1);
     }
@@ -110,29 +108,25 @@ export const Pagination = ({
   if (variant === 'simple') {
     return (
       <Container {...rest}>
-        <Button
-          isIcon
-          variant="tertiary"
+        <IconButton
+          icon={Icon.ArrowLeft}
+          iconSize={24}
           disabled={prevDisabled}
           accessibilityLabel={labels?.previous ?? 'Previous page'}
           onPress={() => paginate(currentPage - 1)}
-        >
-          <Icon.ArrowLeft aria-hidden />
-        </Button>
+        />
         {jump || current}
         <Text.M>/</Text.M>
         <StaticPage>
           <Text.Button color={theme.colors.primary.inverted}>{totalPages}</Text.Button>
         </StaticPage>
-        <Button
-          isIcon
-          variant="tertiary"
+        <IconButton
+          icon={Icon.ArrowRight}
+          iconSize={24}
           disabled={nextDisabled}
           accessibilityLabel={labels?.next ?? 'Next page'}
           onPress={() => paginate(currentPage + 1)}
-        >
-          <Icon.ArrowRight aria-hidden />
-        </Button>
+        />
       </Container>
     );
   }
@@ -191,8 +185,7 @@ export const usePagination = <T,>(data: readonly T[] = [], pageSize = 10) => {
   );
 
   const start = currentPage * itemsPerPage;
-  const end = start + itemsPerPage;
-  const currentItems = data.slice(start, end);
+  const currentItems = data.slice(start, start + itemsPerPage);
 
   useEffect(() => {
     if (unsafeCurrent !== currentPage) {

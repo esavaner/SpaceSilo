@@ -1,8 +1,8 @@
-import { IsBoolean, IsIn, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, Matches, ValidateIf } from 'class-validator';
 import type { ApiMessageKey } from '../constants/api';
 import type { GalleryScanMode } from '../constants/gallery';
 import type { ShelfInviteResponse } from './shelf.dto';
-import { NonEmptyString, NonNegativeInt } from './validation';
+import { BoundedString, NonNegativeInt } from './validation';
 
 export class UploadNotificationRequest {
   @Matches(/^[a-zA-Z0-9-]{1,80}$/)
@@ -33,8 +33,7 @@ export class UploadNotificationRequest {
 export class SetNotificationReadRequest {
   // Omit the ID to mark all activity on this connection read.
   @ValidateIf((request: SetNotificationReadRequest) => !request.read || request.id !== undefined)
-  @NonEmptyString()
-  @MaxLength(120)
+  @BoundedString(120)
   id?: string;
 
   @IsBoolean()

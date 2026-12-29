@@ -7,12 +7,12 @@ type Options = DestinationOptions & { initialAlbumId?: string; includeAlbums: bo
 export function useUploadDestination({ initialAlbumId, includeAlbums, ...options }: Options) {
   const destination = useShelfDestination(options);
   const { selectedServer, targetShelf } = destination;
-  const [requestedAlbumId, setRequestedAlbumId] = useState(initialAlbumId ?? '');
+  const [requestedAlbumId, setRequestedAlbumId] = useState<string | null>(initialAlbumId || null);
   const { albums, albumsError, isAlbumsPending } = useShelfAlbums(selectedServer, targetShelf?.id, includeAlbums);
 
   useEffect(() => {
     if (requestedAlbumId && !isAlbumsPending && !albums.some((album) => album.id === requestedAlbumId)) {
-      setRequestedAlbumId('');
+      setRequestedAlbumId(null);
     }
   }, [albums, isAlbumsPending, requestedAlbumId]);
 
@@ -27,11 +27,11 @@ export function useUploadDestination({ initialAlbumId, includeAlbums, ...options
     selectServer(serverId: string) {
       destination.selectServer(serverId);
       destination.selectShelf('');
-      setRequestedAlbumId('');
+      setRequestedAlbumId(null);
     },
     selectShelf(shelfKey: string) {
       destination.selectShelf(shelfKey);
-      setRequestedAlbumId('');
+      setRequestedAlbumId(null);
     },
     setRequestedAlbumId,
     showShelfSelect: !options.deviceMedia && !options.folder,

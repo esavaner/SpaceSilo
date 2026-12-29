@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { effectiveShelfAccess, hasServerWideAccess } from '@repo/shared/common';
 import {
+  INVITE_INCLUDE,
+  SHELF_INCLUDE,
+  SHELF_SUMMARY_SELECT,
+  USER_SEARCH_SELECT,
   ShelfMemberRequest,
   AddShelfMembersRequest,
   CreateShelfRequest,
@@ -37,19 +41,6 @@ export const visibleInvites = (user: TokenPayload) => ({
 
 @Injectable()
 export class ShelvesService {
-  private readonly profile = { select: { id: true, email: true, name: true, color: true } };
-
-  private readonly options = {
-    include: { members: { include: { user: this.profile } } },
-  };
-
-  private readonly inviteOptions = {
-    include: {
-      shelf: { select: { id: true, name: true, ownerId: true, personal: true, color: true } },
-      inviter: this.profile,
-    },
-  };
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly shelfAccess: ShelfAccessService,
@@ -63,7 +54,7 @@ export class ShelvesService {
         id: true,
         name: true,
         personal: true,
-        owner: { select: { id: true, email: true, name: true } },
+        owner: { select: USER_SEARCH_SELECT },
         members: this.shelfAccess.membership(user),
       },
     });
@@ -115,7 +106,7 @@ export class ShelvesService {
         color: dto.color,
         invites: { create: members.map((member) => ({ inviteeId: member.userId, ...pendingInvite(userId, member) })) },
       },
-      ...this.options,
+      include: SHELF_INCLUDE,
     });
 
     createFileShelf(id);
@@ -128,11 +119,7 @@ export class ShelvesService {
     const shelves = await this.prisma.shelf.findMany({
       where: this.shelfAccess.accessibleShelfFilter(user),
       select: {
-        id: true,
-        name: true,
-        ownerId: true,
-        personal: true,
-        color: true,
+        ...SHELF_SUMMARY_SELECT,
         members: this.shelfAccess.membership(user),
         _count: { select: { members: true } },
       },
@@ -146,7 +133,7 @@ export class ShelvesService {
   async findOne(id: string, user: TokenPayload): Promise<ShelfResponse> {
     const shelf = await this.prisma.shelf.findFirst({
       where: { id, deletedAt: null },
-      ...this.options,
+      include: SHELF_INCLUDE,
     });
 
     if (!shelf) throw Err.NotFound('api.shelvesErrorNotFound');
@@ -184,7 +171,7 @@ export class ShelvesService {
       }
     });
 
-    return this.prisma.shelf.findUniqueOrThrow({ where: { id }, ...this.options });
+    return this.prisma.shelf.findUniqueOrThrow({ where: { id }, include: SHELF_INCLUDE });
   }
 
   removeMember(id: string, dto: ShelfUserRequest, user: TokenPayload) {
@@ -206,7 +193,7 @@ export class ShelvesService {
       // Ownership may have changed while checking members and invites.
       await this.shelfAccess.assert(user, id, 'owner');
     }
-    return this.prisma.shelf.update({ where: { id }, data: dto, ...this.options });
+    return this.prisma.shelf.update({ where: { id }, data: dto, include: SHELF_INCLUDE });
   }
 
   updateMember(id: string, dto: ShelfMemberRequest, user: TokenPayload) {
@@ -225,7 +212,7 @@ export class ShelvesService {
 
     const shelf = await this.prisma.shelf.delete({
       where: { id },
-      ...this.options,
+      include: SHELF_INCLUDE,
     });
     this.usage.change(id);
     return shelf;
@@ -235,7 +222,7 @@ export class ShelvesService {
     return this.prisma.shelfInvite.findMany({
       where: visibleInvites(user),
       orderBy: { createdAt: 'desc' },
-      ...this.inviteOptions,
+      include: INVITE_INCLUDE,
     });
   }
 
@@ -271,7 +258,7 @@ export class ShelvesService {
         });
       }
 
-      return tx.shelfInvite.findUniqueOrThrow({ where: { id }, ...this.inviteOptions });
+      return tx.shelfInvite.findUniqueOrThrow({ where: { id }, include: INVITE_INCLUDE });
     });
   }
 
@@ -287,7 +274,7 @@ export class ShelvesService {
       const removed = await tx.shelfMember.deleteMany({ where: { shelfId: id, userId: user.sub } });
       if (removed.count !== 1) throw Err.Forbidden('api.shelvesAccessDenied');
 
-      return tx.shelf.findUniqueOrThrow({ where: { id }, ...this.options });
+      return tx.shelf.findUniqueOrThrow({ where: { id }, include: SHELF_INCLUDE });
     });
   }
 
@@ -311,12 +298,12 @@ export class ShelvesService {
         create: { shelfId: id, userId: ownerId, access: 'admin' },
         update: { access: 'admin' },
       });
-      return tx.shelf.update({ where: { id }, data: { ownerId: dto.userId }, ...this.options });
+      return tx.shelf.update({ where: { id }, data: { ownerId: dto.userId }, include: SHELF_INCLUDE });
     });
   }
 
   private async updateAsAdmin(id: string, user: TokenPayload, data: Prisma.ShelfUpdateInput): Promise<ShelfResponse> {
     await this.shelfAccess.assert(user, id, 'admin');
-    return this.prisma.shelf.update({ where: { id }, data, ...this.options });
+    return this.prisma.shelf.update({ where: { id }, data, include: SHELF_INCLUDE });
   }
 }

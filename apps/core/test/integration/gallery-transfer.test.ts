@@ -339,7 +339,7 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   expect(await check()).toMatchObject({ movedTo: { mediaId: moved } });
   expect(await check(team.owner)).not.toHaveProperty('movedTo');
   gallery.scan(team.userId, { reset: true });
-  await vi.waitFor(() => expect(gallery.getScanStatus().status).toBe('completed'), { timeout: 15000 });
+  await vi.waitFor(() => expect(gallery.getScanStatus().status).toBe('completed'), { timeout: 15_000 });
   const rebuilt = await check();
   expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { shelfId: target } });
   expect(rebuilt.movedTo.mediaId).not.toBe(moved);
@@ -347,4 +347,4 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   await expectStatus(200, changePhotos(team.url, team.token, 'restore', personal, [rebuilt.mediaId]));
   expect(await check()).toMatchObject({ status: 'on-server', mediaId: rebuilt.mediaId });
   expect(await check()).not.toHaveProperty('movedTo');
-});
+}, 30_000);

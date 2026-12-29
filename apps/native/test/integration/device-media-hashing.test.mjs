@@ -9,7 +9,7 @@ import {
   readInfo,
   withCompanion,
 } from '../fixtures/device-media-ledger.mjs';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { photo } from '../fixtures/device-media';
 import { hashDeviceMediaItem } from '@/lib/device-media-library';
@@ -67,11 +67,11 @@ it('uses provider metadata without opening content through JS, including empty a
   const item = photo({ uri: 'content://media/1', size: null });
   bytesByUri.set(item.uri, new Uint8Array());
   readInfo.mockClear();
-  const hash = createHash('sha256').digest('hex');
+  const emptyHash = hash('sha256', '');
   for (const status of ['hashed', 'cached']) {
     expect(await hashDeviceMediaItem(item)).toMatchObject({
       complete: true,
-      componentResults: [{ result: { status, size: 0, sha256: hash } }],
+      componentResults: [{ result: { status, size: 0, sha256: emptyHash } }],
     });
   }
   expect(readInfo).not.toHaveBeenCalled();

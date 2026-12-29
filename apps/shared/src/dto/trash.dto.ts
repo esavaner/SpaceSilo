@@ -10,8 +10,6 @@ import {
 } from '../constants/common';
 import { NonNegativeInt, PageSize, StrictPositiveInt, StringArray } from './validation';
 
-export type { TrashSection } from '../constants/common';
-
 export class TrashRetention {
   @ValidateIf((_, value) => value !== null)
   @StrictPositiveInt(MAX_TRASH_RETENTION_DAYS)

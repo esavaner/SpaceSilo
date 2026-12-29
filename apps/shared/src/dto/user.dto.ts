@@ -2,7 +2,7 @@ import { IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsStrongPassword } from 
 import { LoginRequest } from './auth.dto';
 import { NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
 
-import { Prisma, Role } from '../prisma/generated/client';
+import { type Prisma, Role } from '../prisma/generated/client';
 
 export class CreateUserRequest extends LoginRequest {
   @OptionalString()
@@ -72,18 +72,17 @@ export class ChangePasswordRequest {
   newPassword!: string;
 }
 
-export interface UserSearchResponse {
-  id: string;
-  email: string;
-  name?: string | null;
-}
+export const USER_SEARCH_SELECT = { id: true, email: true, name: true } satisfies Prisma.UserSelect;
+export const USER_RESPONSE_SELECT = {
+  ...USER_SEARCH_SELECT,
+  color: true,
+  role: true,
+  settings: true,
+  createdAt: true,
+  updatedAt: true,
+  disabledAt: true,
+  deletedAt: true,
+} satisfies Prisma.UserSelect;
 
-export interface UserResponse extends UserSearchResponse {
-  color?: string | null;
-  role: Role;
-  createdAt: Date;
-  updatedAt: Date;
-  disabledAt?: Date | null;
-  deletedAt?: Date | null;
-  settings?: Prisma.JsonValue | null;
-}
+export type UserSearchResponse = Prisma.UserGetPayload<{ select: typeof USER_SEARCH_SELECT }>;
+export type UserResponse = Prisma.UserGetPayload<{ select: typeof USER_RESPONSE_SELECT }>;

@@ -23,11 +23,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TFunction } from 'i18next';
-import {
-  GalleryAlbumTreePicker,
-  getAlbumAndDescendantIds,
-  groupAlbumsByParent,
-} from '@/components/gallery/GalleryAlbumTreePicker';
+import { albumTree, GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { tApiErr } from '@/i18n/translate';
 import { Button, Input, InputInfo, Modal, ModalButtons, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
@@ -106,13 +102,13 @@ export const GalleryCreateAlbumModal = ({
     ? [selectedShelf.name, selectedServer?.label].filter(Boolean).join(' · ')
     : undefined;
   const currentParentId = selectedShelf && parentAlbum ? parentAlbum.id : null;
-  const selectedAlbumIds = selectedAlbums.map((album) => album.id);
-  const disabledDestinationIds = selectedAlbumIds.length
-    ? getAlbumAndDescendantIds(groupAlbumsByParent(albums), selectedAlbumIds)
-    : null;
+  const tree = albumTree(
+    albums,
+    selectedAlbums.map((album) => album.id)
+  );
   const selectedParentExists =
     !selectedParentId ||
-    (!disabledDestinationIds?.has(selectedParentId) &&
+    (!tree.disabledIds.has(selectedParentId) &&
       (albums.some((album) => album.id === selectedParentId && album.shelfId === selectedShelf?.id) ||
         (isLoadingAlbums && currentParentId === selectedParentId)));
   const validSelectedParentId = selectedParentExists ? selectedParentId : null;
@@ -206,11 +202,10 @@ export const GalleryCreateAlbumModal = ({
       {selectedShelf && selectedServer && (
         <GalleryAlbumTreePicker
           error={albumsError}
-          albums={albums}
+          tree={tree}
           label={t('albums.parent')}
           value={validSelectedParentId}
           onValueChange={setSelectedParentId}
-          disabledAlbumIds={selectedAlbumIds}
           rootOption={{
             label: selectionCount ? t('albums.topLevel') : t('albums.noParent'),
             description: t('albums.rootHelp'),
@@ -306,7 +301,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
           <GalleryAlbumTreePicker
             error={albumsError}
-            albums={albums}
+            tree={albumTree(albums)}
             label={t('albums.parent')}
             value={selectedParentId}
             onValueChange={setSelectedParentId}
@@ -391,11 +386,13 @@ export const GalleryAddToAlbumModal = ({
 
       <GalleryAlbumTreePicker
         error={albumsError}
-        albums={albums}
+        tree={albumTree(
+          albums,
+          selectedAlbums.map((album) => album.id)
+        )}
         onValueChange={(albumId) => {
           if (albumId) addItems(albumId);
         }}
-        disabledAlbumIds={selectedAlbums.map((album) => album.id)}
         loading={isLoadingAlbums}
         disabled={isPending}
         emptyLabel={t('albums.noDestinations')}

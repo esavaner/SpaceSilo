@@ -28,9 +28,10 @@ async function setupQueue() {
   vi.resetModules();
   const root = createTestRoot();
   const buttons = trackControls();
+  const controls = { Button: buttons.Control, IconButton: buttons.Control };
   const container = ({ children }) => children;
   const empty = () => null;
-  const { Text: text, labels } = trackText();
+  const { Text, labels } = trackText();
   const ProgressBar = trackComponent();
   const progress = () => Object.fromEntries(ProgressBar.all().map(({ label, value }) => [label, value]));
   const toggle = trackComponent();
@@ -60,9 +61,9 @@ async function setupQueue() {
   vi.doMock('styled-components/native');
   vi.doMock('../../../shared/src/config/theme', () => import('../fixtures/theme.mjs'));
   vi.doMock('../../../shared/src/assets/icons', () => import('../fixtures/theme.mjs'));
-  vi.doMock('../../../shared/src/components/button', () => ({ Button: buttons.Control }));
+  vi.doMock('../../../shared/src/components/button', () => controls);
   vi.doMock('../../../shared/src/components/input', () => ({ Input: empty }));
-  vi.doMock('../../../shared/src/components/text', () => ({ Text: { M: text, Button: text } }));
+  vi.doMock('../../../shared/src/components/text', () => ({ Text }));
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('../fixtures/theme.mjs')),
     ...(await import('../../../shared/src/components/pagination')),
@@ -70,11 +71,10 @@ async function setupQueue() {
     Modal: modal,
     ModalButtons: container,
     Switch: toggle,
-    EmptyState: ({ description }) => createElement(text, null, description),
-    Text: { S: text, Label: text, M: text, Caption: text },
+    EmptyState: ({ description }) => createElement(Text, null, description),
+    Text,
     ProgressBar,
-    IconButton: buttons.Control,
-    Button: buttons.Control,
+    ...controls,
   }));
   vi.doMock('@/components/SummaryCard', () => ({ SummaryCard: empty }));
   const { UploadDetailsModal } = await import('@/components/modals/UploadDetails.modal');
@@ -83,7 +83,7 @@ async function setupQueue() {
 }
 
 it('shows per-file progress only for moving data and keeps the right action on each row', async () => {
-  const { buttons, files, progress, render, transfers } = await setupQueue();
+  const { buttons, files, labels, progress, render, transfers } = await setupQueue();
   transfers.jobs = [];
   files.items = ['queued', 'uploading', 'failed', 'uploaded', 'skipped'].map((status) => ({
     id: status,
@@ -94,6 +94,13 @@ it('shows per-file progress only for moving data and keeps the right action on e
   }));
   files.hasActiveUploads = true;
   await render();
+  expect(labels().filter((label) => label.endsWith('.jpg'))).toEqual([
+    'uploading.jpg',
+    'failed.jpg',
+    'queued.jpg',
+    'uploaded.jpg',
+    'skipped.jpg',
+  ]);
   expect(progress()).toEqual({ 'uploads.files': 69, 'uploads.itemProgress uploading.jpg': 45 });
   expect(buttons.get('uploads.retry failed.jpg').disabled).toBe(true);
   await buttons.press('uploads.cancel queued.jpg');
@@ -108,16 +115,6 @@ it('shows per-file progress only for moving data and keeps the right action on e
   expect(buttons.get('uploads.retry failed.jpg').disabled).toBe(false);
   await buttons.press('uploads.retry failed.jpg');
   expect(files.retryItem).toHaveBeenCalledWith('failed');
-});
-
-it('identifies previously uploaded phone photos in the queue as in the result summary', async () => {
-  const { device, labels, render, transfers } = await setupQueue();
-  transfers.jobs = [];
-  device.manualItems = [
-    { id: 'one', name: 'one.jpg', deviceItem: {}, result: 'deduplicated', status: 'uploaded', progress: 100 },
-  ];
-  await render();
-  expect(labels()).toContain('uploads.status.duplicates');
 });
 
 it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
@@ -190,7 +187,10 @@ it('keeps progress visible across pages and removes the pager when the queue shr
 it('pages files, transfers and phone uploads together without mixing their actions', async () => {
   const { buttons, device, files, labels, render, transfers } = await setupQueue();
   files.items = Array.from({ length: 19 }, (_, id) => ({ id, name: `file-${id}`, status: 'uploaded', progress: 100 }));
-  device.manualItems = [{ id: 'moving', deviceItem: {}, name: 'phone.jpg', status: 'uploading', progress: 40 }];
+  device.manualItems = [
+    { id: 'moving', deviceItem: {}, name: 'phone.jpg', status: 'uploading', progress: 40 },
+    { id: 'one', deviceItem: {}, name: 'one.jpg', result: 'deduplicated', status: 'uploaded', progress: 100 },
+  ];
   device.hasActiveUploads = true;
   await render();
   expect(labels()).toContain('file-17');
@@ -202,6 +202,7 @@ it('pages files, transfers and phone uploads together without mixing their actio
   expect(transfers.cancel).toHaveBeenCalledWith('moving');
   await buttons.press('pagination.next');
   expect(labels()).toContain('file-18');
+  expect(labels()).toContain('uploads.status.duplicates');
   expect(labels()).not.toContain('file.txt');
   expect(labels()).not.toContain('phone.jpg');
 });

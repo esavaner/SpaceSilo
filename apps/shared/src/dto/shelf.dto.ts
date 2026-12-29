@@ -8,9 +8,10 @@ import {
   OriginalValue,
 } from './validation';
 
-import { ShelfAccessLevel, type ShelfInviteStatus } from '../prisma/generated/enums';
+import { ShelfAccessLevel } from '../prisma/generated/enums';
 import type { ShelfAccessRequirement } from '../constants/common';
-import type { UserResponse } from './user.dto';
+import type { Prisma } from '../prisma/generated/client';
+import { USER_SEARCH_SELECT } from './user.dto';
 
 class ShelfOptions {
   @IfProvided()
@@ -55,45 +56,25 @@ export class AddShelfMembersRequest {
   members!: ShelfMemberRequest[];
 }
 
-type ShelfUser = Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
+const profile = { select: { ...USER_SEARCH_SELECT, color: true } } as const;
+export const SHELF_SUMMARY_SELECT = {
+  id: true,
+  name: true,
+  ownerId: true,
+  personal: true,
+  color: true,
+} satisfies Prisma.ShelfSelect;
 
-export interface ShelfMemberResponse {
-  shelfId: string;
-  userId: string;
-  user: ShelfUser;
-  access: ShelfAccessLevel;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export const SHELF_INCLUDE = { members: { include: { user: profile } } } satisfies Prisma.ShelfInclude;
+export const INVITE_INCLUDE = {
+  shelf: { select: SHELF_SUMMARY_SELECT },
+  inviter: profile,
+} satisfies Prisma.ShelfInviteInclude;
 
-export interface ShelfResponse {
-  id: string;
-  name: string;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt?: Date | null;
-  ownerId: string;
-  personal: boolean;
-  color?: string | null;
-  members: ShelfMemberResponse[];
-}
-
-type ShelfSummary = Pick<ShelfResponse, 'id' | 'name' | 'ownerId' | 'personal' | 'color'>;
-
-export type ShelfListResponse = ShelfSummary & {
+export type ShelfResponse = Prisma.ShelfGetPayload<{ include: typeof SHELF_INCLUDE }>;
+export type ShelfMemberResponse = ShelfResponse['members'][number];
+export type ShelfInviteResponse = Omit<Prisma.ShelfInviteGetPayload<{ include: typeof INVITE_INCLUDE }>, 'read'>;
+export type ShelfListResponse = Prisma.ShelfGetPayload<{ select: typeof SHELF_SUMMARY_SELECT }> & {
   access: ShelfAccessRequirement;
   memberCount: number;
 };
-
-export interface ShelfInviteResponse {
-  id: string;
-  shelfId: string;
-  inviteeId: string;
-  inviterId: string;
-  access: ShelfAccessLevel;
-  status: ShelfInviteStatus;
-  createdAt: Date;
-  updatedAt: Date;
-  shelf: ShelfSummary;
-  inviter: ShelfUser;
-}

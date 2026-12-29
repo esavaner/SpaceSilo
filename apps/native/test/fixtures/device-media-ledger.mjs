@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
+import { hash } from 'node:crypto';
+import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -69,8 +69,8 @@ export const cameraRollMembers = vi.fn();
 export let stopExecution;
 
 // Each suite has a real SQLite database. A second connection can inspect committed writes.
-const directory = mkdtempSync(join(tmpdir(), 'stowfinch-ledger-'));
-export const path = join(directory, 'ledger.db');
+const directory = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-ledger-'));
+export const path = join(directory.path, 'ledger.db');
 export const db = new DatabaseSync(path);
 const database = expoDatabase(db);
 export const runAsync = vi.spyOn(database, 'runAsync');
@@ -80,8 +80,7 @@ openDatabase.mockResolvedValue(database);
 
 afterAll(() => {
   db.close();
-  unlinkSync(path);
-  rmdirSync(directory);
+  directory.remove();
 });
 
 beforeEach(async () => {
@@ -109,7 +108,7 @@ beforeEach(async () => {
     const bytes = bytesByUri.get(uri);
     if (bytes?.length !== size) return null;
     readBytes(size);
-    return createHash('sha256').update(bytes).digest('hex');
+    return hash('sha256', bytes);
   });
   cancel.mockReset().mockResolvedValue(undefined);
   contentSize.mockReset().mockImplementation(async (uri) => bytesByUri.get(uri)?.length ?? null);

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { buildAlbumPath, uniqueIds } from '@repo/shared/common';
+import { buildAlbumPath, uniqueIds, type ShelfAccessRequirement } from '@repo/shared/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
+  ALBUM_SELECT,
   type AlbumPlacementResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
@@ -19,16 +20,9 @@ import {
 import { MediaDerivativesService } from './media-derivatives.service';
 import { albumDescendants } from '@/common/gallery-page';
 import { Err } from '@/common/api-message';
-import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 
 const connectIds = (ids: string[]) => ids.map((id) => ({ id }));
-
-const ALBUM_SELECT = {
-  id: true,
-  name: true,
-  parentId: true,
-  shelfId: true,
-} satisfies Prisma.AlbumSelect;
 
 type GalleryAlbumRecord = AlbumSummary & {
   shelfName: string;
@@ -44,17 +38,6 @@ export class AlbumService {
     private readonly assets: MediaDerivativesService,
     private readonly shelfAccess: ShelfAccessService
   ) {}
-
-  toGalleryItemResponse(album: GalleryAlbumRecord): GalleryImageResponse {
-    const { coverId, thumbnailPath: _path, derivativeDueAt, parentId, ...summary } = album;
-    return {
-      ...summary,
-      type: 'album',
-      thumbnailPath: coverId && !derivativeDueAt ? this.assets.thumbnailUrl(coverId) : undefined,
-      thumbnailPending: Boolean(derivativeDueAt),
-      parentAlbumId: parentId,
-    };
-  }
 
   async findAccessibleAlbumOrThrow(id: string, user: TokenPayload, required: ShelfAccessRequirement) {
     const album = await this.prisma.album.findUnique({
@@ -132,12 +115,12 @@ export class AlbumService {
 
   // Hydrate only the authorized IDs on the final mixed page. Prefer direct
   // covers, then the newest eligible photo in active same-shelf descendants.
-  async findGalleryAlbums(db: Prisma.TransactionClient, ids: string[]): Promise<GalleryAlbumRecord[]> {
+  async galleryAlbumTiles(db: Prisma.TransactionClient, ids: string[]) {
     if (!ids.length) return [];
     // Prisma's nested _count groups the whole library before filtering by album.
     // Correlated counts visit the page's memberships and immediate children only.
     // A trashed album has no descendant cover fallback.
-    return db.$queryRaw<GalleryAlbumRecord[]>`
+    const albums = await db.$queryRaw<GalleryAlbumRecord[]>`
       WITH RECURSIVE album_tree AS (
         SELECT a."id" AS "rootId", a."id", a."shelfId", a."deletedAt" IS NULL AS active
         FROM "Album" a
@@ -170,6 +153,16 @@ export class AlbumService {
       LEFT JOIN covers c ON c."rootId" = a.id
       WHERE a.id IN (${Prisma.join(ids)})
     `;
+    return albums.map(({ coverId, thumbnailPath, derivativeDueAt, parentId, ...summary }) => {
+      const item: GalleryImageResponse = {
+        ...summary,
+        type: 'album',
+        thumbnailPath: coverId && !derivativeDueAt ? this.assets.thumbnailUrl(coverId) : undefined,
+        thumbnailPending: Boolean(derivativeDueAt),
+        parentAlbumId: parentId,
+      };
+      return { item, path: derivativeDueAt ? null : thumbnailPath };
+    });
   }
 
   async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload): Promise<AlbumResponse> {

@@ -3,6 +3,7 @@ import { ShareKind } from '../prisma/generated/enums';
 import { BASE64URL_32_BYTES, MAX_PASSWORD_BYTES } from '../constants/common';
 import type { getGuestPreview } from '../constants/mime';
 import {
+  BoundedString,
   IfProvided,
   NestedArray,
   NonEmptyString,
@@ -28,14 +29,12 @@ export class ShareTargetRequest {
   kind!: ShareKind;
 
   // Shelf-relative Files path, Gallery media ID or album ID.
-  @NonEmptyString()
-  @MaxLength(4096)
+  @BoundedString(4096)
   target!: string;
 
   // The listing version seen when the editor chose this file, folder or photo.
   @IfProvided()
-  @NonEmptyString()
-  @MaxLength(64)
+  @BoundedString(64)
   version?: string;
 }
 

@@ -1,6 +1,6 @@
 import { InputInfo } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
+import { albumTree, GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ShelfDestinationFields, ShelfDestinationStatus } from './ShelfDestinationFields';
 import type { useUploadDestination } from '@/hooks/useUploadDestination';
@@ -21,10 +21,10 @@ export const UploadDestinationFields = ({ destination, shelfRequired, submitted 
 
       {destination.targetShelf && includeAlbums ? (
         <GalleryAlbumTreePicker
-          albums={destination.albums}
+          tree={albumTree(destination.albums)}
           label={t('album')}
-          value={destination.requestedAlbumId || null}
-          onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
+          value={destination.requestedAlbumId}
+          onValueChange={destination.setRequestedAlbumId}
           loading={destination.isAlbumsPending}
           rootOption={{
             label: t('albums.noneSelected'),

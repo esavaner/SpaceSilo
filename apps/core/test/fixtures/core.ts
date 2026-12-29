@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { transferChunkSize, type AuthResponse, type TransferEntry, type UserResponse } from '@repo/shared/common';
+import { transferChunkSize, type AuthResponse, type TransferEntry } from '@repo/shared/common';
 import { PrismaClient } from '@repo/shared/server';
 import { hash, randomUUID } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
@@ -95,25 +95,25 @@ export async function expectJson(status: number, pending: Promise<Response>) {
   return (await expectStatus(status, pending)).json();
 }
 
+export const credentials = (name: string) => ({ email: name + '@example.test', password: 'Test-password1' });
+
 export function setupOwner(apiUrl: string): Promise<AuthResponse> {
-  const body = { email: 'owner@example.test', password: 'Test-password1', name: 'Owner', serverName: 'Test' };
+  const body = { ...credentials('owner'), name: 'Owner', serverName: 'Test' };
   return expectJson(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
+}
+
+export async function createMember(url: string, owner: string, account: 'member' | 'admin'): Promise<AuthResponse> {
+  const login = credentials(account);
+  const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
+  const body = { ...login, ...profile, shelfId: 'personal-' + account };
+  await expectStatus(201, httpRequest(url + '/users', { token: owner, method: 'POST', body }));
+  return expectJson(200, httpRequest(url + '/auth/login', { method: 'POST', body: login }));
 }
 
 export async function setupAccounts(url: string, account: 'member' | 'admin') {
   const { accessToken: owner, user } = await setupOwner(url);
-  const credentials = { email: account + '@example.test', password: 'Test-password1' };
-  const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
-  const body = { ...credentials, ...profile, shelfId: 'personal-' + account };
-  const { id: userId }: UserResponse = await expectJson(
-    201,
-    httpRequest(url + '/users', { token: owner, method: 'POST', body })
-  );
-  const { accessToken: token }: AuthResponse = await expectJson(
-    200,
-    httpRequest(url + '/auth/login', { method: 'POST', body: credentials })
-  );
-  return { owner, ownerId: user.id, userId, token };
+  const member = await createMember(url, owner, account);
+  return { owner, ownerId: user.id, userId: member.user.id, token: member.accessToken };
 }
 
 export async function setupDevice({ app, prisma }: CoreFixture) {

@@ -2,7 +2,7 @@ import { act, createElement, useLayoutEffect, useRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { darkColors } from '../../../shared/src/config/colors';
 import { Icon, theme } from '../fixtures/theme.mjs';
-import { createTestRoot, gestureBuilder, trackComponent } from '../fixtures/react-root.mjs';
+import { advance, createTestRoot, gestureBuilder, trackComponent, trackControls } from '../fixtures/react-root.mjs';
 
 afterEach(() => vi.useRealTimers());
 
@@ -132,8 +132,7 @@ async function mountViewer({
   const touch = mockViewerGestures(Container);
   const playback = mockViewerMedia();
   const Empty = () => null;
-  const Button = trackComponent();
-  const button = (label) => Button.all().find(({ accessibilityLabel }) => accessibilityLabel === label);
+  const { Control: Button, get: button, press: click } = trackControls();
   const toggle = trackComponent();
   const storage = {
     getSync: (key) => saved.get(key) ?? null,
@@ -188,7 +187,6 @@ async function mountViewer({
   const client = {
     account: { id: 'a' },
     getAuthHeaders: () => ({ Authorization: 'Bearer session' }),
-    photo: { info: vi.fn() },
   };
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [{ id: 's', client }] }) }));
   vi.doMock('@/components/layout', () => ({ Row: Container, CompactStack: Container, ActionRow: Container }));
@@ -226,12 +224,7 @@ async function mountViewer({
     smallText,
     button,
     controls: Button.all,
-    click: (label) => {
-      const control = button(label);
-      expect(control, label).toBeDefined();
-      expect(control.disabled, label).toBeFalsy();
-      act(() => control.onPress());
-    },
+    click,
     storage,
     toggle,
     showOriginals: (show) => act(async () => toggle.current().onValueChange(show)),
@@ -246,12 +239,6 @@ async function mountViewer({
 }
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
-
-it('resolves the selected item once for the controls and page', async () => {
-  const { render, enabledQueries } = await mountViewer({ isTV: false });
-  render([photos[0]], 0);
-  expect(enabledQueries).toHaveBeenCalledExactlyOnceWith(['viewer-media', 's', 'a', 'one', undefined, undefined]);
-});
 
 it('does not request the next page when a second finger cancels a photo swipe', async () => {
   const viewer = await mountViewer({ isTV: false });
@@ -387,7 +374,7 @@ it.each(['android', 'web'])(
     viewer.render(structuredClone(serverPhotos), 1);
     expect(viewer.requests).toEqual([preview('two')]);
     expect(viewer.enabledQueries).not.toHaveBeenCalled();
-    viewer.click('viewer.info');
+    await viewer.click('viewer.info');
     expect(viewer.toggle.current().checked).toBe(false);
     await viewer.showOriginals(true);
     expect(viewer.toggle.current().checked).toBe(true);
@@ -398,7 +385,7 @@ it.each(['android', 'web'])(
     viewer.render(serverPhotos, null);
     viewer.render(serverPhotos, 2);
     expect(viewer.requests.at(-1)).toBe(original('three'));
-    viewer.click('viewer.info');
+    await viewer.click('viewer.info');
     await viewer.showOriginals(false);
     expect(viewer.requests.at(-1)).toBe(preview('three'));
     expect(viewer.storage.set).toHaveBeenLastCalledWith('viewer-show-originals', 'false');
@@ -416,7 +403,7 @@ it('restores the device preference across accounts and keeps converted camera pr
   expect(viewer.requests.at(-1)).toBe(original('two'));
   viewer.render([{ ...photo, gallery: { ...photo.gallery, name: 'two.nef' } }], 0);
   expect(viewer.requests.at(-1)).toBe(preview('two'));
-  viewer.click('viewer.info');
+  await viewer.click('viewer.info');
   expect(viewer.toggle.current()).toMatchObject({ checked: true, info: 'viewer.convertedPreview' });
   expect(viewer.storage.set).not.toHaveBeenCalled();
 });
@@ -436,7 +423,7 @@ it('switches tokenized image URLs without replacing the selected item', async ()
   Object.assign(viewer.query.data, { uri: 'file?viewerToken=one', previewUri: 'preview?viewerToken=one' });
   viewer.render([photos[0]], 0);
   expect(viewer.image.current().source).toEqual({ uri: 'preview?viewerToken=one' });
-  viewer.click('viewer.info');
+  await viewer.click('viewer.info');
   await viewer.showOriginals(true);
   expect(viewer.image.current().source).toEqual({ uri: 'file?viewerToken=one' });
   expect(viewer.onIndexChange).not.toHaveBeenCalled();
@@ -449,7 +436,7 @@ it('keeps the previous image and switch value if local storage rejects the chang
   using notify = vi.spyOn(toast.toast, 'error').mockImplementation(() => {});
   viewer.storage.set.mockRejectedValueOnce(new Error('Unavailable'));
   viewer.render(serverPhotos, 1);
-  viewer.click('viewer.info');
+  await viewer.click('viewer.info');
   await viewer.showOriginals(true);
   expect(viewer.toggle.current()).toMatchObject({ checked: false, disabled: false });
   expect(viewer.requests).toEqual([preview('two')]);
@@ -464,7 +451,7 @@ it('loads only the requested original when previews are disabled and the user cl
   }));
   viewer.render(originals, 1);
   expect(viewer.requests).toEqual([original('two')]);
-  viewer.click('viewer.next');
+  await viewer.click('viewer.next');
   expect(viewer.onIndexChange).toHaveBeenCalledWith(2);
   viewer.render(originals, 2);
   expect(viewer.requests).toEqual([original('two'), original('three')]);
@@ -475,6 +462,7 @@ it('starts the incoming preview during the swipe and keeps it mounted through se
   viewer.onIndexChange.mockImplementation((index) => viewer.render(serverPhotos, index));
   viewer.render(serverPhotos, 1);
   displayPreview(viewer, 'two');
+  expect(viewer.smallText.current()).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
   expect(viewer.requests).toEqual([preview('two')]);
   act(() => {
     viewer.gestures.swipe.onStart({ translationX: -16 });
@@ -485,7 +473,9 @@ it('starts the incoming preview during the swipe and keeps it mounted through se
   viewer.swipeLeft();
   viewer.finishSwipe(true);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  expect(viewer.imageAt(preview('three')).accessibilityLabel).toBe('three.jpg');
   displayPreview(viewer, 'three');
+  expect(viewer.smallText.current()).toMatchObject({ children: 'three.jpg', color: darkColors.text.light });
   viewer.render(serverPhotos, 1);
   expect(viewer.requests).toEqual([preview('two'), preview('three')]);
 });
@@ -523,7 +513,7 @@ it('preloads the first slide only when the last page is known', async () => {
   const viewer = await mountViewer({ os: 'web' });
   viewer.render(serverPhotos, 2, vi.fn());
   document.fullscreenElement = {};
-  viewer.click('viewer.play');
+  await viewer.click('viewer.play');
   displayPreview(viewer, 'three');
   expect(viewer.requests).toEqual([preview('three')]);
   viewer.render(serverPhotos, 2);
@@ -537,7 +527,7 @@ it.each(['web', 'android'])('leaves adjacent Gallery videos idle until selection
   viewer.render(items, 0);
   if (os === 'web') {
     document.fullscreenElement = {};
-    viewer.click('viewer.play');
+    await viewer.click('viewer.play');
     displayPreview(viewer, 'one');
   } else act(() => viewer.gestures.swipe.onUpdate({ translationX: -60 }));
   expect(viewer.video.all()).toHaveLength(0);
@@ -546,24 +536,8 @@ it.each(['web', 'android'])('leaves adjacent Gallery videos idle until selection
   expect(viewer.video.all()).toHaveLength(1);
 });
 
-it('keeps the light filename and image label in sync in Android dark mode', async () => {
-  const viewer = await mountViewer({ isTV: false });
-  const items = [
-    { ...photos[0], gallery },
-    { ...photos[1], gallery: { ...gallery, id: 'two', name: 'two.jpg', previewPath: '/two' } },
-  ];
-  viewer.render(items, 0);
-  expect(viewer.smallText.current()).toMatchObject({ children: 'one.jpg', color: darkColors.text.light });
-  viewer.click('viewer.next');
-  viewer.render(items, 1);
-  const incoming = viewer.imageAt('https://example.test/two');
-  expect(incoming.accessibilityLabel).toBe('two.jpg');
-  act(() => incoming.onDisplay());
-  expect(viewer.smallText.current()).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
-});
-
 it('renders a verified phone photo without querying the server, including when a remote neighbor exists', async () => {
-  const { render, image, imageAt, enabledQueries, requests, client } = await mountViewer({ isTV: false });
+  const { render, image, imageAt, enabledQueries, requests } = await mountViewer({ isTV: false });
   const deviceItem = { id: 'local', uri: 'content://one', type: 'photo', filename: 'one.jpg', modificationTime: 1 };
   const pair = { ...photos[0], gallery: { ...gallery, deviceId: 'local', deviceItem } };
   render([{ kind: 'device-media', deviceItem }, photos[1]], 0);
@@ -577,7 +551,6 @@ it('renders a verified phone photo without querying the server, including when a
   act(() => first.onError());
   expect(requests).toEqual([galleryPreview]);
   expect(imageAt(galleryPreview).source.headers).toEqual(gallery.headers);
-  expect(client.photo.info).not.toHaveBeenCalled();
 });
 
 it('reuses the versioned native grid image from cache without sending a thumbnail request', async () => {
@@ -594,9 +567,10 @@ it('reuses the versioned native grid image from cache without sending a thumbnai
   expect(requests).toEqual([galleryPreview]);
 });
 
-it('lets gestures through while an image is loading and clears the spinner after load', async () => {
-  const { image, loader, render } = await mountViewer();
+it('loads the selected photo once and lets gestures through until the spinner clears', async () => {
+  const { image, loader, render, enabledQueries } = await mountViewer({ isTV: false });
   render([photos[0]], 0);
+  expect(enabledQueries).toHaveBeenCalledExactlyOnceWith(['viewer-media', 's', 'a', 'one', undefined, undefined]);
   expect(loader.current()).toMatchObject({ pointerEvents: 'none', accessibilityLabel: 'loading' });
   act(() => image.current().onLoadEnd());
   expect(loader.all()).toHaveLength(0);
@@ -613,24 +587,19 @@ it.each([
   }
 });
 
-const elapse = (ms) =>
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
-
 it('waits for more photos in a slideshow and only loops at the actual end', async () => {
   const viewer = await mountViewer();
   const load = vi.fn();
   vi.useFakeTimers();
   viewer.render(photos.slice(0, 2), 1, load);
-  viewer.click('viewer.play');
-  elapse(5000);
+  await viewer.click('viewer.play');
+  await advance(5000);
   expect(load).toHaveBeenCalledOnce();
   expect(viewer.onIndexChange).not.toHaveBeenCalled();
   viewer.render(photos, 1);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
   viewer.render(photos, 2);
-  elapse(5000);
+  await advance(5000);
   expect(viewer.onIndexChange).toHaveBeenLastCalledWith(0);
 });
 
@@ -663,7 +632,7 @@ it('only mounts the current TV video and separates D-pad seeking, playback and B
   press('down');
   press('right');
   expect(onIndexChange).not.toHaveBeenCalled();
-  viewer.click('viewer.seekForward');
+  await viewer.click('viewer.seekForward');
   press('rewind');
   expect(player.seekBy.mock.calls).toEqual([[10], [-10]]);
   player.pause.mockClear();
@@ -680,8 +649,8 @@ it('waits for the video to finish in a slideshow and resets to paused on manual 
   const viewer = await mountViewer();
   vi.useFakeTimers();
   viewer.render(playlist, 1);
-  viewer.click('viewer.play');
-  elapse(6000);
+  await viewer.click('viewer.play');
+  await advance(6000);
   expect(viewer.onIndexChange).not.toHaveBeenCalled();
   viewer.finishVideo();
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
@@ -697,7 +666,7 @@ it.each(['early error', 'unsupported video track'])('recovers from %s during a T
   const viewer = await mountViewer();
   vi.useFakeTimers();
   viewer.render(playlist, 0);
-  viewer.click('viewer.play');
+  await viewer.click('viewer.play');
   if (failure === 'early error') {
     viewer.player.addListener.mockImplementationOnce(() => {
       viewer.player.status = 'error';
@@ -710,7 +679,7 @@ it.each(['early error', 'unsupported video track'])('recovers from %s during a T
   viewer.press('down');
   expect(viewer.button('viewer.seekForward')).toBeUndefined();
   expect(viewer.button('downloads.saveShare')).toBeUndefined();
-  elapse(5000);
+  await advance(5000);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
@@ -718,16 +687,16 @@ it('dismisses TV controls, then stops the slideshow, then closes the viewer on B
   const viewer = await mountViewer();
   vi.useFakeTimers();
   viewer.render(photos, 0);
-  viewer.click('viewer.play');
+  await viewer.click('viewer.play');
   viewer.press('down');
   expect(viewer.button('viewer.pause')).toBeDefined();
   viewer.back();
   expect(viewer.controls()).toHaveLength(0);
-  elapse(5000);
+  await advance(5000);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
   viewer.render(photos, 1);
   viewer.back();
-  elapse(5000);
+  await advance(5000);
   expect(viewer.onIndexChange).toHaveBeenCalledOnce();
   expect(viewer.onClose).not.toHaveBeenCalled();
   viewer.back();
@@ -738,10 +707,10 @@ it('keeps the TV interval when Gallery refreshes the same photo', async () => {
   const viewer = await mountViewer();
   vi.useFakeTimers();
   viewer.render([{ ...photos[0], gallery }, photos[1]], 0);
-  viewer.click('viewer.play');
-  elapse(3000);
+  await viewer.click('viewer.play');
+  await advance(3000);
   viewer.render([{ ...photos[0], gallery: { ...gallery } }, photos[1]], 0);
-  elapse(2000);
+  await advance(2000);
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
 });
 

@@ -28,6 +28,7 @@ export function trackComponent(render = () => null) {
 
 export function trackText() {
   const Text = trackComponent(({ children }) => Children.toArray(children).filter(isValidElement));
+  for (const variant of ['H2', 'H3', 'L', 'M', 'S', 'Label', 'Button', 'Caption']) Text[variant] = Text;
   const labels = () =>
     Text.all().map(({ children }) =>
       Children.toArray(children)

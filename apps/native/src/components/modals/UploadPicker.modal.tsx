@@ -23,16 +23,13 @@ import type { FileUploadSource } from '@/api/core.client';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { FolderDestination } from '../ShelfDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
-import type { FileFolder } from '@/hooks/useFileList';
+import type { DestinationOptions } from '@/hooks/useShelfDestination';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { createId, fileSize } from '@/utils/common';
 
-type UploadPickerModalProps = {
-  folder?: FileFolder;
+type UploadPickerModalProps = Omit<DestinationOptions, 'deviceMedia'> & {
   initialFiles?: File[];
   initialAlbumId?: string;
-  initialShelfId?: string;
-  initialServerId?: string;
   kind: 'file' | 'gallery';
 };
 
@@ -76,14 +73,7 @@ function UploadPreview({ source }: { source: FileUploadSource }) {
   );
 }
 
-export const UploadPickerModal = ({
-  folder,
-  initialFiles = [],
-  initialAlbumId,
-  initialShelfId,
-  initialServerId,
-  kind,
-}: UploadPickerModalProps) => {
+export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: UploadPickerModalProps) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const { startUploads } = useFileUpload();
@@ -94,13 +84,8 @@ export const UploadPickerModal = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const gallery = kind === 'gallery';
   const translationPrefix = gallery ? 'gallery.upload' : 'files.upload';
-  const destination = useUploadDestination({
-    folder,
-    initialAlbumId,
-    initialShelfId,
-    initialServerId,
-    includeAlbums: gallery,
-  });
+  const { folder } = options;
+  const destination = useUploadDestination({ ...options, includeAlbums: gallery });
 
   const addFiles = (selected: FileUploadSource[]) => {
     if (selected.length === 0) return;
@@ -121,7 +106,7 @@ export const UploadPickerModal = ({
       });
       if (!result.canceled) addFiles(result.result);
     } catch {
-      toast.error('uploadPickerFailed', t(gallery ? 'gallery.upload.pickFailed' : 'files.upload.pickFailed'));
+      toast.error('uploadPickerFailed', t(`${translationPrefix}.pickFailed`));
     }
   };
 

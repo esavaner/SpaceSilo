@@ -2,7 +2,7 @@ import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { CompactStack, SecondaryText, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -33,7 +33,7 @@ import {
 } from '@repo/shared/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
@@ -53,10 +53,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
     resolver: zodResolver(schema),
     defaultValues: { email: '', name: '', password: '', role: 'user' },
   });
-  const roleOptions = [
-    { label: t('user'), value: 'user' },
-    { label: t('admin'), value: 'admin' },
-  ];
+  const { field: role } = useController({ control, name: 'role' });
   const { mutate: create, isPending } = useMutation({
     mutationFn: (values: CreateUserForm) =>
       server.client.users.create({
@@ -92,31 +89,21 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
         label={t('users.name')}
         {...formInputActions(submit, () => setFocus('password'))}
       />
-      <Controller
+      <FormInput
+        as={SetPasswordInput}
         control={control}
         name="password"
-        render={(password) => (
-          <SetPasswordInput
-            label={t('users.password')}
-            {...formInputProps(password)}
-            {...formInputActions(submit)}
-            {...passwordProps}
-          />
-        )}
+        label={t('users.password')}
+        {...formInputActions(submit)}
+        {...passwordProps}
       />
       {canAssignRole && (
-        <Controller
-          control={control}
-          name="role"
-          render={({ field }) => (
-            <Select
-              label={t('role')}
-              value={field.value}
-              options={roleOptions}
-              onValueChange={field.onChange}
-              closeLabel={t('close')}
-            />
-          )}
+        <Select
+          label={t('role')}
+          value={role.value}
+          options={['user', 'admin'].map((value) => ({ value, label: t(value) }))}
+          onValueChange={role.onChange}
+          closeLabel={t('close')}
         />
       )}
     </FormModal>

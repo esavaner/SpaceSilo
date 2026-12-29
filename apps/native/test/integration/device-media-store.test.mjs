@@ -64,32 +64,15 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
 });
 
 it('keeps upload sessions across connections without storing transient percentages', async () => {
-  await writeDeviceMediaUploadQueue(
-    [
-      {
-        id: 'transfer',
-        progress: 49,
-        status: 'uploading',
-        sessionId: 'session',
-      },
-    ],
-    []
-  );
-  const other = new DatabaseSync(path);
-  try {
-    expect(other.prepare('PRAGMA journal_mode').get().journal_mode).toBe('wal');
-    expect(db.prepare('PRAGMA busy_timeout').get().timeout).toBe(5000);
-    const { item } = other.prepare('SELECT item FROM upload_queue').get();
-    expect(JSON.parse(item)).toEqual({
-      id: 'transfer',
-      status: 'uploading',
-      sessionId: 'session',
-    });
-    await writeDeviceMediaUploadQueue([], ['transfer']);
-    expect(other.prepare('SELECT item FROM upload_queue').get()).toBeUndefined();
-  } finally {
-    other.close();
-  }
+  const transfer = { id: 'transfer', status: 'uploading', sessionId: 'session' };
+  await writeDeviceMediaUploadQueue([{ ...transfer, progress: 49 }], []);
+  using other = new DatabaseSync(path);
+  expect(other.prepare('PRAGMA journal_mode').get().journal_mode).toBe('wal');
+  expect(db.prepare('PRAGMA busy_timeout').get().timeout).toBe(5000);
+  const queue = other.prepare('SELECT item FROM upload_queue');
+  expect(JSON.parse(queue.get().item)).toEqual(transfer);
+  await writeDeviceMediaUploadQueue([], [transfer.id]);
+  expect(queue.get()).toBeUndefined();
 });
 
 function placedPhoto(item) {

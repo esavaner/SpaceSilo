@@ -138,23 +138,28 @@ async function login(body = credentials, role = 'owner') {
 }
 
 const sha256 = (bytes) => hash('sha256', bytes);
+const installationId = 'smoke-phone';
+const sourceId = 'camera';
+const uploadPath = '/api/gallery/device-media/upload';
+
+async function checkOriginal(token, mediaId, digest) {
+  const original = await request('/api/gallery/photo/' + mediaId + '/file', { token });
+  assert.equal(sha256(Buffer.from(await original.arrayBuffer())), digest);
+}
+
+function startPhoneUpload(token, assetId, png, albumId) {
+  const component = { role: 'main', filename: assetId + '.png', sha256: sha256(png), size: png.length };
+  return json(uploadPath, {
+    token,
+    status: 201,
+    body: { installationId, sourceId, assetId, albumId, clientUploadId: assetId + '-upload', components: [component] },
+  });
+}
 
 async function stagePhoneUpload(token) {
   const png = readFileSync('apps/shared/src/assets/perch.png');
-  const component = { role: 'main', filename: 'partial.png', sha256: sha256(png), size: png.length };
-  const path = '/api/gallery/device-media/upload';
-  const { session } = await json(path, {
-    token,
-    status: 201,
-    body: {
-      installationId: 'smoke-phone',
-      sourceId: 'camera',
-      assetId: 'partial',
-      clientUploadId: 'partial-upload',
-      components: [component],
-    },
-  });
-  const upload = path + '/' + session.id;
+  const { session } = await startPhoneUpload(token, 'partial', png);
+  const upload = uploadPath + '/' + session.id;
   const send = async (offset, bytes) => {
     const body = new FormData();
     body.set('offset', String(offset));
@@ -168,8 +173,7 @@ async function stagePhoneUpload(token) {
     await send(split, png.subarray(split));
     const result = await json(upload + '/finalize', { token, status: 201, body: {} });
     assert.equal(result.outcome, 'committed');
-    const original = await request('/api/gallery/photo/' + result.mediaId + '/file', { token });
-    assert.equal(sha256(Buffer.from(await original.arrayBuffer())), component.sha256);
+    await checkOriginal(token, result.mediaId, sha256(png));
   };
 }
 
@@ -187,16 +191,8 @@ async function prepareRecoveryChecks(token, shelfId, photoId, png) {
 
   // A phone backing up an existing original gets a receipt without sending the bytes again.
   const album = await post('/api/gallery/album', { name: 'Camera', shelfId });
-  const installationId = 'smoke-phone';
-  const asset = { sourceId: 'camera', assetId: 'smoke' };
-  const component = { role: 'main', sha256: sha256(png) };
-  const upload = await post('/api/gallery/device-media/upload', {
-    ...asset,
-    installationId,
-    clientUploadId: 'smoke-upload',
-    albumId: album.id,
-    components: [{ ...component, filename: 'smoke.png', size: png.length }],
-  });
+  const assetId = 'smoke';
+  const upload = await startPhoneUpload(token, assetId, png, album.id);
   assert.equal(upload.mediaId, photoId);
   assert.ok(upload.receiptId);
   assert.equal(upload.placement, 'placed');
@@ -207,10 +203,11 @@ async function prepareRecoveryChecks(token, shelfId, photoId, png) {
     await request('/api/notes', { token, status: 403, body: note });
     const page = await json('/api/gallery?parentAlbumId=' + album.id, { token: ownerToken });
     assert.equal(page.items[0]?.id, photoId);
+    const component = { role: 'main', sha256: sha256(png) };
     const { results } = await json('/api/gallery/device-media/check', {
       status: 201,
       token: ownerToken,
-      body: { installationId, assets: [{ ...asset, components: [component] }] },
+      body: { installationId, assets: [{ sourceId, assetId, components: [component] }] },
     });
     assert.equal(results[0].status, 'on-server');
     assert.equal(results[0].mediaId, photoId);
@@ -277,8 +274,7 @@ async function smoke() {
   const photo = new FormData();
   photo.set('file', new Blob([png], { type: 'image/png' }), 'smoke.png');
   const { id } = await json('/api/gallery/photo', { status: 201, body: photo, token });
-  const media = '/api/gallery/photo/' + id;
-  const thumbnail = await request(media + '/thumbnail', { token });
+  const thumbnail = await request('/api/gallery/photo/' + id + '/thumbnail', { token });
   assert.equal(thumbnail.headers.get('content-type'), 'image/jpeg');
   assert.equal(Buffer.from(await thumbnail.arrayBuffer()).readUInt16BE(), 0xffd8);
 
@@ -294,8 +290,7 @@ async function smoke() {
     const fresh = await login();
     await verify(fresh);
     assert.equal(await readFile(fresh), 'Stowfinch');
-    const original = await request(media + '/file', { token: fresh });
-    assert.equal(sha256(Buffer.from(await original.arrayBuffer())), sha256(png));
+    await checkOriginal(fresh, id, sha256(png));
     if (phase === 'restore') {
       console.log('Resuming a phone upload from restored staging bytes');
       await resumeUpload();

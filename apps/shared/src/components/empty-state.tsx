@@ -4,9 +4,7 @@ import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 import { ModalRegion } from './component-utils';
 import { Text } from './text';
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const EmptyImage = require('../assets/empty.png') as number;
+import EmptyImage from '../assets/empty.png';
 
 const Container = styled.View<{ $compact: boolean }>`
   align-items: center;

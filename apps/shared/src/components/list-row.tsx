@@ -8,7 +8,6 @@ import { Text } from './text';
 type StyledProps = {
   $active: boolean;
   $padded: boolean;
-  $disabled: boolean;
   $pressable: boolean;
   $selected: boolean;
 };
@@ -22,9 +21,8 @@ const Container = styled.Pressable<StyledProps>`
   background-color: ${({ $padded, $selected }) =>
     $selected ? theme.colors.secondary.default : $padded ? theme.colors.surface.weak : 'transparent'};
 
-  ${({ $disabled, $pressable }) =>
+  ${({ $pressable }) =>
     $pressable &&
-    !$disabled &&
     css`
       cursor: pointer;
 
@@ -36,9 +34,8 @@ const Container = styled.Pressable<StyledProps>`
       ${focusOutline('-2px')}
     `}
 
-  ${({ $active, $disabled, $pressable }) =>
+  ${({ $active, $pressable }) =>
     $active &&
-    !$disabled &&
     $pressable &&
     css`
       background-color: ${theme.colors.surface.stronger};
@@ -83,14 +80,14 @@ export const ListRow = forwardRef<ViewInstance, Props>(
     ref
   ) => {
     const interactive = !!onPress || !!rest.onLongPress;
-    const interaction = usePressableInteraction(interactive && !disabled, rest);
+    const enabled = interactive && !disabled;
+    const interaction = usePressableInteraction(enabled, rest);
     return (
       <Container
         {...rest}
         ref={ref}
         $padded={padded}
-        $disabled={!!disabled}
-        $pressable={interactive}
+        $pressable={enabled}
         $selected={selected}
         disabled={disabled}
         accessible={accessible ?? interactive}

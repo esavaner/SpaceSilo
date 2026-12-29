@@ -1,12 +1,5 @@
-import { Input, type InputProps } from '@repo/shared/native';
-import {
-  useController,
-  type FieldValues,
-  type Path,
-  type UseControllerProps,
-  type UseControllerReturn,
-  type UseFormHandleSubmit,
-} from 'react-hook-form';
+import { Input, type InputProps, type PasswordInput, type SetPasswordInput } from '@repo/shared/native';
+import { useController, type FieldValues, type Path, type Control, type UseFormHandleSubmit } from 'react-hook-form';
 import { Platform } from 'react-native';
 
 // Both keyboard and button events should validate once and pass only the form values to the mutation.
@@ -31,26 +24,22 @@ export function formInputActions(
   return { onSubmitEditing: submit, returnKeyType: 'done' };
 }
 
-type Field<T extends FieldValues, Name extends Path<T>> = Pick<UseControllerProps<T, Name>, 'control' | 'name'>;
+type Props<T extends FieldValues> = Omit<InputProps, 'value' | 'onBlur' | 'onChangeText' | 'error'> & {
+  control: Control<T>;
+  name: Path<T>;
+  as?: typeof Input | typeof PasswordInput | typeof SetPasswordInput;
+};
 
-export function formInputProps<T extends FieldValues, Name extends Path<T>>({
-  field,
-  fieldState,
-}: UseControllerReturn<T, Name>) {
-  return {
-    ref: field.ref,
-    value: field.value,
-    onBlur: field.onBlur,
-    onChangeText: field.onChange,
-    error: fieldState.error?.message,
-  };
-}
-
-export function FormInput<T extends FieldValues, Name extends Path<T>>({
-  control,
-  name,
-  ...props
-}: Field<T, Name> & Omit<InputProps, 'value' | 'onBlur' | 'onChangeText' | 'error'>) {
-  const input = useController({ control, name });
-  return <Input {...props} {...formInputProps(input)} />;
+export function FormInput<T extends FieldValues>({ control, name, as: Field = Input, ...props }: Props<T>) {
+  const { field, fieldState } = useController({ control, name });
+  return (
+    <Field
+      {...props}
+      ref={field.ref}
+      value={field.value}
+      onBlur={field.onBlur}
+      onChangeText={field.onChange}
+      error={fieldState.error?.message}
+    />
+  );
 }

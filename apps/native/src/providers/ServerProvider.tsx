@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createProvider } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { ClientStatus } from '../api/_client';
-import { CoreApiClient, withSessionLock } from '../api/core.client';
+import { CoreApiClient, withSessionLock, withWebLock } from '../api/core.client';
 import { storage } from '../utils/storage';
 import {
   parseServerList,
@@ -46,12 +46,7 @@ function useServers() {
   const restoreStarted = useRef(false);
 
   const queueStorageWrite = (write: () => Promise<void>) => {
-    const update = storageWrites.current.then(() => {
-      if (typeof navigator !== 'undefined' && navigator.locks) {
-        return navigator.locks.request('stowfinch-server-storage', write);
-      }
-      return write();
-    });
+    const update = storageWrites.current.then(() => withWebLock('stowfinch-server-storage', write));
     storageWrites.current = update.catch(() => undefined);
     return update;
   };

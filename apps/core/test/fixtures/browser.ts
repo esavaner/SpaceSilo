@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { beforeAll, type TestContext, vi } from 'vitest';
+import { credentials } from './core';
 
 let browser: Browser;
 
@@ -9,8 +10,6 @@ beforeAll(async () => {
   browser = await chromium.launch();
   return () => browser.close();
 });
-
-export const credentials = (name: string) => ({ email: name + '@example.test', password: 'Test-password1' });
 
 export async function newPage({ onTestFinished }: TestContext, baseURL: string) {
   const page = await browser.newPage({ baseURL });

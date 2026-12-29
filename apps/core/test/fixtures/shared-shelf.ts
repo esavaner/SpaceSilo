@@ -2,19 +2,23 @@ import type { AuthResponse as Account, Prisma, ShelfInviteResponse } from '@repo
 import { JwtService } from '@nestjs/jwt';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { beforeAll, expect } from 'vitest';
 import { AuthService } from '#build/services/auth.service';
 import { UsersService } from '#build/services/users.service';
-import { startCore, expectJson, expectStatus, httpRequest, uploadForm } from './core';
+import { credentials, startCore, expectJson, expectStatus, httpRequest, uploadForm } from './core';
 
 export const fileTransfers = [
   ['/files', 'PATCH'],
   ['/files/copy', 'POST'],
 ] as const;
 
-export type SharedShelf = Awaited<ReturnType<typeof startSharedShelf>>;
+export let team: Awaited<ReturnType<typeof startSharedShelf>>;
 
-export async function startSharedShelf() {
+beforeAll(async () => {
+  team = await startSharedShelf();
+}, 120_000);
+
+async function startSharedShelf() {
   const { app, apiUrl, prisma, tempDir } = await startCore();
   const authService = app.get(AuthService);
   const jwtService = app.get(JwtService);
@@ -37,21 +41,19 @@ export async function startSharedShelf() {
   const requestJson = (status: number, ...args: Parameters<typeof request>) => expectJson(status, request(...args));
 
   const serverOwner: Account = await requestJson(201, '/setup', undefined, 'POST', {
-    email: 'server-owner@example.test',
-    password: 'Test-password1',
+    ...credentials('server-owner'),
     name: 'Server owner',
     serverName: 'Test Stowfinch',
   });
 
   async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Account> {
     const created = await requestJson(201, '/users', serverOwner, 'POST', {
-      email: `${name}@example.test`,
-      password: 'Test-password1',
+      ...credentials(name),
       name,
       shelfId: `personal-${name}`,
       role,
     });
-    const account = await authService.login({ email: created.email, password: 'Test-password1' });
+    const account = await authService.login(credentials(name));
     expect(account.user.id).toBe(created.id);
     return account;
   }

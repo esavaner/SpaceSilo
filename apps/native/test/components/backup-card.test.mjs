@@ -12,7 +12,7 @@ const invalidateQueries = vi.fn();
 const error = vi.hoisted(() => vi.fn());
 const controls = trackControls();
 const { Control, press } = controls;
-const { Text: label, labels } = trackText();
+const { Text, labels } = trackText();
 let servers, data, errors;
 const StyledView = trackComponent(({ children }) => children);
 
@@ -46,8 +46,8 @@ vi.mock('@repo/shared/native', async () => {
     useModal: () => ({ openModal }),
     Modal: ({ children }) => children,
     ModalButtons: () => null,
-    Text: { H3: label, L: label, M: label, S: label, Caption: label },
-    Badge: label,
+    Text,
+    Badge: Text,
     Button: Control,
     IconButton: Control,
     Input: () => null,

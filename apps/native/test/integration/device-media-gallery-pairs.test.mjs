@@ -146,24 +146,25 @@ it('looks up Gallery matches and updates affected assets without scanning every 
   expect(plan()).toContainEqual(byAsset);
 });
 
+const cameraRollMember = (id, fields = {}) => ({
+  id,
+  uri: 'file:///sdcard/DCIM/Camera/' + id + '.jpg',
+  size: 3,
+  modificationTime: 42,
+  changeVersion: 'primary:volume:1:1',
+  ...fields,
+});
+
 it('leaves deleted, inaccessible, changed and out-of-scope originals visible on the server', async () => {
   const items = galleryFixture(8);
   const ids = items.map((item, index) => 'm' + index);
   await cacheVerified(items.map((item, i) => ({ item, mediaId: ids[i] })));
-  const member = (id, fields = {}) => ({
-    id,
-    uri: 'file:///sdcard/DCIM/Camera/' + id + '.jpg',
-    size: 3,
-    modificationTime: 42,
-    changeVersion: 'primary:volume:1:1',
-    ...fields,
-  });
   cameraRollMembers.mockResolvedValue([
-    member('0'),
-    member('2', { uri: 'file:///sdcard/Download/2.jpg' }),
-    member('3', { modificationTime: 43 }),
-    member('4', { size: 4 }),
-    member('5', { albumId: 'other' }),
+    cameraRollMember('0'),
+    cameraRollMember('2', { uri: 'file:///sdcard/Download/2.jpg' }),
+    cameraRollMember('3', { modificationTime: 43 }),
+    cameraRollMember('4', { size: 4 }),
+    cameraRollMember('5', { albumId: 'other' }),
   ]);
   const find = (context = {}) => findGalleryReservations({ ...target, ...context }, ids.slice(0, 7), new Set(['6']));
   for (const key of ['installationId', 'serverId', 'accountId']) expect((await find({ [key]: 'other' })).size).toBe(0);
@@ -206,15 +207,7 @@ it.each(['in-server-trash', 'deleted-on-server'])(
     for (const key of ['installationId', 'serverId', 'accountId'])
       expect(await restore({ [key]: 'other' })).toEqual({});
     expect(await restore({}, { ...item, modificationTime: 1234 })).toEqual({});
-    cameraRollMembers.mockResolvedValue([
-      {
-        id: '0',
-        uri: 'file:///sdcard/DCIM/Camera/0.jpg',
-        size: 3,
-        modificationTime: 42,
-        changeVersion: 'primary:volume:1:1',
-      },
-    ]);
+    cameraRollMembers.mockResolvedValue([cameraRollMember('0')]);
     const reservations = await findGalleryReservations(target, ['moved', 'source'], new Set());
     expect([...reservations.keys()]).toEqual(['moved']);
     expect(reservations.get('moved')).toMatchObject({ movedShelfId: 'family', movedVersion: 'all-files' });
@@ -318,13 +311,7 @@ it('reuses Gallery reservations until pairing evidence changes', async () => {
 
 it('drops late Gallery reservations after a permission change, invalidation or account switch', async () => {
   const [first, later] = galleryFixture(2);
-  const member = {
-    id: '1',
-    uri: 'file:///sdcard/DCIM/Camera/1.jpg',
-    size: 3,
-    modificationTime: 42,
-    changeVersion: first.changeVersion,
-  };
+  const member = cameraRollMember('1');
   await cacheVerified([{ item: later, mediaId: 'copy' }]);
   const { renderHook, useGalleryPairReservations, server } = await mountDeviceGallery();
   const photos = [{ id: 'copy', type: 'photo', serverId: target.serverId }];
@@ -411,17 +398,7 @@ it('releases unrelated rows before membership finishes and keeps a candidate unt
   await render();
   expect(state.reserved.size).toBe(0);
   expect(cameraRollMembers).toHaveBeenCalledOnce();
-  await act(async () =>
-    delayed.resolve([
-      {
-        id: '1',
-        uri: 'file:///sdcard/DCIM/Camera/1.jpg',
-        size: 3,
-        modificationTime: 42,
-        changeVersion: 'primary:volume:1:1',
-      },
-    ])
-  );
+  await act(async () => delayed.resolve([cameraRollMember('1')]));
   expect([...state.reserved]).toEqual(['known']);
   device.items.push(later);
   device.hasMore = false;

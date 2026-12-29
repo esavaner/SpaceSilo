@@ -1,5 +1,5 @@
 import exifr from 'exifr';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -9,8 +9,8 @@ import { parseExif, prepareMediaDerivatives, requiresImageDerivative } from '../
 import { getStoredVideoDetails, parseVideoMetadata } from '../../src/common/video-assets';
 
 async function createMediaFiles(name: string, content: Buffer) {
-  const dir = await mkdtemp(join(tmpdir(), 'stowfinch-media-assets-'));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const { path: dir, remove } = await mkdtempDisposable(join(tmpdir(), 'stowfinch-media-assets-'));
+  onTestFinished(remove);
   const mediaPath = join(dir, name);
   await writeFile(mediaPath, content);
   return {

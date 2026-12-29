@@ -86,7 +86,8 @@ export function normalizeServerUrl(value: string) {
   return parseServerBaseUrl(candidate) ?? candidate;
 }
 
-export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
+export const serverWideRoles: readonly Role[] = ['owner', 'admin'];
+export const hasServerWideAccess = (role?: Role) => role !== undefined && serverWideRoles.includes(role);
 
 // Account administration excludes the owner. Profile edits use separate rules.
 export const canManageAccount = (caller: Role, target: Role) =>

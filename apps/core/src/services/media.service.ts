@@ -203,7 +203,6 @@ export class MediaService {
           },
         })
       : [];
-    const albums = await this.albumService.findGalleryAlbums(db, ids('album'));
     const tiles = [
       ...photos.map((photo) => {
         const item = this.toGalleryImageResponse(photo);
@@ -213,10 +212,7 @@ export class MediaService {
         }
         return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
       }),
-      ...albums.map((album) => ({
-        item: this.albumService.toGalleryItemResponse(album),
-        path: album.derivativeDueAt ? null : album.thumbnailPath,
-      })),
+      ...(await this.albumService.galleryAlbumTiles(db, ids('album'))),
     ];
     const byId = new Map(tiles.map((tile) => [galleryRowKey(tile.item.type, tile.item.id), tile]));
     const paths = query ? tiles.flatMap(({ path }) => (path ? [path] : [])) : [];

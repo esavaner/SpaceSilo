@@ -1,3 +1,4 @@
+import type { Prisma } from '../prisma/generated/client';
 import { ArrayMaxSize, IsIn, IsNotEmpty, MaxLength } from 'class-validator';
 import {
   NonEmptyString,
@@ -62,15 +63,9 @@ export class UpdateAlbumRequest {
   name?: string;
 }
 
-export interface AlbumSearchPathItem {
-  id: string;
-  name: string;
-}
-
-export interface AlbumResponse extends AlbumSearchPathItem {
-  shelfId: string;
-  parentId: string | null;
-}
+export const ALBUM_SELECT = { id: true, name: true, parentId: true, shelfId: true } satisfies Prisma.AlbumSelect;
+export type AlbumResponse = Prisma.AlbumGetPayload<{ select: typeof ALBUM_SELECT }>;
+export type AlbumSearchPathItem = Pick<AlbumResponse, 'id' | 'name'>;
 
 export interface AlbumSearchResponse extends AlbumResponse {
   path: AlbumSearchPathItem[];

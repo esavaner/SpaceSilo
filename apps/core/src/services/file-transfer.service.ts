@@ -22,7 +22,7 @@ import { Err, invalidCopy, sourceChanged } from '@/common/api-message';
 import { fileManifest, fileVersion, listingVersion } from '@/common/file-manifest';
 import { publish } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, reserveDirectoryForMove } from '@/common/file-scope';
-import { assertFileName, assertValidShelfId, fileUri } from '@/common/shelf-path';
+import { assertFileName, fileUri } from '@/common/shelf-path';
 import { hashFile } from '@/common/media-assets';
 import { readBody } from '@/common/utils';
 import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
@@ -36,7 +36,6 @@ import {
 } from '@/common/transfer-staging';
 import { FilesService } from './files.service';
 import { FileStorageService } from './file-storage.service';
-import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
 
 const audience = 'stowfinch-file-transfer';
@@ -48,7 +47,6 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly files: FilesService,
     private readonly usage: FileStorageService,
-    private readonly access: ShelfAccessService,
     private readonly settings: SettingsService,
     private readonly jwt: JwtService
   ) {}
@@ -64,8 +62,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   }
 
   private check(user: TokenPayload, shelfId: string, action: TransferAction = 'move') {
-    assertValidShelfId(shelfId);
-    return this.access.assert(user, shelfId, action === 'copy' ? 'read' : 'edit');
+    return this.files.assertShelfAccess(shelfId, user, action === 'copy' ? 'read' : 'edit');
   }
 
   async start(dto: StartFileTransferRequest, user: TokenPayload) {

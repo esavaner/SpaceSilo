@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { ACTIVITY_HISTORY_LIMIT, compareNewest, hasServerWideAccess } from '@repo/shared/common';
+import { ACTIVITY_HISTORY_LIMIT, compareNewest, hasServerWideAccess, serverWideRoles } from '@repo/shared/common';
 import type {
   NotificationEvent,
   NotificationResponse,
@@ -53,7 +53,7 @@ export class NotificationsService {
     if (event.kind === 'scan' && !userId) return;
     try {
       const recipients = await this.prisma.user.findMany({
-        where: { id: userId, role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
+        where: { id: userId, role: { in: [...serverWideRoles] }, disabledAt: null, deletedAt: null },
         select: { id: true },
       });
       await Promise.all(recipients.map(({ id }) => this.record(id, outcomeId, event)));

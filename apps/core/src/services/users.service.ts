@@ -14,6 +14,8 @@ import {
   type TokenPayload,
   UpdateProfileRequest,
   UpdateUserRequest,
+  USER_RESPONSE_SELECT,
+  USER_SEARCH_SELECT,
 } from '@repo/shared/server';
 import { compare, hash } from 'bcrypt';
 import { rm } from 'node:fs/promises';
@@ -23,19 +25,6 @@ import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { checkFileShelf, purgeFileShelf } from '@/common/file-operations';
 import { resolveStorageShelfPath } from '@/common/shelf-path';
-
-export const userResponseSelect = {
-  id: true,
-  name: true,
-  color: true,
-  email: true,
-  role: true,
-  settings: true,
-  createdAt: true,
-  updatedAt: true,
-  disabledAt: true,
-  deletedAt: true,
-} satisfies Prisma.UserSelect;
 
 @Injectable()
 export class UsersService {
@@ -53,14 +42,14 @@ export class UsersService {
   }
 
   async create(dto: CreateUserRequest, caller: TokenPayload) {
-    const shelfId = dto.shelfId ?? `personal-${randomUUID()}`;
+    const { shelfId: requestedId, password, role, settings, ...data } = dto;
+    const shelfId = requestedId ?? `personal-${randomUUID()}`;
     checkFileShelf(shelfId);
     if (await this.findByEmail(dto.email)) throw Err.Conflict('api.authUserAlreadyExists');
-    if (caller.role === 'owner' && dto.role === 'owner') {
+    if (caller.role === 'owner' && role === 'owner') {
       throw Err.Forbidden('api.usersOwnerRoleForbidden');
     }
 
-    const { shelfId: _shelfId, password, role, settings, ...data } = dto;
     const hashedPassword = await this.hashPassword(password);
     const resolvedRole: Role = caller.role === 'owner' ? (role ?? 'user') : 'user';
 
@@ -71,14 +60,14 @@ export class UsersService {
         role: resolvedRole,
         settings: settings === null ? Prisma.DbNull : settings,
       },
-      select: userResponseSelect,
+      select: USER_RESPONSE_SELECT,
     });
     await this.shelvesService.create({ id: shelfId, name: 'Personal', personal: true }, caller, user.id);
     return user;
   }
 
   findAll() {
-    return this.prisma.user.findMany({ where: { deletedAt: null }, select: userResponseSelect });
+    return this.prisma.user.findMany({ where: { deletedAt: null }, select: USER_RESPONSE_SELECT });
   }
 
   async findOne(id: string, caller: TokenPayload) {
@@ -86,14 +75,14 @@ export class UsersService {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 
-    const user = await this.prisma.user.findFirst({ where: { id, deletedAt: null }, select: userResponseSelect });
+    const user = await this.prisma.user.findFirst({ where: { id, deletedAt: null }, select: USER_RESPONSE_SELECT });
     if (!user) throw Err.NotFound('api.usersErrorNotFound');
 
     return user;
   }
 
   findByEmail(email: string) {
-    return this.prisma.user.findUnique({ where: { email }, select: { ...userResponseSelect, password: true } });
+    return this.prisma.user.findUnique({ where: { email }, select: { ...USER_RESPONSE_SELECT, password: true } });
   }
 
   search(query: string) {
@@ -103,7 +92,7 @@ export class UsersService {
         disabledAt: null,
         OR: [{ name: { contains: query } }, { email: { contains: query } }],
       },
-      select: { id: true, name: true, email: true },
+      select: USER_SEARCH_SELECT,
     });
   }
 
@@ -147,7 +136,7 @@ export class UsersService {
           ...(disabled !== undefined ? { disabledAt: disabled ? new Date() : null } : {}),
           settings: settings === null ? Prisma.DbNull : settings,
         },
-        select: userResponseSelect,
+        select: USER_RESPONSE_SELECT,
       });
       if (shouldRevokeSessions) {
         await tx.session.deleteMany({ where: { userId: id } });
@@ -160,7 +149,7 @@ export class UsersService {
     return this.prisma.user.update({
       where: { id: caller.sub },
       data: { name, color },
-      select: userResponseSelect,
+      select: USER_RESPONSE_SELECT,
     });
   }
 
@@ -237,7 +226,7 @@ export class UsersService {
       const removed = await tx.user.update({
         where: { id },
         data: { disabledAt: deletedAt, deletedAt },
-        select: userResponseSelect,
+        select: USER_RESPONSE_SELECT,
       });
       await tx.session.deleteMany({ where: { userId: id } });
       return removed;

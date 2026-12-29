@@ -3,17 +3,12 @@ import { JwtService } from '@nestjs/jwt';
 import type { AuthResponse as Account, SessionResponse } from '@repo/shared/server';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { sha256 } from '../fixtures/core';
+import { describe, expect, it, vi } from 'vitest';
+import { credentials, sha256 } from '../fixtures/core';
 import { AppLogger } from '#build/common/app-logger';
-import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
+import { team } from '../fixtures/shared-shelf';
 
-let team: SharedShelf;
-
-beforeAll(async () => {
-  vi.stubEnv('CORS_ORIGINS', 'https://allowed.example, https://second.example');
-  team = await startSharedShelf();
-}, 120_000);
+vi.stubEnv('CORS_ORIGINS', 'https://allowed.example, https://second.example');
 
 it('signs access tokens with the trimmed, configured secret', () => {
   const { serverOwner } = team;
@@ -278,25 +273,13 @@ it('returns a stable key without framework text or query parameters for missing 
 
 it('rate limits auth endpoints without throttling authenticated resource routes', async () => {
   const { editor, requestJson, expectRequest } = team;
+  const invalid = { email: 'owner@example.test', password: 'wrong-password' };
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    await expectRequest(401, '/auth/login', undefined, 'POST', {
-      email: 'owner@example.test',
-      password: 'wrong-password',
-    });
+    await expectRequest(401, '/auth/login', undefined, 'POST', invalid);
   }
 
   expect(
-    await requestJson(
-      429,
-      '/auth/login',
-      undefined,
-      'POST',
-      {
-        email: 'owner@example.test',
-        password: 'wrong-password',
-      },
-      { 'X-Forwarded-For': '203.0.113.1' }
-    )
+    await requestJson(429, '/auth/login', undefined, 'POST', invalid, { 'X-Forwarded-For': '203.0.113.1' })
   ).toMatchObject({
     statusCode: 429,
     message: 'api.commonTooManyRequests',
@@ -334,15 +317,9 @@ describe('session security', () => {
 
   it('stores hashed tokens, rotates them with a sliding expiry, and revokes a reused token family', async () => {
     const { prisma, serverOwner, authService, jwtService, request, requestJson, expectRequest } = team;
-    await expectRequest(201, '/users', serverOwner, 'POST', {
-      email: 'session-family@example.test',
-      password: 'Test-password1',
-      shelfId: 'session-family',
-    });
-    const first = await authService.login(
-      { email: 'session-family@example.test', password: 'Test-password1' },
-      'Session test device'
-    );
+    const login = credentials('session-family');
+    await expectRequest(201, '/users', serverOwner, 'POST', { ...login, shelfId: 'session-family' });
+    const first = await authService.login(login, 'Session test device');
     const claims = jwtService.verify<{ sid: string; iat: number; exp: number; jti: string }>(first.refreshToken);
     expect(claims.exp - claims.iat).toBe(30 * 24 * 60 * 60);
 
@@ -385,7 +362,7 @@ describe('session security', () => {
     expect(rotated.lastUsedAt.getTime()).toBeGreaterThan(previousUse.getTime());
     expect(rotated.expiresAt.getTime()).toBeGreaterThan(previousExpiry.getTime());
 
-    const other = await authService.login({ email: first.user.email, password: 'Test-password1' }, 'Other device');
+    const other = await authService.login(login, 'Other device');
     await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: first.refreshToken });
     await expectRequest(401, `/users/${first.user.id}`, refreshed);
     await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: refreshed.refreshToken });
@@ -396,7 +373,7 @@ describe('session security', () => {
 
   it('revokes the family if the same refresh token is used concurrently', async () => {
     const { authService, request, expectRequest } = team;
-    const account = await authService.login({ email: 'owner@example.test', password: 'Test-password1' });
+    const account = await authService.login(credentials('owner'));
     const responses = await Promise.all([
       request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken }),
       request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken }),
@@ -409,10 +386,9 @@ describe('session security', () => {
 
   it('restricts session revocation to the account and immediately revokes access', async () => {
     const { authService, jwtService, expectRequest } = team;
-    const credentials = { email: 'owner@example.test', password: 'Test-password1' };
-    const current = await authService.login(credentials);
-    const other = await authService.login(credentials);
-    const outsiderSession = await authService.login({ email: 'editor@example.test', password: 'Test-password1' });
+    const current = await authService.login(credentials('owner'));
+    const other = await authService.login(credentials('owner'));
+    const outsiderSession = await authService.login(credentials('editor'));
     const currentId = jwtService.verify<{ sid: string }>(current.accessToken).sid;
     const otherId = jwtService.verify<{ sid: string }>(other.accessToken).sid;
     const outsiderId = jwtService.verify<{ sid: string }>(outsiderSession.accessToken).sid;
@@ -429,9 +405,8 @@ describe('session security', () => {
 
   it('logs out only the current session and rejects expired or legacy sessions', async () => {
     const { prisma, authService, jwtService, expectRequest } = team;
-    const credentials = { email: 'reader@example.test', password: 'Test-password1' };
-    const current = await authService.login(credentials);
-    const other = await authService.login(credentials);
+    const current = await authService.login(credentials('reader'));
+    const other = await authService.login(credentials('reader'));
     await expectRequest(401, '/auth/logout', undefined, 'POST');
     await expectRequest(401, '/auth/sessions');
     await expectRequest(204, '/auth/logout', current, 'POST');

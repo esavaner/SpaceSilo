@@ -29,7 +29,7 @@ async function setup() {
   );
   const closeModal = vi.fn();
   const buttons = trackControls();
-  const { Text: capture, labels: text } = trackText();
+  const { Text, labels: text } = trackText();
   const empty = () => null;
   const container = ({ children }) => children;
   const Select = trackComponent();
@@ -47,12 +47,12 @@ async function setup() {
     ...(await import('../fixtures/theme.mjs')),
     Select,
     InfoNote: note,
-    InputInfo: capture,
+    InputInfo: Text,
     LoadingState: empty,
     EmptyState: empty,
     Modal: container,
     ModalButtons: container,
-    Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
+    Text,
     Button: buttons.Control,
   }));
   const enqueue = vi.fn();

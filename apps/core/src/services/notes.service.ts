@@ -1,4 +1,9 @@
-import { NOTE_PAGE_SIZE, type NoteStorageResponse, type StorageUsage } from '@repo/shared/common';
+import {
+  NOTE_PAGE_SIZE,
+  type NoteStorageResponse,
+  type StorageUsage,
+  type ShelfAccessRequirement,
+} from '@repo/shared/common';
 import { Injectable } from '@nestjs/common';
 import {
   type CreateNoteRequest,
@@ -11,7 +16,7 @@ import {
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
-import { ShelfAccessService, type ShelfAccessRequirement } from './shelf-access.service';
+import { ShelfAccessService } from './shelf-access.service';
 
 @Injectable()
 export class NotesService {

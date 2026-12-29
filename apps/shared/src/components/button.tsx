@@ -208,18 +208,17 @@ export const Button = ({
   size = 'medium',
   children,
   center,
-  style,
   href,
   disabled,
   onPress,
   onClick,
   onKeyDown,
-  accessibilityState,
   accessibilityRole,
   accessible,
   title,
   ...props
 }: Props) => {
+  const { accessibilityState } = props;
   const colors = useThemeColors();
   const region = useContext(ModalRegion);
   const textColor = disabled
@@ -264,12 +263,10 @@ export const Button = ({
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}
       accessibilityRole={accessibilityRole ?? (href ? 'link' : 'button')}
       accessible={accessible ?? true}
-      accessibilityState={accessibilityState}
       aria-checked={props['aria-checked'] ?? accessibilityState?.checked}
       aria-selected={props['aria-selected'] ?? accessibilityState?.selected}
       aria-busy={loading || props['aria-busy'] || accessibilityState?.busy}
       aria-expanded={props['aria-expanded'] ?? accessibilityState?.expanded}
-      style={style}
       {...interaction}
     >
       {!isIcon && (

@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { userResponseSelect, UsersService } from '@/services/users.service';
+import { UsersService } from '@/services/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { fitsPasswordLimit } from '@repo/shared/common';
 import {
   type AuthResponse,
   LoginRequest,
   RefreshRequest,
+  SESSION_SELECT,
   type SessionResponse,
+  USER_RESPONSE_SELECT,
   TokenPayload,
   type Prisma,
   type UserResponse,
@@ -104,7 +106,7 @@ export class AuthService {
 
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sid },
-      include: { user: { select: userResponseSelect } },
+      include: { user: { select: USER_RESPONSE_SELECT } },
     });
     if (!session || session.userId !== payload.sub || session.user.disabledAt || session.user.deletedAt) {
       throw Err.Unauthorized('api.authInvalidRefreshToken');
@@ -144,7 +146,7 @@ export class AuthService {
     const sessions = await this.prisma.session.findMany({
       where: { userId: user.sub, expiresAt: { gt: new Date() } },
       orderBy: { lastUsedAt: 'desc' },
-      select: { id: true, deviceLabel: true, createdAt: true, lastUsedAt: true, expiresAt: true },
+      select: SESSION_SELECT,
     });
     return sessions.map((session) => ({ ...session, isCurrent: session.id === user.sid }));
   }

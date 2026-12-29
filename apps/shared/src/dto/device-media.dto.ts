@@ -10,6 +10,7 @@ import {
   OptionalDate,
   OptionalString,
   OriginalValue,
+  type UploadConflict,
   OptionalConflict,
 } from './validation';
 import {
@@ -21,7 +22,6 @@ import {
   type DeviceMediaResolvedStatus,
   type DeviceMediaUploadSessionStatus,
 } from '../constants/device-media';
-import type { UploadConflict } from './files.dto';
 
 export class DeviceMediaManifestComponent {
   @IsString()

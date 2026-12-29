@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState } from '@repo/shared/server';
+import {
+  Prisma,
+  USER_RESPONSE_SELECT,
+  type SetupRequest,
+  type AuthResponse,
+  type InstanceSetupState,
+} from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { Err, requireText } from '@/common/api-message';
@@ -8,7 +14,7 @@ import { resolveStorageShelfPath } from '@/common/shelf-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
-import { userResponseSelect, UsersService } from './users.service';
+import { UsersService } from './users.service';
 
 @Injectable()
 export class SetupService {
@@ -55,7 +61,7 @@ export class SetupService {
 
         const user = await tx.user.create({
           data: { email: dto.email, password, name: dto.name, role: 'owner' },
-          select: userResponseSelect,
+          select: USER_RESPONSE_SELECT,
         });
         await tx.shelf.create({ data: { id: shelfId, name: 'Personal', ownerId: user.id, personal: true } });
         return this.authService.createSession(user, deviceLabel, tx);

@@ -20,7 +20,7 @@ import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
 import { theme, useThemeMode } from '../config/theme';
-import { Button } from './button';
+import { IconButton } from './button';
 import { Text } from './text';
 import { ModalRegion, useWebScrollLock } from './component-utils';
 import { ModalBackdrop, overlayModalProps } from './modal-backdrop';
@@ -181,17 +181,15 @@ export const Modal = ({
     <>
       <Header style={{ ...horizontalPadding, paddingVertical: compact ? 4 : 12 }}>
         {title != null && <ModalTitle numberOfLines={compact ? 2 : 3}>{title}</ModalTitle>}
-        <Button
-          isIcon
-          variant="tertiary"
+        <IconButton
+          icon={Icon.X}
+          iconSize={20}
           accessibilityLabel={closeLabel}
           onPress={handleClose}
           disabled={isClosing}
           hitSlop={4}
           style={{ marginRight: -8 }}
-        >
-          <Icon.X size={20} aria-hidden />
-        </Button>
+        />
       </Header>
       {pinnedHeader && (
         <ModalBody

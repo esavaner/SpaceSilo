@@ -3,6 +3,7 @@ import {
   buildDeviceMediaHashCacheKey,
   getDeviceMediaManifestRole,
   getDeviceMediaSourceId,
+  hasMediaRevision,
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
 } from '../lib/device-media-library';
@@ -53,9 +54,8 @@ export const hasComponentVersions = (item: DeviceMediaItem) =>
     (component) =>
       component.availability === 'available' &&
       !component.inCloud &&
-      !!component.changeVersion &&
       Number.isFinite(component.size) &&
-      Number.isFinite(component.modificationTime)
+      hasMediaRevision(component)
   );
 
 export async function isDeviceMediaStatusVersionCurrent(version: string, item: DeviceMediaItem) {

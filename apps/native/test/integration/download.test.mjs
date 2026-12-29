@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { transferChunkSize } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
@@ -199,7 +199,7 @@ function galleryDownload(os) {
           fileId: 'main',
           name: id === 'b' ? 'IMG.jpg' : 'img.jpg',
           size: bytes.length,
-          sha256: createHash('sha256').update(bytes).digest('hex'),
+          sha256: hash('sha256', bytes),
         },
       ];
     });

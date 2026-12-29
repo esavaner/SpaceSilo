@@ -1,6 +1,6 @@
 import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
-import { appendToGroup, compareDates, type AlbumSummary } from '@repo/shared/common';
+import { compareDates, groupBy, type AlbumSummary } from '@repo/shared/common';
 import { Button, EmptyState, Icon, InputInfo, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
@@ -9,7 +9,7 @@ import styled from 'styled-components/native';
 const IDENT_COLOR = theme.colors.text.assistive;
 
 type GalleryAlbumTreePickerProps = {
-  albums: AlbumSummary[];
+  tree: ReturnType<typeof albumTree>;
   label?: string;
   value?: string | null;
   onValueChange: (albumId: string | null) => void;
@@ -20,7 +20,6 @@ type GalleryAlbumTreePickerProps = {
   error?: unknown;
   loading?: boolean;
   disabled?: boolean;
-  disabledAlbumIds?: readonly string[];
   excludedAlbumIds?: readonly string[];
   emptyLabel?: string;
   maxHeight?: number;
@@ -37,22 +36,19 @@ type AlbumTreeRow = {
 
 const MAX_VISIBLE_DEPTH = 4;
 
-export const groupAlbumsByParent = (albums: AlbumSummary[]) => {
-  const children = new Map<string, AlbumSummary[]>();
-  for (const album of albums) {
-    if (album.parentId) appendToGroup(children, album.parentId, album);
-  }
-  return children;
-};
+export function albumTree(albums: AlbumSummary[], disabled: readonly string[] = []) {
+  const children = groupBy(albums, (album) => album.parentId ?? '');
+  return { albums, children, disabledIds: withDescendants(children, disabled) };
+}
 
-export const getAlbumAndDescendantIds = (children: Map<string, AlbumSummary[]>, ids: readonly string[]) => {
+function withDescendants(children: Map<string, AlbumSummary[]>, ids: readonly string[]) {
   const expanded = new Set(ids);
   // Set iteration visits newly added children and stops at already seen IDs, even in a cycle.
   for (const id of expanded) {
     for (const child of children.get(id) ?? []) expanded.add(child.id);
   }
   return expanded;
-};
+}
 
 function buildAlbumRows(
   albums: AlbumSummary[],
@@ -165,7 +161,7 @@ const AlbumCount = styled.View`
 `;
 
 export const GalleryAlbumTreePicker = ({
-  albums,
+  tree: { albums, children, disabledIds },
   label,
   value,
   onValueChange,
@@ -173,7 +169,6 @@ export const GalleryAlbumTreePicker = ({
   error,
   loading = false,
   disabled = false,
-  disabledAlbumIds = [],
   excludedAlbumIds = [],
   emptyLabel,
   maxHeight,
@@ -184,9 +179,7 @@ export const GalleryAlbumTreePicker = ({
   if (error) return <InputInfo error>{tApiErr(t, error, 'albums.loadFailed')}</InputInfo>;
 
   const selectionMode = value !== undefined;
-  const children = groupAlbumsByParent(albums);
-  const disabledIds = getAlbumAndDescendantIds(children, disabledAlbumIds);
-  const excludedIds = getAlbumAndDescendantIds(children, excludedAlbumIds);
+  const excludedIds = withDescendants(children, excludedAlbumIds);
   const treeRows = buildAlbumRows(albums, children, excludedIds, rootOption);
   const maxVisibleDepth = rootOption ? MAX_VISIBLE_DEPTH + 1 : MAX_VISIBLE_DEPTH;
   const empty = !loading && treeRows.every(({ album }) => album && disabledIds.has(album.id));

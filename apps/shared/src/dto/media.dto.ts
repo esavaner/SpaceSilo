@@ -1,6 +1,5 @@
 import { ArrayNotEmpty, IsDateString, IsInt, IsOptional, Matches } from 'class-validator';
-import { IfProvided, OptionalConflict, OptionalNonEmptyString, StringArray } from './validation';
-import type { UploadConflict } from './files.dto';
+import { IfProvided, type UploadConflict, OptionalConflict, OptionalNonEmptyString, StringArray } from './validation';
 import type { ShelfAccessRequirement } from '../constants/common';
 
 export class UploadMediaRequest {

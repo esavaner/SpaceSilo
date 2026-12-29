@@ -1,4 +1,4 @@
-import sharp, { type Metadata, type Sharp } from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import exifr from 'exifr';
 import { execFile } from 'node:child_process';
 import { createHash, hash } from 'node:crypto';
@@ -222,14 +222,6 @@ export const getThumbnailOutputPath = (asset: DerivativeAssetPath) => {
 export const getStoredThumbnailPathForMedia = (asset: DerivativeAssetPath) =>
   relativeToRoot(environment.appDataPath, getThumbnailOutputPath(asset));
 
-function getNormalizedDimensions(metadata: Metadata) {
-  const isRotated = metadata.orientation !== undefined && [5, 6, 7, 8].includes(metadata.orientation);
-  const width = isRotated ? metadata.height : metadata.width;
-  const height = isRotated ? metadata.width : metadata.height;
-
-  return { width: width ?? 0, height: height ?? 0 };
-}
-
 type ExifrOptions = { pick: Array<string | number> };
 
 // In a child process /proc/self would refer to the child's own descriptors.
@@ -296,25 +288,13 @@ export async function probeVideo(filePath: string) {
   return parseVideoMetadata(stdout);
 }
 
-type HeicWorkerResult =
-  | ArrayBuffer
-  | {
-      error: string;
-    };
-
 function convertHeicToJpeg(sourcePath: string) {
   return new Promise<Buffer>((resolve, reject) => {
     const worker = new Worker(new URL('./heic-convert.worker.js', import.meta.url), {
       workerData: { sourcePath },
       execArgv: [],
     });
-    worker.once('message', (message: HeicWorkerResult) => {
-      if (message instanceof ArrayBuffer) {
-        resolve(Buffer.from(message));
-      } else {
-        reject(new Error(message.error));
-      }
-    });
+    worker.once('message', (jpeg: ArrayBuffer) => resolve(Buffer.from(jpeg)));
     worker.once('error', reject);
     worker.once('exit', (code) => {
       if (code !== 0) {
@@ -334,10 +314,7 @@ async function extractRawPreview(filePath: string) {
         timeout: MEDIA_TIMEOUT_MS,
         maxBuffer: EXIFTOOL_MAX_OUTPUT_BYTES,
       });
-      const output = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
-      if (output.length > 2 && output[0] === 0xff && output[1] === 0xd8) {
-        return output;
-      }
+      if (stdout.length > 2 && stdout[0] === 0xff && stdout[1] === 0xd8) return stdout;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         throw error;
@@ -445,7 +422,7 @@ export async function prepareMediaDerivatives(input: {
     }
     const preview = (input: Sharp) =>
       resize(input, previewMaxSize).jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true }).toFile(previewPath);
-    const { width, height } = getNormalizedDimensions(await image.metadata());
+    const { width, height } = (await image.metadata()).autoOrient;
     if (!width || !height) throw new Error('Missing image dimensions');
     if (!requiresImageDerivative(mediaName) && Math.max(width, height) <= previewMaxSize) {
       if (thumbnailPath) await thumbnail(image, thumbnailPath);
@@ -475,7 +452,5 @@ export async function readImageDimensions(filePath: string, mediaName = filePath
     return { width: 0, height: 0 };
   }
 
-  return await withStillImageSource(filePath, mediaName, async (source) =>
-    getNormalizedDimensions(await sharp(source).metadata())
-  );
+  return withStillImageSource(filePath, mediaName, async (source) => (await sharp(source).metadata()).autoOrient);
 }

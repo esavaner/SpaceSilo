@@ -5,7 +5,15 @@ import { mkdir, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsService } from '#build/services/settings.service';
-import { startCore, expectJson, expectStatus, httpRequest, type RequestOptions } from '../fixtures/core';
+import {
+  createMember,
+  credentials,
+  startCore,
+  expectJson,
+  expectStatus,
+  httpRequest,
+  type RequestOptions,
+} from '../fixtures/core';
 import { prismaCli } from '../fixtures/postgres';
 
 let prisma: import('../../src/common/prisma.service').PrismaService;
@@ -18,13 +26,12 @@ const request = (path: string, options: RequestOptions = {}) =>
   httpRequest(baseUrl + path, { ...options, redirect: 'manual' });
 
 const htmlHeaders = { Accept: 'text/html' };
-const credentials = (email: string) => ({ email, password: 'Test-password1' });
 const shelfDirectories = async () => (await readdir(join(tempDir, 'files'))).filter((name) => name !== '_uploads');
-const setup = (email: string, serverName: string, origin = baseUrl) =>
+const setup = (name: string, serverName: string, origin = baseUrl) =>
   request('/api/setup', {
     method: 'POST',
     headers: { Origin: origin },
-    body: { ...credentials(email), name: 'Owner', serverName },
+    body: { ...credentials(name), name: 'Owner', serverName },
   });
 
 async function prepareWeb(dir: string) {
@@ -68,10 +75,6 @@ async function resetSetup() {
   await prisma.user.deleteMany();
   await prisma.instanceSettings.update({ where: { id: 1 }, data: initialSettings });
   await settingsService.onModuleInit();
-}
-
-async function login(email: string): Promise<string> {
-  return (await expectJson(200, request('/api/auth/login', { method: 'POST', body: credentials(email) }))).accessToken;
 }
 
 it('keeps the deployed migration in sync with the Prisma schema', () => {
@@ -170,7 +173,7 @@ describe('first-run setup', () => {
         409,
         request('/api/auth/login', {
           method: 'POST',
-          body: credentials('owner@example.test'),
+          body: credentials('owner'),
         })
       )
     ).toMatchObject({ message: 'setup.required' });
@@ -179,14 +182,14 @@ describe('first-run setup', () => {
       404,
       request('/api/auth/register', {
         method: 'POST',
-        body: { ...credentials('other@example.test'), shelfId: 'other' },
+        body: { ...credentials('other'), shelfId: 'other' },
       })
     );
 
-    await expectStatus(400, setup('owner@example.test', '   '));
-    expect(
-      await expectJson(403, setup('owner@example.test', 'Family Stowfinch', 'https://evil.example'))
-    ).toMatchObject({ message: 'setup.originNotAllowed' });
+    await expectStatus(400, setup('owner', '   '));
+    expect(await expectJson(403, setup('owner', 'Family Stowfinch', 'https://evil.example'))).toMatchObject({
+      message: 'setup.originNotAllowed',
+    });
   });
 
   it('rolls back a failed setup transaction and cleans its shelf directory', async () => {
@@ -198,7 +201,7 @@ describe('first-run setup', () => {
       },
     });
 
-    expect(await expectJson(409, setup('duplicate@example.test', 'Family Stowfinch'))).toMatchObject({
+    expect(await expectJson(409, setup('duplicate', 'Family Stowfinch'))).toMatchObject({
       message: 'api.authUserAlreadyExists',
     });
     expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({
@@ -221,19 +224,14 @@ describe('first-run setup', () => {
   });
 
   it('allows exactly one concurrent owner setup and returns a usable session', async () => {
-    const emails = ['owner@example.test', 'racer@example.test'];
-    const responses = await Promise.all(emails.map((email) => setup(email, '  Family Stowfinch  ')));
+    const names = ['owner', 'racer'];
+    const responses = await Promise.all(names.map((name) => setup(name, '  Family Stowfinch  ')));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const auth: AuthResponse = await responses.find((response) => response.status === 201)!.json();
     expect(auth.user.role).toBe('owner');
     expect(auth.user).not.toHaveProperty('password');
 
-    await expectStatus(
-      200,
-      request(`/api/users/${auth.user.id}`, {
-        token: auth.accessToken,
-      })
-    );
+    await expectStatus(200, request(`/api/users/${auth.user.id}`, { token: auth.accessToken }));
     expect(await prisma.user.count({ where: { role: 'owner' } })).toBe(1);
     expect(await prisma.shelf.count()).toBe(1);
     expect(await prisma.session.count()).toBe(1);
@@ -250,32 +248,19 @@ describe('first-run setup', () => {
 });
 
 describe('configured server', () => {
-  const ownerEmail = 'owner@example.test';
+  let token: string;
 
   beforeAll(async () => {
     await resetSetup();
-    await expectStatus(201, setup(ownerEmail, 'Family Stowfinch'));
+    ({ accessToken: token } = await expectJson(201, setup('owner', 'Family Stowfinch')));
   });
 
   it('allows the owner to read and update server settings while rejecting admins and users', async () => {
-    const token = await login(ownerEmail);
     const settings = (body?: object, actor = token) =>
       request('/api/settings', { method: body ? 'PATCH' : 'GET', token: actor, body });
 
-    const createUser = async (email: string, role: 'admin' | 'user') => {
-      await expectStatus(
-        201,
-        request('/api/users', {
-          method: 'POST',
-          token,
-          body: { ...credentials(email), role },
-        })
-      );
-      return login(email);
-    };
-
-    const admin = await createUser('admin@example.test', 'admin');
-    const user = await createUser('user@example.test', 'user');
+    const { accessToken: admin } = await createMember(baseUrl + '/api', token, 'admin');
+    const { accessToken: user } = await createMember(baseUrl + '/api', token, 'member');
 
     const initial = await expectJson(200, settings());
     expect(initial).toEqual({
@@ -346,7 +331,7 @@ describe('configured server', () => {
   });
 
   it('rejects later setup and serves configured pages and assets safely', async () => {
-    expect(await expectJson(409, setup('later@example.test', 'Another Stowfinch'))).toMatchObject({
+    expect(await expectJson(409, setup('later', 'Another Stowfinch'))).toMatchObject({
       message: 'setup.alreadyConfigured',
     });
 
@@ -412,7 +397,7 @@ describe('configured server', () => {
       request('/api/setup', {
         method: 'POST',
         headers: { 'X-Forwarded-For': '192.0.2.89' },
-        body: { ...credentials('limited@example.test'), serverName: 'Limited Stowfinch' },
+        body: { ...credentials('limited'), serverName: 'Limited Stowfinch' },
       });
 
     for (let index = 0; index < 10; index += 1) await expectStatus(409, attempt());

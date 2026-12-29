@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const withIntegrity = require('../../plugins/with-build-integrity.js');
@@ -27,11 +27,10 @@ it('pins the Gradle distribution once and rejects changed or ambiguous wrapper i
 });
 
 it('rejects an unknown wrapper JAR during Expo prebuild', async () => {
-  const android = mkdtempSync(join(tmpdir(), 'stowfinch-gradle-'));
-  onTestFinished(() => rmSync(android, { recursive: true, force: true }));
-  const wrapper = join(android, 'gradle/wrapper');
+  using android = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-gradle-'));
+  const wrapper = join(android.path, 'gradle/wrapper');
   mkdirSync(wrapper, { recursive: true });
   writeFileSync(join(wrapper, 'gradle-wrapper.jar'), 'unexpected binary');
   const { finalized } = withIntegrity({}).mods.android;
-  await expect(finalized({ modRequest: { platformProjectRoot: android } })).rejects.toThrow('wrapper JAR');
+  await expect(finalized({ modRequest: { platformProjectRoot: android.path } })).rejects.toThrow('wrapper JAR');
 });

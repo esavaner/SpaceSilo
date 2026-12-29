@@ -1,6 +1,6 @@
 import { forwardRef, isValidElement } from 'react';
 import { View, type ViewInstance } from 'react-native';
-import styled, { css } from 'styled-components/native';
+import styled from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
 
@@ -36,12 +36,7 @@ const Track = styled.View<ToggleVisualProps>`
         : $error
           ? theme.colors.error.base
           : theme.colors.surface.darker};
-  ${({ $active, $disabled }) =>
-    $active &&
-    !$disabled &&
-    css`
-      box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
-    `}
+  ${({ $active, $disabled }) => $active && !$disabled && `box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};`}
 `;
 
 const Thumb = styled.View<ToggleVisualProps>`

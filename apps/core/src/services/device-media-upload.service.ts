@@ -75,6 +75,8 @@ const targetAlbum = (db: Prisma.TransactionClient, id: string, shelfId: string) 
 
 const blockedUpload = (errorKey: ApiMessageKey) => ({ outcome: 'blocked', errorKey }) as const;
 
+const renamedFilename = (filename: string, stem: string) => stem + path.extname(filename);
+
 const recordCommit = (
   db: Prisma.TransactionClient,
   id: string,
@@ -194,6 +196,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
 
   private removeStaging(sessionId: string) {
     return fs.promises.rm(this.sessionRoot(sessionId), { recursive: true, force: true });
+  }
+
+  private async discardUpload(id: string, status: 'skipped' | 'canceled') {
+    await this.prisma.deviceMediaUploadSession.update({ where: { id }, data: { status, completedAt: new Date() } });
+    await this.removeStaging(id);
   }
 
   private stagingPath(component: DeviceMediaUploadComponent) {
@@ -563,10 +570,6 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     }
   }
 
-  private renamedFilename(filename: string, stem: string) {
-    return `${stem}${path.extname(filename)}`;
-  }
-
   private async resolveTarget(session: SessionWithComponents, capturedAt: Date, main: DeviceMediaUploadComponent) {
     const directory = getUploadDirectory(session.personalShelfId, capturedAt);
     const relativeDirectory = path.relative(resolveStorageShelfPath(session.personalShelfId), directory);
@@ -590,14 +593,12 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     // Trash reserves its stem but cannot be replaced. Probe numbered names only on collisions.
     const existing = occupied?.deletedAt ? null : occupied;
     const onDisk = (stem: string) =>
-      session.components.some((component) =>
-        fs.existsSync(path.join(directory, this.renamedFilename(component.filename, stem)))
-      );
+      session.components.some(({ filename }) => fs.existsSync(path.join(directory, renamedFilename(filename, stem))));
     const renamedStem = async () => {
       for (let index = 1; ; index += 1) {
         const name = numberedFilename(originalStem, index, true);
         if (onDisk(name)) continue;
-        const stemKey = getStemKey(relativeDirectory, this.renamedFilename(main.filename, name));
+        const stemKey = getStemKey(relativeDirectory, renamedFilename(main.filename, name));
         if (!(await this.media.stemOccupied(shelfId, stemKey))) return name;
       }
     };
@@ -657,11 +658,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     }
 
     if (dto.conflict === 'skip') {
-      await this.prisma.deviceMediaUploadSession.update({
-        where: { id: session.id },
-        data: { status: 'skipped', completedAt: new Date() },
-      });
-      await this.removeStaging(session.id);
+      await this.discardUpload(session.id, 'skipped');
       return { outcome: 'skipped' };
     }
 
@@ -678,7 +675,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         (dto.conflict === 'replace' &&
           (!dto.collisionVersion || target.existing.updatedAt.toISOString() !== dto.collisionVersion)))
     ) {
-      const suggestedName = this.renamedFilename(main.filename, await target.renamedStem());
+      const suggestedName = renamedFilename(main.filename, await target.renamedStem());
       await this.prisma.deviceMediaUploadSession.update({
         where: { id: session.id },
         data: { status: 'collision' },
@@ -698,7 +695,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const replacing = dto.conflict === 'replace' ? target.existing : null;
     const stem = !replacing && target.needsRename ? await target.renamedStem() : target.originalStem;
     const finalFiles = session.components.map((component) => {
-      const originalName = this.renamedFilename(component.filename, stem);
+      const originalName = renamedFilename(component.filename, stem);
       return {
         originalName,
         source: this.stagingPath(component),
@@ -869,11 +866,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return this.withSession(sessionId, async () => {
       const session = await this.getOpenSession(sessionId, user);
       if (session.status === 'committed' || session.status === 'skipped') return;
-      await this.prisma.deviceMediaUploadSession.update({
-        where: { id: session.id },
-        data: { status: 'canceled', completedAt: new Date() },
-      });
-      await this.removeStaging(session.id);
+      await this.discardUpload(session.id, 'canceled');
     });
   }
 }

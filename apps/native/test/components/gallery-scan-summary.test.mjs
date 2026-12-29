@@ -21,7 +21,7 @@ vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => ({
   ...(await import('../fixtures/theme.mjs')),
   ErrorMessage: Text,
-  Text: { H2: Text, H3: Text, L: Text, M: Text, S: Text, Caption: Text },
+  Text,
   LoadingState: () => null,
   useModal: () => ({ openModal: root.render }),
   Modal,

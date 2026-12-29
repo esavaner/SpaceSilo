@@ -121,6 +121,9 @@ export const getDeviceMediaManifestRole = ({ filename, role }: DeviceMediaCompon
 export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
   item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
 
+export const hasMediaRevision = (asset: DeviceMediaAsset) =>
+  !!asset.changeVersion && Number.isFinite(asset.modificationTime);
+
 export const getDeviceMediaItemSourceIdentity = (item: DeviceMediaItem) =>
   JSON.stringify(deviceMediaUploadComponents(item));
 
@@ -930,14 +933,7 @@ const hashReads = new Map<string, HashRead>();
 let hashWrites = 0;
 
 function cachedDigest(asset: DeviceMediaAsset, cache: Map<string, string>) {
-  if (
-    !asset.changeVersion ||
-    !Number.isFinite(asset.modificationTime) ||
-    asset.size === null ||
-    asset.inCloud ||
-    asset.availability !== 'available'
-  )
-    return;
+  if (!hasMediaRevision(asset) || asset.size === null || asset.inCloud || asset.availability !== 'available') return;
   const sha256 = cache.get(buildDeviceMediaHashCacheKey(asset));
   if (isSha256(sha256)) return hashOutcome(asset, 'cached', { sha256, size: asset.size });
 }
@@ -956,7 +952,7 @@ async function hashAssetWithCache(
   }
   if (!uri || !isLocalUri(uri)) return hashOutcome(asset, 'unresolvable');
 
-  const versioned = Boolean(asset.changeVersion) && Number.isFinite(asset.modificationTime);
+  const versioned = hasMediaRevision(asset);
   const { size, availability } =
     options.fromListing && versioned && asset.size !== null ? asset : await inspectHashSource(asset);
   if (availability === 'unavailable') return hashOutcome(asset, 'unavailable');
@@ -1065,12 +1061,7 @@ export async function hashDeviceMediaItems(
           ? hashOutcome(component, 'unresolvable')
           : (cached ?? (await hashAssetWithCache(component, cache, options, owned, snapshot)));
         if (shouldContinue && !shouldContinue()) return [];
-        if (
-          result.status === 'hashed' &&
-          result.sha256 &&
-          component.changeVersion &&
-          Number.isFinite(component.modificationTime)
-        ) {
+        if (result.status === 'hashed' && result.sha256 && hasMediaRevision(component)) {
           cache.set(result.cacheKey, result.sha256);
           changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
         }

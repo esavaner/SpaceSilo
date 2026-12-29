@@ -1,7 +1,7 @@
 import { t } from '../fixtures/i18n';
 import { describe, expect, it } from 'vitest';
 import { restoreDeviceMediaUploadQueue } from '@/utils/device-media-upload-state';
-import { getUploadResult, getUploadSummary, groupUploadBatches, prioritizeUploadQueue } from '@/utils/upload-summary';
+import { getUploadResult, getUploadSummary, groupUploadBatches } from '@/utils/upload-summary';
 
 describe('device media upload queue state', () => {
   it('restores interrupted work to queued without retargeting its account or destination', () => {
@@ -71,15 +71,5 @@ describe('device media upload queue state', () => {
       ).toEqual({ completed: 3, progress: 88, total: 4, inProgress: true });
       expect(getUploadSummary([])).toEqual({ completed: 0, progress: 0, total: 0, inProgress: false });
     });
-  });
-
-  it('keeps the current sync work at the front of a bounded queue view', () => {
-    const items = [
-      { id: 'done', status: 'uploaded' as const },
-      { id: 'next', status: 'queued' as const },
-      { id: 'failed', status: 'failed' as const },
-      { id: 'current', status: 'uploading' as const },
-    ];
-    expect(prioritizeUploadQueue(items).map((item) => item.id)).toEqual(['current', 'failed', 'next', 'done']);
   });
 });

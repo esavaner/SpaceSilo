@@ -10,6 +10,7 @@ import {
   type UserResponse,
   type UserSearchResponse,
 } from '@repo/shared/server';
+import { serverWideRoles } from '@repo/shared/common';
 import { Roles } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { UsersService } from '@/services/users.service';
@@ -19,13 +20,13 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
-  @Roles('owner', 'admin')
+  @Roles(...serverWideRoles)
   create(@Body() dto: CreateUserRequest, @User() caller: TokenPayload): Promise<UserResponse> {
     return this.usersService.create(dto, caller);
   }
 
   @Get()
-  @Roles('owner', 'admin')
+  @Roles(...serverWideRoles)
   findAll(): Promise<UserResponse[]> {
     return this.usersService.findAll();
   }
@@ -63,7 +64,7 @@ export class UsersController {
   }
 
   @Delete(':id')
-  @Roles('owner', 'admin')
+  @Roles(...serverWideRoles)
   remove(@Param('id') id: string, @Body() dto: DeleteUserRequest, @User() caller: TokenPayload): Promise<UserResponse> {
     return this.usersService.remove(id, dto, caller);
   }
