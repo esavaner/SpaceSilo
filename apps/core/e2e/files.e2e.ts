@@ -157,6 +157,40 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
   expect(await readdir(folder)).toEqual(['Archive']);
 });
 
+it.concurrent('keeps a canceled drop selected and moves files from two shelves on retry', async (ctx) => {
+  const { page, folder, createShelf } = await signIn(ctx, 'drop');
+  const inbox = await createShelf('Inbox');
+  const drafts = join(await createShelf('Archive'), 'Drafts');
+  await mkdir(drafts);
+  await writeFile(join(folder, 'one.txt'), 'personal');
+  await writeFile(join(inbox, 'two.txt'), 'inbox');
+  await page.goto('/files');
+  const one = page.getByRole('button', { name: /^one\.txt,/ });
+  const drop = () => one.dragTo(page.getByRole('button', { name: /^Drafts,/ }));
+  const picker = page.getByRole('dialog', { name: 'Move or copy' });
+  await page.keyboard.down('Control');
+  await one.click();
+  await page.getByRole('button', { name: /^two\.txt,/ }).click();
+  await page.getByText('2 selected', { exact: true }).waitFor();
+  await drop();
+  await picker.getByRole('combobox', { name: /^Shelf, Archive/ }).waitFor();
+  await picker.getByText(/Everyone with access.*If names match/s).waitFor();
+  await picker.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText('2 selected', { exact: true }).waitFor();
+  expect(await readdir(drafts)).toEqual([]);
+  await drop();
+  await page.keyboard.up('Control');
+  await picker.getByText('No folders').waitFor();
+  await picker.getByRole('button', { name: 'Move here' }).click();
+  await picker.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Clear selection' }).waitFor({ state: 'hidden' });
+  await one.waitFor({ state: 'hidden' });
+  expect(await readdir(inbox)).toEqual([]);
+  expect(await readdir(folder)).toEqual([]);
+  expect(await readText(drafts, 'one.txt')).toBe('personal');
+  expect(await readText(drafts, 'two.txt')).toBe('inbox');
+});
+
 it.concurrent('keeps viewer controls hidden through arrow navigation until Escape', async (ctx) => {
   const { page, folder } = await signIn(ctx, 'viewer');
   for (const [file, background] of Object.entries({ 'one.jpg': 'red', 'two.jpg': 'blue' })) {

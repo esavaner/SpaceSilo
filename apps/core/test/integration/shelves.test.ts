@@ -1,4 +1,4 @@
-import type { AuthResponse as Account } from '@repo/shared/server';
+import type { AuthResponse as Account, ShelfListResponse, ShelfResponse } from '@repo/shared/server';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
@@ -10,18 +10,14 @@ beforeAll(async () => {
   team = await startSharedShelf();
 }, 120_000);
 
-it('allows shelf members to read but rejects non-members', async () => {
-  const { editor, reader, outsider, expectRequest } = team;
-  await expectRequest(200, '/shelves/shared-shelf', reader);
-  await expectRequest(200, '/shelves/shared-shelf', editor);
-  await expectRequest(401, '/shelves/shared-shelf', outsider);
-});
+const membership = (shelfId: string, account: Account) =>
+  team.prisma.shelfMember.findUnique({ where: { shelfId_userId: { shelfId, userId: account.user.id } } });
 
-it('lists shelf access and counts without exposing member profiles until opening the shelf', async () => {
-  const { serverOwner, serverAdmin, owner, editor, reader, shelfAdmin, outsider, requestJson } = team;
+it('limits shelf visibility, member details and edits according to access', async () => {
+  const { serverOwner, serverAdmin, owner, editor, reader, shelfAdmin, outsider, requestJson, expectRequest } = team;
   const shared = async (account: Account) => {
-    const shelves = await requestJson(200, '/shelves', account);
-    return shelves.find(({ id }: { id: string }) => id === 'shared-shelf');
+    const shelves: ShelfListResponse[] = await requestJson(200, '/shelves', account);
+    return shelves.find(({ id }) => id === 'shared-shelf');
   };
   for (const [actor, access] of [
     [reader, 'read'],
@@ -37,134 +33,96 @@ it('lists shelf access and counts without exposing member profiles until opening
   }
   expect(await shared(outsider)).toBeUndefined();
 
-  const detail = await requestJson(200, '/shelves/shared-shelf', owner);
+  const path = '/shelves/shared-shelf';
+  await expectRequest(401, path, outsider);
+  await expectRequest(200, path, reader);
+  await expectRequest(200, path, editor);
+  await expectRequest(403, path, editor, 'PATCH', { name: 'Changed' });
+  const detail: ShelfResponse = await requestJson(200, path, owner);
   expect(detail.members).toHaveLength(3);
-  const member = detail.members.find(({ userId }: { userId: string }) => userId === editor.user.id);
-  expect(member.user).toMatchObject({ id: editor.user.id, email: editor.user.email });
-  expect(member.user).not.toHaveProperty('settings');
+  const member = detail.members.find(({ userId }) => userId === editor.user.id);
+  expect(member?.user).toMatchObject({ id: editor.user.id, email: editor.user.email });
+  expect(member?.user).not.toHaveProperty('settings');
 });
 
-it('rejects shelf changes by a non-owner member', async () => {
-  const { editor, expectRequest } = team;
-  await expectRequest(403, '/shelves/shared-shelf', editor, 'PATCH', { name: 'Changed' });
-});
-
-it('validates shelf members during shelf creation', async () => {
+it('rejects invalid members and personal flags before provisioning a shelf', async () => {
   const { prisma, owner, outsider, expectRequest } = team;
-  await expectRequest(400, '/shelves', owner, 'POST', {
-    id: 'invalid-members',
-    name: 'Invalid members',
-    members: [{ userId: 'missing-user', access: 'edit' }],
-  });
-  expect(await prisma.shelf.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
-
-  await expectRequest(400, '/shelves', owner, 'POST', {
-    id: 'invalid-member-access',
-    name: 'Invalid access',
-    members: [{ userId: outsider.user.id, access: 'owner' }],
-  });
-  expect(await prisma.shelf.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
+  const userId = outsider.user.id;
+  for (const [id, fields] of [
+    ['invalid-members', { members: [{ userId: 'missing-user', access: 'edit' }] }],
+    ['invalid-member-access', { members: [{ userId, access: 'owner' }] }],
+    ['personal-with-member', { personal: true, members: [{ userId, access: 'read' }] }],
+    ['invalid-personal', { personal: null }],
+  ] as const) {
+    await expectRequest(400, '/shelves', owner, 'POST', { id, name: 'Invalid', ...fields });
+    expect(await prisma.shelf.findUnique({ where: { id } })).toBeNull();
+  }
 });
 
-it('creates invites without granting membership until acceptance and supports declining', async () => {
-  const {
-    prisma,
-    owner,
-    shelfAdmin,
-    outsider,
-    requestJson,
-    expectRequest,
-    createAuthorizedAccount,
-    inviteToSharedShelf,
-    shelfInvite,
-  } = team;
-  const membership = (account: Account) =>
-    prisma.shelfMember.findUnique({
-      where: { shelfId_userId: { shelfId: 'shared-shelf', userId: account.user.id } },
-    });
-  const invitee = await createAuthorizedAccount('invite-accept');
-  const decliningInvitee = await createAuthorizedAccount('invite-decline');
-
-  await inviteToSharedShelf(owner, invitee, 'edit');
-  expect(await membership(invitee)).toBeNull();
-
-  const pendingInvite = await shelfInvite(invitee, 'shared-shelf');
-  expect(pendingInvite).toMatchObject({ shelfId: 'shared-shelf', status: 'pending' });
-  await expectRequest(404, `/shelves/invites/${pendingInvite.id}/accept`, outsider, 'POST');
-
-  await expectRequest(200, `/shelves/invites/${pendingInvite.id}/accept`, invitee, 'POST');
-  expect(await membership(invitee)).toMatchObject({ access: 'edit' });
-  await expectRequest(404, `/shelves/invites/${pendingInvite.id}/accept`, invitee, 'POST');
-
-  await inviteToSharedShelf(shelfAdmin, decliningInvitee, 'read');
-  const declineInvite = await shelfInvite(decliningInvitee, 'shared-shelf');
-  await expectRequest(200, `/shelves/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
-  expect(await membership(decliningInvitee)).toBeNull();
-  expect(await requestJson(200, '/shelves/invites', decliningInvitee)).toEqual([]);
-  await expectRequest(200, '/shelves/shared-shelf/leave', invitee, 'POST');
-});
-
-it('rejects ambiguous personal shelf flags instead of hiding invitations', async () => {
-  const { owner, expectRequest } = team;
-  await expectRequest(400, '/shelves', owner, 'POST', { name: 'Invalid', personal: null });
-  await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { personal: 'false' });
-});
-
-it('does not allow other members or pending invites in personal shelves', async () => {
+it('prevents invitations to personal shelves and personal conversion of shared shelves', async () => {
   const { prisma, owner, outsider, expectRequest, findPersonalShelf } = team;
-  const personal = await findPersonalShelf(owner);
-
-  await expectRequest(403, `/shelves/${personal.id}/add_members`, owner, 'PATCH', {
-    members: [{ userId: outsider.user.id, access: 'read' }],
+  const { id: shelfId } = await findPersonalShelf(owner);
+  const inviteeId = outsider.user.id;
+  await expectRequest(403, `/shelves/${shelfId}/add_members`, owner, 'PATCH', {
+    members: [{ userId: inviteeId, access: 'read' }],
   });
-  expect(
-    await prisma.shelfInvite.findUnique({
-      where: { shelfId_inviteeId: { shelfId: personal.id, inviteeId: outsider.user.id } },
-    })
-  ).toBeNull();
-
-  await expectRequest(400, '/shelves', owner, 'POST', {
-    id: 'personal-with-member',
-    name: 'Not personal',
-    personal: true,
-    members: [{ userId: outsider.user.id, access: 'read' }],
-  });
-  expect(await prisma.shelf.findUnique({ where: { id: 'personal-with-member' } })).toBeNull();
-
+  expect(await prisma.shelfInvite.count({ where: { shelfId, inviteeId } })).toBe(0);
+  await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { personal: 'false' });
   await expectRequest(400, '/shelves/shared-shelf', owner, 'PATCH', { personal: true });
 });
 
-it('allows members to leave and transfers ownership to an existing member', async () => {
-  const { prisma, owner, expectRequest, createAuthorizedAccount, inviteToSharedShelf, acceptShelfInvite } = team;
-  const leavingMember = await createAuthorizedAccount('leaving-member');
-  await inviteToSharedShelf(owner, leavingMember, 'read');
-  await acceptShelfInvite(leavingMember, 'shared-shelf');
+it('grants access only when the intended recipient accepts a pending invitation', async () => {
+  const { owner, shelfAdmin, outsider, requestJson, expectRequest, inviteToSharedShelf, shelfInvite } = team;
+  const id = 'shared-shelf';
+  const invitee = await team.createAuthorizedAccount('invite-accept');
+  await inviteToSharedShelf(owner, invitee, 'edit');
+  expect(await membership(id, invitee)).toBeNull();
+  await expectRequest(401, `/shelves/${id}`, invitee);
 
-  await expectRequest(200, '/shelves/shared-shelf/leave', leavingMember, 'POST');
-  await expectRequest(401, '/shelves/shared-shelf', leavingMember);
-  await expectRequest(403, '/shelves/shared-shelf/leave', owner, 'POST');
+  const pending = await shelfInvite(invitee, id);
+  expect(pending).toMatchObject({ shelfId: id, status: 'pending', access: 'edit' });
+  const accept = `/shelves/invites/${pending.id}/accept`;
+  await expectRequest(404, accept, outsider, 'POST');
+  await expectRequest(200, accept, invitee, 'POST');
+  try {
+    expect(await membership(id, invitee)).toMatchObject({ access: 'edit' });
+    await expectRequest(404, accept, invitee, 'POST');
+  } finally {
+    await expectRequest(200, `/shelves/${id}/leave`, invitee, 'POST');
+  }
 
-  const nextOwner = await createAuthorizedAccount('next-owner');
+  await inviteToSharedShelf(shelfAdmin, outsider, 'read');
+  const declined = await shelfInvite(outsider, id);
+  await expectRequest(200, `/shelves/invites/${declined.id}/decline`, outsider, 'POST');
+  expect(await membership(id, outsider)).toBeNull();
+  expect(await requestJson(200, '/shelves/invites', outsider)).toEqual([]);
+});
+
+it('lets members leave but requires the owner to transfer ownership first', async () => {
+  const { prisma, owner, reader, editor, expectRequest, acceptShelfInvite } = team;
+  const id = 'transfer-ownership';
+  const path = `/shelves/${id}`;
   await expectRequest(201, '/shelves', owner, 'POST', {
-    id: 'transfer-ownership-shelf',
+    id,
     name: 'Transfer ownership',
-    members: [{ userId: nextOwner.user.id, access: 'admin' }],
+    members: [
+      { userId: reader.user.id, access: 'read' },
+      { userId: editor.user.id, access: 'admin' },
+    ],
   });
-  await acceptShelfInvite(nextOwner, 'transfer-ownership-shelf');
+  await expectRequest(400, path, owner, 'PATCH', { personal: true });
+  await acceptShelfInvite(reader, id);
+  await acceptShelfInvite(editor, id);
+  await expectRequest(200, `${path}/leave`, reader, 'POST');
+  await expectRequest(401, path, reader);
+  await expectRequest(403, `${path}/leave`, owner, 'POST');
 
-  await expectRequest(200, '/shelves/transfer-ownership-shelf/transfer_ownership', owner, 'POST', {
-    userId: nextOwner.user.id,
-  });
-  expect(await prisma.shelf.findUniqueOrThrow({ where: { id: 'transfer-ownership-shelf' } })).toMatchObject({
-    ownerId: nextOwner.user.id,
-  });
-  expect(
-    await prisma.shelfMember.findUniqueOrThrow({
-      where: { shelfId_userId: { shelfId: 'transfer-ownership-shelf', userId: owner.user.id } },
-    })
-  ).toMatchObject({ access: 'admin' });
-  await expectRequest(200, '/shelves/transfer-ownership-shelf/leave', owner, 'POST');
-  await expectRequest(403, '/shelves/transfer-ownership-shelf/leave', nextOwner, 'POST');
+  await expectRequest(200, `${path}/transfer_ownership`, owner, 'POST', { userId: editor.user.id });
+  expect((await prisma.shelf.findUniqueOrThrow({ where: { id } })).ownerId).toBe(editor.user.id);
+  expect(await membership(id, owner)).toMatchObject({ access: 'admin' });
+  expect(await membership(id, editor)).toBeNull();
+  await expectRequest(200, `${path}/leave`, owner, 'POST');
+  await expectRequest(403, `${path}/leave`, editor, 'POST');
 });
 
 it('reserves adoption of existing data directories for server administrators', async () => {
@@ -184,27 +142,23 @@ it('reserves adoption of existing data directories for server administrators', a
 
 it('rejects unsafe shelf IDs before creating shelves or users', async () => {
   const { prisma, serverOwner, owner, requestJson } = team;
-  expect(await requestJson(400, '/shelves', owner, 'POST', { id: '../outside', name: 'Unsafe' })).toMatchObject({
-    message: 'api.filesInvalidPath',
-  });
-  expect(await prisma.shelf.findUnique({ where: { id: '../outside' } })).toBeNull();
+  const id = '../outside';
+  const shelf = await requestJson(400, '/shelves', owner, 'POST', { id, name: 'Unsafe' });
+  expect(shelf.message).toBe('api.filesInvalidPath');
+  expect(await prisma.shelf.findUnique({ where: { id } })).toBeNull();
 
-  expect(
-    await requestJson(400, '/users', serverOwner, 'POST', {
-      email: 'unsafe-shelf@example.test',
-      password: 'Test-password1',
-      shelfId: '..\\outside',
-    })
-  ).toMatchObject({ message: 'api.filesInvalidPath' });
-  expect(await prisma.user.findUnique({ where: { email: 'unsafe-shelf@example.test' } })).toBeNull();
+  const email = 'unsafe-shelf@example.test';
+  const user = await requestJson(400, '/users', serverOwner, 'POST', {
+    email,
+    password: 'Test-password1',
+    shelfId: '..\\outside',
+  });
+  expect(user.message).toBe('api.filesInvalidPath');
+  expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
 });
 
 it.skipIf(process.platform !== 'win32')('rejects a differently cased ID for an existing shelf directory', async () => {
   const { owner, requestJson } = team;
-  expect(
-    await requestJson(400, '/shelves', owner, 'POST', {
-      id: 'SHARED-SHELF',
-      name: 'Unsafe alias',
-    })
-  ).toMatchObject({ message: 'api.filesInvalidPath' });
+  const alias = await requestJson(400, '/shelves', owner, 'POST', { id: 'SHARED-SHELF', name: 'Unsafe alias' });
+  expect(alias.message).toBe('api.filesInvalidPath');
 });

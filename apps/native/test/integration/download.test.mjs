@@ -7,23 +7,19 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { stubNativeModule } from '../fixtures/native-module.mjs';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { ArchiveButton } from '@/components/ArchiveButton';
-import { FileOptionsDropdown } from '@/components/dropdowns/FileOptions.dropdown';
 import { ViewerFileActions } from '@/components/media/ViewerFileActions';
 import { useDownload } from '@/hooks/useDownload';
 import { galleryArchive } from '@/utils/gallery-archive';
 
 const platform = vi.hoisted(() => ({ OS: 'web' }));
-const files = {
-  download: vi.fn(async () => new Response('contents')),
-  archive: vi.fn(async () => new Response('zip bytes')),
-};
+const files = { archive: vi.fn(async () => new Response('zip bytes')) };
 const share = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
 const copy = vi.fn();
 const removeDirectory = vi.fn();
 const write = vi.fn();
 const view = {};
-const item = { serverId: 's', shelfId: 'g', name: 'one.txt', uri: 'dir/one.txt' };
+const item = { serverId: 's', shelfId: 'g', uri: 'dir/one.txt' };
 
 vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
 vi.mock('expo-constants', () => ({ default: {} }));
@@ -40,7 +36,6 @@ vi.mock('@/providers/ServerProvider', () => ({
   useServerContext: () => ({ servers: [{ id: 's', client: { files } }] }),
 }));
 vi.mock('@repo/shared/native', async () => ({
-  useModal: () => ({}),
   Text: {
     S: ({ children }) => {
       view.hint = children;
@@ -54,16 +49,7 @@ vi.mock('@/components/dropdowns/PageOptions.dropdown', () => ({
   MenuAction: captureButton,
 }));
 vi.mock('styled-components/native');
-vi.mock('@/components/modals/FileName.modal', () => ({}));
-vi.mock('@/components/modals/FileRemove.modal', () => ({}));
-vi.mock('@/components/modals/FileMoveCopy.modal', () => ({}));
-vi.mock('@/components/drawers/FileInfo.drawer', () => ({ FileInfoDrawer: () => null }));
-vi.mock('@/components/dropdowns/ItemActions.dropdown', () => ({
-  ItemActionsDropdown: ({ items }) => {
-    view.menu = items;
-    return null;
-  },
-}));
+
 const fileSystem = {
   Paths: { cache: 'cache' },
   Directory: class {
@@ -89,8 +75,8 @@ function captureButton(props) {
   return null;
 }
 
-function press(button = view.button) {
-  button.onPress();
+function press() {
+  view.button.onPress();
   return view.pending;
 }
 
@@ -141,23 +127,6 @@ it('shows a native error over the photo viewer and shares the streamed original 
     mimeType: 'image/jpeg',
     dialogTitle: 'downloads.saveShare',
   });
-});
-
-it('downloads a file or a folder ZIP from the read-only dropdown on web', async () => {
-  platform.OS = 'web';
-  const root = createTestRoot();
-  const link = { click: vi.fn(), remove: vi.fn(), style: {} };
-  vi.stubGlobal('document', { createElement: () => link, body: { appendChild: vi.fn() } });
-  for (const isDirectory of [false, true]) {
-    const file = isDirectory ? { ...item, name: 'dir', uri: 'dir', isDirectory } : item;
-    root.render(createElement(FileOptionsDropdown, { file, canEdit: false }));
-    expect(view.menu.map((entry) => entry.label)).toEqual(['info', isDirectory ? 'downloads.zip' : 'download']);
-    await press(view.menu[1]);
-    expect(link.download).toBe(isDirectory ? 'dir.zip' : 'one.txt');
-  }
-  expect(link.click).toHaveBeenCalledTimes(2);
-  expect(files.download).toHaveBeenCalledWith({ shelfId: 'g', fileUri: item.uri });
-  expect(files.archive).toHaveBeenCalledWith({ shelfId: 'g', source: 'files', items: ['dir'] });
 });
 
 it('streams ZIPs to the web save picker and skips the request when cancelled', async () => {

@@ -1,5 +1,6 @@
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { unzipSync } from 'fflate';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { openServerTab, signIn, signInExisting } from '../test/fixtures/web';
 
@@ -48,4 +49,71 @@ it.concurrent('signs out only the other device after confirmation', async (ctx) 
   await confirm.getByRole('button', { name: 'Sign out' }).click();
   await page.getByText('Device signed out').waitFor();
   expect(await sessions()).toEqual(current);
+});
+
+it.concurrent('reuses the member list when switching from invitations to ownership transfer', async (ctx) => {
+  const { page, prisma, userId, serverOwnerId } = await signIn(ctx, 'transfer');
+  const { id } = await prisma.shelf.create({
+    data: { name: 'Trip', ownerId: userId, members: { create: { userId: serverOwnerId, access: 'edit' } } },
+  });
+  let lookups = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/shelves/' + id) lookups++;
+  });
+  await page.goto('/sharing');
+  const choose = async (name: string) => {
+    await page.getByRole('button', { name: 'Actions for Trip' }).click();
+    await page.getByRole('menuitem', { name }).click();
+  };
+  await choose('Edit shelf');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(lookups).toBe(0);
+  await choose('Invite members');
+  await page.getByRole('button', { name: 'Send invitations' }).waitFor();
+  expect(lookups).toBe(1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await choose('Transfer ownership');
+  await page.getByRole('combobox', { name: /^New owner/ }).click();
+  await page.getByRole('option', { name: /owner@example.test/ }).click();
+  expect(lookups).toBe(1);
+  await page.getByRole('button', { name: 'Transfer ownership' }).click();
+  await page.getByText('Shelf ownership transferred').waitFor();
+  expect((await prisma.shelf.findUniqueOrThrow({ where: { id } })).ownerId).toBe(serverOwnerId);
+});
+
+it.concurrent('accepts a read-only invitation and downloads a folder ZIP or its individual file', async (ctx) => {
+  const { page, prisma, userId, serverOwnerId, folder } = await signIn(ctx, 'reader');
+  const { id } = await prisma.shelf.create({
+    data: {
+      name: 'Shared',
+      ownerId: serverOwnerId,
+      invites: { create: { inviteeId: userId, inviterId: serverOwnerId, access: 'read' } },
+    },
+  });
+  const dir = join(dirname(folder), id, 'Reports');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'summary.txt'), 'report');
+  await page.goto('/sharing');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await page.getByRole('link', { name: /Shared.*Read only/ }).waitFor();
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  // Exercise the browser download path without a native file picker.
+  await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
+  const download = async (name: string, label: string) => {
+    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Info' }).waitFor();
+    expect(await page.getByRole('menuitem').count()).toBe(2);
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: label }).click(),
+    ]);
+    expect(file.suggestedFilename()).toBe(name);
+    return readFile(await file.path());
+  };
+  const zip = unzipSync(await download('Reports.zip', 'Download ZIP'));
+  await page.getByRole('button', { name: /^Reports,/ }).click();
+  await page.getByRole('button', { name: /^summary\.txt,/ }).waitFor();
+  const file = await download('summary.txt', 'Download');
+  expect(file.toString()).toBe('report');
+  expect(zip['Reports/summary.txt']).toEqual(new Uint8Array(file));
 });

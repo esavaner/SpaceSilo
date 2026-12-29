@@ -1,5 +1,5 @@
 import { en } from '../fixtures/i18n';
-import { act, createElement, createRef, Fragment, useState } from 'react';
+import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { advance, trackComponent, trackControls, trackText } from '../fixtures/react-root.mjs';
 import { createQueryRoot } from '../fixtures/query-root.mjs';
@@ -15,10 +15,9 @@ async function setup() {
   const shelves = [shelf('one', 'Shared'), shelf('two', 'Shared'), shelf('dest', 'DEST')];
   const setShelves = (value) => client.setQueryData(['shelves', 's'], value);
   setShelves(shelves);
-  const move = vi.fn();
   const findAll = vi.fn(async () => []);
   const servers = [
-    { id: 's', label: 'Local', client: { files: { move, findAll } } },
+    { id: 's', label: 'Local', client: { files: { findAll } } },
     { id: 'other', label: 'Elsewhere', client: { files: { findAll } } },
   ];
   client.setQueryData(
@@ -28,30 +27,23 @@ async function setup() {
       { id: 'read', name: 'Read only', serverId: 'other', access: 'read' },
     ]
   );
-  const modal = {};
+  const closeModal = vi.fn();
   const buttons = trackControls();
   const { Text: capture, labels: text } = trackText();
   const empty = () => null;
   const container = ({ children }) => children;
-  const Select = trackComponent(
-    ({ options, value }) => options.find((option) => option.value === value)?.content ?? null
-  );
+  const Select = trackComponent();
   const field = (label) => Select.all().find((props) => props.label === label);
   const breadcrumb = trackComponent();
-  const drag = { overlay: createRef() };
   const note = trackComponent();
-  vi.doMock('react-native', () => ({
-    Platform: { OS: 'web' },
-    StyleSheet: {},
-    View: container,
-  }));
+  vi.doMock('react-native', () => ({ Platform: { OS: 'web' } }));
   vi.doMock('styled-components/native');
   vi.doMock('react-i18next', () => import('../fixtures/i18n'));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
   vi.doMock('@repo/shared/native', async () => ({
-    useModal: () => modal,
+    useModal: () => ({ closeModal }),
     ...(await import('../fixtures/theme.mjs')),
     Select,
     InfoNote: note,
@@ -63,38 +55,24 @@ async function setup() {
     Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
     Button: buttons.Control,
   }));
-  const toast = { success: vi.fn(), error: vi.fn() };
   const enqueue = vi.fn();
+  const move = vi.fn();
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => ({ enqueue }) }));
-  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
+  vi.doMock('@/hooks/useFileTransfer', () => ({ useFileTransfer: () => ({ transfer: { mutateAsync: move } }) }));
   vi.doMock('@/components/breadcrumb', () => ({ Breadcrumb: breadcrumb }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
-  vi.doMock('@/components/modals/UploadCollision.modal', () => ({ UploadCollisionModal: empty }));
-  const { FileDragOverlay } = await import('@/components/FileDragOverlay');
   const { FileMoveCopyModal } = await import('@/components/modals/FileMoveCopy.modal');
   const { GalleryTransferModal } = await import('@/components/gallery/GalleryTransferModal');
-  function Probe() {
-    const [current, openModal] = useState();
-    Object.assign(modal, { current, openModal, closeModal: () => openModal(null) });
-    return createElement(Fragment, null, createElement(FileDragOverlay, { drag }), current);
-  }
-  await mountView(createElement(Probe));
-  await advance(10);
   const change = async (action) => {
     await act(action);
     await advance(10);
   };
-  const press = async (label) => {
-    await buttons.press(label);
-    await advance(10);
-  };
   return {
-    modal,
+    closeModal,
     field,
     buttons,
     findAll,
     move,
-    toast,
     enqueue,
     setShelves,
     shelves,
@@ -103,14 +81,11 @@ async function setup() {
     note,
     breadcrumb,
     change,
-    files: (selectedItems) => change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems }))),
-    gallery: (onQueued) =>
-      change(() => modal.openModal(createElement(GalleryTransferModal, { photos: [photo], onQueued }))),
-    drop: (items, targets, onSuccess) => change(() => drag.overlay.current.drop({ items, targets, onSuccess })),
+    files: (selectedItems, dropTargets) => mountView(createElement(FileMoveCopyModal, { selectedItems, dropTargets })),
+    gallery: (onQueued) => mountView(createElement(GalleryTransferModal, { photos: [photo], onQueued })),
     select: (label, value) => change(() => field(label).onValueChange(value)),
-    moveHere: () => press(en.files.moveHere),
-    copyHere: () => press(en.files.copyHere),
-    cancel: () => press(en.cancel),
+    moveHere: () => buttons.press(en.files.moveHere),
+    copyHere: () => buttons.press(en.files.copyHere),
   };
 }
 
@@ -138,7 +113,7 @@ it('offers writable Gallery destinations, rechecks access and queues the selecte
   expect(field(en.shelf).value).toBe('');
   expect(field(en.shelf).options).toMatchObject([{ value: 'other:dest', label: 'Destination' }]);
   await ui.select(en.shelf, 'other:dest');
-  expect(ui.text()).toContain('Destination');
+  expect(field(en.shelf).value).toBe('other:dest');
   await ui.change(() => ui.setShelves([{ ...shelves[0], access: 'read' }, ...shelves.slice(1)]));
   await ui.copyHere();
   expect(ui.text()).toContain(en.gallery.transfer.edit);
@@ -154,44 +129,35 @@ it('offers writable Gallery destinations, rechecks access and queues the selecte
     })
   );
   expect(onQueued).toHaveBeenCalledOnce();
-  expect(ui.modal.current).toBeNull();
+  expect(ui.closeModal).toHaveBeenCalledOnce();
 });
 
-it('opens a preselected picker for a drop and rechecks edit access before moving on one server', async () => {
+it('rechecks source access and clears the dropped folder before validating another server', async () => {
   const ui = await setup();
-  const { shelves, move, toast } = ui;
-  const onSuccess = vi.fn();
-  const drop = () => ui.drop(items, [{ ...target, serverId: 's' }], onSuccess);
-  await drop();
-  expect(ui.text()).toEqual(expect.arrayContaining(['Shared (one)', 'Shared (two)', 'DEST']));
-  expect(ui.note.current().children).toBe([en.transfers.access, en.files.keepExisting].join('\n'));
-  await ui.cancel();
-  expect(move).not.toHaveBeenCalled();
-  expect(ui.modal.current).toBeNull();
-  await drop();
+  const { shelves } = ui;
+  await ui.files(items, [{ ...target, serverId: 's' }]);
+  expect(ui.text()).toEqual(expect.arrayContaining(['Shared (one)', 'Shared (two)']));
   await ui.change(() => ui.setShelves([shelves[0], { ...shelves[1], access: 'read' }, shelves[2]]));
   await ui.moveHere();
   expect(ui.text()).toContain(en.transfers.readOnly);
-  expect(move).not.toHaveBeenCalled();
+  expect(ui.move).not.toHaveBeenCalled();
   await ui.change(() => ui.setShelves(shelves));
-  const invalidate = vi.spyOn(ui.client, 'invalidateQueries');
+
+  await ui.select(en.server, 'other');
+  expect(ui.field(en.shelf).value).toBe('');
+  ui.findAll.mockRejectedValueOnce(new Error('unavailable'));
+  await ui.select(en.shelf, 'other:dest');
+  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ shelfId: 'dest', path: '' }] }));
   await ui.moveHere();
-  expect(move.mock.calls.map(([dto]) => dto)).toMatchObject([
-    { shelfId: 'one', destinationShelfId: 'dest', newPath: 'dir' },
-    { shelfId: 'two', destinationShelfId: 'dest', newPath: 'dir' },
-  ]);
-  expect(onSuccess).toHaveBeenCalledOnce();
-  for (const key of ['files', 'file-search', 'server-file-storage'])
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [key, 's'] });
-  expect(ui.modal.current).toBeNull();
-  expect(toast.success).toHaveBeenCalledExactlyOnceWith('2 files moved to Local · DEST /dir');
+  expect(ui.text()).toContain(en.files.unavailable);
+  expect(ui.enqueue).not.toHaveBeenCalled();
 });
 
 it('keeps the dropped path for a remote copy and rejects a move from a read-only source', async () => {
   const ui = await setup();
   const { field, shelves, enqueue } = ui;
   const mixed = [items[0], { ...items[0], serverId: 'other', shelfId: 'dest' }];
-  await ui.drop(mixed, [target]);
+  await ui.files(mixed, [target]);
   expect(field(en.server).value).toBe('other');
   expect(field(en.shelf).value).toBe('other:dest');
   expect(ui.breadcrumb.current().pathItems).toEqual(['dir']);
@@ -206,14 +172,14 @@ it('keeps the dropped path for a remote copy and rejects a move from a read-only
   expect(enqueue).not.toHaveBeenCalled();
   await ui.copyHere();
   expect(enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ items: mixed, action: 'copy', target }));
-  expect(ui.modal.current).toBeNull();
+  expect(ui.closeModal).toHaveBeenCalledOnce();
 });
 
 it('limits ambiguous Home drops to the receiving pane and clears the previous folder on server changes', async () => {
   const ui = await setup();
   const { field } = ui;
   const home = { ...target, path: '' };
-  await ui.drop([items[0]], [{ ...home, serverId: 's' }, home]);
+  await ui.files([items[0]], [{ ...home, serverId: 's' }, home]);
   expect(field(en.server).value).toBe('s');
   expect(field(en.shelf).value).toBe('s:dest');
   expect(field(en.shelf).options.map((o) => o.value)).toEqual(['s:dest']);
@@ -233,6 +199,7 @@ it('preselects a writable shelf on another server when the file is read-only', a
   ui.client.setQueryData(['shelves', 'other'], []);
   await ui.files([items[0]]);
   await ui.change(() => ui.client.setQueryData(['shelves', 'other'], other));
+  await advance(10);
   expect(ui.field(en.server).value).toBe('other');
   expect(ui.field(en.shelf).value).toBe('other:dest');
   await ui.moveHere();
@@ -271,18 +238,4 @@ it('rejects a stale destination, then queues one move even if another server is 
     })
   );
   await ui.change(() => refresh.resolve([]));
-});
-
-it('clears a dropped subfolder on a server change and reports an unavailable folder inline', async () => {
-  const ui = await setup();
-  await ui.drop([items[0]], [target]);
-  await ui.select(en.server, 's');
-  expect(ui.field(en.shelf).value).toBe('');
-  ui.findAll.mockRejectedValueOnce(new Error('unavailable'));
-  await ui.select(en.shelf, 's:dest');
-  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ shelfId: 'dest', path: '' }] }));
-  await ui.moveHere();
-  expect(ui.text()).toContain(en.files.unavailable);
-  expect(ui.move).not.toHaveBeenCalled();
-  expect(ui.enqueue).not.toHaveBeenCalled();
 });
