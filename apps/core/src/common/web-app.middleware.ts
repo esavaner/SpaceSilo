@@ -52,7 +52,8 @@ function loadPage(file: string) {
   const hashes = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, script]) =>
     script ? ` 'sha256-${hash('sha256', script, 'base64')}'` : ''
   ).join('');
-  const policy = `script-src 'self'${hashes}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`;
+  // The Markdown renderer compiles WebAssembly. Keep JavaScript eval disabled.
+  const policy = `script-src 'self' 'wasm-unsafe-eval'${hashes}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`;
   return { html, policy };
 }
 

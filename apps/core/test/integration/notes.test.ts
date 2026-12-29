@@ -1,6 +1,5 @@
 import type { AuthResponse as Account } from '@repo/shared/server';
 import { beforeAll, expect, it } from 'vitest';
-import { expectJson, expectStatus } from '../fixtures/core';
 import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
 
 let team: SharedShelf;
@@ -10,6 +9,15 @@ beforeAll(async () => {
 }, 120_000);
 
 type NoteVersion = { id: string; updatedAt: string };
+const shelfId = 'shared-shelf';
+
+function createNote(account: Account, content: string): Promise<NoteVersion> {
+  return team.requestJson(201, '/notes', account, 'POST', { shelfId, content });
+}
+
+function editNote(status: number, account: Account, { id, updatedAt }: NoteVersion) {
+  return team.expectRequest(status, '/notes/' + id, account, 'PATCH', { content: 'Updated', updatedAt });
+}
 
 it('reports readable note text and trash bytes without a storage scan', async () => {
   const { prisma, outsider, requestJson, expectRequest } = team;
@@ -35,7 +43,6 @@ it('reports readable note text and trash bytes without a storage scan', async ()
 
 it('searches and pages active notes and purges beyond the first Trash page', async () => {
   const { prisma, owner, reader, shelfAdmin, requestJson, expectRequest } = team;
-  const shelfId = 'shared-shelf';
   const data = { shelfId, ownerId: owner.user.id };
   const first = await prisma.note.create({ data: { ...data, title: 'Find-Here', content: 'first', pinned: true } });
   const second = await prisma.note.create({ data: { ...data, content: 'find-here too' } });
@@ -65,27 +72,23 @@ it('searches and pages active notes and purges beyond the first Trash page', asy
 });
 
 it('applies read, edit, admin, and owner levels to notes', async () => {
-  const { prisma, owner, editor, reader, shelfAdmin, outsider, request, requestJson, expectRequest } = team;
-  const createNote = (account: Account, content: string) =>
-    request('/notes', account, 'POST', { shelfId: 'shared-shelf', content });
-  const updateNote = (account: Account, id: string, updatedAt: string) =>
-    request(`/notes/${id}`, account, 'PATCH', { content: 'Updated', updatedAt });
-
-  const { id: noteId, updatedAt: noteUpdatedAt }: NoteVersion = await expectJson(201, createNote(owner, 'Owner note'));
-  await expectRequest(200, `/notes/${noteId}`, reader);
-  await expectRequest(401, `/notes/${noteId}`, outsider);
-  await expectStatus(403, updateNote(reader, noteId, noteUpdatedAt));
-  await expectStatus(200, updateNote(editor, noteId, noteUpdatedAt));
+  const { prisma, owner, editor, reader, shelfAdmin, outsider, requestJson, expectRequest } = team;
+  const original = await createNote(owner, 'Owner note');
+  await expectRequest(200, '/notes/' + original.id, reader);
+  await expectRequest(401, '/notes/' + original.id, outsider);
+  await editNote(403, reader, original);
+  await editNote(200, editor, original);
   for (const account of [reader, outsider]) {
-    await expectStatus(403, createNote(account, 'Unauthorized note'));
+    await expectRequest(403, '/notes', account, 'POST', { shelfId, content: 'Unauthorized note' });
   }
 
-  const { id, updatedAt }: NoteVersion = await expectJson(201, createNote(editor, 'Editor matrix note'));
-  await expectStatus(200, updateNote(editor, id, updatedAt));
+  const note = await createNote(editor, 'Editor note');
+  const { id } = note;
+  await editNote(200, editor, note);
   await expectRequest(403, '/notes/' + id, reader, 'DELETE');
   await expectRequest(200, '/notes/' + id, editor, 'DELETE');
   await expectRequest(404, '/notes/' + id, reader);
-  await expectStatus(404, updateNote(editor, id, updatedAt));
+  await editNote(404, editor, note);
   const preview = '/notes/' + id + '/trash';
   await expectRequest(401, preview, outsider);
   expect(await requestJson(200, preview, reader)).toMatchObject({
@@ -93,7 +96,7 @@ it('applies read, edit, admin, and owner levels to notes', async () => {
     content: 'Updated',
     deletedAt: expect.any(String),
   });
-  const action = { shelfIds: ['shared-shelf'], kind: 'note', ids: [id], action: 'restore' };
+  const action = { shelfIds: [shelfId], kind: 'note', ids: [id], action: 'restore' };
   await expectRequest(403, '/trash', reader, 'PATCH', action);
   await expectRequest(403, '/trash', editor, 'PATCH', { ...action, action: 'purge' });
   await expectRequest(200, '/trash', editor, 'PATCH', action);
@@ -102,60 +105,33 @@ it('applies read, edit, admin, and owner levels to notes', async () => {
   await expectRequest(200, `/notes/${id}`, shelfAdmin, 'DELETE');
   await expectRequest(200, '/trash', shelfAdmin, 'PATCH', { ...action, action: 'purge' });
   expect(await prisma.note.findUnique({ where: { id } })).toBeNull();
-  await expectStatus(201, createNote(shelfAdmin, 'Admin matrix note'));
-  await expectStatus(201, createNote(owner, 'Owner matrix note'));
+  await createNote(shelfAdmin, 'Admin note');
 });
 
 it('stores note pins and colors and rejects stale writes', async () => {
   const { editor, requestJson, expectRequest } = team;
-  const note: NoteVersion = await requestJson(201, '/notes', editor, 'POST', {
-    shelfId: 'shared-shelf',
-    content: 'Pinned checklist',
-    color: '#123456',
-    pinned: true,
-  });
-  expect(note).toMatchObject({ color: '#123456', pinned: true });
-
-  expect(
-    await requestJson(200, `/notes/${note.id}`, editor, 'PATCH', {
-      content: 'Updated checklist',
-      color: null,
-      updatedAt: note.updatedAt,
-    })
-  ).toMatchObject({ color: null, pinned: true, content: 'Updated checklist' });
-
-  expect(
-    await requestJson(409, `/notes/${note.id}`, editor, 'PATCH', {
-      content: 'Stale checklist',
-      updatedAt: note.updatedAt,
-    })
-  ).toMatchObject({ statusCode: 409, message: 'api.notesStaleUpdate' });
-
-  expect(((await requestJson(200, '/notes', editor)) as Array<{ id: string }>)[0]?.id).toBe(note.id);
-
-  await expectRequest(400, '/notes', editor, 'POST', {
-    shelfId: 'shared-shelf',
-    content: 'Invalid color',
-    color: 'not-a-color',
-  });
+  const draft = { shelfId, content: 'Checklist', pinned: true, color: '#123456' };
+  await expectRequest(400, '/notes', editor, 'POST', { ...draft, color: 'not-a-color' });
+  const note = await requestJson(201, '/notes', editor, 'POST', draft);
+  expect(note).toMatchObject(draft);
+  const path = '/notes/' + note.id;
+  const edit = { content: 'Updated checklist', color: null, updatedAt: note.updatedAt };
+  await expectRequest(200, path, editor, 'PATCH', edit);
+  const stale = await requestJson(409, path, editor, 'PATCH', { ...edit, content: 'Stale checklist' });
+  expect(stale).toMatchObject({ statusCode: 409, message: 'api.notesStaleUpdate' });
+  const [first] = await requestJson(200, '/notes', editor);
+  expect(first).toMatchObject({ id: note.id, color: null, pinned: true, content: edit.content });
 });
 
 it('rejects edits and deletes of an owned note after shelf access is removed', async () => {
-  const { owner, requestJson, expectRequest, createAuthorizedAccount, inviteToSharedShelf, acceptShelfInvite } = team;
+  const { owner, expectRequest, createAuthorizedAccount, inviteToSharedShelf, acceptShelfInvite } = team;
   const formerEditor = await createAuthorizedAccount('former-editor');
   await inviteToSharedShelf(owner, formerEditor, 'edit');
   await acceptShelfInvite(formerEditor, 'shared-shelf');
-  const body: NoteVersion = await requestJson(201, '/notes', formerEditor, 'POST', {
-    shelfId: 'shared-shelf',
-    content: 'Former editor note',
-  });
-  const id = body.id;
+  const note = await createNote(formerEditor, 'Former editor note');
   await expectRequest(200, '/shelves/shared-shelf/remove_member', owner, 'PATCH', {
     userId: formerEditor.user.id,
   });
-  await expectRequest(403, `/notes/${id}`, formerEditor, 'PATCH', {
-    content: 'Changed',
-    updatedAt: body.updatedAt,
-  });
-  await expectRequest(403, `/notes/${id}`, formerEditor, 'DELETE');
+  await editNote(403, formerEditor, note);
+  await expectRequest(403, '/notes/' + note.id, formerEditor, 'DELETE');
 });

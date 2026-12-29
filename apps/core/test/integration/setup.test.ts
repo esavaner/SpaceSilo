@@ -144,9 +144,11 @@ describe('first-run setup', () => {
 
     const setup = await expectStatus(200, request('/setup', { headers: htmlHeaders }));
     expect(setup.headers.get('cache-control')).toBe('no-cache');
-    expect(setup.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-    expect(setup.headers.get('content-security-policy')).toContain(
-      "script-src 'self' 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0='"
+    const policy = setup.headers.get('content-security-policy');
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain("'unsafe-eval'");
+    expect(policy).toContain(
+      "script-src 'self' 'wasm-unsafe-eval' 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0='"
     );
     await expectStatus(404, request('/setup.html'));
     expect(setup.headers.get('referrer-policy')).toBe('no-referrer');

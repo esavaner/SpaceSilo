@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest';
+import { signIn } from '../test/fixtures/web';
+
+it.concurrent('updates search results when a pinned note is edited and moved to another shelf', async (ctx) => {
+  const { page, createShelf, prisma, userId } = await signIn(ctx, 'writing');
+  await createShelf('Archive');
+  await prisma.note.create({ data: { ownerId: userId, shelfId: 'writing', content: 'Groceries' } });
+  await page.goto('/notes');
+  await page.getByRole('button', { name: 'New note' }).click();
+  const editor = page.getByRole('dialog');
+  const content = editor.getByPlaceholder('Write the note here');
+  const create = editor.getByRole('button', { name: 'Create', exact: true });
+  await editor.getByLabel('Title', { exact: true }).fill('Trip plans');
+  await create.click();
+  await editor.getByText('Write something before saving your note.').waitFor();
+  await content.fill('Book a train');
+  await editor.getByRole('switch', { name: 'Pin this note' }).check();
+  await editor.getByRole('combobox', { name: 'Save to, Personal' }).waitFor();
+  await create.click();
+  const card = page.getByRole('button', { name: /^Trip plans/ });
+  await card.getByText('Pinned').waitFor();
+  await editor.waitFor({ state: 'hidden' });
+  const search = page.getByPlaceholder('Search notes');
+  const other = page.getByText('Groceries', { exact: true });
+  await other.waitFor();
+  await search.fill('TRAIN');
+  await other.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: /^Edit note · Trip plans/ }).click();
+  await content.fill('Book a ferry');
+  await editor.getByRole('combobox', { name: 'Save to, Personal' }).click();
+  await page.getByRole('option', { name: 'Archive' }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await page.getByText('No matching notes').waitFor();
+  await search.fill('trip');
+  await card.getByText('Book a ferry').waitFor();
+  await card.getByText('Archive').waitFor();
+  await card.getByText('Pinned').waitFor();
+});
+
+it.concurrent('saves nested and numbered tasks without closing the note or changing code examples', async (ctx) => {
+  const { page, prisma, userId } = await signIn(ctx, 'tasks');
+  const content = '```md\n- [ ] Example\n```\n\n- [ ] Pack\n  - [x] Camera\n\n1. [ ] Tickets';
+  await prisma.note.create({ data: { ownerId: userId, shelfId: 'tasks', title: 'Packing list', content } });
+  await page.goto('/notes');
+  await page.getByRole('button', { name: /^Packing list/ }).click();
+  const note = page.getByRole('dialog', { name: 'Packing list' });
+  await note.getByRole('checkbox', { name: 'Task: Camera', exact: true }).uncheck();
+  await note.getByRole('checkbox', { name: 'Task: Tickets' }).check();
+  await note.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByText(/1\. \[x\] Tickets/).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: /^Edit note · Packing list/ }).click();
+  const saved = await page.getByPlaceholder('Write the note here').inputValue();
+  expect(saved).toBe(content.replace('[x] Camera', '[ ] Camera').replace('[ ] Tickets', '[x] Tickets'));
+});

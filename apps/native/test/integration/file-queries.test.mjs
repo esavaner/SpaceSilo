@@ -1,3 +1,4 @@
+import { NOTE_PAGE_SIZE } from '@repo/shared/common';
 import { QueryClient } from '@tanstack/react-query';
 import { act } from 'react';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -20,8 +21,7 @@ const servers = vi.hoisted(() => [
 ]);
 
 const connections = { servers, filteredServers: servers, allServers: servers };
-const closeModal = vi.hoisted(() => vi.fn());
-vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal }) }));
+vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal: vi.fn() }) }));
 vi.mock('react-i18next');
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
@@ -165,56 +165,51 @@ it('keeps the first visible Trash photo in range after a grid resize', async () 
   expect(section.items.map(({ id }) => id)).toEqual([24, 25, 26, 27, 28, 29, 30, 31]);
 });
 
-it('keeps pinned notes first across servers and reveals the extra row only on the next page', async () => {
+it('keeps pinned notes on their original server and shelf when paging across servers', async () => {
   const { client, renderHook } = createQueryRoot();
-  const shelves = servers.map((server) => ({ id: 'g', serverId: server.id }));
-  const notes = Array.from({ length: 41 }, (_, i) => ({
-    id: String(i),
-    serverId: 'a',
-    pinned: false,
-    createdAt: 1,
-    updatedAt: 50 - i,
+  const shelves = servers.map(({ id }) => ({ id: 'g', serverId: id, name: 'Group', access: 'edit' }));
+  const note = { serverId: 'a', shelfId: 'g', pinned: false, createdAt: 1 };
+  const notes = Array.from({ length: NOTE_PAGE_SIZE + 1 }, (_, id) => ({
+    ...note,
+    id: String(id),
+    updatedAt: NOTE_PAGE_SIZE - id,
   }));
+  const pinned = { ...notes[0], serverId: 'b', pinned: true };
   const home = ['notes', 'a', 'user', ['g'], '', 'Home'];
   client.setQueryData([...home, 0], notes);
-  client.setQueryData([...home, 1], notes.slice(40));
-  client.setQueryData(['notes', 'b', 'user', ['g'], '', 'Work', 0], [{ ...notes[0], serverId: 'b', pinned: true }]);
+  client.setQueryData([...home, 1], notes.slice(-1));
+  client.setQueryData(['notes', 'b', 'user', ['g'], '', 'Work', 0], [pinned]);
   let result;
   await renderHook(() => {
     result = useNoteList(true, shelves, '');
   })();
-  expect(result.notes).toHaveLength(41);
-  expect(result.notes[0]).toMatchObject({ serverId: 'b', id: '0' });
-  expect(result.notes[1]).toMatchObject({ serverId: 'a', id: '0' });
-  expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '39' });
+  expect(result.notes).toEqual([pinned, ...notes.slice(0, -1)]);
   await act(async () => result.loadMore());
-  expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '40' });
+  expect(result.notes).toEqual([pinned, ...notes]);
+  const personal = { ...shelves[1], id: 'personal', personal: true };
+  const editor = capture(client, () =>
+    useShelfDestination({ current: result.notes[0], shelves: [...shelves, personal] })
+  );
+  expect(editor.targetShelf).toEqual(shelves[1]);
+  expect(editor.availableServers).toEqual([]);
 });
 
-it('keeps task edits open and refreshes note lists, storage and Trash on the affected server', async () => {
+it('refreshes note lists, storage and Trash only on the affected server', async () => {
   const client = cachedClient();
-  const { notes } = servers[1].client;
-  const storage = ['notes', 'b', 'storage', 'user', 'user'];
-  const keys = [
-    ['notes', 'a'],
-    ['notes', 'a', 'storage', 'user', 'user'],
-    ['notes', 'b'],
-    storage,
-    ['trash', 'b', 'notes'],
-    ['trash', 'b', 'files'],
-  ];
+  const list = ['notes', 'b'];
+  const storage = [...list, 'storage', 'user', 'user'];
+  const trash = ['trash', 'b', 'notes'];
+  const keys = [['notes', 'a'], ['notes', 'a', 'storage'], list, storage, trash, ['trash', 'b', 'files']];
   for (const key of keys) client.setQueryData(key, []);
   const stale = () => keys.filter((key) => client.getQueryState(key).isInvalidated);
   const { mutateAsync: save } = capture(client, useNoteActions);
   const target = { serverId: 'b', id: 'one' };
   const data = { updatedAt: new Date(), content: '- [x] Done' };
   await save({ ...target, action: 'update', data, quiet: true });
-  expect(notes.update).toHaveBeenCalledWith(target.id, data);
-  expect(closeModal).not.toHaveBeenCalled();
-  expect(stale()).toEqual([['notes', 'b'], storage]);
+  expect(stale()).toEqual([list, storage]);
   for (const key of stale()) client.setQueryData(key, []);
   await save({ ...target, action: 'delete' });
-  expect(stale()).toEqual([['notes', 'b'], storage, ['trash', 'b', 'notes']]);
+  expect(stale()).toEqual([list, storage, trash]);
 });
 
 it('distinguishes loading another page from refreshing cached pages', () => {
@@ -232,55 +227,28 @@ it('distinguishes loading another page from refreshing cached pages', () => {
   expect(state()).toBe('refreshing');
 });
 
-it.each(['read', 'edit'])('offers empty folder actions according to %s access', (access) => {
+it('disables creation and uploads as an empty folder becomes read-only and then unavailable', () => {
   const client = cachedClient();
-  client.setQueryData(['shelves', 'a'], [{ id: 'g', serverId: 'a', access }]);
-  client.setQueryData(['shelves', 'b'], []);
-  client.setQueryData(['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0], []);
-  const result = capture(client, () =>
-    useFileList({ initial: { folder: { serverId: 'a', shelfId: 'g', path: 'music' } } })
-  );
-  expect(result.canAdd).toBe(access === 'edit');
-});
-
-it('locks folder creation and uploads to the current source, even if its access changes', () => {
-  const client = cachedClient({});
   const folder = { serverId: 'b', shelfId: 'target', path: 'music' };
+  const list = () => capture(client, () => useFileList({ initial: { folder } }));
   const destination = () => capture(client, () => useUploadDestination({ folder, includeAlbums: false }));
   const target = { serverId: 'b', id: 'target', name: 'Target', access: 'edit' };
   const other = { serverId: 'b', id: 'other', name: 'Other', personal: true, access: 'owner' };
   client.setQueryData(['shelves', 'a'], [{ ...target, serverId: 'a' }]);
   client.setQueryData(['shelves', 'b'], [target, other]);
+  client.setQueryData(['files', 'b', 'music', ['target'], 'user', { sort: 'name', order: 1 }, false, 0], []);
+  expect(list()).toMatchObject({ listState: 'empty', canAdd: true });
   expect(destination()).toMatchObject({
     availableServers: [{ id: 'b' }],
     serverShelves: [target],
     targetShelf: target,
   });
   client.setQueryData(['shelves', 'b'], [{ ...target, access: 'read' }, other]);
+  expect(list()).toMatchObject({ listState: 'empty', canAdd: false, unavailable: false });
   expect(destination().targetShelf).toBeNull();
   client.setQueryData(['shelves', 'b'], [other]);
   expect(destination().targetShelf).toBeNull();
-  expect(capture(client, () => useFileList({ initial: { folder } }))).toMatchObject({
-    unavailable: true,
-    canAdd: false,
-    items: [],
-  });
-});
-
-it('prefers writable personal shelves for new folders and preserves the server and shelf of an existing note', () => {
-  const client = cachedClient({});
-  const shelves = [
-    { serverId: 'a', id: 'public', name: 'A', access: 'edit' },
-    { serverId: 'a', id: 'private', name: 'Z', personal: true, access: 'owner' },
-    { serverId: 'b', id: 'other', name: 'B', access: 'edit' },
-    { serverId: 'b', id: 'public', name: 'C', access: 'edit' },
-  ];
-  client.setQueryData(['shelves', 'a'], shelves.slice(0, 2));
-  expect(capture(client, () => useShelfDestination()).targetShelf).toEqual(shelves[1]);
-  const current = { serverId: 'b', shelfId: 'public' };
-  const editor = capture(client, () => useShelfDestination({ current, shelves }));
-  expect(editor.targetShelf).toEqual(shelves[3]);
-  expect(editor.availableServers).toEqual([]);
+  expect(list()).toMatchObject({ unavailable: true, canAdd: false, items: [] });
 });
 
 it('reuses the album picker cache for uploads only in the same account and shelf', () => {
