@@ -113,24 +113,22 @@ it('resumes at the server offset after a lost response and keeps the collision c
   expect(nativeHash).toHaveBeenCalledTimes(2);
 });
 
-it('writes the requested byte range before returning a temporary upload chunk', () => {
-  const item = photo();
-  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
-  const chunk = writeDeviceMediaChunk(item.components[0], 1, 1, 'upload');
-
-  expect(chunk.temporary).toBe(true);
-  expect(chunk.file.bytes).toEqual(Uint8Array.of(2));
-});
-
 it('streams complete phone photos and keeps resumed or larger transfers bounded', () => {
   const size = 20 * 1024 * 1024;
   for (const uri of ['file:///camera.jpg', 'content://camera/1']) {
     const part = photo({ uri, size }).components[0];
-    bytesByUri.set(uri, new Uint8Array(size + 1));
+    const bytes = new Uint8Array(size + 1);
+    bytes[1] = 42;
+    bytesByUri.set(uri, bytes);
     const prepare = (component, offset) => writeDeviceMediaChunk(component, offset, component.size - offset, 'upload');
     const whole = prepare(part, 0);
     expect(whole).toMatchObject({ temporary: false, direct: true, length: size });
-    expect(whole.file.bytes).toBe(bytesByUri.get(uri));
+    expect(whole.file.bytes).toBe(bytes);
+
+    const chunk = writeDeviceMediaChunk(part, 1, 1, 'upload');
+    expect(chunk.temporary).toBe(true);
+    expect(chunk.file.bytes).toEqual(Uint8Array.of(42));
+
     const bounded = { temporary: true, direct: false, length: 4 * 1024 * 1024 };
     expect(prepare(part, 1)).toMatchObject(bounded);
     expect(prepare({ ...part, size: size + 1 }, 0)).toMatchObject(bounded);

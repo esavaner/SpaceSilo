@@ -1,16 +1,14 @@
 import { act, createElement, useImperativeHandle } from 'react';
-import { emailSchema, nonBlankString, requiredTrimmedString } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { OnboardingAuthForm } from '@/components/onboarding/auth-form';
 import { FullScreenPage } from '@/components/full-screen-page';
-import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 
 const input = vi.hoisted(() => vi.fn(() => null));
 const image = vi.hoisted(() => vi.fn(() => null));
 const dimensions = vi.hoisted(() => ({ width: 390, height: 844 }));
 const keyboard = vi.hoisted(() => ({ metrics: vi.fn(), addListener: vi.fn(() => ({ remove: vi.fn() })) }));
-const platform = vi.hoisted(() => ({ OS: 'web', isTV: false }));
+const platform = vi.hoisted(() => ({ OS: 'web' }));
 const button = vi.hoisted(() => vi.fn(() => null));
 const keyboardView = vi.hoisted(() => vi.fn(({ children }) => children));
 const scrollView = vi.hoisted(() => vi.fn(() => null));
@@ -34,9 +32,9 @@ vi.mock('@repo/shared/native', async () => ({
   ...(await import('../fixtures/theme.mjs')),
 }));
 
-async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, ...props } = {}) {
-  vi.stubGlobal('__DEV__', dev);
-  Object.assign(platform, { OS, isTV });
+async function mountAuth({ OS = 'web', height = 844, ...props } = {}) {
+  vi.stubGlobal('__DEV__', false);
+  platform.OS = OS;
   dimensions.height = height;
   image.mockClear();
   keyboard.addListener.mockClear();
@@ -56,14 +54,14 @@ async function mountAuth({ OS = 'web', isTV = false, height = 844, dev = false, 
   return { fields, focus, onSubmit, edit, enter, submit: button.mock.lastCall[0] };
 }
 
-it.each([false, true])('leaves room for form fields on short screens (setup %s)', async (setup) => {
-  const { fields } = await mountAuth({ setup, height: 360 });
+it('leaves room for the extra setup fields on short screens', async () => {
+  const { fields } = await mountAuth({ setup: true, height: 600 });
   expect(image).not.toHaveBeenCalled();
   expect(fields['form.password']).toBeDefined();
 });
 
 it('makes room for the keyboard and restores the welcome image after dismissal', async () => {
-  await mountAuth({ OS: 'android' });
+  await mountAuth({ OS: 'android', height: 600 });
   expect(image).toHaveBeenCalled();
   const listeners = Object.fromEntries(keyboard.addListener.mock.calls);
   image.mockClear();
@@ -88,85 +86,26 @@ it('validates every visible login field, focuses the first error and submits cor
   expect(fields['form.email'].error).toBe('form.emailRequired');
   expect(fields['form.password'].error).toBe('form.passwordRequired');
   expect(focus).toHaveBeenCalledWith('form.url');
-  await edit('url', 'example.com');
+  await edit('url', 'ftp://example.com');
   await edit('email', 'user@local');
   await enter('url');
+  expect(fields['form.url'].error).toBe('form.urlInvalid');
   expect(fields['form.email'].error).toBe('form.emailInvalid');
   expect(onSubmit).not.toHaveBeenCalled();
   await edit('email', 'user@example.com');
-  await edit('password', 'secret');
-  expect(fields['form.email'].error).toBeUndefined();
-  await enter('email');
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ serverUrl: 'https://example.com', email: 'user@example.com', password: 'secret' })
-  );
-});
-
-it('keeps HTML email validation for connections and distinguishes missing and invalid addresses', () => {
-  const schema = emailSchema('required', 'invalid');
-  expect(schema.safeParse('').error.issues[0].message).toBe('required');
-  expect(schema.safeParse('user@').error.issues[0].message).toBe('invalid');
-  expect(schema.parse('user@local')).toBe('user@local');
-});
-
-it('rejects blank names but preserves spaces in file names and shelf IDs', () => {
-  const name = nonBlankString('required');
-  const trimmed = requiredTrimmedString('required');
-  for (const value of ['', ' \t ']) {
-    expect(name.safeParse(value).success).toBe(false);
-    expect(trimmed.safeParse(value).success).toBe(false);
-  }
-  expect(name.parse(' Vacation ')).toBe(' Vacation ');
-  expect(trimmed.parse(' Vacation ')).toBe('Vacation');
-});
-
-it('rejects unsupported server URLs and normalizes a bare host with a port and path', async () => {
-  const { fields, edit, enter, onSubmit } = await mountAuth({ includeServerUrl: true });
-  await edit('email', 'user@example.com');
   await edit('password', ' secret ');
-  await edit('url', '   ');
+  expect(fields['form.email'].error).toBeUndefined();
   await enter('password');
-  expect(fields['form.url'].error).toBe('form.urlRequired');
-  for (const url of [
-    'ftp://example.com',
-    'bad host',
-    'https://name:pass@example.com',
-    'host/path?key=value',
-    'host/#key',
-  ]) {
-    await edit('url', url);
-    expect(fields['form.url'].error).toBe('form.urlInvalid');
-  }
   expect(onSubmit).not.toHaveBeenCalled();
   await edit('url', ' localhost:3100/home/ ');
-  await enter('password');
+  await enter('email');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ serverUrl: 'https://localhost:3100/home', password: ' secret ' })
+    expect.objectContaining({
+      serverUrl: 'https://localhost:3100/home',
+      email: 'user@example.com',
+      password: ' secret ',
+    })
   );
-});
-
-it.each([
-  [true, 'localhost:3100', 'http://localhost:3100'],
-  [true, '127.0.0.1:3100', 'http://127.0.0.1:3100'],
-  [true, '[::1]:3100', 'http://[::1]:3100'],
-  [true, '10.0.2.2:3100', 'http://10.0.2.2:3100'],
-  [true, '172.31.0.1:3100', 'http://172.31.0.1:3100'],
-  [true, '172.32.0.1:3100', 'https://172.32.0.1:3100'],
-  [true, ' 192.168.1.10:3100/ ', 'http://192.168.1.10:3100'],
-  [true, '192.168.1.10.example.com:3100', 'https://192.168.1.10.example.com:3100'],
-  [true, 'https://localhost:3100', 'https://localhost:3100'],
-  [true, 'localhost:3101', 'https://localhost:3101'],
-  [true, 'example.com:3100', 'https://example.com:3100'],
-  [false, 'localhost:3100', 'https://localhost:3100'],
-  [false, '192.168.1.10:3100', 'https://192.168.1.10:3100'],
-  [false, 'http://localhost:3100', 'http://localhost:3100'],
-])('defaults to HTTP only for local Core in development (dev %s, %s)', async (dev, address, expected) => {
-  const { edit, enter, onSubmit } = await mountAuth({ includeServerUrl: true, dev });
-  await edit('url', address);
-  await edit('email', 'user@example.com');
-  await edit('password', 'secret');
-  await enter('password');
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverUrl: expected }));
 });
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {
@@ -187,12 +126,8 @@ it('submits the hosted setup form from the optional name and validates only rend
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverName: 'Home' }));
 });
 
-it.each([
-  ['android', true],
-  ['android', false],
-  ['ios', false],
-])('advances through login fields without blurring on %s (TV %s) and submits on Done', async (OS, isTV) => {
-  const { fields, focus, edit, enter, onSubmit } = await mountAuth({ OS, isTV, includeServerUrl: true });
+it('advances through native login fields without blurring and submits on Done', async () => {
+  const { fields, focus, edit, enter, onSubmit } = await mountAuth({ OS: 'android', includeServerUrl: true });
   await edit('url', 'example.com');
   await enter('url');
   await vi.waitFor(() => expect(focus).toHaveBeenCalledWith('form.email'));
@@ -205,7 +140,7 @@ it.each([
   await edit('password', 'secret');
   expect(fields['form.password'].returnKeyType).toBe('done');
   await enter('password');
-  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverUrl: 'https://example.com' }));
 });
 
 it('ignores Enter while a login request is pending', async () => {
@@ -230,19 +165,4 @@ it.each(['android', 'ios'])('keeps login scrollable with the keyboard open on %s
     expect(keyboardView).not.toHaveBeenCalled();
     expect(scrollView.mock.lastCall[0].automaticallyAdjustKeyboardInsets).toBe(true);
   }
-});
-
-it('enforces password requirements during validation even with an enabled submit button', async () => {
-  let schema;
-  await createTestRoot().renderHook(() => {
-    schema = usePasswordRequirements().passwordSchema;
-  })();
-  expect(schema.safeParse('').error.issues[0].message).toBe('form.passwordRequired');
-  expect(schema.safeParse('weak').error.issues[0].message).toBe('password.rule.length');
-  expect(schema.safeParse('password1').error.issues[0].message).toBe('password.rule.mixed-case');
-  expect(schema.safeParse('Password').error.issues[0].message).toBe('password.rule.number');
-  expect(schema.parse('Password1')).toBe('Password1');
-  const limit = 'Aa1b' + 'é'.repeat(34);
-  expect(schema.parse(limit)).toBe(limit);
-  expect(schema.safeParse(limit + '1').error.issues[0].message).toBe('password.rule.bytes');
 });

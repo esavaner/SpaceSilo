@@ -97,34 +97,26 @@ it('logs one phone upload summary, excluding automatic batches and settled rows 
   expect(upload).toHaveBeenCalledOnce();
 });
 
-it('starts backup without prompting for photos or notifications again', async () => {
-  const { view, media, notifications, page, queryClient } = await mountDisabledSync();
+it('backs up without prompting and refreshes Gallery on resume only after a headless run', async () => {
+  const { view, media, notifications, page, files, key, profile, queryClient } = await mountDisabledSync();
+  const { AppState } = await import('react-native');
+  using listener = vi.spyOn(AppState, 'addEventListener');
+  const gallery = { queryKey: ['gallery', target.serverId, target.accountId] };
   await act(async () => view.state.setEnabled(true));
   await advance(10);
   expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
   expect(notifications).not.toHaveBeenCalled();
   expect(page).toHaveBeenCalled();
   expect(view.state.runtime.status).toBe('complete');
-  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-    queryKey: ['gallery', target.serverId, target.accountId],
-  });
-});
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith(gallery);
 
-it('refreshes on resume after a headless run without invalidating Gallery on every app switch', async () => {
-  const { view, files, key, profile, queryClient } = await mountDisabledSync();
-  const { AppState } = await import('react-native');
-  using listener = vi.spyOn(AppState, 'addEventListener');
-  await act(async () => view.state.setEnabled(true));
-  await advance(10);
   const resume = listener.mock.lastCall[1];
   queryClient.invalidateQueries.mockClear();
   await act(async () => resume('active'));
   expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
   files.set(key, JSON.stringify({ ...profile(), lastRunAt: Date.now() }));
   await act(async () => resume('active'));
-  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-    queryKey: ['gallery', target.serverId, target.accountId],
-  });
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith(gallery);
 });
 
 it('waits after denial and resumes the same backup once on return from settings', async () => {
@@ -150,20 +142,21 @@ it('waits after denial and resumes the same backup once on return from settings'
 });
 
 it.each([
-  { ...firstUse, status: 'denied' },
-  { ...firstUse, status: 'denied', canAskAgain: false },
-  { ...fullPermission, status: 'granted', accessPrivileges: 'limited' },
-])('does not ask again when enabling backup with %o', async (permission) => {
+  {
+    permission: { ...firstUse, status: 'denied', canAskAgain: false },
+    expected: { status: 'waiting', error: 'phone.permission.denied' },
+  },
+  {
+    permission: { granted: true, status: 'limited', accessPrivileges: 'limited' },
+    expected: { summary: { incompleteScopes: 1, attention: 1 } },
+  },
+])('reports $permission.status photo access without prompting when backup starts', async ({ permission, expected }) => {
   const { view, media, page } = await mountDisabledSync();
   page.mockResolvedValueOnce({ permission, items: [], hasMore: false });
   await act(async () => view.state.setEnabled(true));
   await advance(10);
   expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
-  if (permission.granted) {
-    expect(view.state.runtime.summary).toMatchObject({ incompleteScopes: 1, attention: 1 });
-  } else {
-    expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'phone.permission.denied' });
-  }
+  expect(view.state.runtime).toMatchObject(expected);
 });
 
 it('shows the Sync notice before setup and rechecks notifications on return from settings', async () => {

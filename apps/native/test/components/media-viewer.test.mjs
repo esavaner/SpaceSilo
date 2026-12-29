@@ -358,7 +358,7 @@ const original = (id) => 'https://example.test/' + id + '/file';
 const displayPreview = (viewer, id) =>
   act(() => viewer.image.mock.calls.find(([p]) => p.source.uri === preview(id))[0].onDisplay());
 
-it.each(['android', 'ios', 'web'])(
+it.each(['android', 'web'])(
   'loads just the selected Gallery preview and remembers switching to originals on %s',
   async (os) => {
     const viewer = await mountViewer({ os, isTV: false });
@@ -559,32 +559,29 @@ it('zooms a web Gallery preview under the pointer and returns to fit for a slide
   expect(viewer.gestures.tap.enabled).toBe(true);
 });
 
-it.each(['web', 'android', 'ios'])(
-  'keeps a single light filename when navigating right in dark mode on %s',
-  async (os) => {
-    const viewer = await mountViewer({ os, isTV: false });
-    const items = [
-      { ...photos[0], gallery },
-      { ...photos[1], gallery: { ...gallery, id: 'two', name: 'two.jpg', previewPath: '/two' } },
-    ];
-    viewer.render(items, 0);
-    expect(viewer.smallText.mock.lastCall[0]).toMatchObject({ children: 'one.jpg', color: darkColors.text.light });
-    viewer.smallText.mockClear();
-    act(() => viewer.buttons.get('viewer.next')());
-    viewer.render(items, 1);
-    const [incoming] = viewer.image.mock.calls.find(([p]) => p.source.uri === 'https://example.test/two');
-    if (os === 'web') {
-      expect(incoming).toMatchObject({ accessibilityLabel: '', role: 'img', 'aria-label': 'two.jpg' });
-    } else {
-      expect(incoming.accessibilityLabel).toBe('two.jpg');
-    }
-    act(() => incoming.onDisplay());
-    expect(viewer.smallText).toHaveBeenCalled();
-    for (const [props] of viewer.smallText.mock.calls) {
-      expect(props).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
-    }
+it.each(['web', 'android'])('keeps a single light filename when navigating right in dark mode on %s', async (os) => {
+  const viewer = await mountViewer({ os, isTV: false });
+  const items = [
+    { ...photos[0], gallery },
+    { ...photos[1], gallery: { ...gallery, id: 'two', name: 'two.jpg', previewPath: '/two' } },
+  ];
+  viewer.render(items, 0);
+  expect(viewer.smallText.mock.lastCall[0]).toMatchObject({ children: 'one.jpg', color: darkColors.text.light });
+  viewer.smallText.mockClear();
+  act(() => viewer.buttons.get('viewer.next')());
+  viewer.render(items, 1);
+  const [incoming] = viewer.image.mock.calls.find(([p]) => p.source.uri === 'https://example.test/two');
+  if (os === 'web') {
+    expect(incoming).toMatchObject({ accessibilityLabel: '', role: 'img', 'aria-label': 'two.jpg' });
+  } else {
+    expect(incoming.accessibilityLabel).toBe('two.jpg');
   }
-);
+  act(() => incoming.onDisplay());
+  expect(viewer.smallText).toHaveBeenCalled();
+  for (const [props] of viewer.smallText.mock.calls) {
+    expect(props).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
+  }
+});
 
 it('renders a verified phone photo without querying the server, including when a remote neighbor exists', async () => {
   const { render, image, enabledQueries, client } = await mountViewer({ isTV: false });
@@ -605,7 +602,7 @@ it('renders a verified phone photo without querying the server, including when a
   expect(client.photo.info).not.toHaveBeenCalled();
 });
 
-it.each(['android', 'ios', 'web'])(
+it.each(['android', 'web'])(
   'starts only the authorized Gallery preview and uses a local placeholder on %s',
   async (os) => {
     const { render, image, enabledQueries } = await mountViewer({ os, isTV: false });
@@ -682,7 +679,6 @@ it('lets gestures through while an image is loading and clears the spinner after
 it.each([
   ['web', 'download'],
   ['android', 'downloads.saveShare'],
-  ['ios', 'downloads.saveShare'],
 ])('shows the %s viewer action for a single file or photo', async (os, label) => {
   const viewer = await mountViewer({ os, isTV: false });
   for (const item of [photos[0], { kind: 'file', serverId: 's', shelfId: 'g', fileUri: 'photo.jpg' }]) {

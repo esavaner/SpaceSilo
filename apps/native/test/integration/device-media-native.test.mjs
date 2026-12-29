@@ -183,13 +183,12 @@ describe('device media library access', () => {
     }
   );
 
-  it.each(
-    [40, 100].flatMap((limit) =>
-      ['PXL.DNG', 'PXL.xmp', 'pxl.JPG.XMP', 'PXL.mov'].flatMap((name) =>
-        [false, true].map((first) => [limit, name, first])
-      )
-    )
-  )('groups across page %i with %s first=%s and emits only on the original page', async (limit, name, first) => {
+  it.each([
+    [40, 'photo'],
+    [40, 'companion'],
+    [100, 'photo'],
+    [100, 'companion'],
+  ])('lists each pair only on the photo page at limit %i with the %s first', async (limit, first) => {
     const asset = (filename) => ({
       ...photo('android', taken),
       id: filename,
@@ -197,9 +196,16 @@ describe('device media library access', () => {
       albumId: 'camera',
       mediaType: /\.mov$/i.test(filename) ? 'video' : /\.xmp$/i.test(filename) ? 'unknown' : 'photo',
     });
-    const assets = Array.from({ length: limit + 1 }, (_, n) => asset(n + '.jpg'));
-    const pair = [asset('PXL.jpg'), asset(name)];
-    assets.splice(limit - 1, 2, ...(first ? pair.reverse() : pair));
+    const pairs = [
+      ['RAW.jpg', 'RAW.DNG'],
+      ['Edit.jpg', 'Edit.xmp'],
+      ['PXL.jpg', 'pxl.JPG.XMP'],
+      ['Live.jpg', 'Live.mov'],
+    ];
+    const singles = Array.from({ length: limit - pairs.length }, (_, n) => asset(n + '.jpg'));
+    const photos = pairs.map(([name]) => asset(name));
+    const companions = pairs.map(([, name]) => asset(name));
+    const assets = first === 'photo' ? [...singles, ...photos, ...companions] : [...singles, ...companions, ...photos];
     getAssetsAsync.mockImplementation(async ({ first, after = '0' }) => {
       const end = Number(after) + first;
       return { assets: assets.slice(Number(after), end), hasNextPage: end < assets.length, endCursor: String(end) };
@@ -207,11 +213,10 @@ describe('device media library access', () => {
     const options = { limit, scope: { albumId: 'camera' } };
     const page = await listDeviceMediaPage(options);
     const next = await listDeviceMediaPage({ ...options, cursor: page.nextCursor, companions: page.companions });
-    const items = [...page.items, ...next.items];
-    expect(items).toHaveLength(limit);
-    expect(
-      (first ? next : page).items.find((item) => item.filename === 'PXL.jpg')?.components.map((c) => c.filename)
-    ).toEqual(['PXL.jpg', name]);
+    const filenames = (items) => items.map((item) => item.components.map((component) => component.filename));
+    expect(filenames(page.items.slice(singles.length))).toEqual(first === 'photo' ? pairs : []);
+    expect(filenames(next.items)).toEqual(first === 'photo' ? [] : pairs);
+    expect(page.items.length + next.items.length).toBe(limit);
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 

@@ -20,7 +20,8 @@ Keep helpers local until another suite needs them. Put reusable setup in the pac
 
 - Prioritize access control, data integrity, interrupted work and recovery. Check what was stored, what stayed untouched and what a retry does.
 - Cover a rule once where it is enforced. Add another layer when it can fail independently. For snapshot deletion, Core verifies which files survive. The component verifies which snapshot the user confirms and that cancel sends no request.
-- Use a table for variations of the same rule. Give each row a recognizable name. Keep dependent steps of a single workflow together.
+- Use a table for variations of the same rule. Label each input so failures identify it. Keep dependent steps of a single workflow together.
+- Repeat a workflow across platforms when the behavior differs, such as keyboard insets on Android and iOS. Check input variations like [server addresses](../../apps/native/test/unit/validators.test.mjs) directly at the validator.
 - Prefer observable results over mock call sequences. Check call counts when repeated work is itself the bug, such as a duplicate upload. Leave cosmetic layout and device feel to manual checks.
 - When a test duplicates an existing one, merge the unique cases into the feature suite. Keep the case that reproduces the original failure.
 
