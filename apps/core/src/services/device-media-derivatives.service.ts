@@ -1,13 +1,14 @@
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@repo/shared/server';
 import { lstat } from 'node:fs/promises';
+import os from 'node:os';
 import { asStoredMetadata } from '@/common/captured-at';
 import { getStoredThumbnailPathForMedia, hashFile, probeVideo, resolveStoredMediaPath } from '@/common/media-assets';
-import { isSupportedVideo } from '@repo/shared/common';
+import { getFileMimeType, isSupportedVideo } from '@repo/shared/common';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { PrismaService } from '@/common/prisma.service';
 
-const CONCURRENCY = 2;
+const BASE_CONCURRENCY = 2;
 const RETRY_MS = [2_000, 10_000];
 const select = {
   id: true,
@@ -21,9 +22,11 @@ const select = {
   derivativeAttempts: true,
 } satisfies Prisma.MediaSelect;
 type Job = Prisma.MediaGetPayload<{ select: typeof select }>;
+const isJpeg = (job: Job) => getFileMimeType(job.path) === 'image/jpeg';
 
 @Injectable()
 export class DeviceMediaDerivativesService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly active = new Map<string, { job: Job; finished: Promise<void> }>();
   private timer?: NodeJS.Timeout;
   private running?: Promise<void>;
   private stopped = false;
@@ -42,14 +45,15 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
     this.stopped = true;
     clearTimeout(this.timer);
     await this.running;
+    await Promise.all([...this.active.values()].map(({ finished }) => finished));
   }
 
-  // The single core process keeps only the current batch in memory. PostgreSQL owns the backlog.
+  // Serialize selection, but refill each free slot without waiting for a slower sibling.
   wake() {
     if (this.stopped) return;
     clearTimeout(this.timer);
     this.requested = true;
-    this.running ??= this.drain()
+    this.running ??= this.fillSlots()
       .catch(() => this.schedule(10_000))
       .finally(() => {
         this.running = undefined;
@@ -58,29 +62,44 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
   }
 
   private schedule(ms: number) {
+    clearTimeout(this.timer);
     if (!this.stopped) this.timer = setTimeout(() => this.wake(), ms).unref();
   }
 
-  private async drain() {
-    while (!this.stopped) {
-      this.requested = false;
-      const jobs = await this.prisma.media.findMany({
-        where: { deletedAt: null, derivativeDueAt: { not: null } },
-        orderBy: { derivativeDueAt: 'asc' },
-        select,
-        take: CONCURRENCY,
-      });
-      const now = Date.now();
-      const due = jobs.filter((job) => job.derivativeDueAt!.getTime() <= now);
-      if (!due.length) {
-        if (jobs.length) this.schedule(jobs[0].derivativeDueAt!.getTime() - now);
-        return;
-      }
-      const results = await Promise.allSettled(due.map((job) => this.process(job)));
-      if (results.some((result) => result.status === 'rejected')) {
-        this.schedule(10_000);
-        return;
-      }
+  private async fillSlots() {
+    this.requested = false;
+    // Only allow the measured third JPEG slot with CPU and memory headroom.
+    // Keep videos and heavier codecs at their original limit.
+    const extra =
+      os.availableParallelism() >= 4 &&
+      process.availableMemory() >= 1024 ** 3 &&
+      [...this.active.values()].every(({ job }) => isJpeg(job));
+    const slots = BASE_CONCURRENCY + Number(extra) - this.active.size;
+    if (slots <= 0) return;
+    const jobs = await this.prisma.media.findMany({
+      where: { deletedAt: null, derivativeDueAt: { not: null }, id: { notIn: [...this.active.keys()] } },
+      orderBy: { derivativeDueAt: 'asc' },
+      select,
+      take: slots,
+    });
+    if (this.stopped) return;
+    // Keep the queue in due order when the next job would exceed the codec limit.
+    const jpegBatch = jobs.every(isJpeg);
+    for (const job of jobs) {
+      const delay = job.derivativeDueAt!.getTime() - Date.now();
+      if (delay > 0) return this.schedule(delay);
+      if (this.active.size >= BASE_CONCURRENCY && !jpegBatch) return;
+      const finished = this.process(job).then(
+        () => {
+          this.active.delete(job.id);
+          this.wake();
+        },
+        () => {
+          this.active.delete(job.id);
+          this.schedule(10_000);
+        }
+      );
+      this.active.set(job.id, { job, finished });
     }
   }
 

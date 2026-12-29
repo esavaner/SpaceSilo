@@ -7,7 +7,8 @@ export default defineConfig({
   resolve: { alias: { 'react-native': device, 'expo-file-system': device } },
   test: {
     globalSetup: './test/fixtures/postgres.ts',
-    include: ['benchmark/device-media.mjs'],
+    include: ['benchmark/api.mjs', 'benchmark/device-media.mjs'],
+    fileParallelism: false,
     testTimeout: 15 * 60_000,
   },
 });

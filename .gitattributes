@@ -1,0 +1,2 @@
+# pnpm checks the patch bytes across platforms. Blank context lines contain one space.
+patches/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

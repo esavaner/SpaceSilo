@@ -7,6 +7,7 @@ RUN chown node:node /app
 USER node
 ENV PATH="/home/node/.local/bin:$PATH"
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=node:node patches/ patches/
 COPY --chown=node:node scripts/bootstrap-pnpm.mjs scripts/
 RUN node scripts/bootstrap-pnpm.mjs
 COPY --chown=node:node apps/core/package.json apps/core/

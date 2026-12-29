@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, onTestFinished, vi } from 'vitest';
@@ -26,10 +27,10 @@ beforeAll(async () => {
 }, 180_000);
 
 const capturedAt = '2024-08-12T12:00:00.000Z';
-const image = async (color: string, width = 2100) =>
+const image = async (color: string, width = 2100, format: 'jpeg' | 'png' = 'jpeg') =>
   new Uint8Array(
     await sharp({ create: { width, height: 480, channels: 3, background: color } })
-      .jpeg()
+      .toFormat(format)
       .toBuffer()
   );
 const getMedia = (id: string) => device.prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
@@ -45,7 +46,7 @@ function stall(suffix: string) {
   let active = 0;
   let peak = 0;
   const spy = vi.spyOn(worker, 'process').mockImplementation(async (job) => {
-    // Retries from earlier uploads share the same two worker slots. Count them, but only stall this test's jobs.
+    // Count retries from earlier uploads, but only stall this test's jobs.
     peak = Math.max(peak, ++active);
     try {
       if (!job.path.endsWith(suffix)) return await processJob(job);
@@ -174,25 +175,57 @@ it('recovers interrupted small stills on bootstrap and copies the original previ
   expect(new Uint8Array(await (await read(`/photo/${mediaId}/preview`)).arrayBuffer())).toEqual(content);
 });
 
-it('limits concurrent generation and drains a burst despite repeated wakeups', async () => {
-  const { prisma, commitUpload } = device;
-  const blocked = stall('-burst.jpg');
-  const ids: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    const id = i + '-burst';
-    const content = await image('navy', 600 + i * 10);
-    const { mediaId } = await commitUpload({ id, filename: id + '.jpg', content, capturedAt });
-    ids.push(mediaId);
-    derivatives.wake();
-  }
+it('publishes later photos while an earlier job is still running', async () => {
+  const blocked = stall('slow.jpg');
+  const first = await device.commitUpload({
+    id: 'slow',
+    filename: 'slow.jpg',
+    capturedAt,
+    content: await image('teal'),
+  });
   await blocked.started;
-  const where = { id: { in: ids }, derivativeDueAt: { not: null } };
-  expect(await prisma.media.count({ where })).toBe(6);
+  const next = await device.commitUpload({
+    id: 'fast',
+    filename: 'fast.jpg',
+    capturedAt,
+    content: await image('lime'),
+  });
+  await vi.waitFor(async () => expect((await getMedia(next.mediaId)).thumbnailPath).toBeTruthy(), { timeout: 5000 });
+  expect((await getMedia(first.mediaId)).thumbnailPath).toBeNull();
   blocked.release();
-  await vi.waitFor(async () => expect(await prisma.media.count({ where })).toBe(0), { timeout: 5000 });
-  expect(blocked.peak()).toBe(2);
-  expect(blocked.spy.mock.calls.filter(([job]) => ids.includes(job.id))).toHaveLength(6);
+  await blocked.finished;
+  expect(blocked.spy.mock.calls.filter(([job]) => job.id === first.mediaId)).toHaveLength(1);
 });
+
+it.each([
+  { cpus: 2, freeMiB: 4096, format: 'jpeg', limit: 2 },
+  { cpus: 8, freeMiB: 256, format: 'jpeg', limit: 2 },
+  { cpus: 8, freeMiB: 4096, format: 'jpeg', limit: 3 },
+  { cpus: 8, freeMiB: 4096, format: 'png', limit: 2 },
+] as const)(
+  'bounds a $format burst with $cpus cores and $freeMiB MiB free',
+  async ({ cpus, freeMiB, format, limit }) => {
+    using _cpu = vi.spyOn(os, 'availableParallelism').mockReturnValue(cpus);
+    using _memory = vi.spyOn(process, 'availableMemory').mockReturnValue(freeMiB * 1024 ** 2);
+    const { prisma, commitUpload } = device;
+    const blocked = stall('-burst.' + format);
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = [format, cpus, freeMiB, i, 'burst'].join('-');
+      const content = await image('navy', 600 + i * 10 + cpus + freeMiB / 256, format);
+      const { mediaId } = await commitUpload({ id, filename: id + '.' + format, content, capturedAt });
+      ids.push(mediaId);
+      derivatives.wake();
+    }
+    await blocked.started;
+    const where = { id: { in: ids }, derivativeDueAt: { not: null } };
+    expect(await prisma.media.count({ where })).toBe(6);
+    blocked.release();
+    await vi.waitFor(async () => expect(await prisma.media.count({ where })).toBe(0), { timeout: 5000 });
+    expect(blocked.peak()).toBe(limit);
+    expect(blocked.spy.mock.calls.filter(([job]) => ids.includes(job.id))).toHaveLength(6);
+  }
+);
 
 it('rolls back publication on a disk error and retries without another finalize', async () => {
   const { tempDir, commitUpload } = device;

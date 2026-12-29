@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import { join } from 'node:path';
-import { text } from 'node:stream/consumers';
+import { buffer, text } from 'node:stream/consumers';
 import type { Response } from 'express';
+import { strFromU8, unzipSync } from 'fflate';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { storageFixture } from '../fixtures/storage';
-import { childPath, FileScope, visibleStats } from '../../src/common/file-scope';
+import { createArchive } from '../../src/common/archive';
+import { childPath, FileScope, reserveDirectoryForMove, visibleStats } from '../../src/common/file-scope';
 import { listEntries, prepareTransfer, publish, purge } from '../../src/common/file-operations';
 import { fileManifest } from '../../src/common/file-manifest';
 import { createStreamableFile } from '../../src/common/stream-file';
@@ -164,6 +166,46 @@ it('opens a download before releasing the file scope', async () => {
   const stream = (await download()).getStream() as fs.ReadStream;
   expect(stream.pending).toBe(false);
   expect(await text(stream)).toBe('own');
+});
+
+it('resolves a ZIP folder once per pass and releases it after streaming its children', async () => {
+  for (let i = 0; i < 10; i++) fs.writeFileSync(join(folder, 'file-' + i), String(i));
+  using folders = vi.spyOn(FileScope.prototype, 'directory');
+  const zip = await createArchive('one', { paths: ['folder'] }, new AbortController().signal);
+  const entries = unzipSync(await buffer(zip.getStream()));
+  expect(strFromU8(entries['folder/file-9']!)).toBe('9');
+  expect(Object.keys(entries)).toHaveLength(12);
+  expect(folders.mock.calls.filter(([, path]) => path === 'folder').length).toBeLessThanOrEqual(2);
+  using scope = new FileScope();
+  reserveDirectoryForMove(scope.directory('one', 'folder'));
+});
+
+it('blocks moving a ZIP folder across shelves and releases it after a queued file changes', async () => {
+  fs.writeFileSync(join(folder, 'next'), 'before');
+  const paths = ['folder/data', 'folder/next'];
+  const zip = await createArchive('one', { paths }, new AbortController().signal);
+  using scope = new FileScope();
+  const parent = scope.directory('one', 'folder');
+  expect(() => reserveDirectoryForMove(parent)).toThrow('api.commonConflict');
+  fs.writeFileSync(join(folder, 'next'), 'changed while queued');
+  await expect(buffer(zip.getStream())).rejects.toThrow('Archive stream interrupted');
+  reserveDirectoryForMove(parent);
+});
+
+it('releases the ZIP folder when the client aborts during a read', async () => {
+  const controller = new AbortController();
+  fs.writeFileSync(join(folder, 'data'), Buffer.alloc(1024 * 1024));
+  const zip = await createArchive('one', { paths: ['folder/data'] }, controller.signal);
+  const read = async () => {
+    let bytes = 0;
+    for await (const chunk of zip.getStream()) {
+      bytes += chunk.length;
+      if (bytes > 64 * 1024) controller.abort();
+    }
+  };
+  await expect(read()).rejects.toThrow('Archive stream interrupted');
+  using scope = new FileScope();
+  reserveDirectoryForMove(scope.directory('one', 'folder'));
 });
 
 it('holds the original leaf until a reader opens it and refuses new aliases', () => {

@@ -5,7 +5,8 @@ import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
 import { Err, invalidPath } from './api-message';
-import { FileScope } from './file-scope';
+import { FileScope, type FileEntry } from './file-scope';
+import { fileUri } from './shelf-path';
 import { environment } from './env.validation';
 import { fileVersion } from './file-manifest';
 import { createArchiveNamer, FILENAME_SEGMENT } from '@repo/shared/common';
@@ -18,6 +19,28 @@ function validate(path: string) {
   }
 }
 
+// Keep only the current parent chain. Each child has its own scope, even when
+// thousands of siblings share the same directory.
+function archiveFolder(root: string, shelfId: string) {
+  let scope: FileScope | undefined;
+  let parent: { dir: string; entry: FileEntry } | undefined;
+  function close() {
+    scope?.[Symbol.dispose]();
+    scope = undefined;
+    parent = undefined;
+  }
+  function resolve(child: FileScope, path: string) {
+    const { dir, base } = posix.parse(fileUri(shelfId, path));
+    if (parent?.dir !== dir) {
+      close();
+      scope = new FileScope(root);
+      parent = { dir, entry: scope.directory(shelfId, dir) };
+    }
+    return child.child(parent.entry, base);
+  }
+  return { resolve, close };
+}
+
 export async function createArchive(
   shelfId: string,
   selection: { paths: string[] } | { originals: { path: string; originalName: string }[] },
@@ -26,6 +49,7 @@ export async function createArchive(
   const gallery = 'originals' in selection;
   const root = gallery ? environment.storagePath : environment.filesPath;
   const entries = new Map<string, Entry>();
+  const folder = archiveFolder(root, shelfId);
 
   // Validate the entire selection before committing any response headers.
   async function visit(path: string, name: string) {
@@ -34,7 +58,7 @@ export async function createArchive(
     validate(name);
     if (entries.has(path)) return;
     using scope = new FileScope(root);
-    const { path: resolved, stats } = scope.entry(shelfId, path);
+    const { path: resolved, stats } = folder.resolve(scope, path);
     if (!stats.isFile() && (gallery || !stats.isDirectory())) throw invalidPath();
     await access(resolved, constants.R_OK);
     entries.set(path, { path, name, stats });
@@ -64,12 +88,16 @@ export async function createArchive(
       throw Err.NotFound('api.filesFileErrorNotFound');
     }
     throw error;
+  } finally {
+    folder.close();
   }
 
-  return streamArchive([...entries.values()], gallery ? 'photos' : 'files', signal, async ({ path }) => {
+  const archive = streamArchive([...entries.values()], gallery ? 'photos' : 'files', signal, async ({ path }) => {
     using scope = new FileScope(root);
-    return await open(scope.entry(shelfId, path).path, 'r');
+    return await open(folder.resolve(scope, path).path, 'r');
   });
+  archive.getStream().once('close', folder.close);
+  return archive;
 }
 
 // Virtual folders (e.g. albums) have no filesystem stats. Keep only metadata in
@@ -92,13 +120,15 @@ export function streamArchive<T extends { name: string; stats?: Stats }>(
   // Open just one file at a time. Recheck its identity in case it changed while queued.
   async function openEntry(entry: T, stats: Stats) {
     signal.throwIfAborted();
+    if (output.destroyed) throw new Error('Archive stream interrupted');
     const handle = await openFile(entry);
     try {
       const actual = await handle.stat();
+      signal.throwIfAborted();
       if (fileVersion(actual) !== fileVersion(stats) || output.destroyed) {
         throw new Error('Archive entry changed');
       }
-      return handle.createReadStream();
+      return handle.createReadStream({ signal });
     } catch (error) {
       await handle.close();
       throw error;

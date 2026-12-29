@@ -245,19 +245,40 @@ it('backs up local originals and repeats unchanged', async () => {
     hash: 0,
     ...emptyCounts,
     serverFinalize: 0,
+    verifyComponents: 0,
     prepareManifest: 0,
     conflicts: 0,
   };
   const service = app.get(DeviceMediaUploadService);
+  // Successful serializable retries never reach the outer finalize catch.
+  let commitRetries = 0;
+  const commitUpload = service.commitUpload.bind(service);
+  service.commitUpload = (operation) => {
+    let attempts = 0;
+    return commitUpload((tx) => {
+      attempts++;
+      if (attempts > 1) commitRetries++;
+      return operation(tx);
+    });
+  };
+  measure(service, 'verifyComponents', totals, 'verifyComponents');
   const finalize = service.finalize.bind(service);
   const finalizeMs = [];
   const worker = app.get(DeviceMediaDerivativesService);
   const processJob = worker.process.bind(worker);
+  let activeDerivatives = 0;
+  let peakDerivatives = 0;
   const readyAt = new Map();
   worker.process = async (job) => {
-    const published = await processJob(job);
-    if (published) readyAt.set(job.id, Date.now());
-    return published;
+    activeDerivatives++;
+    peakDerivatives = Math.max(peakDerivatives, activeDerivatives);
+    try {
+      const published = await processJob(job);
+      if (published) readyAt.set(job.id, Date.now());
+      return published;
+    } finally {
+      activeDerivatives--;
+    }
   };
   service.finalize = async (...args) => {
     const start = now();
@@ -321,6 +342,8 @@ it('backs up local originals and repeats unchanged', async () => {
   for (const timings of [finalizeMs, readyMs]) timings.sort((a, b) => a - b);
   const percentile = (values, p) => Math.round(values[Math.ceil(values.length * p) - 1]);
   report('Processing', {
+    peakDerivatives,
+    commitRetries,
     finalizeP50: percentile(finalizeMs, 0.5),
     finalizeP95: percentile(finalizeMs, 0.95),
     readyP50: percentile(readyMs, 0.5),

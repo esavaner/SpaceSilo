@@ -2,6 +2,7 @@ import type { AuthResponse as Account, FileEntryResponse } from '@repo/shared/se
 import { hash } from 'node:crypto';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import zlib from 'node:zlib';
 import { unzipSync, strFromU8 } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, uploadForm } from '../fixtures/core';
@@ -568,6 +569,37 @@ it('streams a read-only selection as one ZIP and rejects invalid entries before 
     }
   } finally {
     await rm(dir, { recursive: true });
+  }
+});
+
+it('streams large ZIP members through native CRC32 with the correct cumulative checksum', async () => {
+  const { tempDir, reader, expectRequest } = team;
+  const shelfId = 'shared-shelf';
+  const name = 'multi-chunk.bin';
+  const file = join(tempDir, 'files', shelfId, name);
+  const contents = Buffer.alloc(512 * 1024 + 13, 'archive payload');
+  const expected = zlib.crc32(contents);
+  await writeFile(file, contents);
+  try {
+    using checksum = vi.spyOn(zlib, 'crc32');
+    const response = await expectRequest(200, '/files/archive', reader, 'POST', {
+      shelfId,
+      source: 'files',
+      items: [name],
+    });
+    const zip = Buffer.from(await response.arrayBuffer());
+    // The single member's descriptor and central directory both record the checksum.
+    const central = zip.readUInt32LE(zip.length - 6);
+    expect(zip.readUInt32LE(central + 16)).toBe(expected);
+    expect(zip.readUInt32LE(central - 12)).toBe(expected);
+    expect(
+      checksum.mock.calls.reduce(
+        (sum, [bytes]) => sum + (typeof bytes === 'string' ? Buffer.byteLength(bytes) : bytes.byteLength),
+        0
+      )
+    ).toBe(contents.length);
+  } finally {
+    await rm(file);
   }
 });
 

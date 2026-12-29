@@ -130,26 +130,39 @@ export class AlbumService {
         FROM "Album" child
         JOIN album_tree t ON child."parentId" = t."id"
         WHERE t.active AND child."deletedAt" IS NULL AND child."shelfId" = t."shelfId"
+      ), members AS (
+        -- Find the latest eligible date while counting members. Scanning the shelf
+        -- newest-first can probe every newer photo for an album of old photos.
+        SELECT t.*, dates.* FROM album_tree t
+        CROSS JOIN LATERAL (
+          SELECT count(*)::int AS "photoCount",
+            max(m."capturedAt") FILTER (
+              WHERE m."shelfId" = t."shelfId" AND (m."thumbnailPath" IS NOT NULL OR m."derivativeDueAt" IS NOT NULL)
+            ) AS latest
+          FROM "_AlbumToMedia" am JOIN "Media" m ON m.id = am."B"
+          WHERE am."A" = t.id AND m."deletedAt" IS NULL
+        ) dates
       ), covers AS (
         SELECT DISTINCT ON (t."rootId") t."rootId", m.id, m."derivativeDueAt", m."thumbnailPath"
-        FROM album_tree t
+        FROM members t
         CROSS JOIN LATERAL (
           SELECT m.id, m."derivativeDueAt", m."thumbnailPath", m."capturedAt", m."createdAt"
           FROM "_AlbumToMedia" am JOIN "Media" m ON m.id = am."B"
-          WHERE am."A" = t.id AND m."deletedAt" IS NULL AND m."shelfId" = t."shelfId"
+          WHERE am."A" = t.id AND m."capturedAt" = t.latest
+            AND m."deletedAt" IS NULL AND m."shelfId" = t."shelfId"
             AND (m."thumbnailPath" IS NOT NULL OR m."derivativeDueAt" IS NOT NULL)
-          ORDER BY m."capturedAt" DESC, m."createdAt" DESC, m.id DESC
+          ORDER BY m."createdAt" DESC, m.id DESC
           LIMIT 1
         ) m
         ORDER BY t."rootId", (t.id = t."rootId") DESC, m."capturedAt" DESC, m."createdAt" DESC, m.id DESC
       )
       SELECT a.id, a.name, a."shelfId", s.name AS "shelfName", a."parentId", a."createdAt", a."capturedAt",
         c.id AS "coverId", c."derivativeDueAt", c."thumbnailPath",
-        (SELECT count(*)::int FROM "_AlbumToMedia" am JOIN "Media" m ON m.id = am."B"
-          WHERE am."A" = a.id AND m."deletedAt" IS NULL) AS "photoCount",
+        direct."photoCount",
         (SELECT count(*)::int FROM "Album" child
           WHERE child."parentId" = a.id AND child."deletedAt" IS NULL) AS "subalbumCount"
       FROM "Album" a JOIN "Shelf" s ON s.id = a."shelfId"
+      JOIN members direct ON direct."rootId" = a.id AND direct.id = a.id
       LEFT JOIN covers c ON c."rootId" = a.id
       WHERE a.id IN (${Prisma.join(ids)})
     `;

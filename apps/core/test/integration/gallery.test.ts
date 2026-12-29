@@ -234,6 +234,34 @@ it('retains a manual date across incremental EXIF reads and checks component acc
 });
 
 describe('automatic album covers', () => {
+  it('finds an old cover without probing membership for every newer photo on the shelf', async () => {
+    const small = await createAlbum({ name: 'Oldest photos' });
+    const large = await createAlbum({ name: 'All photos' });
+    await prisma.$executeRaw`
+      INSERT INTO "Media" (id, path, hash, "stemKey", "ownerId", "shelfId", "capturedAt", "updatedAt", "thumbnailPath")
+      SELECT 'cover-' || n, n, n, n, ${user.sub}, ${shelfId}, timestamp '2020-01-01' + n * interval '1 minute', now(), n
+      FROM generate_series(1, 12000) n`;
+    await prisma.$executeRaw`
+      INSERT INTO "_AlbumToMedia" ("A", "B")
+      SELECT ${large.id}, id FROM "Media" WHERE "shelfId" = ${shelfId}
+      UNION ALL SELECT ${small.id}, 'cover-' || n FROM generate_series(1, 10) n`;
+    await prisma.$executeRaw`ANALYZE "Media"`;
+    await prisma.$executeRaw`ANALYZE "_AlbumToMedia"`;
+    const membershipScans = async () => {
+      await prisma.$executeRaw`SELECT pg_stat_force_next_flush()`;
+      const [row] = await prisma.$queryRaw<{ scans: number }[]>`
+        SELECT (idx_scan + seq_scan)::int AS scans FROM pg_stat_user_tables WHERE relname = '_AlbumToMedia'`;
+      return row.scans;
+    };
+    const before = await membershipScans();
+    const covers = await findCovers(null);
+    expect(covers.get(small.id)).toBe(coverThumbnailPath('cover-10'));
+    expect(covers.get(large.id)).toBe(coverThumbnailPath('cover-12000'));
+    const scans = (await membershipScans()) - before;
+    expect(scans).toBeGreaterThan(0);
+    expect(scans).toBeLessThan(100);
+  });
+
   it('updates dates and covers up the album tree and offsets each selected item once', async () => {
     const parent = await createAlbum({ name: 'Date corrections' });
     const child = await createAlbum({ name: 'Trip', parentId: parent.id });

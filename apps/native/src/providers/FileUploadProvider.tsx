@@ -58,6 +58,12 @@ const isActive = (item: FileUploadItem) => !!item.pendingPhotoId || !isUploadFin
 const canRetry = (item: FileUploadItem) => item.status === 'failed' || item.status === 'canceled';
 const ALBUM_BATCH_SIZE = 100;
 
+// Keep companions and potential "Keep both" destinations in selection order.
+function uploadKey({ name, target }: FileUploadItem) {
+  const key = target.kind === 'gallery' ? mediaStemKey(name) : name.toLowerCase();
+  return key.normalize().replace(/(?: \(\d+\))+(?=\.[^.]*$|$)/, '');
+}
+
 function galleryUploadOrder(name: string) {
   if (/\.(?:xmp|json|aae)$/i.test(name)) return 2;
   return isRawImage(name) ? 1 : 0;
@@ -93,7 +99,7 @@ function useFileUploadQueue() {
   const [items, setItems] = useState<FileUploadItem[]>([]);
   const { collision, requestCollision, resolveCollision, finishBatch } = useUploadCollision<FileUploadCollision>();
   const itemsRef = useRef(items);
-  const active = useRef<{ id: string; controller: AbortController } | null>(null);
+  const active = useRef<Map<string, AbortController> | null>(null);
   const notifiedBatches = useRef(new Set<string>());
 
   const updateItems = (update: (current: FileUploadItem[]) => FileUploadItem[]) => {
@@ -106,7 +112,7 @@ function useFileUploadQueue() {
     updateItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   };
 
-  const chooseConflict = async (item: FileUploadItem, result: FileUploadCheckResponse) => {
+  const chooseConflict = async (item: FileUploadItem, result: FileUploadCheckResponse, signal: AbortSignal) => {
     updateItem(item.id, { status: 'collision' });
     const action = await requestCollision({
       ...result,
@@ -116,6 +122,7 @@ function useFileUploadQueue() {
       kind: item.target.kind,
       rawName: item.rawName,
     });
+    if (signal.aborted) return;
     if (action === 'cancel') {
       updateItem(item.id, { status: 'canceled', error: undefined });
     } else if (action === 'skip') {
@@ -131,7 +138,7 @@ function useFileUploadQueue() {
     return server.client;
   };
 
-  const uploadItem = async (item: FileUploadItem, signal: AbortSignal) => {
+  const uploadItem = async (item: FileUploadItem, signal: AbortSignal, earlier: Promise<void>[]) => {
     const { id, source, target } = item;
     if (item.pairedPhotoId) {
       const photo = itemsRef.current.find((entry) => entry.id === item.pairedPhotoId);
@@ -150,6 +157,11 @@ function useFileUploadQueue() {
     const { shelfId, albumId } = target;
     const gallery = target.kind === 'gallery';
     const check = { shelfId, name, newPath: target.path ?? '' };
+    // Only one prompt may be open. Finish earlier decisions and their retries first.
+    const resolveConflict = async (result: FileUploadCheckResponse) => {
+      await Promise.all(earlier);
+      if (!signal.aborted) return chooseConflict(item, result, signal);
+    };
     const options: UploadRequestOptions = {
       signal,
       onProgress: ({ loaded, total }) => {
@@ -163,7 +175,7 @@ function useFileUploadQueue() {
       const result = await getClient(item).files.checkUpload(check, signal);
       if (signal.aborted) return;
       if (result.collision) {
-        conflict = await chooseConflict(item, result);
+        conflict = await resolveConflict(result);
         if (!conflict) return;
       }
     }
@@ -196,7 +208,7 @@ function useFileUploadQueue() {
           ? { collision: true, canReplace: false, suggestedName: numberedFilename(name, 1) }
           : await getClient(item).files.checkUpload(check, signal);
         if (signal.aborted) return;
-        conflict = await chooseConflict(item, latest);
+        conflict = await resolveConflict(latest);
         if (!conflict) return;
       }
     }
@@ -226,36 +238,47 @@ function useFileUploadQueue() {
 
   const drainQueue = async () => {
     if (active.current) return;
-    let chunkSize = 0;
-    while (true) {
-      const next = itemsRef.current.find((item) => item.status === 'queued');
-      if (!next) return;
-      const controller = new AbortController();
-      active.current = { id: next.id, controller };
-      try {
-        await uploadItem(next, controller.signal);
-      } catch (error) {
-        const aborted = isRecord(error) && (error.name === 'AbortError' || error.name === 'CanceledError');
-        updateItem(
-          next.id,
-          controller.signal.aborted || aborted
-            ? { status: 'canceled', error: undefined }
-            : { status: 'failed', error: tApiErr(t, error, 'uploads.failed') }
-        );
-      } finally {
-        // Commit bounded chunks during long runs, including the last partial chunk on cancellation.
-        if (next.target.albumId) {
-          chunkSize++;
-          if (
-            chunkSize >= ALBUM_BATCH_SIZE ||
-            itemsRef.current.find((item) => item.status === 'queued')?.batchId !== next.batchId
-          ) {
-            chunkSize = 0;
-            await placeUploads(next, next.target.albumId);
+    const controllers = new Map<string, AbortController>();
+    active.current = controllers;
+    try {
+      while (active.current) {
+        const first = itemsRef.current.find((item) => item.status === 'queued');
+        if (!first) return;
+        const running = new Map<string, Promise<void>>();
+        let remaining = first.target.albumId ? ALBUM_BATCH_SIZE : Infinity;
+        const work = async () => {
+          while (active.current && remaining) {
+            const next = itemsRef.current.find(
+              (item) => item.batchId === first.batchId && item.status === 'queued' && !running.has(uploadKey(item))
+            );
+            if (!next) return;
+            remaining--;
+            const key = uploadKey(next);
+            const controller = new AbortController();
+            controllers.set(next.id, controller);
+            const done = uploadItem(next, controller.signal, [...running.values()]).catch((error) => {
+              // Cancellation already updated the queue. A retry may be waiting for this slot.
+              if (controller.signal.aborted) return;
+              const aborted = isRecord(error) && (error.name === 'AbortError' || error.name === 'CanceledError');
+              updateItem(
+                next.id,
+                aborted
+                  ? { status: 'canceled', error: undefined }
+                  : { status: 'failed', error: tApiErr(t, error, 'uploads.failed') }
+              );
+            });
+            running.set(key, done);
+            await done;
+            running.delete(key);
+            controllers.delete(next.id);
           }
-        }
-        active.current = null;
+        };
+        await Promise.all(Array.from({ length: first.target.kind === 'gallery' ? 2 : 4 }, work));
+        // Wait for this chunk to settle, including any successes before cancellation.
+        if (first.target.albumId) await placeUploads(first, first.target.albumId);
       }
+    } finally {
+      active.current = null;
     }
   };
 
@@ -286,7 +309,7 @@ function useFileUploadQueue() {
   };
 
   const abortItem = (id: string) => {
-    if (active.current?.id === id) active.current.controller.abort();
+    active.current?.get(id)?.abort();
     resolveCollision(id, 'cancel');
   };
 
@@ -336,7 +359,13 @@ function useFileUploadQueue() {
     });
   }, [items, queryClient, t]);
 
-  useEffect(() => () => active.current?.controller.abort(), []);
+  useEffect(
+    () => () => {
+      active.current?.forEach((controller) => controller.abort());
+      active.current = null;
+    },
+    []
+  );
 
   const hasActiveUploads = items.some(isActive);
 

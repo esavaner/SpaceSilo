@@ -32,6 +32,80 @@ async function setupQueue() {
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }
 
+it('keeps four independent Files uploads busy and cancels individual transfers or the whole queue', async () => {
+  const { createFile, queue, target, upload } = await setupQueue();
+  const transfers = new Map();
+  createFile.mockImplementation(({ name }, _file, { signal, onProgress }) => {
+    const pending = Promise.withResolvers();
+    transfers.set(name, { ...pending, signal, onProgress });
+    signal.addEventListener('abort', () => pending.reject(signal.reason));
+    return pending.promise;
+  });
+  const files = ['a.txt', 'A (1).txt', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, target));
+  expect([...transfers.keys()]).toEqual(['a.txt', 'b', 'c', 'd']);
+  await act(async () => transfers.get('c').onProgress({ loaded: 1, total: 4 }));
+  expect(queue().items[3].progress).toBe(25);
+  await act(async () => queue().cancelItem(queue().items[2].id));
+  expect(transfers.get('b').signal.aborted).toBe(true);
+  expect(transfers.has('e')).toBe(true);
+  expect(transfers.has('A (1).txt')).toBe(false);
+  await act(async () => transfers.get('a.txt').resolve({ file: { name: 'a.txt' } }));
+  expect(transfers.has('A (1).txt')).toBe(true);
+  expect(transfers.has('f')).toBe(false);
+  await act(async () => queue().cancelRemaining());
+  expect([...transfers.values()].filter(({ signal }) => !signal.aborted)).toHaveLength(1);
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uploaded: 1, canceled: 6 }));
+});
+
+it('keeps an immediate retry queued until the canceled transfer has settled', async () => {
+  const { createFile, queue, target } = await setupQueue();
+  const canceled = Promise.withResolvers();
+  createFile.mockImplementationOnce(() => canceled.promise);
+  await act(async () => queue().startUploads([{ name: 'first' }, { name: 'second' }], target));
+  const { id } = queue().items[0];
+  await act(async () => queue().cancelItem(id));
+  await act(async () => queue().retryItem(id));
+  expect(createFile).toHaveBeenCalledTimes(2);
+  await act(async () => canceled.reject(new Error('Stopped')));
+  expect(createFile).toHaveBeenCalledTimes(3);
+  expect(queue().items.map((item) => item.status)).toEqual(['uploaded', 'uploaded']);
+});
+
+it('overlaps two gallery uploads while keeping each photo ahead of its companions', async () => {
+  const { client, queue, target } = await setupQueue();
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const send = client.photo.uploadFile;
+  send.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+  const files = ['a.RAF', 'a.jpg.xmp', 'A.JPG', 'a.mov', 'b.jpg', 'c.jpg'].map((name) => ({ name }));
+  const names = () => send.mock.calls.map((call) => call[2]);
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery', albumId: 'album' }));
+  expect(names()).toEqual(['A.JPG', 'b.jpg']);
+  await act(async () => second.resolve({ id: 'b' }));
+  expect(names()).toEqual(['A.JPG', 'b.jpg', 'c.jpg']);
+  expect(client.album.addPhotos).not.toHaveBeenCalled();
+  await act(async () => first.resolve({ id: 'a' }));
+  expect(names()).toEqual(['A.JPG', 'b.jpg', 'c.jpg', 'a.mov', 'a.RAF', 'a.jpg.xmp']);
+  expect(client.album.addPhotos).toHaveBeenCalledOnce();
+});
+
+it('keeps collision prompts in order when later preflights finish first', async () => {
+  const { client, queue, target } = await setupQueue();
+  const first = Promise.withResolvers();
+  client.files.checkUpload = async ({ name }) => (name === 'a' ? first.promise : { collision: true });
+  const files = ['a', 'b', 'c'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, target));
+  expect(queue().collision).toBeNull();
+  await act(async () => first.resolve({ collision: true }));
+  expect(queue().collision.name).toBe('a');
+  await act(async () => queue().cancelItem(queue().items[1].id));
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
+  expect(queue().collision.name).toBe('c');
+  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
+  expect(queue().items.map((item) => item.status)).toEqual(['skipped', 'canceled', 'skipped']);
+});
+
 it('holds the RAW if Keep both fails and retries the pair in order with a fresh choice', async () => {
   const { client, queue, target } = await setupQueue();
   const { ApiError } = await import('@/api/_client');
@@ -125,7 +199,7 @@ it('places already uploaded photos after cancellation and waits for placement be
   const placement = Promise.withResolvers();
   client.album.addPhotos.mockImplementationOnce(() => placement.promise);
   client.photo.uploadFile.mockImplementation(async (_shelfId, file, _name, { signal }) => {
-    if (file.name === 'last') {
+    if (file.name === 'last' || file.name === 'skipped') {
       await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
     }
     return { id: file.name };

@@ -21,9 +21,8 @@ export const Paths = {};
 export const FileMode = { ReadOnly: 'r' };
 const sources = new Map();
 
-export function readFixture() {
+export function readFixture(mode = process.env.DEVICE_MEDIA_BENCHMARK_MODE || 'photos') {
   const root = process.env.DEVICE_MEDIA_BENCHMARK_DIR || join(homedir(), 'Documents', 'sample_photos');
-  const mode = process.env.DEVICE_MEDIA_BENCHMARK_MODE || 'photos';
   const limit = Number(process.env.DEVICE_MEDIA_BENCHMARK_LIMIT ?? Number.MAX_SAFE_INTEGER);
   const pattern = { photos: /\.jpe?g$/i, videos: /\.mp4$/i, all: /\.(jpe?g|mp4)$/i, heic: /\.heic$/i }[mode];
   if (!(pattern instanceof RegExp) || !Number.isSafeInteger(limit) || limit < 1) {

@@ -1,13 +1,15 @@
-# Device backup benchmark
+# Core benchmarks
 
-After [setup](../../../README.md#prerequisites), put distinct JPEGs in `$HOME/Documents/sample_photos`. Allow space for copies, previews and disposable PostgreSQL in Docker. Run `pnpm.cmd benchmark:device-media` from the root.
+Start Docker and run one command at a time from the repo root. Both use a local Core instance, temporary storage and disposable PostgreSQL.
 
-Optional [environment variables](node-device.mjs) control the sample.
+- `pnpm.cmd benchmark:core` measures uploads, downloads, ZIPs and gallery queries. Append `-t Files`, `-t Photos` or `-t Gallery` to run one workload.
+- `pnpm.cmd benchmark:device-media` runs a device backup, repeats it unchanged and verifies the files. Add `drainMs` to `totalMs` to include thumbnail and preview generation.
 
-- `DEVICE_MEDIA_BENCHMARK_DIR` selects a directory. Subdirectories and links are skipped.
-- `DEVICE_MEDIA_BENCHMARK_MODE` accepts `photos` (default, JPEG), `videos` (MP4), `all` (both) or `heic`.
-- `DEVICE_MEDIA_BENCHMARK_LIMIT` selects the newest files by modification time. Use a positive integer.
+Photos and device backup use distinct JPEGs from `$HOME/Documents/sample_photos` by default. Files and Gallery generate their own data.
 
-Compare [Complete](device-media.mjs) `totalMs` and `MiBperSecond` on the same machine and samples. Timings include recovery and overlap in `summedMs`. Investigate P2034 retries. **Unchanged** must inspect every item without hashing, status requests or transfers.
+## Optional settings
 
-Share aggregates only. The benchmark uses JavaScript hashing and loopback uploads. Measure native performance on a phone.
+- `DEVICE_MEDIA_BENCHMARK_DIR` selects a different sample folder.
+- `DEVICE_MEDIA_BENCHMARK_LIMIT` limits the sample to the newest files.
+- `DEVICE_MEDIA_BENCHMARK_MODE` selects `photos`, `videos`, `all` (JPEG and MP4) or `heic` for device backup.
+- `GALLERY_UPLOAD_WORKERS` controls concurrent photo uploads (default 2).

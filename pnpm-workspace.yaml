@@ -36,3 +36,7 @@ permissions:
     build: false
   ssh2:
     build: false
+
+# Use Node's streaming CRC32 for ZIPs. Revisit when upgrading yazl.
+patchedDependencies:
+  yazl@3.3.1: patches/yazl@3.3.1.patch

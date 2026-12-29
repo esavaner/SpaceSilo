@@ -25,6 +25,7 @@ Checks and tests need no running development server. [Core integration tests](ap
 | Check and test all packages                              | `pnpm.cmd check` then `pnpm.cmd test`                              |
 | Run [browser E2E](docs/agents/testing.md#browser-e2e)    | `pnpm.cmd test:e2e`                                                |
 | Test release tags and Compose                            | `node --test scripts/release.test.mjs`                             |
+| [Benchmark Core routes](apps/core/benchmark/README.md)   | `pnpm.cmd benchmark:core`                                          |
 | [Benchmark device backup](apps/core/benchmark/README.md) | `pnpm.cmd benchmark:device-media`                                  |
 
 Use `@repo/core`, `@repo/native` or `@repo/shared` for `check`. Omit the test path for a full Core or native suite.
