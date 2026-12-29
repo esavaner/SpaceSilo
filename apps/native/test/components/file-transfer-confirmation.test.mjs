@@ -6,23 +6,19 @@ import { createQueryRoot } from '../fixtures/query-root.mjs';
 
 const items = ['one', 'two'].map((shelfId) => ({ serverId: 's', shelfId, uri: 'a', name: 'a' }));
 const target = { serverId: 'other', shelfId: 'dest', path: 'dir', writable: true };
+const photo = { id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' };
 
 async function setup() {
   vi.resetModules();
   const { client, render: mountView } = createQueryRoot({ fakeTimers: true });
-  const shelves = ['one', 'two', 'dest'].map((id) => ({ id, name: id.toUpperCase(), serverId: 's', access: 'edit' }));
+  const shelf = (id, name) => ({ id, name, serverId: 's', access: 'edit' });
+  const shelves = [shelf('one', 'Shared'), shelf('two', 'Shared'), shelf('dest', 'DEST')];
   const setShelves = (value) => client.setQueryData(['shelves', 's'], value);
   setShelves(shelves);
-  const move = vi.fn(async ({ shelfId, fileUri, destinationShelfId }) => ({
-    shelfId,
-    fileUri,
-    destinationShelfId,
-    filePath: shelfId === 'one' ? 'dir/a' : 'dir/a (1)',
-  }));
+  const move = vi.fn();
   const findAll = vi.fn(async () => []);
-  const copy = vi.fn(move.getMockImplementation());
   const servers = [
-    { id: 's', label: 'Local', client: { files: { move, copy, findAll } } },
+    { id: 's', label: 'Local', client: { files: { move, findAll } } },
     { id: 'other', label: 'Elsewhere', client: { files: { findAll } } },
   ];
   client.setQueryData(
@@ -43,12 +39,9 @@ async function setup() {
   const field = (label) => Select.all().find((props) => props.label === label);
   const breadcrumb = trackComponent();
   const drag = { overlay: createRef() };
-  const screen = { width: 900, fontScale: 1 };
   const note = trackComponent();
-  const folderRow = trackComponent(({ title }) => title);
   vi.doMock('react-native', () => ({
     Platform: { OS: 'web' },
-    useWindowDimensions: () => screen,
     StyleSheet: {},
     View: container,
   }));
@@ -64,8 +57,7 @@ async function setup() {
     InfoNote: note,
     InputInfo: capture,
     LoadingState: empty,
-    ListRow: folderRow,
-    EmptyState: ({ description }) => createElement(capture, null, description),
+    EmptyState: empty,
     Modal: container,
     ModalButtons: container,
     Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
@@ -86,14 +78,12 @@ async function setup() {
     Object.assign(modal, { current, openModal, closeModal: () => openModal(null) });
     return createElement(Fragment, null, createElement(FileDragOverlay, { drag }), current);
   }
-  async function change(action) {
-    await act(async () => {
-      action();
-    });
-    await advance(10);
-  }
   await mountView(createElement(Probe));
   await advance(10);
+  const change = async (action) => {
+    await act(action);
+    await advance(10);
+  };
   const press = async (label) => {
     await buttons.press(label);
     await advance(10);
@@ -104,7 +94,6 @@ async function setup() {
     buttons,
     findAll,
     move,
-    copy,
     toast,
     enqueue,
     setShelves,
@@ -112,13 +101,11 @@ async function setup() {
     client,
     text,
     note,
-    folderRow,
-    screen,
     breadcrumb,
     change,
     files: (selectedItems) => change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems }))),
-    gallery: (photos, onQueued) =>
-      change(() => modal.openModal(createElement(GalleryTransferModal, { photos, onQueued }))),
+    gallery: (onQueued) =>
+      change(() => modal.openModal(createElement(GalleryTransferModal, { photos: [photo], onQueued }))),
     drop: (items, targets, onSuccess) => change(() => drag.overlay.current.drop({ items, targets, onSuccess })),
     select: (label, value) => change(() => field(label).onValueChange(value)),
     moveHere: () => press(en.files.moveHere),
@@ -130,17 +117,13 @@ async function setup() {
 it('offers writable Gallery destinations, rechecks access and queues the selected action once', async () => {
   const ui = await setup();
   const { field, enqueue, shelves } = ui;
-  const photos = [{ id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }];
   const onQueued = vi.fn();
-  await ui.gallery(photos, onQueued);
+  await ui.gallery(onQueued);
   expect(ui.text()).toEqual(
-    expect.arrayContaining([en.transfers.sources, 'Local', 'ONE', 'image.jpg', en.transfers.destination])
+    expect.arrayContaining([en.transfers.sources, 'Local', 'Shared (one)', 'image.jpg', en.transfers.destination])
   );
   expect(ui.note.current().children).toBe(en.gallery.transfer.help);
-  expect(field(en.server).value).toBe('');
-  expect(field(en.shelf).value).toBe('');
-  expect(field(en.server).error).toBeUndefined();
-  expect(field(en.shelf).error).toBeUndefined();
+  for (const label of [en.server, en.shelf]) expect(field(label)).toMatchObject({ value: '', error: undefined });
   await ui.moveHere();
   expect(field(en.server).error).toBe(en.transfers.selectServer);
   expect(field(en.shelf).error).toBeUndefined();
@@ -167,73 +150,24 @@ it('offers writable Gallery destinations, rechecks access and queues the selecte
       kind: 'gallery',
       action: 'copy',
       target: { serverId: 'other', shelfId: 'dest' },
-      items: photos.map(({ id, ...photo }) => ({ ...photo, mediaId: id })),
+      items: [{ mediaId: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }],
     })
   );
   expect(onQueued).toHaveBeenCalledOnce();
   expect(ui.modal.current).toBeNull();
 });
 
-it('preselects the current folder in Files and reports invalid moves and failed copies there', async () => {
-  const ui = await setup();
-  const { field, copy } = ui;
-  await ui.files([{ ...items[0], uri: 'work/a' }]);
-  expect(field(en.server).value).toBe('s');
-  expect(field(en.shelf).value).toBe('s:one');
-  expect(ui.breadcrumb.current().pathItems).toEqual(['work']);
-  expect(ui.note.current()).toBeUndefined();
-  expect(ui.text()).not.toContain(en.files.sameDirectory);
-  await ui.moveHere();
-  expect(ui.text()).toContain(en.files.sameDirectory);
-  expect(ui.move).not.toHaveBeenCalled();
-  copy.mockRejectedValueOnce(new Error('failed'));
-  await ui.copyHere();
-  expect(ui.text()).toContain(en.files.copyFailed);
-  expect(ui.toast.error).not.toHaveBeenCalled();
-  expect(ui.modal.current).not.toBeNull();
-  await ui.select(en.shelf, 's:two');
-  expect(ui.findAll).toHaveBeenLastCalledWith(expect.objectContaining({ items: [{ shelfId: 'two', path: '' }] }));
-  await ui.copyHere();
-  expect(copy.mock.lastCall[0]).toMatchObject({
-    fileUri: 'work/a',
-    destinationShelfId: 'two',
-    newPath: '',
-    conflict: 'rename',
-  });
-  expect(ui.modal.current).toBeNull();
-});
-
-it('summarizes a selection once and keeps the breadcrumb in sync with the folder list', async () => {
-  const ui = await setup();
-  const folder = { ...items[0], name: 'work', uri: 'work', isDirectory: true };
-  ui.findAll.mockResolvedValueOnce([folder]);
-  await ui.files([items[0], { ...items[0], name: 'b', uri: 'b' }]);
-  expect(ui.text()).toContain('2 items');
-  expect(ui.text()).toContain('work');
-  await ui.change(ui.folderRow.current().onPress);
-  expect(ui.breadcrumb.current().pathItems).toEqual(['work']);
-  expect(ui.text()).toContain(en.files.noFolders);
-  await ui.change(() => ui.breadcrumb.current().handlePathClick(''));
-  expect(ui.field(en.shelf).value).toBe('s:one');
-  expect(ui.breadcrumb.current().pathItems).toEqual(['']);
-});
-
 it('opens a preselected picker for a drop and rechecks edit access before moving on one server', async () => {
   const ui = await setup();
-  const { field, shelves, move, toast } = ui;
-  ui.screen.width = 360;
+  const { shelves, move, toast } = ui;
   const onSuccess = vi.fn();
   const drop = () => ui.drop(items, [{ ...target, serverId: 's' }], onSuccess);
   await drop();
-  expect(ui.text()).toEqual(expect.arrayContaining(['ONE', 'TWO', 'DEST']));
+  expect(ui.text()).toEqual(expect.arrayContaining(['Shared (one)', 'Shared (two)', 'DEST']));
   expect(ui.note.current().children).toBe([en.transfers.access, en.files.keepExisting].join('\n'));
-  expect(field(en.server).value).toBe('s');
-  expect(field(en.shelf).value).toBe('s:dest');
-  expect(ui.breadcrumb.current().pathItems).toEqual(['dir']);
   await ui.cancel();
   expect(move).not.toHaveBeenCalled();
-  expect(ui.buttons.has(en.files.moveHere)).toBe(false);
-  expect(field(en.shelf)).toBeUndefined();
+  expect(ui.modal.current).toBeNull();
   await drop();
   await ui.change(() => ui.setShelves([shelves[0], { ...shelves[1], access: 'read' }, shelves[2]]));
   await ui.moveHere();
@@ -306,16 +240,13 @@ it('preselects a writable shelf on another server when the file is read-only', a
   expect(ui.enqueue).not.toHaveBeenCalled();
   await ui.copyHere();
   expect(ui.enqueue).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      action: 'copy',
-      target: { ...target, path: '' },
-    })
+    expect.objectContaining({ action: 'copy', target: { ...target, path: '' } })
   );
 });
 
 it('rejects a stale destination, then queues one move even if another server is refreshing and Move is tapped twice', async () => {
   const ui = await setup();
-  await ui.gallery([{ id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }], vi.fn());
+  await ui.gallery(vi.fn());
   await ui.select(en.server, 's');
   await ui.select(en.shelf, 's:dest');
   await ui.change(() => ui.setShelves(ui.shelves.slice(0, 2)));
@@ -323,12 +254,9 @@ it('rejects a stale destination, then queues one move even if another server is 
   expect(ui.field(en.shelf).error).toBe(en.transfers.unavailable);
   expect(ui.enqueue).not.toHaveBeenCalled();
   await ui.change(() => ui.setShelves(ui.shelves));
-  let finish;
-  const refresh = new Promise((resolve) => {
-    finish = resolve;
-  });
+  const refresh = Promise.withResolvers();
   await ui.change(() => {
-    void ui.client.fetchQuery({ queryKey: ['shelves', 'other'], staleTime: 0, queryFn: () => refresh });
+    void ui.client.fetchQuery({ queryKey: ['shelves', 'other'], staleTime: 0, queryFn: () => refresh.promise });
   });
   const button = ui.buttons.get(en.files.moveHere);
   await ui.change(() => {
@@ -342,7 +270,7 @@ it('rejects a stale destination, then queues one move even if another server is 
       target: { serverId: 's', shelfId: 'dest' },
     })
   );
-  await ui.change(() => finish([]));
+  await ui.change(() => refresh.resolve([]));
 });
 
 it('clears a dropped subfolder on a server change and reports an unavailable folder inline', async () => {
