@@ -32,67 +32,6 @@ async function setupQueue() {
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }
 
-it('uploads processed photos before RAW companions and metadata in Gallery', async () => {
-  const { client, queue, target } = await setupQueue();
-  const files = ['A.JPG.xmp', 'A.RAF', 'B.dng', 'A.JPG'].map((name) => ({ name }));
-  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery' }));
-  expect(client.photo.uploadFile.mock.calls.map(([, , name]) => name)).toEqual([
-    'A.JPG',
-    'A.RAF',
-    'B.dng',
-    'A.JPG.xmp',
-  ]);
-});
-
-it('applies Keep both to new Gallery collisions in this batch only', async () => {
-  const { client, queue, target } = await setupQueue();
-  const { ApiError } = await import('@/api/_client');
-  const gallery = { ...target, kind: 'gallery' };
-  client.photo.uploadFile.mockImplementation(async (_shelfId, file, name, _options, conflict) => {
-    if (name !== 'new.jpg' && !conflict)
-      throw new ApiError(409, '{"statusCode":409,"message":"api.photosUploadCollision"}');
-    return { id: file.name };
-  });
-  const files = ['one.jpg', 'new.jpg', 'two.jpg', 'three.jpg'].map((name) => ({ name }));
-  await act(async () => queue().startUploads(files, gallery));
-  expect(queue().collision.name).toBe('one.jpg');
-  await act(async () => queue().startUploads([{ name: 'another.jpg' }], gallery));
-  await act(async () => queue().resolveCollision(queue().collision.id, 'rename', true));
-  expect(queue().collision.name).toBe('another.jpg');
-  expect(queue().items.map((item) => item.status)).toEqual([
-    'uploaded',
-    'uploaded',
-    'uploaded',
-    'uploaded',
-    'collision',
-  ]);
-  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
-  expect(queue().items.at(-1).status).toBe('skipped');
-});
-
-it('keeps the selected RAW with its photo when skipping or renaming a pair', async () => {
-  const { client, queue, target } = await setupQueue();
-  const { ApiError } = await import('@/api/_client');
-  client.photo.uploadFile.mockImplementation(async (_shelfId, file, name, _options, conflict) => {
-    if (name.endsWith('.JPG') && !conflict)
-      throw new ApiError(409, '{"statusCode":409,"message":"api.photosUploadCollision"}');
-    return { id: file.name, name: conflict ? 'B (3).JPG' : name };
-  });
-  const files = ['A.JPG', 'a.RAF', 'B.JPG', 'B.RAF'].map((name) => ({ name }));
-  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery' }));
-  expect(queue().collision.rawName).toBe('a.RAF');
-  await act(async () => queue().resolveCollision(queue().collision.id, 'skip'));
-  expect(queue().collision.rawName).toBe('B.RAF');
-  await act(async () => queue().resolveCollision(queue().collision.id, 'rename', true));
-  expect(client.photo.uploadFile.mock.calls.map(([, , name]) => name)).toEqual([
-    'A.JPG',
-    'B.JPG',
-    'B.JPG',
-    'B (3).RAF',
-  ]);
-  expect(queue().items.map((item) => item.status)).toEqual(['skipped', 'uploaded', 'skipped', 'uploaded']);
-});
-
 it('holds the RAW if Keep both fails and retries the pair in order with a fresh choice', async () => {
   const { client, queue, target } = await setupQueue();
   const { ApiError } = await import('@/api/_client');

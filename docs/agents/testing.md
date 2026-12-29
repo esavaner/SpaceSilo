@@ -27,7 +27,7 @@ Keep helpers local until another suite needs them. Put reusable setup in the pac
 
 ## Browser E2E
 
-Use [Files](../../apps/core/e2e/files.e2e.ts) as the example when a workflow depends on the real screen, client and server working together. Keep each scenario independently runnable. Check what the user sees and what survives a reload. Remove overlapping mock assertions once the new scenario passes. Keep permission failures, interrupted work and device-specific behavior in focused tests.
+Use browser tests when a workflow depends on the real screen, client and server working together. [Files](../../apps/core/e2e/files.e2e.ts) checks the result on disk. [Gallery uploads](../../apps/core/e2e/gallery-upload.e2e.ts) checks related files in photo details after a reload. Keep each scenario independently runnable. Remove overlapping mock assertions once the new scenario passes. Keep permission failures, interrupted work and device-specific behavior in focused tests.
 
 Run from the root with Docker available. Install Chromium once and repeat after Playwright upgrades.
 
@@ -36,7 +36,7 @@ pnpm.cmd --filter @repo/core exec playwright install --only-shell chromium
 pnpm.cmd test:e2e
 ```
 
-CI runs E2E separately from `pnpm.cmd test`. The E2E command exports Expo Web and builds Core. Concurrent cases share a temporary Core server and browser. Each case gets its own account, shelf and browser context. While editing tests, reuse an unchanged web export to run one scenario.
+CI runs E2E separately from `pnpm.cmd test`. The E2E command exports Expo Web and builds Core. The [web fixture](../../apps/core/test/fixtures/web.ts) starts one disposable Core server and Chromium browser per test file. Give each concurrent case a unique name in `signIn` for its own account, shelf and browser context. While editing tests, reuse an unchanged web export to run one scenario.
 
 ```powershell
 pnpm.cmd --filter @repo/core test --config e2e/vitest.config.mjs -t "keeps both files"

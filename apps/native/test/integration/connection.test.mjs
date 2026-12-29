@@ -918,44 +918,29 @@ it.each(['android', 'web'])('opens a trashed file with a single metadata request
   }
 });
 
-it('sends the chosen multipart fields on web and detaches the cancel handler even if send throws', async () => {
+it('detaches the cancel handler when a web upload fails to send', async () => {
   stubServer();
   const client = await signedInClient();
   const file = new File(['image'], 'photo.jpg');
   const abort = vi.fn();
-  const send = vi.fn(function (data) {
-    expect(data.get('file').name).toBe(file.name);
-    data.delete('file');
-    this.responseText = JSON.stringify({ path: this.path, fields: Object.fromEntries(data) });
-    this.onload();
+  const send = vi.fn(() => {
+    throw new Error('Failed to send');
   });
   vi.stubGlobal(
     'XMLHttpRequest',
     class {
-      status = 201;
       upload = {};
       abort = abort;
       send = send;
       setRequestHeader() {}
-      open(method, url) {
-        this.path = new URL(url).pathname;
-      }
+      open() {}
     }
   );
-  const dto = { name: file.name, shelfId: 'shelf', newPath: 'images', conflict: 'rename' };
-  await expect(client.files.createFile(dto, file)).resolves.toEqual({ path: '/api/files', fields: dto });
-  await expect(client.photo.uploadFile('shelf', file, file.name)).resolves.toEqual({
-    path: '/api/gallery/photo',
-    fields: { shelfId: 'shelf' },
-  });
   const controller = new AbortController();
-  send.mockImplementationOnce(() => {
-    throw new Error('Failed to send');
-  });
-  const upload = () => client.files.createFile(dto, file, { signal: controller.signal });
+  const upload = () => client.photo.uploadFile('shelf', file, file.name, { signal: controller.signal });
   await expect(upload()).rejects.toThrow('Failed to send');
   controller.abort();
   expect(abort).not.toHaveBeenCalled();
   await expect(upload()).rejects.toMatchObject({ name: 'AbortError' });
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledOnce();
 });

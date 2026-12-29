@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { createTestRoot, trackComponent, trackControls, trackText } from '../fixtures/react-root.mjs';
 
-it('ignores stale collision answers and cancels pending prompts on unmount', async () => {
+it('isolates pending batches, ignores stale answers and cancels on unmount', async () => {
   const root = createTestRoot();
   let queue;
   await root.renderHook(() => {
@@ -11,12 +11,12 @@ it('ignores stale collision answers and cancels pending prompts on unmount', asy
   })();
   let answer;
   await act(async () => {
-    answer = queue.requestCollision({ id: 'a' });
-    queue.resolveCollision('a', 'skip');
+    answer = queue.requestCollision({ id: 'a', batchId: 'first' });
+    queue.resolveCollision('a', 'skip', true);
   });
   await expect(answer).resolves.toBe('skip');
   await act(async () => {
-    answer = queue.requestCollision({ id: 'b' });
+    answer = queue.requestCollision({ id: 'b', batchId: 'second' });
     queue.resolveCollision('a', 'replace');
   });
   expect(queue.collision.id).toBe('b');
@@ -118,34 +118,6 @@ it('identifies previously uploaded phone photos in the queue as in the result su
   ];
   await render();
   expect(labels()).toContain('uploads.status.duplicates');
-});
-
-it('shows both names and starts the batch switch off for each upload prompt', async () => {
-  const { buttons, files, labels, render, toggle } = await setupQueue();
-  files.collision = {
-    id: 'a',
-    batchId: 'batch',
-    name: 'a.jpg',
-    suggestedName: 'a (1).jpg',
-    rawName: 'a.RAF',
-    kind: 'gallery',
-    canReplace: false,
-  };
-  await render();
-  expect(labels()).toEqual(expect.arrayContaining(['a.jpg', 'a (1).jpg', 'collision.rawPair a.RAF']));
-  expect(toggle.current()).toMatchObject({ label: 'collision.all', checked: false });
-  expect(buttons.get('replace').disabled).toBe(true);
-  await act(async () => toggle.current().onValueChange(true));
-  expect(files.resolveCollision).not.toHaveBeenCalled();
-  await buttons.press('keepBoth');
-  expect(files.resolveCollision).toHaveBeenCalledWith('a', 'rename', true);
-  files.collision = { id: 'b', batchId: 'another', name: 'b.jpg', kind: 'file', canReplace: true };
-  await render();
-  expect(toggle.current().checked).toBe(false);
-  await act(async () => toggle.current().onValueChange(true));
-  await act(async () => toggle.current().onValueChange(false));
-  await buttons.press('skip');
-  expect(files.resolveCollision).toHaveBeenCalledWith('b', 'skip', false);
 });
 
 it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
