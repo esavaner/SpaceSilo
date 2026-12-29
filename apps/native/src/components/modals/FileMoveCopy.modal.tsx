@@ -138,7 +138,7 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
         sourcePath,
         dropTargets:
           dropTargets && dropTargets.length > 1 ? dropTargets.filter((target) => target.writable) : undefined,
-        pending: transfer.isPending,
+        pending: transfer.isPending ? transfer.variables.action : undefined,
         skipExisting: Boolean(
           folder &&
           selectedItems.some((item) => alreadyHere(item, folder)) &&

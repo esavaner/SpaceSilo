@@ -28,12 +28,17 @@ export const DeviceMediaSyncAlbumModal = () => {
   const destinationBound =
     destination.selectedServer?.id === sync.profile.serverId &&
     destination.selectedServer?.client.account?.id === sync.profile.accountId;
-  const canChoose =
-    destinationBound && sourceAlbums.length > 0 && destination.albums.length > 0 && !destination.albumsError;
+  const loadingTarget = destination.isShelvesLoading || destination.isAlbumsPending;
+  const targetError = loadingTarget
+    ? t('form.waitForOptions')
+    : !target && destination.albums.length
+      ? t('sync.album.chooseTarget')
+      : undefined;
 
   const save = async () => {
     setSubmitted(true);
-    if (!destinationBound || !source || !target) return;
+    if (!library?.permission.granted || !source || sync.profile.enabled) return;
+    if (!destinationBound || !destination.targetShelf || destination.albumsError || loadingTarget || !target) return;
     if (
       await sync.addMapping({
         sourceAlbumId: source.id,
@@ -52,7 +57,6 @@ export const DeviceMediaSyncAlbumModal = () => {
       title={t('sync.addAlbum')}
       message={t('sync.album.help')}
       confirmLabel={t('sync.album.add')}
-      confirmDisabled={!canChoose}
       onConfirm={save}
     >
       {library === null ? (
@@ -60,7 +64,11 @@ export const DeviceMediaSyncAlbumModal = () => {
       ) : library && !library.permission.granted ? (
         <PermissionNotice description={t('sync.album.permission')} />
       ) : !loadingAlbums && !sourceAlbums.length ? (
-        <EmptyState description={t('sync.album.noSource')} />
+        submitted ? (
+          <InputInfo error>{t('sync.album.noSource')}</InputInfo>
+        ) : (
+          <EmptyState description={t('sync.album.noSource')} />
+        )
       ) : (
         <Select
           required
@@ -80,26 +88,30 @@ export const DeviceMediaSyncAlbumModal = () => {
           noOptionsLabel={t('sync.album.noSource')}
         />
       )}
+      {submitted && loadingAlbums && <InputInfo error>{t('form.waitForOptions')}</InputInfo>}
       {!destinationBound ? (
         <ErrorMessage>{t('sync.album.signIn')}</ErrorMessage>
       ) : destination.albumsError ? (
         <ErrorMessage>{t('phone.upload.loadFailed')}</ErrorMessage>
       ) : !destination.isShelvesLoading && !destination.targetShelf ? (
-        <EmptyState description={t('sync.settings.noShelf')} />
+        submitted ? (
+          <InputInfo error>{t('sync.settings.noShelf')}</InputInfo>
+        ) : (
+          <EmptyState description={t('sync.settings.noShelf')} />
+        )
       ) : (
-        <>
-          {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}
-          <GalleryAlbumTreePicker
-            required
-            tree={albumTree(destination.albums)}
-            label={t('sync.album.target')}
-            value={destination.requestedAlbumId}
-            onValueChange={destination.setRequestedAlbumId}
-            loading={destination.isAlbumsPending}
-            emptyLabel={t('sync.album.empty')}
-          />
-        </>
+        <GalleryAlbumTreePicker
+          validationError={submitted ? targetError : undefined}
+          required
+          tree={albumTree(destination.albums)}
+          label={t('sync.album.target')}
+          value={destination.requestedAlbumId}
+          onValueChange={destination.setRequestedAlbumId}
+          loading={loadingTarget}
+          emptyLabel={t('sync.album.empty')}
+        />
       )}
+      {submitted && sync.profile.enabled && <InputInfo error>{t('sync.disableToEdit')}</InputInfo>}
     </FormModal>
   );
 };

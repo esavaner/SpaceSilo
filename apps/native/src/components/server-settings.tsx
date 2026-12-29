@@ -6,7 +6,7 @@ import {
   type SettingsResponse,
 } from '@repo/shared/common';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Icon, ErrorMessage, LoadingState, Switch } from '@repo/shared/native';
+import { Button, Icon, ErrorMessage, InputInfo, LoadingState, Switch } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -73,7 +73,7 @@ export function ServerSettings({ server, visible, children }: Props) {
     handleSubmit,
     setFocus,
     reset,
-    formState: { isDirty, dirtyFields },
+    formState: { isDirty, dirtyFields, isSubmitted },
   } = useForm({
     resolver: zodResolver(schema),
     values: data
@@ -126,10 +126,15 @@ export function ServerSettings({ server, visible, children }: Props) {
 
   const mediaBusy = maintenance.busy || isSaving;
   const mediaChanged = dirtyFields.previewsEnabled || dirtyFields.thumbnailMaxSize || dirtyFields.previewMaxSize;
-  const disabled = !isDirty || isSaving || Boolean(maintenance.busy && mediaChanged);
+  const formError = !isDirty
+    ? t('form.noChanges')
+    : maintenance.busy && mediaChanged
+      ? t('api.server.mediaBusy')
+      : undefined;
   const apply = formSubmit(
     handleSubmit,
     (values) => {
+      if (formError) return;
       mutate({
         serverName: values.serverName,
         // Preserve exact byte limits that the whole-MB field cannot represent.
@@ -139,7 +144,7 @@ export function ServerSettings({ server, visible, children }: Props) {
         previewMaxSize: Number(values.previewMaxSize),
       });
     },
-    disabled
+    isSaving
   );
 
   return (
@@ -198,8 +203,9 @@ export function ServerSettings({ server, visible, children }: Props) {
           </WrappingGrid>
           <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
         </Section>
+        {isSubmitted && formError && <InputInfo error>{formError}</InputInfo>}
         <FormActions>
-          <Button onPress={apply} disabled={disabled} loading={isSaving}>
+          <Button onPress={apply} loading={isSaving}>
             {t('limits.apply')}
           </Button>
         </FormActions>

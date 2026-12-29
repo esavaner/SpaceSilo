@@ -15,7 +15,7 @@ Reuse and export controls in [`@repo/shared/native`](../../apps/shared/src/compo
 ## Dialogs and inputs
 
 - Use [FormModal](../../apps/native/src/components/modals/Confirm.modal.tsx) for cancel/confirm. Otherwise place `ModalButtons` directly under [Modal](../../apps/shared/src/components/modal.tsx). Right-align `FormActions` and `ModalButtons`, primary last. Let labels wrap.
-- Return the submit promise or pass mutation state as `loading`. Forms disable footer actions and backdrop dismissal while saving. Pass a translated `closeLabel` to dialogs, selects and menus.
+- Return the submit promise or pass mutation state as `loading`. Keep submit buttons enabled until saving starts. Validate on submit and put errors below the affected controls. The shared button disables itself while loading. Forms also disable cancel and backdrop dismissal while saving. Pass a translated `closeLabel` to dialogs, selects and menus.
 - [FullScreenModal](../../apps/shared/src/components/full-screen-modal.tsx) handles system bars and web scroll locking for dialogs, drawers, the loader and media viewer. Native download errors use a system alert so they appear above the viewer.
 - Use `ErrorMessage` for load failures. Use the field's `error` prop or `InputInfo error` for validation.
 - Use `required` for mandatory fields and `info` for field-specific guidance. Use `FieldLabel` for grouped controls and `SearchInput` for searches. A translated `clearLabel` enables the shared clear button.

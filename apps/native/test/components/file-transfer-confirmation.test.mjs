@@ -59,7 +59,8 @@ async function setup() {
   const enqueue = vi.fn();
   const move = vi.fn();
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => ({ enqueue }) }));
-  vi.doMock('@/hooks/useFileTransfer', () => ({ useFileTransfer: () => ({ transfer: { mutateAsync: move } }) }));
+  const transfer = { mutateAsync: move };
+  vi.doMock('@/hooks/useFileTransfer', () => ({ useFileTransfer: () => ({ transfer }) }));
   vi.doMock('@/components/breadcrumb', () => ({ Breadcrumb: breadcrumb }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
   const { FileMoveCopyModal } = await import('@/components/modals/FileMoveCopy.modal');
@@ -74,6 +75,7 @@ async function setup() {
     buttons,
     findAll,
     move,
+    transfer,
     enqueue,
     setShelves,
     shelves,
@@ -89,6 +91,19 @@ async function setup() {
     copyHere: () => buttons.press(en.files.copyHere),
   };
 }
+
+it.each(['copy', 'move'])('shows progress only on the active %s action', async (action) => {
+  const ui = await setup();
+  ui.transfer.isPending = true;
+  ui.transfer.variables = { action };
+  await ui.files(items);
+  for (const choice of ['copy', 'move']) {
+    const button = ui.buttons.get(en.files[choice + 'Here']);
+    expect(button.loading).toBe(choice === action);
+    expect(button.disabled).toBe(choice !== action);
+  }
+  expect(ui.field(en.shelf).disabled).toBe(true);
+});
 
 it('offers writable Gallery destinations, rechecks access and queues the selected action once', async () => {
   const ui = await setup();

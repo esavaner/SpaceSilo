@@ -25,10 +25,6 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error } }));
 vi.mock('@/components/page-header', () => ({ AddButton: () => null }));
 vi.mock('@/components/ServerErrors', () => ({ ServerErrors: () => null }));
 vi.mock('@/components/modals/BackupSnapshots.modal', () => ({ BackupSnapshotsModal: () => null }));
-vi.mock('@/components/modals/Confirm.modal', () => ({
-  ConfirmModal: () => null,
-  FormModal: ({ children }) => children,
-}));
 vi.mock('@/components/base-layout', () => ({ BaseLayout: ({ children }) => children }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: ({ children }) => children }));
 vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}) }));
@@ -45,14 +41,14 @@ vi.mock('@repo/shared/native', async () => {
     ...theme,
     useModal: () => ({ openModal }),
     Modal: ({ children }) => children,
-    ModalButtons: () => null,
+    ModalButtons: ({ children }) => children,
     Text,
     Badge: Text,
     Button: Control,
     IconButton: Control,
     Input: Control,
     InputInfo: Text,
-    Select: () => null,
+    Select: Control,
     Checkbox: Control,
     Switch: (props) => {
       const { controlProps } = useToggleField('switch', props);
@@ -107,6 +103,43 @@ async function openDialog(name) {
   expect(openModal).toHaveBeenCalledOnce();
   return openModal.mock.lastCall[0];
 }
+
+it('shows server and schedule errors together on submit and clears each as it is corrected', async () => {
+  servers.push({ id: 'local', label: 'Local', baseUrl: 'http://localhost' });
+  await createTestRoot().render(createElement(BackupFormModal, { servers }));
+  const destination = () => controls.get(t('backups.destination'));
+  const schedule = () => controls.get(t('schedule'));
+  await act(async () => destination().onValueChange('local'));
+  await act(async () => schedule().onChangeText(''));
+  expect(destination().error).toBeUndefined();
+  await press(t('backups.create'));
+  expect(destination().error).toBe(t('api.backup.https'));
+  expect(schedule().error).toBe(t('api.backup.schedule'));
+  await act(async () => destination().onValueChange('archive'));
+  expect(destination().error).toBeUndefined();
+  expect(schedule().error).toBe(t('api.backup.schedule'));
+  await act(async () => schedule().onChangeText('0 2 * * *'));
+  expect(schedule().error).toBeUndefined();
+});
+
+it('lets Save explain missing confirmation before reducing retention', async () => {
+  data[0].daily = data[1].daily = 7;
+  const render = mount();
+  render(await openDialog(edit));
+  const confirm = () => controls.get(t('backups.retention.confirm'));
+  await act(async () => controls.get('Daily').onChangeText('2'));
+  expect(confirm().error).toBeUndefined();
+  await press(t('save'));
+  expect(confirm().error).toBeTruthy();
+  expect(servers[0].client.backups.update).not.toHaveBeenCalled();
+  await act(async () => confirm().onValueChange(true));
+  expect(confirm().error).toBeUndefined();
+  await act(async () => controls.get('Daily').onChangeText('1'));
+  expect(confirm().checked).toBe(false);
+  await act(async () => controls.get('Daily').onSubmitEditing());
+  expect(confirm().error).toBeTruthy();
+  expect(servers[0].client.backups.update).not.toHaveBeenCalled();
+});
 
 it('shows retention errors on the affected period when submitting by keyboard', async () => {
   await createTestRoot().render(createElement(BackupFormModal, { servers }));

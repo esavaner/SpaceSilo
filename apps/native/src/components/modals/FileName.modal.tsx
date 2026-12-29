@@ -71,7 +71,6 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
       message={folder ? undefined : t('files.folderHelp')}
       confirmLabel={t('create')}
       loading={isPending}
-      confirmDisabled={!!folder && !targetShelf}
       onConfirm={submit}
     >
       {folder ? (
@@ -104,7 +103,10 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
   const submit = formSubmit(
     form.handleSubmit,
     ({ name }) => {
-      if (!canRename) return;
+      if (!canRename) {
+        form.setError('name', { message: t('files.editRequired') }, { shouldFocus: true });
+        return;
+      }
       save({
         fileUri: file.uri,
         newPath: fileParentPath(file.uri),
@@ -117,13 +119,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
   );
 
   return (
-    <FormModal
-      title={t('files.rename')}
-      confirmLabel={t('rename')}
-      loading={isPending}
-      confirmDisabled={!canRename}
-      onConfirm={submit}
-    >
+    <FormModal title={t('files.rename')} confirmLabel={t('rename')} loading={isPending} onConfirm={submit}>
       <FormInput
         disabled={isPending}
         control={form.control}

@@ -17,6 +17,7 @@ import {
   Icon,
   ErrorMessage,
   Input,
+  InputInfo,
   LoadingState,
   PasswordInput,
   SetPasswordInput,
@@ -34,6 +35,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   const userId = server.client.account?.id;
   const queryKey = ['profile', server.id, userId];
   const [defaultColor] = useState(randomHexColor);
+  const [noChanges, setNoChanges] = useState(false);
   const [name, setName] = useState('');
   const [color, setColor] = useState(defaultColor);
   const { passwordSchema, passwordProps } = usePasswordRequirements();
@@ -95,6 +97,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   const trimmedName = name.trim();
   const changed = trimmedName !== (profile?.name ?? '') || color !== (profile?.color ?? defaultColor);
   const submitProfile = () => {
+    setNoChanges(!changed);
     if (changed && !isSaving) save();
   };
 
@@ -134,8 +137,9 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 disabled={isSaving}
               />
             </WrappingGrid>
+            {noChanges && !changed && <InputInfo error>{t('form.noChanges')}</InputInfo>}
             <FormActions>
-              <Button onPress={submitProfile} disabled={!changed} loading={isSaving}>
+              <Button onPress={submitProfile} loading={isSaving}>
                 {t('save')}
               </Button>
             </FormActions>

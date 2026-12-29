@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerClient } from '@/hooks/useServerQueries';
@@ -5,7 +6,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { tApiErr } from '@/i18n/translate';
 import { toast } from '@/lib/toast';
 import { invalidateTrash } from '@/utils/list-state';
-import { Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
+import { Icon, InputInfo, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditShelf, useShelfList } from '@/hooks/useShelfList';
 import { FormModal } from './Confirm.modal';
@@ -59,6 +60,7 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
     onError: (error) => toast.error('trashFailed', tApiErr(t, error, 'files.removeFailed')),
   });
   const { findShelf } = useShelfList({ serverId: serverIds.length === 1 ? serverIds[0] : undefined });
+  const [submitted, setSubmitted] = useState(false);
   const canRemove = files.length > 0 && files.every((file) => canEditShelf(findShelf(file)));
 
   return (
@@ -69,8 +71,8 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
       confirmLabel={t('trash.move')}
       destructive
       loading={isPending}
-      confirmDisabled={!canRemove}
       onConfirm={() => {
+        setSubmitted(true);
         if (canRemove) remove();
       }}
     >
@@ -85,6 +87,7 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
           );
         }}
       </FileSelection>
+      {submitted && !canRemove && <InputInfo error>{t('files.editRequired')}</InputInfo>}
     </FormModal>
   );
 };

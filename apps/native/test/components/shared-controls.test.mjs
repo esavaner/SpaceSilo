@@ -89,6 +89,15 @@ it('connects web file selection to the dropzone with the same filter and disable
   expect(render(true)).toMatch(/<input[^>]*disabled/);
 });
 
+it('disables the submit button automatically while loading', () => {
+  const render = (loading) => markup(createElement(controls.Button, { loading, onPress: vi.fn() }, 'Save'));
+  expect(render(false)).not.toContain('aria-disabled="true"');
+  const pending = render(true);
+  expect(pending).toContain('aria-busy="true"');
+  expect(pending).toContain('aria-disabled="true"');
+  expect(pending).toContain('tabindex="-1"');
+});
+
 it('labels the icon button once and keeps disabled actions out of the tab order', () => {
   const icon = vi.fn(() => null);
   const props = { icon, accessibilityLabel: 'Move', onPress: vi.fn(), tone: 'secondary' };

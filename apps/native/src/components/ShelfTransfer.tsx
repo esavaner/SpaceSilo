@@ -44,7 +44,7 @@ type Props = {
     dropTargets?: ShelfLocation[];
     problem: (action: TransferAction) => string | undefined;
     skipExisting: boolean;
-    pending: boolean;
+    pending?: TransferAction;
   };
 };
 
@@ -182,7 +182,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
         <WrappingGrid>
           <Select
             required
-            disabled={files?.pending}
+            disabled={!!files?.pending}
             containerStyle={fieldStyle}
             label={t('server')}
             placeholder={t('transfers.selectServer')}
@@ -199,7 +199,7 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
           />
           <Select
             required
-            disabled={files?.pending}
+            disabled={!!files?.pending}
             containerStyle={fieldStyle}
             label={t('shelf')}
             placeholder={t('shelves.select')}
@@ -225,10 +225,15 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
         <Button variant="tertiary" onPress={closeModal}>
           {t(files?.pending ? 'close' : 'cancel')}
         </Button>
-        <Button variant="secondary" disabled={files?.pending} onPress={() => submit('copy')}>
+        <Button
+          variant="secondary"
+          loading={files?.pending === 'copy'}
+          disabled={files?.pending === 'move'}
+          onPress={() => submit('copy')}
+        >
           {t('files.copyHere')}
         </Button>
-        <Button disabled={files?.pending} onPress={() => submit('move')}>
+        <Button loading={files?.pending === 'move'} disabled={files?.pending === 'copy'} onPress={() => submit('move')}>
           {t('files.moveHere')}
         </Button>
       </ModalButtons>

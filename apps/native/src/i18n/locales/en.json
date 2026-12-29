@@ -596,19 +596,23 @@
     }
   },
   "form": {
+    "confirmRequired": "Check the box to confirm before saving.",
     "email": "Email",
     "emailHint": "you@example.com",
     "emailInvalid": "Enter a valid email address.",
     "emailRequired": "Enter your email address.",
     "name": "Display name",
+    "noChanges": "Make a change before saving.",
     "password": "Password",
     "passwordRequired": "Enter your password.",
     "server": "Server name",
     "serverHint": "My Stowfinch",
+    "serverRequired": "Choose an available server.",
     "url": "Server address",
     "urlHint": "https://nas.example.com",
     "urlInvalid": "Check the server address. For example, https://nas.example.com",
-    "urlRequired": "Enter the server address."
+    "urlRequired": "Enter the server address.",
+    "waitForOptions": "Wait for the options to load, then try again."
   },
   "gallery": {
     "deselectAlbum": "Deselect album {{name}}",
@@ -739,6 +743,7 @@
     "help": "Invite people now or later. They'll join once they accept.",
     "loading": "Loading pending invitations...",
     "nameOrEmail": "Name or email",
+    "required": "Choose at least one person to invite.",
     "search": "Search users",
     "searchHint": "Search users to invite",
     "send": "Send invitations",

@@ -1,3 +1,4 @@
+import { InputInfo } from '@repo/shared/native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormModal } from './Confirm.modal';
@@ -9,6 +10,7 @@ import { ShelfInviteFields, inviteMembers, type Invitee } from '../ShelfInviteFi
 export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
   const { t } = useTranslation();
   const { addMembers, isPending } = useShelfActions();
+  const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<Invitee[]>([]);
 
   if (shelf.personal) return null;
@@ -19,8 +21,11 @@ export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
       title={t('invites.add')}
       confirmLabel={t('invites.send')}
       loading={isPending}
-      confirmDisabled={!selected.length}
-      onConfirm={() => addMembers({ id: shelf.id, serverId: shelf.serverId, members: inviteMembers(selected) })}
+      onConfirm={() => {
+        setSubmitted(true);
+        if (!selected.length) return;
+        addMembers({ id: shelf.id, serverId: shelf.serverId, members: inviteMembers(selected) });
+      }}
     >
       <ShelfSummary shelf={shelf} />
       <ShelfInviteFields
@@ -30,6 +35,7 @@ export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
         onChange={setSelected}
         disabled={isPending}
       />
+      {submitted && !selected.length && <InputInfo error>{t('invites.required')}</InputInfo>}
     </FormModal>
   );
 }

@@ -169,7 +169,6 @@ export const GalleryCreateAlbumModal = ({
       title={selectionCount ? t('albums.fromSelection') : title}
       message={description}
       confirmLabel={title}
-      confirmDisabled={isLoadingAlbums || Boolean(albumsError)}
       loading={isPending}
       onConfirm={submit}
     >
@@ -206,6 +205,7 @@ export const GalleryCreateAlbumModal = ({
       {selectedShelf && selectedServer && (
         <GalleryAlbumTreePicker
           error={albumsError}
+          validationError={submitted && isLoadingAlbums ? t('form.waitForOptions') : undefined}
           tree={tree}
           label={t('albums.parent')}
           value={validSelectedParentId}
@@ -287,7 +287,6 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       title={title}
       message={description}
       confirmLabel={title}
-      confirmDisabled={!isRename && (isLoadingAlbums || Boolean(albumsError))}
       loading={isPending}
       onConfirm={submit}
     >
@@ -304,24 +303,22 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           autoFocus
         />
       ) : (
-        <CompactStack>
-          {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
-          <GalleryAlbumTreePicker
-            error={albumsError}
-            tree={albumTree(albums)}
-            label={t('albums.parent')}
-            value={selectedParentId}
-            onValueChange={setSelectedParentId}
-            excludedAlbumIds={[album.id]}
-            rootOption={{
-              label: t('albums.root'),
-              description: t('albums.moveRoot'),
-            }}
-            loading={isLoadingAlbums}
-            disabled={isPending}
-            accessibilityContext={`${album.shelfName} · ${server.label}`}
-          />
-        </CompactStack>
+        <GalleryAlbumTreePicker
+          error={albumsError}
+          validationError={submitted ? (isLoadingAlbums ? t('form.waitForOptions') : parentError) : undefined}
+          tree={albumTree(albums)}
+          label={t('albums.parent')}
+          value={selectedParentId}
+          onValueChange={setSelectedParentId}
+          excludedAlbumIds={[album.id]}
+          rootOption={{
+            label: t('albums.root'),
+            description: t('albums.moveRoot'),
+          }}
+          loading={isLoadingAlbums}
+          disabled={isPending}
+          accessibilityContext={`${album.shelfName} · ${server.label}`}
+        />
       )}
     </FormModal>
   );

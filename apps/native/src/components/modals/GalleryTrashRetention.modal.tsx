@@ -32,13 +32,16 @@ export function GalleryTrashRetentionModal({
   const [enabled, setEnabled] = useState(!!current);
   const [days, setDays] = useState(String(current ?? 30));
   const [confirmed, setConfirmed] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const next = enabled ? Number(days) : null;
   const invalid = next !== null && (!/^\d+$/.test(days) || next < 1 || next > MAX_TRASH_RETENTION_DAYS);
-  const shortens = next !== null && (current === null || next < current);
+  const shortens = !invalid && next !== null && (current === null || next < current);
 
-  const disabled = invalid || next === current || (shortens && !confirmed);
+  const unchanged = submitted && next === current ? t('form.noChanges') : undefined;
   const save = () => {
-    if (!disabled && !isPending) mutate(next);
+    setSubmitted(true);
+    if (invalid || next === current || (shortens && !confirmed) || isPending) return;
+    mutate(next);
   };
 
   return (
@@ -46,7 +49,6 @@ export function GalleryTrashRetentionModal({
       title={t('trash.expiry.title')}
       message={t('trash.expiry.scope', { server: server.label })}
       confirmLabel={t('save')}
-      confirmDisabled={disabled}
       destructive={shortens}
       loading={isPending}
       onConfirm={save}
@@ -55,6 +57,7 @@ export function GalleryTrashRetentionModal({
         reverse
         label={t('trash.expiry.enable')}
         checked={enabled}
+        error={!enabled ? unchanged : undefined}
         disabled={isPending}
         onValueChange={(value) => {
           setEnabled(value);
@@ -71,7 +74,7 @@ export function GalleryTrashRetentionModal({
             keyboardType="number-pad"
             value={days}
             disabled={isPending}
-            error={invalid ? t('trash.expiry.invalid', { max: MAX_TRASH_RETENTION_DAYS }) : undefined}
+            error={submitted && invalid ? t('trash.expiry.invalid', { max: MAX_TRASH_RETENTION_DAYS }) : unchanged}
             onChangeText={(value) => {
               setDays(value);
               setConfirmed(false);
@@ -82,6 +85,7 @@ export function GalleryTrashRetentionModal({
             <Checkbox
               required
               label={t('trash.expiry.confirm')}
+              error={submitted && !confirmed ? t('form.confirmRequired') : undefined}
               checked={confirmed}
               disabled={isPending}
               onValueChange={setConfirmed}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useModal } from '@repo/shared/native';
+import { InputInfo, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
@@ -34,7 +34,6 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
       title={t('phone.upload.title')}
       message={t('phone.upload.help')}
       confirmLabel={t('continue')}
-      confirmDisabled={Boolean(destination.targetShelf) && destination.isAlbumsPending}
       onConfirm={chooseDestination}
     >
       <UploadDestinationFields
@@ -42,6 +41,9 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
         submitted={submitted}
         shelfRequired={t('phone.upload.noShelf')}
       />
+      {submitted && destination.targetShelf && destination.isAlbumsPending && (
+        <InputInfo error>{t('form.waitForOptions')}</InputInfo>
+      )}
     </FormModal>
   );
 };

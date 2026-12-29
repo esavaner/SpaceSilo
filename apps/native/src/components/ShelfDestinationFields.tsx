@@ -67,6 +67,7 @@ export function ShelfDestinationStatus({
   shelfRequired,
 }: Pick<Props, 'destination'> & { submitted: boolean; shelfRequired: string }) {
   const { t } = useTranslation();
+  if (submitted && destination.isShelvesLoading) return <InputInfo error>{t('form.waitForOptions')}</InputInfo>;
   if (destination.targetShelf) return null;
   if (destination.isShelvesLoading) return <LoadingState label={t('loading')} />;
   return submitted ? <InputInfo error>{shelfRequired}</InputInfo> : <EmptyState description={shelfRequired} />;

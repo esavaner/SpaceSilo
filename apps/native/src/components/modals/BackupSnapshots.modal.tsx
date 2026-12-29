@@ -117,8 +117,11 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   };
 
   const revision = backup.direction === 'incoming' && !error ? data?.revision : undefined;
+  const retry = data?.pendingDeletion === (clearRetained ? 'all' : deletion?.id);
+  const changed = deletion && revision && deletion.revision !== revision;
+  const cleanupBlocked = !!data?.pendingDeletion && !retry;
   const remove = async () => {
-    if (deleting || !revision) return;
+    if (deleting || !revision || changed || cleanupBlocked) return;
     let cleared = false;
     setDeleting(true);
     try {
@@ -159,15 +162,12 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     const copies = data?.snapshots ?? [];
     const selected = deletion && copies.find((item) => item.id === deletion.id);
     const risk = deletion && deletionWarning(copies, deletion.id);
-    const retry = data?.pendingDeletion === (clearRetained ? 'all' : deletion?.id);
-    const changed = deletion && revision && deletion.revision !== revision;
     return (
       <FormModal
         size={clearRetained ? 'wide' : 'standard'}
         title={t(clearRetained ? 'backups.confirmClear' : 'backups.snapshots.confirmDelete')}
         destructive
         confirmLabel={t(retry ? 'backups.retryCleanup' : clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}
-        confirmDisabled={!revision || !!changed || (!!data?.pendingDeletion && !retry)}
         loading={deleting}
         onCancel={clearRetained ? undefined : () => setDeletion(undefined)}
         onConfirm={remove}
@@ -175,7 +175,8 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
         <Text.M weight={600}>{route}</Text.M>
         <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
         {loadState}
-        {changed && <ErrorMessage>{t('api.backup.changed')}</ErrorMessage>}
+        {(changed || (!revision && !isPending && !error)) && <ErrorMessage>{t('api.backup.changed')}</ErrorMessage>}
+        {cleanupBlocked && <ErrorMessage>{t('backups.cleanupPending')}</ErrorMessage>}
         {clearRetained ? (
           <>
             <Text.M>{t('backups.clearHelp')}</Text.M>

@@ -105,12 +105,14 @@ it.concurrent('loads server fields before editing and persists upload and previe
   await ctx.expect.poll(() => previews.isChecked()).toBe(true);
   expect(await name.inputValue()).toBe('Test');
   for (const [field, initial] of fields) expect(await field.inputValue()).toBe(initial);
-  expect(await apply.isDisabled()).toBe(true);
 
   let saves = 0;
   page.on('request', (request) => {
     if (request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/settings') saves++;
   });
+  await apply.click();
+  await page.getByText('Make a change before saving.').waitFor();
+  expect(saves).toBe(0);
   for (const [field, , changed] of fields) await field.fill(changed);
   await previews.uncheck();
   await apply.click();
@@ -137,18 +139,22 @@ it.concurrent('requires fresh confirmation to enable or shorten Gallery Trash ex
   const days = dialog.getByLabel('Days to keep in Trash');
   const confirm = dialog.getByRole('checkbox', { name: /I understand/ });
   const save = dialog.getByRole('button', { name: 'Save' });
+  const confirmationError = dialog.getByText('Check the box to confirm before saving.');
   await edit.click();
-  expect(await save.isDisabled()).toBe(true);
+  await save.click();
+  await dialog.getByText('Make a change before saving.').waitFor();
   await enabled.check();
-  expect(await save.isDisabled()).toBe(true);
+  await save.click();
+  await confirmationError.waitFor();
   await confirm.check();
-  expect(await save.isEnabled()).toBe(true);
+  await confirmationError.waitFor({ state: 'hidden' });
   await days.fill('0');
+  await save.click();
   await dialog.getByText(/Enter a whole number from 1 to/).waitFor();
-  await confirm.check();
-  expect(await save.isDisabled()).toBe(true);
   await days.fill('7');
-  expect(await save.isDisabled()).toBe(true);
+  expect(await confirm.isChecked()).toBe(false);
+  await days.press('Enter');
+  await confirmationError.waitFor();
   await confirm.check();
   await save.click();
   await page.getByText(/permanently deleted after 7 days in Trash/).waitFor();
@@ -156,9 +162,10 @@ it.concurrent('requires fresh confirmation to enable or shorten Gallery Trash ex
   await edit.click();
   await days.fill('3');
   expect(await confirm.isChecked()).toBe(false);
-  expect(await save.isDisabled()).toBe(true);
+  await save.click();
+  await confirmationError.waitFor();
   await days.fill('60');
-  expect(await save.isEnabled()).toBe(true);
+  await confirmationError.waitFor({ state: 'hidden' });
   await enabled.uncheck();
   await save.click();
   await page.getByText(/Off\. Photos and videos stay in Trash/).waitFor();

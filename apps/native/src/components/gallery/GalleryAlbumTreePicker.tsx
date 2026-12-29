@@ -6,12 +6,14 @@ import {
   EmptyState,
   ErrorMessage,
   FieldLabel,
+  getFieldA11y,
   Icon,
   LoadingState,
   Text,
   theme,
   useThemeColors,
 } from '@repo/shared/native';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import styled from 'styled-components/native';
@@ -29,6 +31,7 @@ type GalleryAlbumTreePickerProps = {
     description: string;
   };
   error?: unknown;
+  validationError?: string;
   loading?: boolean;
   disabled?: boolean;
   excludedAlbumIds?: readonly string[];
@@ -179,6 +182,7 @@ export const GalleryAlbumTreePicker = ({
   onValueChange,
   rootOption,
   error,
+  validationError,
   loading = false,
   disabled = false,
   excludedAlbumIds = [],
@@ -188,6 +192,10 @@ export const GalleryAlbumTreePicker = ({
 }: GalleryAlbumTreePickerProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const { messages, describedBy, hasError, accessibilityHint } = getFieldA11y(useId(), {
+    error: validationError,
+    disabled,
+  });
   if (error) return <ErrorMessage>{tApiErr(t, error, 'albums.loadFailed')}</ErrorMessage>;
 
   const selectionMode = value !== undefined;
@@ -199,7 +207,14 @@ export const GalleryAlbumTreePicker = ({
     empty && emptyLabel ? (
       <EmptyState description={emptyLabel} />
     ) : (
-      <AlbumRows role={selectionMode ? 'radiogroup' : undefined} accessibilityLabel={label} aria-required={required}>
+      <AlbumRows
+        role={selectionMode ? 'radiogroup' : undefined}
+        accessibilityLabel={label}
+        aria-required={required}
+        aria-invalid={hasError || undefined}
+        aria-describedby={describedBy}
+        accessibilityHint={accessibilityHint}
+      >
         {treeRows.map((row) => {
           const { depth, album, path, branchContinues, hasNextSibling } = row;
           const albumId = album?.id ?? null;
@@ -303,6 +318,7 @@ export const GalleryAlbumTreePicker = ({
       ) : (
         rows
       )}
+      {messages}
     </Container>
   );
 };

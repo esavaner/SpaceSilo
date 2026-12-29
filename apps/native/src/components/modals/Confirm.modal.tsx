@@ -11,7 +11,6 @@ type Props = {
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
-  confirmDisabled?: boolean;
   onCancel?: () => void;
   onConfirm: () => void | Promise<void>;
 };
@@ -25,7 +24,6 @@ export const FormModal = ({
   cancelLabel,
   destructive = false,
   loading: pending = false,
-  confirmDisabled = false,
   onCancel,
   onConfirm,
 }: Props & { loading?: boolean }) => {
@@ -35,7 +33,7 @@ export const FormModal = ({
   const loading = pending || submitting;
 
   const submit = () => {
-    if (loading || confirmDisabled || isClosing) return;
+    if (loading || isClosing) return;
     const result = onConfirm();
     if (result) {
       setSubmitting(true);
@@ -51,12 +49,7 @@ export const FormModal = ({
         <Button variant="secondary" onPress={onCancel ?? closeModal} disabled={loading}>
           {cancelLabel ?? t('cancel')}
         </Button>
-        <Button
-          variant={destructive ? 'destructive' : 'primary'}
-          onPress={submit}
-          loading={loading}
-          disabled={confirmDisabled}
-        >
+        <Button variant={destructive ? 'destructive' : 'primary'} onPress={submit} loading={loading}>
           {confirmLabel}
         </Button>
       </ModalButtons>

@@ -62,12 +62,18 @@ export function BackupFormModal({ servers, pair }: Props) {
   const current = pair?.outgoing;
   const reducesRetention =
     current && !retentionError && backupPeriods.some((key) => Number(retention[key]) < current[key]);
-  const needsHttps = !source?.baseUrl.startsWith('https://') || !destination?.baseUrl.startsWith('https://');
+  const serverError = (server?: ServerConnectionWithClient) => {
+    if (!server) return t('form.serverRequired');
+    if (!server.baseUrl.startsWith('https://')) return t('api.backup.https');
+  };
+  const sourceError = serverError(source);
+  const destinationError = source && source === destination ? t('api.backup.sameServer') : serverError(destination);
   const title = t(pair ? 'backups.edit' : 'backups.create');
 
   async function save() {
     setSubmitted(true);
-    if (!source || !destination || scheduleError || mediaError || retentionError || needsHttps || saving) return;
+    if (!source || !destination || sourceError || destinationError || saving) return;
+    if (scheduleError || mediaError || retentionError) return;
     if (reducesRetention && !acceptPruning) return;
     setSaving(true);
     const payload = {
@@ -103,7 +109,6 @@ export function BackupFormModal({ servers, pair }: Props) {
       message={t(reviewing ? 'backups.reviewHelp' : 'backups.createHelp')}
       confirmLabel={pair ? t('save') : title}
       loading={saving}
-      confirmDisabled={needsHttps || (reducesRetention && !acceptPruning)}
       onConfirm={save}
     >
       <WrappingGrid>
@@ -114,6 +119,7 @@ export function BackupFormModal({ servers, pair }: Props) {
           options={options}
           closeLabel={t('close')}
           disabled={Boolean(pair) || saving}
+          error={submitted ? sourceError : undefined}
           value={sourceId}
           onValueChange={(id) => {
             if (id === destinationId) setDestinationId(sourceId);
@@ -127,12 +133,15 @@ export function BackupFormModal({ servers, pair }: Props) {
           options={options.filter(({ value }) => value !== sourceId)}
           closeLabel={t('close')}
           disabled={Boolean(pair) || saving}
+          error={submitted ? destinationError : undefined}
           value={destinationId}
           onValueChange={setDestinationId}
         />
       </WrappingGrid>
       {current && <SecondaryText selectable>{t('backups.identifier', { id: current.pairId })}</SecondaryText>}
-      {needsHttps && <InputInfo error>{t('api.backup.https')}</InputInfo>}
+      {pair && submitted && (sourceError || destinationError) && (
+        <InputInfo error>{sourceError || destinationError}</InputInfo>
+      )}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>
         {Object.values(backupOption).map((key) => (
@@ -193,6 +202,7 @@ export function BackupFormModal({ servers, pair }: Props) {
           <Checkbox
             required
             label={t('backups.retention.confirm')}
+            error={submitted && !acceptPruning ? t('form.confirmRequired') : undefined}
             checked={acceptPruning}
             disabled={saving}
             onValueChange={setAcceptPruning}

@@ -192,6 +192,7 @@ function SharedContent({ fragment }: { fragment: string }) {
   const base = match && guestApiBase(match[1], window.location.search);
   const secret = match?.[2];
   const [password, setPassword] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -244,6 +245,7 @@ function SharedContent({ fragment }: { fragment: string }) {
       setDirectory(item);
       setSelected(result.collection ? undefined : result.items[0]);
       setLocked(false);
+      setSubmitted(false);
       setPassword('');
     } catch {
       if (!signal?.aborted) setError('sharing.loadFailed');
@@ -258,9 +260,10 @@ function SharedContent({ fragment }: { fragment: string }) {
     return () => controller.abort();
   }, [secret]);
 
-  const passwordError = sharePasswordError(password) ?? (error === 'sharing.wrongPassword' ? error : undefined);
+  const passwordError = !password ? 'form.passwordRequired' : sharePasswordError(password);
   const submit = () => {
-    if (!busy && password && !passwordError) void load('', false, password);
+    setSubmitted(true);
+    if (!busy && !passwordError) void load('', false, password);
   };
   const inPreview = page?.collection && selected;
   const { width, height } = useWindowDimensions();
@@ -295,11 +298,13 @@ function SharedContent({ fragment }: { fragment: string }) {
             }}
             {...formInputActions(submit)}
             {...passwordLabels(t)}
-            error={passwordError && t(passwordError)}
+            error={
+              submitted && passwordError ? t(passwordError) : error === 'sharing.wrongPassword' ? t(error) : undefined
+            }
           />
           {error && error !== 'sharing.wrongPassword' ? <ErrorMessage>{t(error)}</ErrorMessage> : null}
           <FormActions>
-            <Button loading={busy} disabled={!password || !!passwordError} onPress={submit}>
+            <Button loading={busy} onPress={submit}>
               {t('continue')}
             </Button>
           </FormActions>

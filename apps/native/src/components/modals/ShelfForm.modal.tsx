@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { requiredTrimmedString } from '@repo/shared/common';
-import { ColorPicker, Select, Text, baseColors, randomHexColor } from '@repo/shared/native';
+import { ColorPicker, InputInfo, Select, Text, baseColors, randomHexColor } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
@@ -27,7 +27,12 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
     id: z.string().trim(),
   });
 
-  const { handleSubmit, setFocus, control } = useForm({
+  const {
+    handleSubmit,
+    setFocus,
+    control,
+    formState: { isSubmitted },
+  } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       id: shelf?.id ?? '',
@@ -54,15 +59,17 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
       title={title}
       confirmLabel={t(shelf ? 'save' : selected.length ? 'shelves.createAndInvite' : 'create')}
       loading={isPending}
-      confirmDisabled={!server}
       onConfirm={submit}
     >
       <Section>
         {shelf || (servers.length === 1 && server) ? (
-          <SecondaryText>
-            {server?.label ?? t('connections.empty')}
-            {shelf ? ` · #${shelf.id}` : ''}
-          </SecondaryText>
+          <>
+            <SecondaryText>
+              {server?.label ?? t('connections.empty')}
+              {shelf ? ` · #${shelf.id}` : ''}
+            </SecondaryText>
+            {isSubmitted && !server && <InputInfo error>{t('connections.notFound')}</InputInfo>}
+          </>
         ) : (
           <Select
             required
@@ -70,6 +77,7 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
             closeLabel={t('close')}
             options={servers.map((item) => ({ value: item.id, label: item.label }))}
             value={serverId}
+            error={isSubmitted && !server ? t('form.serverRequired') : undefined}
             disabled={isPending}
             onValueChange={(id) => {
               if (id !== serverId) setSelected([]);

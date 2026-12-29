@@ -127,7 +127,6 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
       title={t(`${translationPrefix}.title`)}
       message={folder ? undefined : t(`${translationPrefix}.help`)}
       confirmLabel={hasSelection ? t(`${translationPrefix}.count`, { count: files.length }) : t('upload')}
-      confirmDisabled={!!folder && !destination.targetShelf}
       onConfirm={upload}
     >
       <UploadDestinationFields

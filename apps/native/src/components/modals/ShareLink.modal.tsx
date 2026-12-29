@@ -2,7 +2,7 @@ import { sharePasswordError } from '@/hooks/useValidators';
 import { formInputActions } from '../FormInput';
 import { passwordLabels } from '@/i18n/control-labels';
 import { DAY_MS, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
-import { Checkbox, Input, PasswordInput, Select, Text, useModal } from '@repo/shared/native';
+import { Checkbox, Input, InputInfo, PasswordInput, Select, Text, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
@@ -86,11 +86,13 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
   const [days, setDays] = useState(current ? (current.expiresAt ? 'keep' : '0') : '7');
   const [password, setPassword] = useState('');
   const [removePassword, setRemovePassword] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState('');
 
   const passwordError = removePassword ? undefined : sharePasswordError(password);
   const submit = async () => {
+    setSubmitted(true);
     if (!server || busy || passwordError) return;
     setBusy(true);
     try {
@@ -120,19 +122,14 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
 
   if (url) return <CopyLinkModal url={url} />;
   return (
-    <FormModal
-      title={title}
-      confirmLabel={current ? t('save') : title}
-      loading={busy}
-      confirmDisabled={!server || !!passwordError}
-      onConfirm={submit}
-    >
+    <FormModal title={title} confirmLabel={current ? t('save') : title} loading={busy} onConfirm={submit}>
       <Section>
         <Text weight={700} numberOfLines={2}>
           {count > 1 ? `${count} ${t('count.item', { count })}` : items[0].name}
         </Text>
         {count > 1 && <SecondaryText numberOfLines={3}>{shareItemNames(items, count)}</SecondaryText>}
         <SecondaryText>{[server?.label, current?.shelfName].filter(Boolean).join(' · ')}</SecondaryText>
+        {submitted && !server && <InputInfo error>{t('connections.notFound')}</InputInfo>}
         {kinds.includes('folder') && <SecondaryText>{t('sharing.folderHelp')}</SecondaryText>}
         {kinds.includes('album') && <SecondaryText>{t('sharing.albumHelp')}</SecondaryText>}
         {kinds.includes('media') && <SecondaryText>{t('sharing.mediaHelp')}</SecondaryText>}
@@ -159,7 +156,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           {...formInputActions(submit)}
           onChangeText={setPassword}
           {...passwordLabels(t)}
-          error={passwordError && t(passwordError)}
+          error={submitted && passwordError ? t(passwordError) : undefined}
         />
         {current?.passwordProtected && (
           <Checkbox

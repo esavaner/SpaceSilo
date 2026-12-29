@@ -304,8 +304,7 @@ export default function ConnectionDetailsPage() {
               <Button
                 style={{ alignSelf: 'flex-end' }}
                 onPress={confirmSelectedScan}
-                loading={isScanning}
-                disabled={isScanRunning}
+                loading={isScanning || isScanRunning}
                 variant={'confirm' in scan ? 'destructive' : undefined}
               >
                 {t('scan.start')}
