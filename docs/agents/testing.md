@@ -32,6 +32,7 @@ Run from the root in PowerShell. Select a category by directory, a feature by fi
 ```powershell
 pnpm.cmd --filter @repo/core test test/standalone/
 pnpm.cmd --filter @repo/core test test/integration/setup.test.ts -t "rate limits setup writes"
+pnpm.cmd --filter @repo/core test test/integration/device-media-
 pnpm.cmd --filter @repo/native test test/unit/
 pnpm.cmd --filter @repo/native test test/integration/
 pnpm.cmd --filter @repo/native test test/integration/device-media-
