@@ -3,6 +3,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { expectJson, httpRequest, setupAccounts, startCore } from '../fixtures/core';
+import { incomingBackup } from '../fixtures/backup-pair';
 
 it('resumes only the confirmed local deletion and keeps unavailable storage, other pairs and live files safe', async () => {
   const { apiUrl, prisma, tempDir } = await startCore();
@@ -10,25 +11,7 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   const storage = join(tempDir, 'storage');
   const live = join(storage, 'personal-admin', 'live.jpg');
   await fs.writeFile(live, 'original');
-  const create = (id: string, unlinked: boolean) =>
-    prisma.backup.create({
-      data: {
-        id,
-        pairId: randomUUID(),
-        direction: 'incoming',
-        schedule: '0 1 * * *',
-        pending: false,
-        unlinked,
-        sourceServerLabel: 'Offline',
-        sourceServerKey: 'offline',
-        sourceServerBaseUrl: 'https://offline.invalid',
-        destinationServerLabel: 'Archive',
-        destinationServerKey: 'archive',
-        destinationServerBaseUrl: 'https://archive.test',
-        publicKey: 'fixture',
-        createdById: userId,
-      },
-    });
+  const create = (id: string, unlinked: boolean) => incomingBackup(prisma, userId, id, unlinked);
   const old = await create('retained', false);
   const url = apiUrl + '/backups/' + old.id;
   const browse = (body = {}, status = 201) =>

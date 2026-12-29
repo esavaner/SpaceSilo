@@ -1,28 +1,40 @@
 import 'reflect-metadata';
 import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { transferChunkSize, type AuthResponse, type TransferEntry, type UserResponse } from '@repo/shared/common';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import { execFileSync } from 'node:child_process';
-import { hash } from 'node:crypto';
+import { PrismaClient } from '@repo/shared/server';
+import { hash, randomUUID } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, expect, vi } from 'vitest';
+import { afterAll, expect, inject, vi } from 'vitest';
 import { PrismaService } from '#build/common/prisma.service';
 import { configureApp } from '#build/common/configure-app';
+
+declare module 'vitest' {
+  interface ProvidedContext {
+    postgres: string;
+  }
+}
+
+// Each Core gets a private copy of the migrated database. The container owns cleanup.
+export async function createDatabase() {
+  const database = new URL(inject('postgres'));
+  const admin = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.href }) });
+  const name = randomUUID();
+  try {
+    await admin.$executeRawUnsafe('CREATE DATABASE "' + name + '" TEMPLATE stowfinch_test');
+    database.pathname = name;
+    return database.href;
+  } finally {
+    await admin.$disconnect();
+  }
+}
 
 export type CoreFixture = Awaited<ReturnType<typeof startCore>>;
 
 export const sha256 = (content: string | Uint8Array) => hash('sha256', content);
-
-export function prismaCli(args: string[], env = process.env) {
-  const sharedDir = join(import.meta.dirname, '../../../shared');
-  execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), ...args], {
-    cwd: sharedDir,
-    env,
-  });
-}
 
 export type RequestOptions = {
   token?: string;
@@ -180,28 +192,11 @@ export async function startCore(prepare?: (dir: string) => Promise<void>) {
   });
   vi.stubEnv('TRUSTED_PROXY_IP', '');
   await prepare?.(tempDir);
-  // The test cleanup container has Docker socket access.
-  vi.stubEnv(
-    'RYUK_CONTAINER_IMAGE',
-    'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0'
-  );
-  const container = await new PostgreSqlContainer(
-    'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
-  )
-    .withDatabase('stowfinch_test')
-    .withUsername('test')
-    .withPassword('test')
-    .start();
-  cleanup.defer(async () => {
-    await container.stop();
-  });
-  vi.stubEnv('DATABASE_URL', container.getConnectionUri());
+  vi.stubEnv('DATABASE_URL', await createDatabase());
   vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
   vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
   vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
   vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
-
-  prismaCli(['migrate', 'deploy']);
 
   // AppModule reads the test environment on import. Use #build for production Nest metadata and provider identities.
   const { AppModule } = await import('#build/app.module');

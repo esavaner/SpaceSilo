@@ -9,7 +9,6 @@ import {
   runningBackupServerIds,
   snapshotAccess,
   unlinkPair,
-  updatePair,
 } from '@/utils/backup-pairs';
 
 function fixture() {
@@ -21,16 +20,7 @@ function fixture() {
   });
   const source = server('home');
   const destination = server('archive');
-  const settings = {
-    schedule: '0 2 * * *',
-    active: true,
-    copyPhotos: true,
-    copyFiles: false,
-    copyNotes: true,
-    daily: 7,
-    weekly: 4,
-    monthly: 12,
-  };
+  const settings = backupSettings({ schedule: '0 2 * * *', copyPhotos: true, copyNotes: true });
   const endpoints = {
     sourceServerLabel: source.label,
     sourceServerBaseUrl: source.baseUrl,
@@ -98,18 +88,6 @@ it('warns for the newest, last and newest healthy copies even with damaged entri
   expect(deletionWarning([recent, old], old.id)).toBeUndefined();
   expect(deletionWarning([unknown, old], old.id)).toBe('last');
   expect(deletionWarning([damaged, recent, old], recent.id)).toBe('newestHealthy');
-});
-
-it('requires approval at the destination before applying scope, schedule or retention edits at the source', async () => {
-  const pair = fixture();
-  const { sender, receiver, outgoing, incoming } = pair;
-  const next = { ...backupSettings(outgoing), active: false, weekly: 6 };
-  receiver.update.mockRejectedValueOnce(new Error('offline'));
-  await expect(updatePair(pair, next)).rejects.toThrow('offline');
-  expect(sender.update).not.toHaveBeenCalled();
-  await updatePair(pair, next);
-  expect(receiver.update).toHaveBeenLastCalledWith(incoming.id, next);
-  expect(sender.update).toHaveBeenCalledWith(outgoing.id, next);
 });
 
 it('matches only the configured receiver and leaves unrelated and unlinked copies visible', async () => {

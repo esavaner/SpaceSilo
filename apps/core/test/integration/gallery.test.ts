@@ -374,8 +374,9 @@ describe('media derivative indexing', () => {
     expect(media.files[0]).toMatchObject({ displayable: true });
     expect(await readFile(filePath)).toEqual(content);
 
-    for (const kind of ['thumbnails', 'previews'] as const) {
-      await expect(access(derivativePath(kind, media.capturedAt, media.hash))).resolves.toBeUndefined();
-    }
+    const metadata = (kind: 'thumbnails' | 'previews') =>
+      sharp(derivativePath(kind, media.capturedAt, media.hash)).metadata();
+    expect(await metadata('thumbnails')).toMatchObject({ format: 'jpeg', width: 300, height: 225 });
+    expect(await metadata('previews')).toMatchObject({ format: 'jpeg', width: 640, height: 480 });
   });
 });

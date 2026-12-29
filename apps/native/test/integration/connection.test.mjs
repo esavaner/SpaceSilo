@@ -369,10 +369,15 @@ describe('server connections', () => {
     expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.ONLINE);
   });
 
-  it('reads and updates authoritative owner state without saving it', async () => {
+  it('keeps a renamed server disabled until the owner enables it', async () => {
     let state = { ...home, disabled: true };
     stubServer({
       '/api/auth/login': () => Response.json({ ...setupAuth, server: state }),
+      '/api/settings': ({ body }) => {
+        const settings = JSON.parse(body);
+        state.serverName = settings.serverName;
+        return Response.json(settings);
+      },
       '/api/server/state': (options) => {
         if (options.method === 'PATCH') state = { ...state, disabled: JSON.parse(options.body).disabled };
         return Response.json(state);
@@ -382,43 +387,19 @@ describe('server connections', () => {
 
     expect(client.serverDisabled).toBe(true);
     await expect(client.serverState.get()).resolves.toEqual({ disabled: true, serverName: 'Home' });
-    for (const disabled of [false, true, false]) {
-      await expect(client.serverState.update({ disabled })).resolves.toEqual({ disabled, serverName: 'Home' });
-      expect(client.serverDisabled).toBe(disabled);
-    }
-  });
-
-  it('applies general and Gallery settings in one request without changing availability', async () => {
-    const initial = {
-      serverName: 'Home',
-      maxUploadSize: 10737418240,
-      previewsEnabled: true,
-      thumbnailMaxSize: 300,
-      previewMaxSize: 1920,
-    };
-    const fetchMock = stubServer({
-      '/api/auth/login': () => Response.json({ ...setupAuth, server: { ...home, disabled: true } }),
-      '/api/settings': (options) => Response.json(options.method === 'PATCH' ? JSON.parse(options.body) : initial),
-    });
-    const client = await signedInClient(setupAuth.user.email);
-    await expect(client.settings.get()).resolves.toEqual(initial);
-    expect(client.serverDisabled).toBe(true);
-    fetchMock.mockClear();
-    const changes = {
+    await client.settings.update({
       serverName: 'Family',
       maxUploadSize: 1048576,
       previewsEnabled: false,
       thumbnailMaxSize: 250,
       previewMaxSize: 1600,
-    };
-    await expect(client.settings.update(changes)).resolves.toEqual(changes);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe(`${input.baseUrl}/api/settings`);
-    expect(options.method).toBe('PATCH');
-    expect(JSON.parse(options.body)).toEqual(changes);
+    });
     expect(client.serverDisabled).toBe(true);
     expect(client.serverName).toBe('Family');
+    for (const disabled of [false, true, false]) {
+      await expect(client.serverState.update({ disabled })).resolves.toEqual({ disabled, serverName: 'Family' });
+      expect(client.serverDisabled).toBe(disabled);
+    }
   });
 
   it('rejects malformed authoritative server state responses', async () => {

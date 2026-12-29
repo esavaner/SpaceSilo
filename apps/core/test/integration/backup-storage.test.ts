@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { startCore } from '../fixtures/core';
+import { incomingBackup } from '../fixtures/backup-pair';
 import { BackupStorageService } from '#build/services/backup-storage.service';
 
 it('shares a background measurement, yields to removal and never caches a partial or unavailable scan as zero', async () => {
@@ -25,24 +26,7 @@ it('shares a background measurement, yields to removal and never caches a partia
 
   const user = await prisma.user.create({ data: { email: 'admin@example.test', password: 'unused', role: 'admin' } });
   const incoming = async (id: string, unlinked: boolean) => {
-    await prisma.backup.create({
-      data: {
-        id,
-        unlinked,
-        pairId: id,
-        direction: 'incoming',
-        schedule: '0 1 * * *',
-        pending: false,
-        sourceServerLabel: 'Home',
-        sourceServerKey: 'home',
-        sourceServerBaseUrl: 'https://home.test',
-        destinationServerLabel: 'Archive',
-        destinationServerKey: 'archive',
-        destinationServerBaseUrl: 'https://archive.test',
-        publicKey: 'fixture',
-        createdById: user.id,
-      },
-    });
+    await incomingBackup(prisma, user.id, id, unlinked);
     const snapshot = join(root, '_backups', id, 'damaged-id');
     await fs.mkdir(snapshot, { recursive: true });
     await fs.writeFile(join(snapshot, 'stats.json'), '{}');

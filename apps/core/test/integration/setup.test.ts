@@ -5,7 +5,8 @@ import { mkdir, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsService } from '#build/services/settings.service';
-import { startCore, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from '../fixtures/core';
+import { startCore, expectJson, expectStatus, httpRequest, type RequestOptions } from '../fixtures/core';
+import { prismaCli } from '../fixtures/postgres';
 
 let prisma: import('../../src/common/prisma.service').PrismaService;
 let tempDir: string;

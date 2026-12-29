@@ -135,6 +135,76 @@ it.concurrent('applies Keep both to this batch only, including conflicts after a
   await page.getByText('1 skipped', { exact: true }).waitFor();
 });
 
+it.concurrent('zooms under the pointer and returns to fit when the slideshow starts', async (ctx) => {
+  const { page } = await signIn(ctx, 'zoom');
+  await upload(page, jpeg('spring.jpg', 'red'));
+  await page.getByRole('button', { name: /^spring\.jpg/ }).click();
+  const image = page.getByRole('img', { name: 'spring.jpg' });
+  await image.locator('img[src]').evaluate((img: HTMLImageElement) => img.decode());
+  const fit = (await image.boundingBox())!;
+  const x = fit.width / 2 + 100;
+  const y = fit.height / 2 - 100;
+  const width = async () => (await image.boundingBox())?.width;
+  await page.mouse.dblclick(x, y);
+  await ctx.expect.poll(width).toBe(fit.width * 2.5);
+  await page.mouse.dblclick(x, y);
+  await ctx.expect.poll(width).toBe(fit.width);
+  await page.mouse.wheel(0, -500);
+  await ctx.expect.poll(width).toBeGreaterThan(fit.width);
+  const zoomed = (await image.boundingBox())!;
+  const scale = zoomed.width / fit.width;
+  expect(zoomed.x + x * scale).toBeCloseTo(x, 1);
+  expect(zoomed.y + y * scale).toBeCloseTo(y, 1);
+  await page.getByRole('button', { name: 'Start slideshow' }).click();
+  await ctx.expect.poll(width).toBe(fit.width);
+});
+
+it.concurrent('keeps the active preview while decoding and preloads just the next slide', async (ctx) => {
+  const { page } = await signIn(ctx, 'slides');
+  await upload(page, jpeg('spring.jpg', 'red'), jpeg('summer.jpg', 'blue'), jpeg('fall.jpg', 'green'));
+  await page.getByText('3 uploaded', { exact: true }).waitFor();
+  await page.reload();
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/preview')) requests.push(request.url());
+  });
+  const resume = await page.evaluateHandle(() => {
+    const gate = Promise.withResolvers<void>();
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      this.dataset.decoding = 'true';
+      await gate.promise;
+    };
+    return gate.resolve;
+  });
+  await page
+    .getByRole('button', { name: /^(spring|fall|summer)\.jpg/ })
+    .nth(1)
+    .click();
+  const decoding = page.locator('img[data-decoding][loading="eager"]');
+  await decoding.waitFor();
+  const middle = (await page.getByRole('img').filter({ has: decoding }).getAttribute('aria-label'))!;
+  const placeholder = page
+    .getByRole('img', { name: middle })
+    .locator('..')
+    .locator('img[src^="data:"][loading="eager"]');
+  await placeholder.waitFor();
+  expect(requests).toHaveLength(1);
+  await page.keyboard.press('ArrowLeft');
+  await decoding.nth(1).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.getByText(middle, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Start slideshow' }).click();
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  expect(requests).toHaveLength(2);
+  await resume.evaluate((resolve) => resolve());
+  await placeholder.waitFor({ state: 'hidden' });
+  await decoding.nth(2).waitFor();
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests).size).toBe(3);
+});
+
 async function openAlbums(ctx: TestContext, shelfId: string) {
   const { page, prisma, userId } = await signIn(ctx, shelfId);
   const shelf = { shelfId, ownerId: userId };

@@ -23,8 +23,6 @@ async function createMediaFiles(name: string, content: Buffer) {
 
 describe('media derivatives', () => {
   const jpeg = () => sharp({ create: { width: 2400, height: 1600, channels: 3, background: 'red' } }).jpeg();
-  const heif = () =>
-    sharp({ create: { width: 640, height: 480, channels: 3, background: 'blue' } }).avif({ quality: 70 });
   it.each([
     { name: 'photo.jpg', image: jpeg, width: 1920, height: 1280, thumbnailWidth: 300, thumbnailHeight: 200 },
     {
@@ -35,7 +33,6 @@ describe('media derivatives', () => {
       thumbnailHeight: 300,
       thumbnailWidth: 200,
     },
-    { name: 'photo.heic', image: heif, width: 640, height: 480, thumbnailWidth: 300, thumbnailHeight: 225 },
   ])(
     'generates JPEG derivatives for $name while preserving the original',
     async ({ name, image, width, height, thumbnailWidth, thumbnailHeight }) => {

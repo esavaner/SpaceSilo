@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { add, selectionAction, signIn } from '../test/fixtures/web';
@@ -11,6 +11,11 @@ const readText = (...path: string[]) => readFile(join(...path), 'utf8');
 async function openTransfer(page: Page) {
   await selectionAction(page, 'Move or copy');
   return page.getByRole('dialog', { name: 'Move or copy' });
+}
+
+async function openSplitFolder(page: Page, name: RegExp, pane: 0 | 1) {
+  await page.getByRole('button', { name: 'Split view' }).click();
+  await page.getByRole('button', { name }).nth(pane).click();
 }
 
 it.concurrent('retries a failed copy on another shelf without overwriting an existing file', async (ctx) => {
@@ -83,11 +88,7 @@ it.concurrent('uploads dropped files to the second pane and shows them in the qu
   const { page, folder } = await signIn(ctx, 'upload');
   await mkdir(join(folder, 'Inbox'));
   await page.goto('/files');
-  await page.getByRole('button', { name: 'Split view' }).click();
-  await page
-    .getByRole('button', { name: /^Inbox,/ })
-    .nth(1)
-    .click();
+  await openSplitFolder(page, /^Inbox,/, 1);
   await page.getByText('No files', { exact: true }).drop({ files: [textFile('list.txt'), textFile('note.txt')] });
   await add(page, 'Upload queue');
   const queue = page.getByRole('dialog', { name: 'Upload queue' });
@@ -120,6 +121,30 @@ it.concurrent('keeps both files when an upload collides with an existing name', 
   expect(await readText(inbox, 'list (1).txt')).toBe('new');
 });
 
+it.concurrent('sweeps past an already selected folder only in the starting pane', async (ctx) => {
+  const { page, folder } = await signIn(ctx, 'sweep');
+  for (const name of ['A', 'B', 'C', 'D', 'E']) await mkdir(join(folder, name));
+  await page.goto('/files');
+  await page.getByRole('button', { name: 'Split view' }).click();
+  const row = (name: string) => page.getByRole('button', { name: new RegExp('^' + name + ',') });
+  const selected = (count: number) => page.getByText(count + ' selected', { exact: true }).waitFor();
+  await row('C')
+    .first()
+    .click({ modifiers: ['Meta'] });
+  await selected(1);
+  await row('B').first().hover();
+  await page.mouse.down();
+  await selected(2);
+  await row('E').nth(1).hover();
+  await selected(4);
+  await row('B').first().hover();
+  await page.mouse.up();
+  await row('A').first().hover();
+  expect(await page.getByRole('button', { name: 'Clear selection' }).count()).toBe(1);
+  for (const name of ['B', 'C', 'D', 'E']) await row(name).first().click();
+  await page.getByRole('button', { name: 'Clear selection' }).waitFor({ state: 'hidden' });
+});
+
 it.concurrent('moves across panes into the open folder or directly into a subfolder', async (ctx) => {
   const { page, folder } = await signIn(ctx, 'drag');
   const archive = join(folder, 'Archive');
@@ -130,10 +155,7 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
   await writeFile(join(folder, 'plan.txt'), 'plan');
   await page.goto('/files');
   const row = (name: RegExp) => page.getByRole('button', { name });
-  await row(/^Split view$/).click();
-  await row(/^Archive,/)
-    .nth(1)
-    .click();
+  await openSplitFolder(page, /^Archive,/, 1);
   await row(/^existing\.txt,/).waitFor();
   // Keep Control down so a slow drop target can't turn the drag into a long-press selection.
   await page.keyboard.down('Control');
@@ -155,6 +177,37 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
   expect(await readText(archive, 'list.txt')).toBe('original');
   expect(await readText(archive, 'Drafts', 'todo.txt')).toBe('draft');
   expect(await readdir(folder)).toEqual(['Archive']);
+});
+
+it.concurrent('moves to a breadcrumb and asks for a shelf at Home until the other pane is filtered', async (ctx) => {
+  const { page, folder, createShelf } = await signIn(ctx, 'filtered');
+  await createShelf('Archive');
+  const drafts = join(folder, 'Work', 'Drafts');
+  await mkdir(drafts, { recursive: true });
+  await writeFile(join(drafts, 'todo.txt'), 'draft');
+  await page.goto('/files');
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+  await openSplitFolder(page, /^Work,/, 0);
+  await button(/^Drafts,/).click();
+  const file = button(/^todo\.txt,/);
+  const home = page.getByText('Home', { exact: true }).last();
+  const drop = async (target: Locator) => {
+    await page.keyboard.down('Control');
+    await file.dragTo(target);
+    await page.keyboard.up('Control');
+  };
+  await drop(button('Work'));
+  await page.getByText('No files', { exact: true }).waitFor();
+  await button('Work').click();
+  await drop(home);
+  await page.getByRole('dialog', { name: 'Move or copy' }).getByRole('button', { name: 'Cancel' }).click();
+  await button('Sort and filter').click();
+  await page.getByRole('switch', { name: 'Archive' }).uncheck();
+  await page.keyboard.press('Escape');
+  await drop(home);
+  await page.getByText('1 file moved to /', { exact: true }).waitFor();
+  expect(await readText(folder, 'todo.txt')).toBe('draft');
+  expect(await readdir(join(folder, 'Work'))).toEqual(['Drafts']);
 });
 
 it.concurrent('keeps a canceled drop selected and moves files from two shelves on retry', async (ctx) => {

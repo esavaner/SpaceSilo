@@ -2,7 +2,57 @@ import { unzipSync } from 'fflate';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { openServerTab, signIn, signInExisting } from '../test/fixtures/web';
+import { createAccount, newPage, openServerTab, selectionAction, signIn, signInExisting } from '../test/fixtures/web';
+
+// Gallery rebuilds affect all shelves on this server.
+it('distinguishes a Gallery rebuild from a repeat scan and explains skipped files in Details', async (ctx) => {
+  const { storage } = await createAccount('scanner');
+  await writeFile(join(storage, 'trip.bin'), 'original');
+  await mkdir(join(dirname(storage), '_reserved'));
+  const page = await signInExisting(ctx, 'owner');
+  await openServerTab(page, 'Settings');
+  const mode = page.getByRole('combobox', { name: /^Scan type/ });
+  const scan = page.getByRole('button', { name: 'Scan', exact: true });
+  await mode.click();
+  await page.getByRole('option', { name: 'Rebuild Gallery from all files' }).click();
+  await scan.click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Files added back to Gallery').waitFor();
+  await mode.click();
+  await page.getByRole('option', { name: 'Find new files', exact: true }).click();
+  await scan.click();
+  await page.getByText('No new files found.').waitFor();
+  expect(await page.getByText('Unchanged or skipped files').count()).toBe(0);
+  await page.getByRole('button', { name: /Scan complete.*Details/ }).click();
+  const details = page.getByRole('dialog', { name: 'Scan complete' });
+  await details.getByText('Unchanged or skipped files').waitFor();
+  await details.getByText(/_reserved/).waitFor();
+});
+
+it.concurrent('lets a guest unlock and download the selected file through a password-protected link', async (ctx) => {
+  const { page, folder } = await signIn(ctx, 'sender');
+  await writeFile(join(folder, 'trip.txt'), 'Train at noon');
+  await writeFile(join(folder, 'private.txt'), 'private');
+  await page.goto('/files');
+  await page.getByRole('button', { name: /^trip\.txt,/ }).click({ modifiers: ['Control'] });
+  await selectionAction(page, 'Create link');
+  await page.getByLabel('Password (optional)', { exact: true }).fill('Trip-password1');
+  await page.getByRole('button', { name: 'Create link' }).click();
+
+  const guest = await newPage(ctx);
+  await guest.goto(await page.getByLabel('Guest link').inputValue());
+  await guest.getByLabel('Password', { exact: true }).fill('Trip-password1');
+  expect(await guest.getByText('trip.txt').count()).toBe(0);
+  await guest.getByRole('button', { name: 'Continue' }).click();
+  await guest.getByText('Train at noon').waitFor();
+  expect(await guest.getByText('private.txt').count()).toBe(0);
+  const [file] = await Promise.all([
+    guest.waitForEvent('download'),
+    guest.getByRole('link', { name: 'Download', exact: true }).click(),
+  ]);
+  expect(file.suggestedFilename()).toBe('trip.txt');
+  expect(await readFile(await file.path(), 'utf8')).toBe('Train at noon');
+});
 
 it.concurrent('shows notes immediately and measures files across shelves only on request', async (ctx) => {
   const { page, folder, createShelf, prisma, userId } = await signIn(ctx, 'overview');

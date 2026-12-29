@@ -107,24 +107,13 @@ async function openDialog(name) {
   return openModal.mock.lastCall[0];
 }
 
-it('identifies the source and destination and labels the last and next scheduled runs', () => {
-  data[0].lastRunAt = new Date('2026-03-01T10:00:00Z');
-  data[0].nextRunAt = new Date('2026-03-02T10:00:00Z');
-  mount();
-  const formatter = shortDateTimeFormatter('en');
-  const text = labels().join(' ');
-  expect(text).toContain(`Source ${source} Destination ${destination}`);
-  expect(text).toContain('Schedule Enabled');
-  expect(text).toContain(`Last run ${formatter.format(data[0].lastRunAt)}`);
-  expect(text).toContain(`Next run ${formatter.format(data[0].nextRunAt)}`);
-});
-
 it('names the direction and keeps editing, details, snapshots, unlink and a paused manual run independent', async () => {
   data[0].active = data[1].active = false;
   mount();
   // On web, styled views serialize box-none as invalid CSS.
   expect(StyledView.all().map((view) => view.pointerEvents)).not.toContain('box-none');
-  expect(labels()).toEqual(expect.arrayContaining([source, destination, 'Gallery']));
+  expect(labels().join(' ')).toContain(`Source ${source} Destination ${destination}`);
+  expect(labels()).toContain('Gallery');
   expect(labels()).not.toContain('Backup ID · approved');
   expect(controls.has('Edit')).toBe(false);
   const webControl = (name) => renderToStaticMarkup(createElement(Pressable, controls.get(name)));
@@ -173,8 +162,11 @@ it('keeps Gallery scope in both forms and the category totals in the snapshot de
 it('handles Space once and keeps controls disabled until both servers refresh', async () => {
   const refresh = Promise.withResolvers();
   invalidateQueries.mockReturnValueOnce(refresh.promise);
+  data[0].lastRunAt = new Date('2026-03-01T10:00:00Z');
   data[0].nextRunAt = new Date('2026-03-02T10:00:00Z');
   const render = mount();
+  expect(labels().join(' ')).toContain(`Last run ${shortDateTimeFormatter('en').format(data[0].lastRunAt)}`);
+  expect(labels().join(' ')).toContain('Schedule Enabled');
   const nextRun = shortDateTimeFormatter('en').format(data[0].nextRunAt);
   const control = controls.get(schedule);
   const target = {
@@ -189,8 +181,11 @@ it('handles Space once and keeps controls disabled until both servers refresh', 
   });
   expect(event.preventDefault).toHaveBeenCalled();
   expect(target.click).toHaveBeenCalledOnce();
-  for (const server of servers) {
-    expect(server.client.backups.update).toHaveBeenCalledOnce();
+  for (const [index, server] of servers.entries()) {
+    expect(server.client.backups.update).toHaveBeenCalledExactlyOnceWith(data[index].id, {
+      ...backupSettings(data[0]),
+      active: false,
+    });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backups', server.id] });
   }
   data[1] = { ...data[1], active: false };

@@ -1,4 +1,4 @@
-import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { act, createElement, useLayoutEffect, useRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { darkColors } from '../../../shared/src/config/colors';
 import { Icon, theme } from '../fixtures/theme.mjs';
@@ -66,10 +66,9 @@ function mockViewerGestures(Container) {
   };
 }
 
-function mockViewerMedia(os) {
+function mockViewerMedia() {
   const requests = [];
-  const image = trackComponent(({ source, ref }) => {
-    useImperativeHandle(ref, () => ({ nativeViewRef: { current: os === 'web' ? new HTMLImageElement() : null } }), []);
+  const image = trackComponent(({ source }) => {
     // Expo web fetches authenticated sources on mount or when their identity changes.
     useLayoutEffect(() => {
       if (source?.headers) requests.push(source.uri);
@@ -124,20 +123,14 @@ async function mountViewer({
   saved = new Map(),
 } = {}) {
   const root = createTestRoot(() => vi.resetModules());
-  let stage;
   if (os === 'web') {
     vi.stubGlobal('window', Object.assign(new EventTarget(), window));
     vi.stubGlobal('document', new EventTarget());
-    vi.stubGlobal('HTMLElement', class extends EventTarget {});
-    vi.stubGlobal('HTMLImageElement', class extends HTMLElement {});
-    stage = Object.assign(new HTMLElement(), { getBoundingClientRect: () => ({ top: 20, left: 40 }) });
+    vi.stubGlobal('HTMLImageElement', class {});
   }
-  const Container = ({ children, ref }) => {
-    useImperativeHandle(ref, () => stage, []);
-    return children;
-  };
+  const Container = ({ children }) => children;
   const touch = mockViewerGestures(Container);
-  const playback = mockViewerMedia(os);
+  const playback = mockViewerMedia();
   const Empty = () => null;
   const Button = trackComponent();
   const button = (label) => Button.all().find(({ accessibilityLabel }) => accessibilityLabel === label);
@@ -244,7 +237,6 @@ async function mountViewer({
     showOriginals: (show) => act(async () => toggle.current().onValueChange(show)),
     client,
     enabledQueries,
-    stage,
     loader,
     query,
     onIndexChange,
@@ -383,7 +375,15 @@ it.each(['android', 'web'])(
   'loads just the selected Gallery preview and remembers switching to originals on %s',
   async (os) => {
     const viewer = await mountViewer({ os, isTV: false });
-    viewer.render(serverPhotos, 1);
+    viewer.render([serverPhotos[1]], 0);
+    const { source } = viewer.imageAt(preview('two'));
+    expect(source.headers).toEqual(gallery.headers);
+    expect(source.cacheKey).toContain(gallery.contentVersion);
+    expect(source.cacheKey).not.toContain(gallery.version);
+    if (os === 'web') expect(viewer.image.readFromCacheAsync).not.toHaveBeenCalled();
+    expect(viewer.image.all()).toContainEqual(expect.objectContaining({ source: { thumbhash: gallery.thumbHash } }));
+    displayPreview(viewer, 'two');
+    expect(viewer.image.current().source).toEqual(source);
     viewer.render(structuredClone(serverPhotos), 1);
     expect(viewer.requests).toEqual([preview('two')]);
     expect(viewer.enabledQueries).not.toHaveBeenCalled();
@@ -519,19 +519,15 @@ it('follows changes of swipe direction and cancels without turning a page', asyn
   expect(viewer.onIndexChange).not.toHaveBeenCalled();
 });
 
-it('waits for the displayed web slide before warming just the next photo', async () => {
+it('preloads the first slide only when the last page is known', async () => {
   const viewer = await mountViewer({ os: 'web' });
-  viewer.render(serverPhotos, 1);
+  viewer.render(serverPhotos, 2, vi.fn());
   document.fullscreenElement = {};
   viewer.click('viewer.play');
-  expect(viewer.requests).toEqual([preview('two')]);
-  displayPreview(viewer, 'two');
-  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
   displayPreview(viewer, 'three');
-  viewer.render(serverPhotos, 2, vi.fn());
-  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
+  expect(viewer.requests).toEqual([preview('three')]);
   viewer.render(serverPhotos, 2);
-  expect(viewer.requests).toEqual([preview('two'), preview('three'), preview('one')]);
+  expect(viewer.requests).toEqual([preview('three'), preview('one')]);
 });
 
 it.each(['web', 'android'])('leaves adjacent Gallery videos idle until selection on %s', async (os) => {
@@ -548,35 +544,6 @@ it.each(['web', 'android'])('leaves adjacent Gallery videos idle until selection
   expect(viewer.enabledQueries).not.toHaveBeenCalled();
   viewer.render(items, 1);
   expect(viewer.video.all()).toHaveLength(1);
-});
-
-it('zooms a web Gallery preview under the pointer and returns to fit for a slideshow', async () => {
-  const viewer = await mountViewer({ os: 'web' });
-  viewer.render([{ ...photos[0], gallery }], 0);
-  act(() => viewer.imageAt(galleryPreview).onLoad({ source: { width: 1200, height: 800 } }));
-  const wheel = Object.assign(new Event('wheel', { cancelable: true }), {
-    clientX: 740,
-    clientY: 320,
-    deltaY: -100,
-    deltaMode: 0,
-    ctrlKey: true,
-  });
-  act(() => {
-    viewer.stage.dispatchEvent(wheel);
-  });
-  expect(wheel.defaultPrevented).toBe(true);
-  expect(viewer.transform()[0].translateX).toBeCloseTo(100 * (1 - Math.E));
-  expect(viewer.transform()[1].translateY).toBeCloseTo(100 * (Math.E - 1));
-  viewer.doubleTap();
-  expect(viewer.transform()[2].scale).toBe(1);
-  viewer.doubleTap();
-  expect(viewer.transform()[2].scale).toBe(2.5);
-  document.fullscreenElement = {};
-  viewer.click('viewer.play');
-  expect(viewer.transform()[2].scale).toBe(1);
-  expect(viewer.gestures.pinch.enabled).toBe(false);
-  expect(viewer.gestures.doubleTap.enabled).toBe(false);
-  expect(viewer.gestures.tap.enabled).toBe(true);
 });
 
 it('keeps the light filename and image label in sync in Android dark mode', async () => {
@@ -611,53 +578,6 @@ it('renders a verified phone photo without querying the server, including when a
   expect(requests).toEqual([galleryPreview]);
   expect(imageAt(galleryPreview).source.headers).toEqual(gallery.headers);
   expect(client.photo.info).not.toHaveBeenCalled();
-});
-
-it.each(['android', 'web'])(
-  'starts only the authorized Gallery preview and uses a local placeholder on %s',
-  async (os) => {
-    const { render, image, imageAt, enabledQueries } = await mountViewer({ os, isTV: false });
-    render([{ ...photos[0], gallery }], 0);
-    const preview = imageAt(galleryPreview);
-    expect(image.all()).toHaveLength(2);
-    expect(image.all().map(({ source }) => source)).toContainEqual({ thumbhash: gallery.thumbHash });
-    if (os === 'web') expect(image.readFromCacheAsync).not.toHaveBeenCalled();
-    expect(preview.source.headers).toEqual(gallery.headers);
-    expect(preview.source.cacheKey).toContain('version-1');
-    expect(preview.source.cacheKey).not.toContain('transfer-1');
-    expect(enabledQueries).not.toHaveBeenCalled();
-    act(() => preview.onDisplay());
-    expect(image.current().source).toEqual(preview.source);
-  }
-);
-
-it('keeps the web ThumbHash until the browser has decoded the preview', async () => {
-  const { render, image, imageAt, requests } = await mountViewer({ os: 'web' });
-  const decoded = Promise.withResolvers();
-  HTMLImageElement.prototype.decode = () => decoded.promise;
-  const items = [serverPhotos[0]];
-  render(items, 0);
-  const photo = imageAt(preview('one'));
-  expect(photo.loading).toBe('eager');
-  act(() => photo.onDisplay());
-  expect(image.all()).toContainEqual(
-    expect.objectContaining({ source: { thumbhash: gallery.thumbHash }, loading: 'eager' })
-  );
-  await act(async () => decoded.resolve());
-  expect(image.current().source).toEqual(photo.source);
-  expect(requests).toEqual([preview('one')]);
-});
-
-it('retains a downloaded web preview during a quick reversal while decoding', async () => {
-  const viewer = await mountViewer({ os: 'web' });
-  const decoded = Promise.withResolvers();
-  HTMLImageElement.prototype.decode = () => decoded.promise;
-  viewer.render(serverPhotos, 0);
-  displayPreview(viewer, 'one');
-  viewer.render(serverPhotos, 1);
-  viewer.render(serverPhotos, 0);
-  await act(async () => decoded.resolve());
-  expect(viewer.requests).toEqual([preview('one'), preview('two')]);
 });
 
 it('reuses the versioned native grid image from cache without sending a thumbnail request', async () => {

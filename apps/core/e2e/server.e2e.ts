@@ -1,6 +1,30 @@
 import type { Page } from 'playwright';
 import { expect, it } from 'vitest';
+import { darkColors } from '../../shared/src/config/colors';
 import { credentials, openServerTab, signInExisting } from '../test/fixtures/web';
+
+it.concurrent('restores a saved dark theme during startup while fonts and the session load', async (ctx) => {
+  const page = await signInExisting(ctx, 'owner');
+  await page.goto('/settings');
+  await page.getByRole('tab', { name: 'Dark' }).click();
+  const loading = Promise.withResolvers<void>();
+  await page.route('**/api/auth/refresh', (route) => loading.promise.then(() => route.continue()));
+  await page.route('**/*.ttf', (route) => loading.promise.then(() => route.continue()));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const loader = page.getByRole('progressbar', { name: 'Loading...' });
+  await loader.waitFor();
+  const background = await loader.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const expected = await page.evaluate((color) => {
+    const { style } = document.createElement('span');
+    style.color = color;
+    return style.color;
+  }, darkColors.surface.gradient.start);
+  expect(background).toBe(expected);
+  loading.resolve();
+  await page.getByRole('tab', { name: 'Dark', selected: true }).waitFor();
+  await loader.waitFor({ state: 'hidden' });
+  expect(await page.pageErrors()).toEqual([]);
+});
 
 async function addUser(page: Page, name: string) {
   const { email, password } = credentials(name);
@@ -69,27 +93,36 @@ it.concurrent('loads server fields before editing and persists upload and previe
   await openServerTab(page, 'Settings');
   await page.getByText('Gallery maintenance', { exact: true }).waitFor();
   const name = page.getByLabel('Server name', { exact: true });
-  const limit = page.getByLabel('Upload limit (MB)');
+  const fields = [
+    [page.getByLabel('Upload limit (MB)'), '10240', '10'],
+    [page.getByLabel('Thumbnail (px)'), '300', '250'],
+    [page.getByLabel('Preview (px)'), '1920', '1600'],
+  ] as const;
   const previews = page.getByRole('switch', { name: 'Generate previews' });
   const apply = page.getByRole('button', { name: 'Apply changes' });
   expect(await name.count()).toBe(0);
   settings.resolve();
   await ctx.expect.poll(() => previews.isChecked()).toBe(true);
   expect(await name.inputValue()).toBe('Test');
-  expect(await limit.inputValue()).toBe('10240');
-  expect(await page.getByLabel('Thumbnail (px)').inputValue()).toBe('300');
-  expect(await page.getByLabel('Preview (px)').inputValue()).toBe('1920');
+  for (const [field, initial] of fields) expect(await field.inputValue()).toBe(initial);
   expect(await apply.isDisabled()).toBe(true);
 
-  await limit.fill('10');
+  let saves = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/settings') saves++;
+  });
+  for (const [field, , changed] of fields) await field.fill(changed);
   await previews.uncheck();
   await apply.click();
   await page.getByText('Server settings saved').waitFor();
+  expect(saves).toBe(1);
   await page.reload();
   await page.getByRole('tab', { name: 'Settings' }).click();
-  await ctx.expect.poll(() => limit.inputValue()).toBe('10');
+  for (const [field, initial, changed] of fields) {
+    await ctx.expect.poll(() => field.inputValue()).toBe(changed);
+    await field.fill(initial);
+  }
   expect(await previews.isChecked()).toBe(false);
-  await limit.fill('10240');
   await previews.check();
   await apply.click();
   await page.getByText('Server settings saved').waitFor();

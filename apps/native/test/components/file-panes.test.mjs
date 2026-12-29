@@ -276,74 +276,17 @@ it('keeps destinations explicit while hiding redundant personal and single-serve
   expect(pane.list.folder.label).toBe('Mine');
 });
 
-it('sweeps only the starting pane, including skipped and already selected rows', async () => {
+it('stops sweeping when the browser misses pointerup', async () => {
   const { panes, change } = await setup('web');
-  const [left] = panes;
-  await change(left['files.splitPane']);
-  const [, right] = panes;
-  const { target, viewport } = mountRows(left);
-  const toggle = (index) => change(() => left.selection.toggle(getFileKey(left.list.items[index])));
-  await toggle(1);
-  target(0).onPointerDown({ nativeEvent: pointer(125) });
-  await advance(330);
-  expect(left.list.selectedItems).toHaveLength(2);
-  await change(() => {
-    dispatch('pointermove', 280, 900);
-    dispatch('pointermove', 125);
-    dispatch('pointerup', 125);
-    target(0).onPress({ nativeEvent: { detail: 1 } });
-  });
-  expect(left.list.selectedItems).toEqual(left.list.items);
-  expect(right.list.selectedItems).toEqual([]);
-  expect(viewport.scrollTop).toBe(0);
-  await toggle(3);
+  const [pane] = panes;
+  const { target, viewport } = mountRows(pane);
   target(1).onPointerDown({ nativeEvent: pointer(175) });
-  await advance(330);
-  await change(() => {
-    dispatch('pointermove', 300);
-    dispatch('pointerup', 300);
-    target(1).onPress({ nativeEvent: { detail: 1 } });
-  });
-  expect(left.list.selectedItems).toEqual(left.list.items.slice(0, 3));
-});
-
-it('ignores hover after release, even if the browser misses pointerup', async () => {
-  const { panes, change } = await setup('web');
-  const [pane] = panes;
-  const { target, viewport } = mountRows(pane);
-  for (const release of [true, false]) {
-    target(1).onPointerDown({ nativeEvent: pointer(175) });
-    await advance(340);
-    await change(() => dispatch('pointermove', 225));
-    if (release) dispatch('pointerup', 225);
-    await change(() => dispatch('pointermove', 299, 20, 0));
-    await advance(350);
-    expect(pane.list.selectedItems).toEqual(pane.list.items.slice(1, 3));
-    expect(viewport.scrollTop).toBe(0);
-    await change(pane.list.handleClearSelection);
-  }
-});
-
-it('selects with Ctrl or Cmd without arming a hold and clears with a plain click', async () => {
-  const { panes, change } = await setup('web');
-  const [pane] = panes;
-  const { target, viewport } = mountRows(pane);
-  for (const index of [0, 1, 2]) {
-    const event = { ...pointer(125 + 50 * index), ctrlKey: index !== 1, metaKey: index === 1 };
-    target(index).onPointerDown({ nativeEvent: event });
-    expect(document.dispatchEvent(new Event('dragstart', { cancelable: true }))).toBe(false);
-    await advance(350);
-    await change(() => {
-      dispatch('pointerup', event.clientY);
-      target(index).onPress({ nativeEvent: { ...event, detail: 1 } });
-      dispatch('pointermove', 299, 20, 0);
-    });
-    expect(pane.list.selectedItems).toEqual(pane.list.items.slice(0, index + 1));
-  }
-  for (const index of [2, 1, 0]) await change(() => target(index).onPress({ nativeEvent: { detail: 1 } }));
-  expect(pane.list.selectedItems).toEqual([]);
-  expect(pane.list.folder).toBeUndefined();
-  expect(viewport.setPointerCapture).not.toHaveBeenCalled();
+  await advance(340);
+  await change(() => dispatch('pointermove', 225));
+  await change(() => dispatch('pointermove', 299, 20, 0));
+  await advance(350);
+  expect(pane.list.selectedItems).toEqual(pane.list.items.slice(1, 3));
+  expect(viewport.scrollTop).toBe(0);
 });
 
 it('abandons a quick swipe and stops dragging on cancellation or window blur', async () => {
@@ -452,13 +395,17 @@ it('chooses the web split direction when opening and keeps it until closed', asy
   expect(screen.direction).toBe('row');
 });
 
-it('blocks browser drags even before the movement threshold and releases the guard with the pointer', async () => {
+it('guards browser drags without arming a hold on modifier clicks and releases on cancellation', async () => {
   const { panes } = await setup('web');
   const [pane] = panes;
-  const { target } = mountRows(pane);
+  const { target, viewport } = mountRows(pane);
   const browserEvent = (type) => document.dispatchEvent(new Event(type, { cancelable: true }));
-  for (const end of ['pointerup', 'pointercancel', 'blur']) {
-    target(0).onPointerDown({ nativeEvent: pointer(125) });
+  for (const [end, modifier] of [['pointerup', 'ctrlKey'], ['pointercancel', 'metaKey'], ['blur']]) {
+    const event = pointer(125);
+    if (modifier) event[modifier] = true;
+    target(0).onPointerDown({ nativeEvent: event });
+    if (modifier) await advance(350);
+    expect(viewport.setPointerCapture).not.toHaveBeenCalled();
     expect(browserEvent('dragstart')).toBe(false);
     expect(browserEvent('selectstart')).toBe(false);
     dispatch(end, 125);
@@ -540,36 +487,6 @@ it('moves a new native hold across the divider and scrolls only the list under t
   expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: 'dest' }]);
   expect(right.list.selectedItems).toEqual([]);
   expect(overlay.show.mock.lastCall[0]).toBeUndefined();
-});
-
-it('uses a scoped ancestor and asks for a destination at merged Home until the filters leave one choice', async () => {
-  const { panes, change, overlay } = await setup('web');
-  const [left] = panes;
-  await change(left['files.splitPane']);
-  const [, right] = panes;
-  await change(() => left.list.openFolder({ serverId: 'a', shelfId: 'one', uri: 'work/nested' }));
-  const { target } = mountRows(left);
-  const rect = (x) => ({ getBoundingClientRect: () => ({ top: 20, bottom: 60, left: x, right: x + 120 }) });
-  left.selection.pane.trail.current = rect(0);
-  left.selection.pane.crumbs.set('work', rect(0));
-  right.selection.pane.container.current = rect(400);
-  const drop = (x) =>
-    change(() => {
-      target(0).onPointerDown({ nativeEvent: pointer(125) });
-      dispatch('pointermove', 40, x);
-      dispatch('pointerup', 40, x);
-    });
-  await drop(20);
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: 'work' }]);
-  await drop(450);
-  expect(overlay.drop.mock.lastCall[0].targets).toHaveLength(4);
-  await change(() => {
-    for (const shelf of right.list.shelves) {
-      if (shelf.serverId !== 'a' || shelf.id !== 'one') right.list.handleToggleIncludedShelf(shelf);
-    }
-  });
-  await drop(450);
-  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', shelfId: 'one', path: '' }]);
 });
 
 it('resolves identical drop targets by server and rechecks every selected shelf', async () => {

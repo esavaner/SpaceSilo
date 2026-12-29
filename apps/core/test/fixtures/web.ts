@@ -1,38 +1,24 @@
 import type { AuthResponse } from '@repo/shared/common';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
-import { beforeAll, type TestContext, vi } from 'vitest';
+import type { Page } from 'playwright';
+import { beforeAll, type TestContext } from 'vitest';
 import { type CoreFixture, expectJson, httpRequest, setupOwner, startCore } from './core';
+import { credentials, newPage as openPage, signInAt } from './browser';
+export { credentials };
 
 let server: CoreFixture;
 let owner: AuthResponse;
-let browser: Browser;
 
 beforeAll(async () => {
-  vi.stubEnv('WEB_DIST_PATH', join(import.meta.dirname, '../../../native/dist'));
   server = await startCore();
   owner = await setupOwner(server.apiUrl);
-  browser = await chromium.launch();
-  return () => browser.close();
 });
 
-export const credentials = (name: string) => ({ email: name + '@example.test', password: 'Test-password1' });
+export const newPage = (ctx: TestContext) => openPage(ctx, server.baseUrl);
+export const signInExisting = (ctx: TestContext, name: string) => signInAt(ctx, server.baseUrl, name);
 
-export async function signInExisting({ onTestFinished }: TestContext, name: string) {
-  const { email, password } = credentials(name);
-  const page = await browser.newPage({ baseURL: server.baseUrl });
-  onTestFinished(() => page.close());
-  page.setDefaultTimeout(10_000);
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/gallery');
-  return page;
-}
-
-export async function signIn(ctx: TestContext, name: string) {
+export async function createAccount(name: string) {
   const body = { ...credentials(name), name, shelfId: name };
   const { id: userId } = await expectJson(
     201,
@@ -44,8 +30,19 @@ export async function signIn(ctx: TestContext, name: string) {
     await mkdir(join(files, id));
     return join(files, id);
   }
-  const page = await signInExisting(ctx, name);
-  return { page, folder: join(files, name), createShelf, prisma: server.prisma, userId, serverOwnerId: owner.user.id };
+  return {
+    storage: join(server.tempDir, 'storage', name),
+    folder: join(files, name),
+    createShelf,
+    prisma: server.prisma,
+    userId,
+    serverOwnerId: owner.user.id,
+  };
+}
+
+export async function signIn(ctx: TestContext, name: string) {
+  const account = await createAccount(name);
+  return { ...account, page: await signInExisting(ctx, name) };
 }
 
 export async function openServerTab(page: Page, name: string) {
