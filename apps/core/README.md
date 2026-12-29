@@ -8,6 +8,15 @@ After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/c
 
 Import providers via [`#build/*`](package.json) so tests and Nest use the same compiled classes. [Check migrations and first-owner setup](../../README.md#validation) with `test/setup.integration.test.ts`.
 
+Group tests by feature. Use `<feature>.integration.test.ts` for scenarios that need a running Core instance and `<feature>.test.ts` for checks that can run without one. A file can share a disposable server. Each test should create the data it needs, restore shared state it changes and pass on its own. Keep dependent steps of a single workflow together.
+
+Run one case by name or shuffle the tests to check for shared state. Reuse the seed to reproduce the same order.
+
+```powershell
+pnpm.cmd --filter @repo/core test test/setup.integration.test.ts -t "rate limits setup writes"
+pnpm.cmd --filter @repo/core test --sequence.shuffle.tests --sequence.seed=42
+```
+
 ## Test first-owner setup
 
 For a manual check, use a fresh migrated **unseeded** database, separate data directories and a free port 3100. Serve the exported site from Core.

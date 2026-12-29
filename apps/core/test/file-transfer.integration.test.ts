@@ -81,10 +81,11 @@ it('resumes chunks, verifies nested folders and replays lost publication and Tra
   const content = Buffer.alloc(transferChunkSize + 99, 127);
   fs.writeFileSync(join(dir, 'child', 'a + b'), content);
   fs.writeFileSync(join(dest, 'tree'), 'existing');
+  const before = fs.readdirSync(dest);
   const job = await begin('tree');
   await job.prepare(job.entries[0]);
   await post('commit', job.commit, 409);
-  expect(fs.readdirSync(dest)).toEqual(['tree']);
+  expect(fs.readdirSync(dest)).toEqual(before);
   await job.prepare(job.entries[1]);
   const file = job.entries.find((e) => e.size)!;
   await job.prepare(file);
@@ -93,7 +94,7 @@ it('resumes chunks, verifies nested folders and replays lost publication and Tra
   expect(await job.prepare(file)).toEqual({ offset: 3 });
   await job.relay();
   expect(await post('commit', job.commit, 409)).toMatchObject({ message: 'api.filesUploadCollision' });
-  expect(fs.readdirSync(dest)).toEqual(['tree']);
+  expect(fs.readdirSync(dest)).toEqual(before);
   const receipt = await post('commit', { ...job.commit, conflict: 'rename' });
   expect(receipt.filePath).toBe('tree (1)');
   expect(await post('commit', job.commit)).toEqual(receipt);
@@ -116,7 +117,7 @@ it('resumes chunks, verifies nested folders and replays lost publication and Tra
   fs.writeFileSync(dir, 'replacement');
   await post('complete', cleanup);
   expect(fs.readFileSync(dir, 'utf8')).toBe('replacement');
-  expect(await fixture.prisma.trashedFile.count()).toBe(1);
+  expect(await fixture.prisma.trashedFile.count({ where: { shelfId, originalPath: 'tree' } })).toBe(1);
   expect(
     fs.readFileSync(join(fixture.tempDir, 'files', '_trash', shelfId, job.commit.challenge, file.path)).equals(content)
   ).toBe(true);

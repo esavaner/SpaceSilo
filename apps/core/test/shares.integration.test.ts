@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { mediaFileVersion } from '#build/common/media-assets';
 import {
   type CoreFixture,
@@ -18,18 +18,27 @@ let db: CoreFixture['prisma'];
 let team: Awaited<ReturnType<typeof setupTransferShelves>>;
 let files: string;
 let storage: string;
+let guestNumber = 0;
 
 beforeAll(async () => {
-  const fixture = await startCore();
+  const fixture = await startCore(async () => {
+    vi.stubEnv('TRUSTED_PROXY_IP', '127.0.0.1');
+  });
   db = fixture.prisma;
   team = await setupTransferShelves(fixture, [shelfId]);
   files = join(fixture.tempDir, 'files', shelfId);
   storage = join(fixture.tempDir, 'storage', shelfId);
-  fs.mkdirSync(join(files, 'public', 'child'), { recursive: true });
   fs.mkdirSync(storage, { recursive: true });
+}, 120_000);
+
+beforeEach(async () => {
+  guestNumber++;
+  await db.shareLink.deleteMany();
+  fs.rmSync(files, { recursive: true, force: true });
+  fs.mkdirSync(join(files, 'public', 'child'), { recursive: true });
   fs.writeFileSync(join(files, 'public', 'child', 'demo.html'), '<script>private</script>');
   fs.writeFileSync(join(files, 'private.txt'), 'private');
-}, 120_000);
+});
 
 const manage = (method: string, path = '', body?: object, token = team.token) =>
   httpRequest(team.url + '/shares' + path, { method, token, body });
@@ -39,12 +48,14 @@ async function create(options: object = {}) {
   expect(path).toMatch(/^\/share#[\w-]+\.[\w-]{43}$/);
   const [id, secret] = path.split('#')[1].split('.');
   const guest = team.url + '/guest/' + id;
+  const client = { 'X-Forwarded-For': '192.0.2.' + guestNumber };
   return {
     id,
     path,
-    open: (password?: string) => httpRequest(guest + '/open', { method: 'POST', body: { secret, password } }),
+    open: (password?: string) =>
+      httpRequest(guest + '/open', { method: 'POST', headers: client, body: { secret, password } }),
     get: (cookie: string, suffix = '', headers = {}) =>
-      httpRequest(guest + suffix, { headers: { cookie, ...headers } }),
+      httpRequest(guest + suffix, { headers: { ...client, cookie, ...headers } }),
   };
 }
 function grant(response: Response) {
@@ -238,8 +249,6 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
 
 it('throttles repeated public opens', async () => {
   const link = await create({ items: [{ kind: 'file', target: 'private.txt' }] });
-  for (let i = 0; i < 10; i++) {
-    if ((await link.open()).status === 429) return;
-  }
+  for (let i = 0; i < 10; i++) await expectStatus(200, link.open());
   await expectStatus(429, link.open());
 });

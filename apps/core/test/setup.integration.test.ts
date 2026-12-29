@@ -1,14 +1,17 @@
 import type { AuthResponse } from '@repo/shared/common';
+import type { InstanceSettings } from '@repo/shared/server';
 import { spawnSync } from 'node:child_process';
-import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SettingsService } from '#build/services/settings.service';
 import { startCore, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
 
 let prisma: import('../src/common/prisma.service').PrismaService;
 let tempDir: string;
 let baseUrl: string;
-let ownerEmail: string;
+let settingsService: SettingsService;
+let initialSettings: InstanceSettings;
 
 const request = (path: string, options: RequestOptions = {}) =>
   httpRequest(baseUrl + path, { ...options, redirect: 'manual' });
@@ -48,8 +51,23 @@ async function prepareWeb(dir: string) {
 }
 
 beforeAll(async () => {
-  ({ prisma, tempDir, baseUrl } = await startCore(prepareWeb));
+  const fixture = await startCore(prepareWeb);
+  ({ prisma, tempDir, baseUrl } = fixture);
+  settingsService = fixture.app.get(SettingsService);
+  initialSettings = await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
 }, 120_000);
+
+// Reuse the disposable server, including its settings cache, across both setup states.
+async function resetSetup() {
+  for (const { id } of await prisma.shelf.findMany({ select: { id: true } })) {
+    await rmdir(join(tempDir, 'files', id));
+    await rmdir(join(tempDir, 'storage', id));
+  }
+  await prisma.shelf.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.instanceSettings.update({ where: { id: 1 }, data: initialSettings });
+  await settingsService.onModuleInit();
+}
 
 async function login(email: string): Promise<string> {
   return (await expectJson(200, request('/api/auth/login', { method: 'POST', body: credentials(email) }))).accessToken;
@@ -61,6 +79,8 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 }, 60_000);
 
 describe('first-run setup', () => {
+  beforeEach(resetSetup);
+
   it('reports readiness before owner setup and detects missing storage without recreating it', async () => {
     const health = () => request('/api/health');
     const ready = await expectStatus(200, health());
@@ -201,9 +221,7 @@ describe('first-run setup', () => {
     const emails = ['owner@example.test', 'racer@example.test'];
     const responses = await Promise.all(emails.map((email) => setup(email, '  Family Stowfinch  ')));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
-    const winner = responses.findIndex((response) => response.status === 201);
-    ownerEmail = emails[winner];
-    const auth: AuthResponse = await responses[winner].json();
+    const auth: AuthResponse = await responses.find((response) => response.status === 201)!.json();
     expect(auth.user.role).toBe('owner');
     expect(auth.user).not.toHaveProperty('password');
 
@@ -225,6 +243,15 @@ describe('first-run setup', () => {
 
     expect(auth.server).toEqual({ disabled: false, serverName: 'Family Stowfinch' });
     expect(await expectJson(200, request('/api/server/state'))).toEqual(auth.server);
+  });
+});
+
+describe('configured server', () => {
+  const ownerEmail = 'owner@example.test';
+
+  beforeAll(async () => {
+    await resetSetup();
+    await expectStatus(201, setup(ownerEmail, 'Family Stowfinch'));
   });
 
   it('allows the owner to read and update server settings while rejecting admins and users', async () => {
@@ -378,9 +405,14 @@ describe('first-run setup', () => {
   });
 
   it('rate limits setup writes', async () => {
-    const attempt = () => setup('limited@example.test', 'Limited Stowfinch');
+    const attempt = () =>
+      request('/api/setup', {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '192.0.2.89' },
+        body: { ...credentials('limited@example.test'), serverName: 'Limited Stowfinch' },
+      });
 
-    for (let index = 0; index < 4; index += 1) await expectStatus(409, attempt());
+    for (let index = 0; index < 10; index += 1) await expectStatus(409, attempt());
     expect(await expectJson(429, attempt())).toMatchObject({ message: 'api.commonTooManyRequests' });
   });
 });

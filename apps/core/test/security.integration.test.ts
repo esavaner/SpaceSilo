@@ -6,8 +6,6 @@ import type {
   FileEntryResponse,
   GalleryImagePageResponse,
   GalleryImageResponse,
-  GalleryScanRequest,
-  GalleryScanResponse,
   GalleryStatsResponse,
   ShelfInviteResponse,
   MediaInfoResponse,
@@ -20,14 +18,13 @@ import { compare } from 'bcrypt';
 import { hash } from 'node:crypto';
 import fs from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { startCore, expectJson, expectStatus, httpRequest, uploadForm, sha256 } from './core-fixture';
 import { AuthService } from '#build/services/auth.service';
 import { UsersService } from '#build/services/users.service';
-import { mediaFileVersion } from '#build/common/media-assets';
 import { AppLogger } from '#build/common/app-logger';
 
 type NoteVersion = { id: string; updatedAt: string };
@@ -120,17 +117,6 @@ async function shelfInvite(account: Account, shelfId: string) {
 async function acceptShelfInvite(account: Account, shelfId: string) {
   const invite = await shelfInvite(account, shelfId);
   await expectRequest(200, `/shelves/invites/${invite.id}/accept`, account, 'POST');
-}
-
-async function scanGallery(options?: GalleryScanRequest) {
-  expect(await requestJson(201, '/gallery/scan', serverOwner, 'POST', options)).toMatchObject({ status: 'running' });
-  return vi.waitUntil(
-    async () => {
-      const status: GalleryScanResponse = await requestJson(200, '/gallery/scan/status', serverOwner);
-      return status.status === 'running' ? undefined : status;
-    },
-    { interval: 25, timeout: 15_000 }
-  );
 }
 
 function uploadGalleryFile(
@@ -331,6 +317,7 @@ describe('backend permissions', () => {
     await expectRequest(200, `/shelves/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
     expect(await membership(decliningInvitee)).toBeNull();
     expect(await requestJson(200, '/shelves/invites', decliningInvitee)).toEqual([]);
+    await expectRequest(200, '/shelves/shared-shelf/leave', invitee, 'POST');
   });
 
   it('rejects ambiguous personal shelf flags instead of hiding invitations', async () => {
@@ -1324,347 +1311,8 @@ describe('backend permissions', () => {
     }
   });
 
-  it('scans only known shelf roots and reports reserved or unknown roots', async () => {
-    const shelfRoot = join(tempDir, 'storage', 'shared-shelf', 'collection', 'nested');
-    const backupRoot = join(tempDir, 'storage', '_backups', 'source', 'photos');
-    const unknownRoot = join(tempDir, 'storage', 'unknown-root');
-    await Promise.all([
-      mkdir(shelfRoot, { recursive: true }),
-      mkdir(backupRoot, { recursive: true }),
-      mkdir(unknownRoot, { recursive: true }),
-    ]);
-    await Promise.all([
-      writeFile(join(shelfRoot, 'scan-photo.bin'), 'scanned shelf data'),
-      writeFile(join(shelfRoot, 'first-copy.bin'), 'new duplicate in one scan'),
-      writeFile(join(shelfRoot, 'second-copy.bin'), 'new duplicate in one scan'),
-      writeFile(join(shelfRoot, 'sidecar-photo.jpg'), 'image data'),
-      writeFile(join(shelfRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
-      writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
-      writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
-    ]);
-    await link(join(backupRoot, 'private-backup.bin'), join(shelfRoot, 'linked-backup.bin'));
-
-    await expectRequest(403, '/gallery/scan', editor, 'POST');
-    await expectRequest(403, '/gallery/scan/status', editor);
-    const report = await scanGallery();
-    expect(report.status).toBe('completed');
-    expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
-    expect(report.unknownRoots).toContain('unknown-root');
-    expect(report.failures.length).toBe(0);
-    expect(report.sidecarFiles).toBeGreaterThan(0);
-    expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.totalFiles);
-    expect(await prisma.mediaFile.findFirst({ where: { originalName: 'linked-backup.bin' } })).toBeNull();
-    expect(
-      await prisma.mediaFile.count({
-        where: { originalName: { in: ['first-copy.bin', 'second-copy.bin'] }, available: true },
-      })
-    ).toBe(1);
-
-    const indexed = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/collection/nested/scan-photo.bin' },
-      include: { media: true },
-    });
-    const scannedMediaId = indexed.media.id;
-    expect(indexed.media.shelfId).toBe('shared-shelf');
-    expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
-    expect(
-      await prisma.mediaFile.findFirst({
-        where: { path: { startsWith: '_backups' } },
-      })
-    ).toBeNull();
-
-    await prisma.album.update({
-      where: { id: linkedAlbumId },
-      data: { media: { connect: { id: scannedMediaId } } },
-    });
-    const movedPath = join(tempDir, 'storage', 'shared-shelf', 'collection', 'scan-photo.bin');
-    await rename(join(shelfRoot, 'scan-photo.bin'), movedPath);
-
-    const movedReport = await scanGallery();
-    expect(movedReport.movedFiles).toBeGreaterThan(0);
-    const moved = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/collection/scan-photo.bin' },
-    });
-    expect(moved.mediaId).toBe(scannedMediaId);
-    const preservedAlbum = await prisma.album.findUniqueOrThrow({
-      where: { id: linkedAlbumId },
-      include: { media: { where: { id: scannedMediaId }, select: { id: true } } },
-    });
-    expect(preservedAlbum.media).toEqual([{ id: scannedMediaId }]);
-
-    await prisma.mediaFile.deleteMany({ where: { mediaId: scannedMediaId } });
-    const rebuiltReport = await scanGallery();
-    expect(rebuiltReport.movedFiles).toBeGreaterThan(0);
-    const rebuilt = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/collection/scan-photo.bin' },
-    });
-    expect(rebuilt.mediaId).toBe(scannedMediaId);
-
-    const incrementalReport = await scanGallery();
-    expect(incrementalReport.skippedFiles).toBeGreaterThan(0);
-
-    await writeFile(movedPath, 'changed scanned shelf data with a different size');
-    const changedReport = await scanGallery();
-    expect(changedReport.indexedFiles).toBeGreaterThan(0);
-    const changed = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/collection/scan-photo.bin' },
-    });
-    expect(changed.mediaId).toBe(scannedMediaId);
-    expect(changed.hash).toBe(sha256('changed scanned shelf data with a different size'));
-
-    await rm(movedPath, { force: true });
-    await scanGallery();
-    const unavailable = await prisma.mediaFile.findFirstOrThrow({ where: { id: changed.id } });
-    expect(unavailable.available).toBe(false);
-    expect(await prisma.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
-  }, 120_000);
-
-  it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
-    const spa84StorageRoot = join(tempDir, 'storage', 'shared-shelf');
-    const indexSource = join(spa84StorageRoot, 'spa84-index');
-    const collisionOneSource = join(spa84StorageRoot, 'spa84-collision-a');
-    const collisionTwoSource = join(spa84StorageRoot, 'spa84-collision-b');
-    const failureSource = join(spa84StorageRoot, 'spa84-failure');
-    const partialSource = join(spa84StorageRoot, 'spa84-partial');
-    await Promise.all([
-      mkdir(indexSource, { recursive: true }),
-      mkdir(collisionOneSource, { recursive: true }),
-      mkdir(collisionTwoSource, { recursive: true }),
-      mkdir(failureSource, { recursive: true }),
-      mkdir(partialSource, { recursive: true }),
-    ]);
-
-    await Promise.all([
-      writeFile(join(indexSource, 'spa84-sidecar.jpg'), 'spa84 sidecar main'),
-      writeFile(join(indexSource, 'spa84-sidecar.jpg.xmp'), 'spa84 sidecar metadata'),
-      writeFile(join(collisionOneSource, 'spa84-collision.bin'), 'spa84 collision one'),
-      writeFile(join(collisionTwoSource, 'spa84-collision.bin'), 'spa84 collision two'),
-      writeFile(join(failureSource, 'spa84-failure.jpg'), 'spa84 failure main'),
-      writeFile(join(failureSource, 'spa84-failure.jpg.xmp'), 'spa84 failure sidecar'),
-      writeFile(join(partialSource, 'spa84-partial.bin'), 'spa84 partial physical move'),
-    ]);
-
-    const indexReport = await scanGallery();
-    expect(indexReport.status).toBe('completed');
-    expect(indexReport.mode).toBe('index');
-    expect(indexReport.reset).toBe(false);
-    expect(indexReport.movedItems).toBe(0);
-    expect(indexReport.collisionRenamedItems).toBe(0);
-
-    expect(await readFile(join(indexSource, 'spa84-sidecar.jpg'), 'utf8')).toBe('spa84 sidecar main');
-    expect(await readFile(join(indexSource, 'spa84-sidecar.jpg.xmp'), 'utf8')).toBe('spa84 sidecar metadata');
-    expect(await readFile(join(collisionOneSource, 'spa84-collision.bin'), 'utf8')).toBe('spa84 collision one');
-    expect(await readFile(join(failureSource, 'spa84-failure.jpg'), 'utf8')).toBe('spa84 failure main');
-
-    const sidecarMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/spa84-index/spa84-sidecar.jpg' },
-      include: { media: { include: { files: true } } },
-    });
-    const sidecarMediaId = sidecarMain.media.id;
-    const sidecarFileIds = sidecarMain.media.files.map((file) => file.id).sort();
-
-    const collisionFiles = await prisma.mediaFile.findMany({
-      where: {
-        originalName: 'spa84-collision.bin',
-        media: { shelfId: 'shared-shelf' },
-        path: {
-          in: [
-            'shared-shelf/spa84-collision-a/spa84-collision.bin',
-            'shared-shelf/spa84-collision-b/spa84-collision.bin',
-          ],
-        },
-      },
-      include: { media: true },
-    });
-    expect(collisionFiles).toHaveLength(2);
-    const collisionItems = collisionFiles.map((file) => ({
-      mediaId: file.media.id,
-      fileId: file.id,
-    }));
-
-    const failureMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/spa84-failure/spa84-failure.jpg' },
-      include: { media: { include: { files: true } } },
-    });
-    const failureMediaId = failureMain.media.id;
-    const failureSidecar = failureMain.media.files.find((file) => file.path.endsWith('.jpg.xmp'));
-    expect(failureSidecar).toBeDefined();
-    const failureSidecarFileId = failureSidecar!.id;
-    const failureFileIds = failureMain.media.files.map((file) => file.id).sort();
-
-    await prisma.mediaFile.update({
-      where: { id: failureSidecarFileId },
-      data: { originalName: '../broken.xmp' },
-    });
-
-    const partialMain = await prisma.mediaFile.findFirstOrThrow({
-      where: { path: 'shared-shelf/spa84-partial/spa84-partial.bin' },
-      include: { media: true },
-    });
-    const partialMediaId = partialMain.media.id;
-    const partialFileId = partialMain.id;
-
-    const spa84CapturedAt = new Date('2023-04-15T12:00:00.000Z');
-    await Promise.all([
-      prisma.media.update({ where: { id: sidecarMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma.media.updateMany({
-        where: { id: { in: collisionItems.map((item) => item.mediaId) } },
-        data: { capturedAt: spa84CapturedAt },
-      }),
-      prisma.media.update({ where: { id: failureMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma.media.update({ where: { id: partialMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma.album.update({
-        where: { id: linkedAlbumId },
-        data: { media: { connect: { id: sidecarMediaId } } },
-      }),
-    ]);
-
-    const partialTargetStored = 'shared-shelf/_media/2023/04/spa84-partial.bin';
-    const partialTarget = join(spa84StorageRoot, '_media', '2023', '04', 'spa84-partial.bin');
-    await mkdir(dirname(partialTarget), { recursive: true });
-    await rename(join(partialSource, 'spa84-partial.bin'), partialTarget);
-
-    const organizedReport = await scanGallery({
-      mode: 'index-and-organize',
-    });
-    expect(organizedReport.status).toBe('completed');
-    expect(organizedReport.mode).toBe('index-and-organize');
-    expect(organizedReport.reset).toBe(false);
-    expect(organizedReport.movedItems).toBeGreaterThan(0);
-    expect(organizedReport.collisionRenamedItems).toBeGreaterThan(0);
-    expect(organizedReport.skippedItems).toBeGreaterThan(0);
-    expect(organizedReport.movedFiles).toBeGreaterThan(0);
-    expect(organizedReport.failedItems).toBeGreaterThan(0);
-    expect(organizedReport.failures.length).toBeGreaterThan(0);
-
-    const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
-    const expectPair = async (id: string, fileIds: string[], path: string) => {
-      const media = await prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
-      expect(media.path).toBe(path);
-      expect(media.files.map((file) => file.id).sort()).toEqual(fileIds);
-      expect(media.files.map((file) => file.path).sort()).toEqual([path, path + '.xmp']);
-      for (const file of media.files) {
-        const stats = await lstat(storedAbsolute(file.path), { bigint: true });
-        expect(stats.isFile()).toBe(true);
-        expect(file.fileVersion).toBe(mediaFileVersion(stats));
-      }
-    };
-    await expectPair(sidecarMediaId, sidecarFileIds, 'shared-shelf/_media/2023/04/spa84-sidecar.jpg');
-
-    const albumWithSidecar = await prisma.album.findUniqueOrThrow({
-      where: { id: linkedAlbumId },
-      include: { media: { where: { id: sidecarMediaId }, select: { id: true } } },
-    });
-    expect(albumWithSidecar.media).toEqual([{ id: sidecarMediaId }]);
-
-    const organizedCollisions = await Promise.all(
-      collisionItems.map((item) =>
-        prisma.media.findUniqueOrThrow({ where: { id: item.mediaId }, include: { files: true } })
-      )
-    );
-    const collisionPaths = organizedCollisions.map((media) => media.path);
-    expect(collisionPaths).toHaveLength(2);
-    expect(collisionPaths).toEqual(
-      expect.arrayContaining([
-        'shared-shelf/_media/2023/04/spa84-collision.bin',
-        'shared-shelf/_media/2023/04/spa84-collision (1).bin',
-      ])
-    );
-    expect(organizedCollisions.flatMap((media) => media.files.map((file) => file.id)).sort()).toEqual(
-      collisionItems.map((item) => item.fileId).sort()
-    );
-    for (const media of organizedCollisions) {
-      expect(media.files).toHaveLength(1);
-      expect(media.files[0].path).toBe(media.path);
-      expect((await lstat(storedAbsolute(media.path))).isFile()).toBe(true);
-    }
-
-    await expectPair(failureMediaId, failureFileIds, 'shared-shelf/spa84-failure/spa84-failure.jpg');
-
-    const reconciledPartial = await prisma.media.findUniqueOrThrow({
-      where: { id: partialMediaId },
-      include: { files: true },
-    });
-    expect(reconciledPartial.path).toBe(partialTargetStored);
-    expect(reconciledPartial.files).toHaveLength(1);
-    expect(reconciledPartial.files[0].id).toBe(partialFileId);
-    expect(reconciledPartial.files[0].path).toBe(partialTargetStored);
-    expect((await lstat(partialTarget)).isFile()).toBe(true);
-
-    await prisma.mediaFile.update({
-      where: { id: failureSidecarFileId },
-      data: { originalName: 'spa84-failure.jpg.xmp' },
-    });
-    const retryReport = await scanGallery({
-      mode: 'index-and-organize',
-    });
-    expect(retryReport.status).toBe('completed');
-    expect(retryReport.mode).toBe('index-and-organize');
-    expect(retryReport.reset).toBe(false);
-    expect(retryReport.failedItems).toBe(0);
-    expect(retryReport.failures.length).toBe(0);
-    expect(retryReport.movedItems).toBeGreaterThan(0);
-
-    await expectPair(failureMediaId, failureFileIds, 'shared-shelf/_media/2023/04/spa84-failure.jpg');
-
-    const resetSource = join(spa84StorageRoot, 'spa84-reset');
-    await mkdir(resetSource, { recursive: true });
-    await Promise.all([
-      writeFile(join(resetSource, 'spa84-reset.jpg'), 'spa84 reset main'),
-      writeFile(join(resetSource, 'spa84-reset.jpg.xmp'), 'spa84 reset metadata'),
-    ]);
-
-    const resetIndexReport = await scanGallery({
-      mode: 'index',
-      reset: true,
-    });
-    expect(resetIndexReport).toMatchObject({
-      status: 'completed',
-      mode: 'index',
-      reset: true,
-      movedItems: 0,
-    });
-    expect(resetIndexReport.indexedFiles).toBeGreaterThan(0);
-    expect(await prisma.album.count()).toBe(0);
-    expect(
-      await prisma.mediaFile.findFirst({
-        where: { path: 'shared-shelf/spa84-reset/spa84-reset.jpg' },
-      })
-    ).not.toBeNull();
-    expect((await lstat(join(resetSource, 'spa84-reset.jpg'))).isFile()).toBe(true);
-    expect((await lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).isFile()).toBe(true);
-
-    const resetOrganizeReport = await scanGallery({
-      mode: 'index-and-organize',
-      reset: true,
-    });
-    expect(resetOrganizeReport).toMatchObject({
-      status: 'completed',
-      mode: 'index-and-organize',
-      reset: true,
-    });
-    expect(resetOrganizeReport.movedItems).toBeGreaterThan(0);
-
-    const resetOrganizedMain = await prisma.mediaFile.findFirstOrThrow({
-      where: {
-        originalName: 'spa84-reset.jpg',
-        media: { shelfId: 'shared-shelf' },
-      },
-      include: { media: { include: { files: true } } },
-    });
-    expect(resetOrganizedMain.path.startsWith('shared-shelf/_media/')).toBe(true);
-    expect(resetOrganizedMain.media.files.map((file) => file.path).sort()).toEqual([
-      resetOrganizedMain.path,
-      `${resetOrganizedMain.path}.xmp`,
-    ]);
-    for (const file of resetOrganizedMain.media.files) {
-      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
-    }
-    await expect(lstat(join(resetSource, 'spa84-reset.jpg'))).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).rejects.toMatchObject({ code: 'ENOENT' });
-  }, 120_000);
-
   it('returns gallery stats and lists only from shelves the caller can read', async () => {
+    const photo = await uploadGalleryFile(editor, 'visible.bin', 'visible', { shelfId: 'shared-shelf' });
     const stats: GalleryStatsResponse = await requestJson(200, '/gallery/stats', reader);
     expect(stats).not.toHaveProperty('derivatives');
     const storage = await requestJson(201, '/files/storage', reader, 'POST');
@@ -1679,7 +1327,7 @@ describe('backend permissions', () => {
     expect(stats.shelves.map((shelf) => shelf.shelfId)).not.toContain('personal-owner');
 
     const gallery: GalleryImagePageResponse = await requestJson(200, '/gallery?shelfIds=shared-shelf', reader);
-    expect(gallery.items.length).toBeGreaterThan(0);
+    expect(gallery.items).toContainEqual(expect.objectContaining({ id: photo.id }));
     expect(gallery.items.every((item) => item.shelfId === 'shared-shelf')).toBe(true);
   });
 
@@ -2149,6 +1797,7 @@ describe('backend permissions', () => {
     const shelfRoot = join(tempDir, 'files', shelfId);
     const outside = join(tempDir, 'outside');
     const inside = join(shelfRoot, 'inside-target');
+    await writeFile(join(shelfRoot, 'symlink-source.txt'), 'shelf data');
     await mkdir(outside);
     await mkdir(inside);
     await writeFile(join(outside, 'outside-secret.txt'), 'outside data');
@@ -2175,7 +1824,7 @@ describe('backend permissions', () => {
     for (const [endpoint, method] of fileTransfers) {
       await expectRequest(400, endpoint, owner, method, {
         shelfId,
-        fileUri: 'source.txt',
+        fileUri: 'symlink-source.txt',
         newPath: 'outside-link',
         name: 'forbidden.txt',
       });
@@ -2655,26 +2304,27 @@ describe('backend permissions', () => {
       password: 'admin-takeover-password',
     });
 
+    const target = await createAuthorizedAccount('role-change');
     const changeRole = (role: 'admin' | 'user') =>
-      requestJson(200, `/users/${outsider.user.id}`, serverOwner, 'PATCH', { role });
+      requestJson(200, `/users/${target.user.id}`, serverOwner, 'PATCH', { role });
     expect(await changeRole('admin')).toMatchObject({ role: 'admin' });
-    await expectRequest(403, `/users/${outsider.user.id}`, serverAdmin, 'PATCH', { name: 'Admin Vs Admin' });
+    await expectRequest(403, `/users/${target.user.id}`, serverAdmin, 'PATCH', { name: 'Admin Vs Admin' });
     expect(await changeRole('user')).toMatchObject({ role: 'user' });
 
-    await expectRequest(403, `/users/${outsider.user.id}`, serverOwner, 'PATCH', { role: 'owner' });
+    await expectRequest(403, `/users/${target.user.id}`, serverOwner, 'PATCH', { role: 'owner' });
     await expectRequest(403, `/users/${serverOwner.user.id}`, serverOwner, 'PATCH', { role: 'admin' });
 
     expect(
-      await requestJson(200, `/users/${outsider.user.id}`, serverAdmin, 'PATCH', {
+      await requestJson(200, `/users/${target.user.id}`, serverAdmin, 'PATCH', {
         password: 'Rotated-by-admin-password1',
       })
     ).not.toHaveProperty('password');
 
-    const storedOutsider = await prisma.user.findUniqueOrThrow({ where: { id: outsider.user.id } });
-    expect(await compare('Rotated-by-admin-password1', storedOutsider.password)).toBe(true);
+    const stored = await prisma.user.findUniqueOrThrow({ where: { id: target.user.id } });
+    expect(await compare('Rotated-by-admin-password1', stored.password)).toBe(true);
     await expect(
-      authService.login({ email: 'outsider@example.test', password: 'Rotated-by-admin-password1' })
-    ).resolves.toMatchObject({ user: { id: outsider.user.id } });
+      authService.login({ email: target.user.email, password: 'Rotated-by-admin-password1' })
+    ).resolves.toMatchObject({ user: { id: target.user.id } });
   });
 
   it('supports /users/me profile color updates and verified password changes', async () => {

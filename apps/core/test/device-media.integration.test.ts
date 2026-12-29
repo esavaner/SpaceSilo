@@ -525,6 +525,8 @@ describe('Gallery Trash expiry', () => {
     expect(await readFile(paths[0])).toEqual(bytes);
     expect(await state()).toMatchObject({ state: 'trashed' });
     expect(await prisma.galleryPurge.findUnique({ where: { id: job.id } })).toBeNull();
+    await changePhoto(target.id, 'restore');
+    expect(await state()).toMatchObject({ state: 'active' });
   });
 });
 

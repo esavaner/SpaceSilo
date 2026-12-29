@@ -60,6 +60,7 @@ async function read(id: string, kind: 'thumbnail' | 'preview', mime = 'image/jpe
 
 it('switches original serving, clears tracked previews and rebuilds each output independently', async () => {
   const { prisma, tempDir, app } = fixture;
+  const { thumbnailRevision, previewRevision } = await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
   const settings = await getSettings();
   expect(settings).toMatchObject({ previewsEnabled: true, thumbnailMaxSize: 300, previewMaxSize: 1920 });
   for (const thumbnailMaxSize of [0, 0.1, 8193]) {
@@ -132,10 +133,11 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   }
   await finish('thumbnails', 1);
   expect((await galleryItem()).thumbnailVersion).not.toBe(tile.thumbnailVersion);
-  const item = () => httpRequest(url + '/gallery/photo/' + photo.id, { token }).then((response) => response.json());
+  const base = url + '/gallery/photo/' + photo.id;
+  const item = () => expectJson(200, httpRequest(base, { token }));
   expect(await item()).toMatchObject({
-    thumbnailPath: expect.stringMatching(/thumbnail\?v=1$/),
-    previewPath: expect.stringMatching(/preview\?v=1$/),
+    thumbnailPath: `/api/gallery/photo/${photo.id}/thumbnail?v=${thumbnailRevision + 1}`,
+    previewPath: `/api/gallery/photo/${photo.id}/preview?v=${previewRevision + 1}`,
   });
   const next = await read(photo.id, 'thumbnail');
   expect(await sharp(next).metadata()).toMatchObject({ width: 60, height: 120 });
@@ -166,7 +168,6 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
   expect((await storage()).previews.count).toBe(2);
 
-  const base = url + '/gallery/photo/' + photo.id;
   const ticket = await expectStatus(201, httpRequest(base + '/viewer-token', { token, method: 'POST' }));
   const viewer = base + '/preview?viewerToken=' + (await ticket.json()).token;
   expect(Buffer.from(await (await expectStatus(200, httpRequest(viewer, {}))).arrayBuffer())).toEqual(original);
@@ -191,6 +192,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
 
 it('shares cached file totals and moves nested content between Files and Trash', async () => {
   const { id: shelfId } = await fixture.prisma.shelf.findFirstOrThrow({ where: { personal: true } });
+  fixture.app.get(FileStorageService).change(shelfId);
   const root = join(fixture.tempDir, 'files', shelfId);
   await mkdir(join(root, 'nested'), { recursive: true });
   await writeFile(join(root, 'nested', 'a.txt'), 'abc');

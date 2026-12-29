@@ -34,6 +34,7 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  await fixture.prisma.shelfInvite.deleteMany();
   await fixture.prisma.notification.deleteMany();
 });
 

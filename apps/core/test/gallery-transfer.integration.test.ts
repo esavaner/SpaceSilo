@@ -1,4 +1,5 @@
 import { transferChunkSize, type GalleryTransferSnapshot } from '@repo/shared/common';
+import type { GalleryStatsResponse } from '@repo/shared/server';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -162,6 +163,17 @@ it('copies a whole bundle locally, numbers all names together and skips a comple
 
 it('relays bounded chunks, refuses incomplete and altered manifests, verifies cleanup retries and updates album, receipt and storage', async () => {
   const source = await seed('wave', true);
+  const usage = async () => {
+    const { shelves }: GalleryStatsResponse = await expectJson(
+      200,
+      httpRequest(team.url + '/gallery/stats', { token: team.token })
+    );
+    return {
+      trashed: shelves.find((shelf) => shelf.shelfId === shelfId)!.trash.count,
+      bytes: shelves.find((shelf) => shelf.shelfId === target)!.files.bytes,
+    };
+  };
+  const before = await usage();
   const receipt = await fixture.prisma.deviceMediaReceipt.create({
     data: {
       userId: team.userId,
@@ -203,11 +215,10 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
     mediaId: source.id,
     movedToId: null,
   });
-  const stats = await expectJson(200, httpRequest(team.url + '/gallery/stats', { token: team.token }));
-  expect(stats.shelves.find((shelf: { shelfId: string }) => shelf.shelfId === shelfId).trash.count).toBe(3);
-  expect(stats.shelves.find((shelf: { shelfId: string }) => shelf.shelfId === target).files.bytes).toBeGreaterThan(
-    transferChunkSize
-  );
+  expect(await usage()).toEqual({
+    trashed: before.trashed + source.files.length,
+    bytes: before.bytes + source.files.reduce((sum, file) => sum + Number(file.size), 0),
+  });
   await expectStatus(200, changePhotos(team.url, team.token, 'restore', shelfId, [source.id]));
   await post('complete', cleanup, 409);
   expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: [{ capturedAt }] });

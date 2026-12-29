@@ -1,7 +1,7 @@
 import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import {
   type CoreFixture,
   startCore,
@@ -20,20 +20,19 @@ let db: CoreFixture['prisma'];
 let root: string;
 let albumId: string;
 let outsideId: string;
+let guestNumber = 0;
 const mediaIds: string[] = [];
 const files = Array.from({ length: 5 }, (_, i) => ({ kind: 'file', target: 'draft' + i + '.txt' }));
 
 beforeAll(async () => {
   vi.stubEnv('CORS_ORIGINS', origin);
   vi.stubEnv('WEB_DIST_PATH', '');
-  const fixture = await startCore();
+  const fixture = await startCore(async () => {
+    vi.stubEnv('TRUSTED_PROXY_IP', '127.0.0.1');
+  });
   db = fixture.prisma;
   team = await setupTransferShelves(fixture, [shelfId, 'other']);
   root = join(fixture.tempDir, 'files', shelfId);
-  mkdirSync(join(root, 'folder'), { recursive: true });
-  writeFileSync(join(root, 'folder', 'note.txt'), 'folder note');
-  writeFileSync(join(root, 'private.txt'), 'secret');
-  for (const file of files) writeFileSync(join(root, file.target), file.target);
   const album = await db.album.create({ data: { name: 'Travel/2026', ownerId: team.userId, shelfId } });
   albumId = album.id;
   for (let i = 0; i < 6; i++) {
@@ -60,6 +59,16 @@ beforeAll(async () => {
   }
 }, 120_000);
 
+beforeEach(async () => {
+  guestNumber++;
+  await db.shareLink.deleteMany();
+  await fs.rm(root, { recursive: true, force: true });
+  mkdirSync(join(root, 'folder'), { recursive: true });
+  writeFileSync(join(root, 'folder', 'note.txt'), 'folder note');
+  writeFileSync(join(root, 'private.txt'), 'secret');
+  for (const file of files) writeFileSync(join(root, file.target), file.target);
+});
+
 const create = (items: object[], status = 201) =>
   expectStatus(
     status,
@@ -74,15 +83,13 @@ async function open(items: object[]) {
   const { path } = await (await create(items)).json();
   const [id, secret] = path.slice('/share#'.length).split('.');
   const guest = team.url + '/guest/' + id;
-  const response = await expectStatus(
-    200,
-    httpRequest(guest + '/open', { method: 'POST', headers: { origin }, body: { secret } })
-  );
+  const headers = { origin, 'X-Forwarded-For': '192.0.2.' + guestNumber };
+  const response = await expectStatus(200, httpRequest(guest + '/open', { method: 'POST', headers, body: { secret } }));
   expect(response.headers.get('access-control-allow-origin')).toBe(origin);
   expect(response.headers.get('access-control-allow-credentials')).toBe('true');
   const cookie = response.headers.get('set-cookie')!.split(';')[0];
   const get = (suffix: string, status = 200) =>
-    expectStatus(status, httpRequest(guest + suffix, { headers: { cookie, origin } }));
+    expectStatus(status, httpRequest(guest + suffix, { headers: { ...headers, cookie } }));
   return { id, get, page: await response.json() };
 }
 
@@ -183,7 +190,11 @@ it('checks all five media against the same shelf, then skips trashed items witho
   expect(page.items[0].kind).toBe('media');
   expect(await (await get('/download?item=3')).text()).toBe('photo3.jpg');
   await get('/download?item=' + outsideId, 404);
-  await db.media.update({ where: { id: mediaIds[3] }, data: { deletedAt: new Date() } });
+  const where = { id: mediaIds[3] };
+  await db.media.update({ where, data: { deletedAt: new Date() } });
+  onTestFinished(async () => {
+    await db.media.update({ where, data: { deletedAt: null } });
+  });
   await get('/download?item=3', 404);
   expect(Object.keys(await zip(await get('/archive')))).toEqual([
     'photo0.jpg',
@@ -287,6 +298,7 @@ it('drops changed originals from a selection without changing the other item key
   writeFileSync(join(root, name), 'new private content');
   const photo = join(root, '..', '..', 'storage', shelfId, 'photo2.jpg');
   renameSync(photo, photo + '.old');
+  onTestFinished(() => renameSync(photo + '.old', photo));
   writeFileSync(photo, 'different!');
   await get('/preview?item=0', 404);
   await get('/download?item=1', 404);

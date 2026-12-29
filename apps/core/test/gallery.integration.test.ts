@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { access, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startCore, sha256 } from './core-fixture';
 import { MediaService } from '#build/services/media.service';
 import { GalleryService } from '#build/services/gallery.service';
@@ -129,6 +129,13 @@ beforeAll(async () => {
   });
   shelfId = shelf.id;
 }, 180_000);
+
+beforeEach(async () => {
+  // A rescan visits the whole shelf, including originals from derivative tests.
+  await prisma.media.deleteMany({ where: { shelfId } });
+  await prisma.album.deleteMany({ where: { shelfId } });
+  await rm(join(tempDir, 'storage', shelfId), { recursive: true, force: true });
+});
 
 it('keeps content versions through metadata edits and refreshes the right derivatives on a same-size rescan', async () => {
   const directory = join(tempDir, 'storage', shelfId);
