@@ -14,7 +14,7 @@ The folder describes what the test exercises. Name the file after the feature or
 | [Native integration](../../apps/native/test/integration) | Cooperation between clients, hooks, providers, caches, platform adapters or build configuration.                    | [Server connections](../../apps/native/test/integration/connection.test.mjs)    |
 | [Native components](../../apps/native/test/components)   | Actions, accessible labels, disabled states and other behavior exposed by a screen or control, including shared UI. | [Snapshot deletion](../../apps/native/test/components/backup-deletion.test.mjs) |
 
-Keep helpers local until another suite needs them. Put reusable setup and test processes in the package's `test/fixtures` folder. Data shared by Core and native lives in [shared/test](../../apps/shared/test).
+Keep helpers local until another suite needs them. Put reusable setup in the package's `test/fixtures` folder. For example, Core tests that need several access levels can use the [shared shelf fixture](../../apps/core/test/fixtures/shared-shelf.ts). Data shared by Core and native lives in [shared/test](../../apps/shared/test).
 
 ## Decide what to cover
 
@@ -26,13 +26,14 @@ Keep helpers local until another suite needs them. Put reusable setup and test p
 
 ## Run and isolate tests
 
-Run from the root in PowerShell. A directory selects a category, a path selects a file, and `-t` selects a case by name.
+Run from the root in PowerShell. Select a category by directory, a feature by filename prefix, or a single file by path. Add `-t` to select a case by name.
 
 ```powershell
 pnpm.cmd --filter @repo/core test test/standalone/
 pnpm.cmd --filter @repo/core test test/integration/setup.test.ts -t "rate limits setup writes"
 pnpm.cmd --filter @repo/native test test/unit/
 pnpm.cmd --filter @repo/native test test/integration/
+pnpm.cmd --filter @repo/native test test/integration/device-media-
 pnpm.cmd --filter @repo/native test test/components/
 ```
 
