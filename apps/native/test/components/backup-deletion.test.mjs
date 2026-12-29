@@ -1,6 +1,6 @@
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createTestRoot } from '../fixtures/react-root.mjs';
+import { createTestRoot, trackComponent, trackControls, trackText } from '../fixtures/react-root.mjs';
 import { t } from '../fixtures/i18n';
 import { useThemeColors } from '../fixtures/theme.mjs';
 
@@ -23,20 +23,10 @@ async function setup({ clearRetained = false, direction = 'incoming', restoreFro
     { id: 'first', createdAt: '2026-03-01T03:04:05.000Z' },
   ];
   const data = { snapshots, entries: [], revision: 'confirmed' };
-  const text = [];
-  const buttons = new Map();
-  const rows = [];
+  const { Text: label, labels: text } = trackText();
+  const buttons = trackControls();
+  const ListRow = trackComponent();
   const container = ({ children }) => children;
-  const label = ({ children }) => {
-    text.push(children);
-    return null;
-  };
-  const modal = ({ children }) => {
-    buttons.clear();
-    text.length = 0;
-    rows.length = 0;
-    return children;
-  };
   vi.doMock('react-i18next', () => import('../fixtures/i18n'));
   vi.doMock('@/components/layout', () => ({
     CompactStack: container,
@@ -45,25 +35,17 @@ async function setup({ clearRetained = false, direction = 'incoming', restoreFro
     SecondaryText: label,
     WrappingRow: container,
   }));
-  const Button = (props) => {
-    const name = props.accessibilityLabel ?? [props.children].flat().find((child) => typeof child === 'string');
-    buttons.set(name, props);
-    return null;
-  };
   vi.doMock('@repo/shared/native', () => ({
     useThemeColors,
-    Modal: modal,
+    Modal: container,
     ModalButtons: container,
     Text: { M: label },
-    ListRow: (props) => {
-      rows.push(props);
-      return null;
-    },
+    ListRow,
     EmptyState: () => null,
     Icon: { DatabaseBackup: () => null, ChevronLeft: () => null, ChevronRight: () => null, Trash: () => null },
     useModal: () => ({ closeModal }),
-    Button,
-    IconButton: Button,
+    Button: buttons.Control,
+    IconButton: buttons.Control,
   }));
   vi.doMock('@/utils/common', () => ({ fileSize: vi.fn() }));
   vi.doMock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -73,22 +55,16 @@ async function setup({ clearRetained = false, direction = 'incoming', restoreFro
   }));
   const { BackupSnapshotsModal } = await import('@/components/modals/BackupSnapshots.modal');
   root.render(createElement(BackupSnapshotsModal, { server, backup, clearRetained, restoreFrom }));
-  const press = async (name) => {
-    const button = buttons.get(name);
-    expect(button, name).toBeDefined();
-    expect(button.disabled).toBeFalsy();
-    await act(async () => button.onPress());
-  };
   const dates = snapshots.map(({ createdAt }) => {
     const date = new Date(createdAt);
     return `${date.toLocaleDateString('en-GB', { dateStyle: 'medium' })} · ${date.toLocaleTimeString('en-GB')}`;
   });
-  return { api, text, buttons, rows, press, dates, closeModal, invalidateQueries };
+  return { api, text, buttons, rows: ListRow.all, press: buttons.press, dates, closeModal, invalidateQueries };
 }
 
 it('keeps deletion unavailable in a source-only session', async () => {
   const { buttons } = await setup({ direction: 'outgoing' });
-  expect([...buttons.keys()]).toEqual([t('close')]);
+  expect(buttons.labels()).toEqual([t('close')]);
 });
 
 it('returns from restore confirmation to the same snapshot and locks both actions while restoring', async () => {
@@ -96,7 +72,7 @@ it('returns from restore confirmation to the same snapshot and locks both action
   const restore = vi.fn(() => promise);
   const restoreFrom = { id: 'sender', server: { id: 'home', client: { backups: { restore } } } };
   const { buttons, rows, press, closeModal } = await setup({ restoreFrom });
-  await act(async () => rows[0].onPress());
+  await act(async () => rows()[0].onPress());
   await press(t('backups.snapshots.restoreAll'));
   await press(t('cancel'));
   expect(closeModal).not.toHaveBeenCalled();
@@ -115,15 +91,15 @@ it('returns from restore confirmation to the same snapshot and locks both action
 
 it('keeps each dated delete action separate from browsing its snapshot', async () => {
   const { api, buttons, rows, press, dates, text } = await setup();
-  expect(rows.map(({ title, description }) => `${title} · ${description}`)).toEqual(dates);
+  expect(rows().map(({ title, description }) => `${title} · ${description}`)).toEqual(dates);
   const remove = t('backups.snapshots.deleteLabel', { date: dates[1] });
   expect(buttons.get(remove).accessibilityLabel).toBe(remove);
   await press(remove);
-  expect(text).toContain(dates[1]);
-  expect(text).not.toContain(dates[0]);
+  expect(text()).toContain(dates[1]);
+  expect(text()).not.toContain(dates[0]);
   await press(t('cancel'));
-  await act(async () => rows[1].onPress());
-  expect(text).toContain(dates[1]);
+  await act(async () => rows()[1].onPress());
+  expect(text()).toContain(dates[1]);
   expect(buttons.has(t('back'))).toBe(true);
   expect(buttons.has(t('backups.snapshots.delete'))).toBe(false);
   expect(api.deleteSnapshot).not.toHaveBeenCalled();
@@ -133,7 +109,7 @@ it('confirms one dated snapshot, cancels safely and refreshes the destination af
   const { api, text, dates, press, invalidateQueries } = await setup();
   const remove = t('backups.snapshots.deleteLabel', { date: dates[0] });
   await press(remove);
-  expect(text).toEqual(expect.arrayContaining(['Home to Archive', dates[0], t('backups.snapshots.newest')]));
+  expect(text()).toEqual(expect.arrayContaining(['Home to Archive', dates[0], t('backups.snapshots.newest')]));
   await press(t('cancel'));
   expect(api.deleteSnapshot).not.toHaveBeenCalled();
   await press(remove);
@@ -146,7 +122,7 @@ it('confirms one dated snapshot, cancels safely and refreshes the destination af
 
 it('names every retained copy and the pair before clearing, and leaves cancellation harmless', async () => {
   const { api, text, dates, press, closeModal } = await setup({ clearRetained: true });
-  expect(text).toEqual(expect.arrayContaining(['Home to Archive', 'Backup ID · approved', ...dates]));
+  expect(text()).toEqual(expect.arrayContaining(['Home to Archive', 'Backup ID · approved', ...dates]));
   await press(t('cancel'));
   expect(closeModal).toHaveBeenCalledOnce();
   expect(api.clearRetained).not.toHaveBeenCalled();

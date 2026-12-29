@@ -1,21 +1,20 @@
-import { act, createElement } from 'react';
+import { act, createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Pressable } from 'react-native-web';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { backupSettings } from '@repo/shared/common';
-import BackupsPage from '@/app/(tabs)/backups';
-import { BackupFormModal } from '@/components/modals/BackupForm.modal';
 import { shortDateTimeFormatter } from '@/utils/dates';
-import { createTestRoot } from '../fixtures/react-root.mjs';
+import { createTestRoot, trackComponent, trackControls, trackText } from '../fixtures/react-root.mjs';
 import { t } from '../fixtures/i18n';
 
 const openModal = vi.fn();
 const invalidateQueries = vi.fn();
 const error = vi.hoisted(() => vi.fn());
-const controls = new Map();
-const labels = [];
+const controls = trackControls();
+const { Control, press } = controls;
+const { Text: label, labels } = trackText();
 let servers, data, errors;
-const styledHitTargets = [];
+const StyledView = trackComponent(({ children }) => children);
 
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
 vi.mock('react-i18next', () => import('../fixtures/i18n'));
@@ -30,33 +29,18 @@ vi.mock('@/components/modals/Confirm.modal', () => ({
   ConfirmModal: () => null,
   FormModal: ({ children }) => children,
 }));
-vi.mock('@/components/base-layout', () => ({
-  BaseLayout: ({ children }) => {
-    controls.clear();
-    labels.length = 0;
-    styledHitTargets.length = 0;
-    return children;
-  },
-}));
+vi.mock('@/components/base-layout', () => ({ BaseLayout: ({ children }) => children }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: ({ children }) => children }));
 vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}) }));
 vi.mock('styled-components/native', async () => {
   const { default: styled } = await import('../../__mocks__/styled-components/native.mjs');
-  styled.View = styled((props) => {
-    // On web, styled views serialize box-none as invalid CSS instead of the native View's hit-test rules.
-    if (props.pointerEvents === 'box-none') styledHitTargets.push(props);
-    return props.children;
-  });
-  styled.Pressable = styled(recordControl);
+  styled.View = styled(StyledView);
+  styled.Pressable = styled(Control);
   return { default: styled };
 });
 vi.mock('@repo/shared/native', async () => {
   const { useToggleField } = await import('../../../shared/src/components/use-toggle-field');
   const theme = await import('../fixtures/theme.mjs');
-  const label = ({ children }) => {
-    labels.push([children].flat().join(''));
-    return null;
-  };
   return {
     ...theme,
     useModal: () => ({ openModal }),
@@ -64,27 +48,20 @@ vi.mock('@repo/shared/native', async () => {
     ModalButtons: () => null,
     Text: { H3: label, L: label, M: label, S: label, Caption: label },
     Badge: label,
-    Button: recordControl,
-    IconButton: recordControl,
+    Button: Control,
+    IconButton: Control,
     Input: () => null,
     Select: () => null,
-    Checkbox: (props) => {
-      controls.set(props.label, props);
-      return null;
-    },
+    Checkbox: Control,
     Switch: (props) => {
-      recordControl(useToggleField('switch', props).controlProps);
-      return props.children;
+      const { controlProps } = useToggleField('switch', props);
+      return createElement(Fragment, null, createElement(Control, controlProps), props.children);
     },
   };
 });
 
-function recordControl(props) {
-  const label = props.accessibilityLabel ?? [props.children].flat().find((child) => typeof child === 'string');
-  controls.set(label, props);
-  // An edit pressable that contains other controls would hide them from this probe.
-  return null;
-}
+const { default: BackupsPage } = await import('@/app/(tabs)/backups');
+const { BackupFormModal } = await import('@/components/modals/BackupForm.modal');
 
 const source = 'Home'.repeat(12);
 const destination = 'Archive'.repeat(8);
@@ -123,13 +100,6 @@ function mount() {
   return render;
 }
 
-async function press(name) {
-  const control = controls.get(name);
-  expect(control, name).toBeDefined();
-  expect(control.disabled).toBeFalsy();
-  await act(async () => control.onPress());
-}
-
 async function openDialog(name) {
   openModal.mockClear();
   await press(name);
@@ -142,7 +112,7 @@ it('identifies the source and destination and labels the last and next scheduled
   data[0].nextRunAt = new Date('2026-03-02T10:00:00Z');
   mount();
   const formatter = shortDateTimeFormatter('en');
-  const text = labels.join(' ');
+  const text = labels().join(' ');
   expect(text).toContain(`Source ${source} Destination ${destination}`);
   expect(text).toContain('Schedule Enabled');
   expect(text).toContain(`Last run ${formatter.format(data[0].lastRunAt)}`);
@@ -152,9 +122,10 @@ it('identifies the source and destination and labels the last and next scheduled
 it('names the direction and keeps editing, details, snapshots, unlink and a paused manual run independent', async () => {
   data[0].active = data[1].active = false;
   mount();
-  expect(styledHitTargets).toHaveLength(0);
-  expect(labels).toEqual(expect.arrayContaining([source, destination, 'Gallery']));
-  expect(labels).not.toContain('Backup ID · approved');
+  // On web, styled views serialize box-none as invalid CSS.
+  expect(StyledView.all().map((view) => view.pointerEvents)).not.toContain('box-none');
+  expect(labels()).toEqual(expect.arrayContaining([source, destination, 'Gallery']));
+  expect(labels()).not.toContain('Backup ID · approved');
   expect(controls.has('Edit')).toBe(false);
   const webControl = (name) => renderToStaticMarkup(createElement(Pressable, controls.get(name)));
   expect(webControl(edit)).toContain('<button ');
@@ -186,17 +157,16 @@ it('keeps Gallery scope in both forms and the category totals in the snapshot de
     notes: empty,
   };
   const render = mount();
-  expect(labels).toContain('2 items · 512.0 B');
+  expect(labels()).toContain('2 items · 512.0 B');
   render(await openDialog('Latest snapshot · Details'));
-  expect(labels).toContain('Gallery · 2 · 512.0 B');
-  expect(labels).toContain('Backup ID · approved');
-  labels.length = 0;
+  expect(labels()).toContain('Gallery · 2 · 512.0 B');
+  expect(labels()).toContain('Backup ID · approved');
   render(createElement(BackupFormModal, { servers }));
-  expect(labels).not.toContain('Backup ID · approved');
+  expect(labels()).not.toContain('Backup ID · approved');
   expect(controls.get('Gallery')).toMatchObject({ checked: false, info: 'Includes originals and related files.' });
   render();
   render(await openDialog(edit));
-  expect(labels).toContain('Backup ID · approved');
+  expect(labels()).toContain('Backup ID · approved');
   expect(controls.get('Gallery')).toMatchObject({ checked: true, info: 'Includes originals and related files.' });
 });
 
@@ -225,16 +195,16 @@ it('handles Space once and keeps controls disabled until both servers refresh', 
   }
   data[1] = { ...data[1], active: false };
   render();
-  expect(labels).toContain('Enabled');
-  expect(labels.join(' ')).toContain(`Next run ${nextRun}`);
+  expect(labels()).toContain('Enabled');
+  expect(labels().join(' ')).toContain(`Next run ${nextRun}`);
   expect(controls.get(edit).disabled).toBe(true);
   expect(controls.get(schedule)).toMatchObject({ disabled: true, 'aria-checked': true });
   data[0] = { ...data[0], active: false, nextRunAt: null };
   await act(async () => refresh.resolve());
   expect(controls.get(schedule)).toMatchObject({ disabled: false, 'aria-checked': false });
-  expect(labels).toContain('Paused');
-  expect(labels).not.toContain('Enabled');
-  expect(labels.join(' ')).toContain('Next run —');
+  expect(labels()).toContain('Paused');
+  expect(labels()).not.toContain('Enabled');
+  expect(labels().join(' ')).toContain('Next run —');
   expect(openModal).not.toHaveBeenCalled();
 });
 
@@ -276,15 +246,15 @@ it('keeps edits and scheduling unavailable during a run, pairing, incoming-only 
   errors = [];
   data[0].pending = true;
   render();
-  expect([...controls.keys()]).toContain('Retry pairing');
+  expect(controls.labels()).toContain('Retry pairing');
   expect(controls.has(edit) || controls.has(schedule)).toBe(false);
   data.shift();
   render();
-  expect(labels).toContain('Incoming');
+  expect(labels()).toContain('Incoming');
   expect(controls.has(edit) || controls.has(schedule) || controls.has('Run now')).toBe(false);
   data[0].unlinked = true;
   render();
-  expect(labels).toContain('Retained');
-  expect([...controls.keys()]).toEqual(expect.arrayContaining(['Snapshots', 'Clear retained backup']));
+  expect(labels()).toContain('Retained');
+  expect(controls.labels()).toEqual(expect.arrayContaining(['Snapshots', 'Clear retained backup']));
   expect(controls.has(edit) || controls.has(schedule) || controls.has('Unlink')).toBe(false);
 });

@@ -1,6 +1,6 @@
-import { act, createElement, Fragment, useId, useLayoutEffect } from 'react';
+import { act, Children, createElement, Fragment, isValidElement, useId, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { onTestFinished, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 
 export const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
@@ -24,6 +24,41 @@ export function trackComponent(render = () => null) {
   };
   Component.current = () => mounted.get(Component.instanceId());
   return Component;
+}
+
+export function trackText() {
+  const Text = trackComponent(({ children }) => Children.toArray(children).filter(isValidElement));
+  const labels = () =>
+    Text.all().map(({ children }) =>
+      Children.toArray(children)
+        .filter((child) => !isValidElement(child))
+        .join('')
+    );
+  return { Text, labels };
+}
+
+// A label can come from an icon's accessible name, a field, or text beside an icon.
+export function trackControls() {
+  const Control = trackComponent();
+  const name = ({ accessibilityLabel, label, children }) =>
+    accessibilityLabel ??
+    label ??
+    Children.toArray(children)
+      .map((child) => child.props?.children ?? child)
+      .find((child) => typeof child === 'string');
+  const get = (label) => {
+    const matches = Control.all().filter((props) => name(props) === label);
+    if (matches.length > 1) throw new Error(`Multiple controls labelled "${label}"`);
+    return matches[0];
+  };
+  const press = async (label) => {
+    const control = get(label);
+    expect(control, label).toBeDefined();
+    expect(control.disabled, label).toBeFalsy();
+    expect(control.loading, label).toBeFalsy();
+    await act(async () => control.onPress());
+  };
+  return { Control, get, has: (label) => !!get(label), labels: () => Control.all().map(name), press };
 }
 
 export function stubDragEvents() {
