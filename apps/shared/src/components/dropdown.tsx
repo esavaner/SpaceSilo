@@ -18,8 +18,10 @@ import {
   type ViewProps,
 } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { focusOutline, theme } from '../config/theme';
+import { Icon, type LucideIcon } from '../assets/icons';
+import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { Modal } from './modal';
+import { Text } from './text';
 import {
   menuOptionSelector,
   useControlId,
@@ -98,6 +100,78 @@ export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
 );
 
 DropdownOption.displayName = 'DropdownOption';
+
+export type DropdownActionItem = {
+  label: string;
+  icon: LucideIcon;
+  hint?: string;
+  disabled?: boolean;
+  destructive?: boolean;
+  onPress: () => void;
+};
+
+const ActionDetails = styled.View`
+  flex-shrink: 1;
+  gap: ${theme.spacing[100]};
+`;
+
+export function DropdownAction({
+  label,
+  icon: ActionIcon,
+  hint,
+  disabled,
+  destructive,
+  onPress,
+  closeAndRun,
+}: DropdownActionItem & Pick<DropdownState, 'closeAndRun'>) {
+  const { text } = useThemeColors();
+  const color = disabled ? text.disabled : destructive ? text.error : text.default;
+  return (
+    <DropdownOption
+      accessibilityLabel={hint ? `${label}. ${hint}` : label}
+      disabled={disabled}
+      style={hint ? { opacity: 1 } : undefined}
+      onPress={(event) => {
+        event.stopPropagation();
+        closeAndRun(onPress);
+      }}
+    >
+      <ActionIcon size={20} color={color} aria-hidden />
+      <ActionDetails>
+        <Text.S color={color}>{label}</Text.S>
+        {hint ? <Text.Caption color={text.secondary}>{hint}</Text.Caption> : null}
+      </ActionDetails>
+    </DropdownOption>
+  );
+}
+
+export function DropdownChoice({
+  label,
+  selected,
+  selectedIcon,
+  destructive,
+  children,
+  ...props
+}: Omit<PressableProps, 'children'> & {
+  label: string;
+  selected: boolean;
+  selectedIcon?: ReactNode;
+  destructive?: boolean;
+  children?: ReactNode;
+}) {
+  const { text } = useThemeColors();
+  const color = destructive ? text.error : text.default;
+  return (
+    <DropdownOption {...props} accessibilityLabel={label} selected={selected}>
+      {children ?? (
+        <Text.S style={{ flex: 1 }} color={color}>
+          {label}
+        </Text.S>
+      )}
+      {selected && (selectedIcon ?? <Icon.Check size={20} color={color} aria-hidden />)}
+    </DropdownOption>
+  );
+}
 
 type DropdownMenuState = {
   isOpen: boolean;
@@ -282,6 +356,10 @@ export type DropdownState = DropdownMenuState & {
   closeAndRun: (action: () => void) => void;
 };
 
+export const DropdownList = styled.View`
+  gap: ${theme.spacing[100]};
+`;
+
 type DropdownProps = {
   children: (state: DropdownState) => ReactNode;
   trigger: (props: TriggerProps) => ReactNode;
@@ -319,7 +397,12 @@ export function Dropdown({ children, onClose, trigger, label, closeLabel, disabl
       }
     >
       {(state) => (
-        <View nativeID={state.menuId} role="menu" accessibilityLabel={label}>
+        <DropdownList
+          nativeID={state.menuId}
+          role="menu"
+          accessibilityLabel={label}
+          style={state.isMobile ? undefined : { minWidth: 224 }}
+        >
           {children({
             ...state,
             closeAndRun: (action) => {
@@ -327,7 +410,7 @@ export function Dropdown({ children, onClose, trigger, label, closeLabel, disabl
               state.close();
             },
           })}
-        </View>
+        </DropdownList>
       )}
     </DropdownMenu>
   );

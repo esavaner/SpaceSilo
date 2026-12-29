@@ -1,5 +1,4 @@
 import { MenuAction } from './dropdowns/PageOptions.dropdown';
-import { Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { archiveDownload, useDownload } from '../hooks/useDownload';
@@ -18,23 +17,21 @@ export function ArchiveButton({ items }: Props) {
   const server = servers.find((item) => item.id === serverId);
   const mixed = crossesShelves(items, first);
   return (
-    <>
-      <MenuAction
-        label={download.zipLabel}
-        icon={download.DownloadIcon}
-        disabled={download.isPending || mixed || !server}
-        onPress={() => {
-          if (!server || mixed) return;
-          download.mutate(
-            archiveDownload(
-              server.client,
-              shelfId,
-              items.map((file) => file.uri)
-            )
-          );
-        }}
-      />
-      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloads.oneShelf')}</Text.S>}
-    </>
+    <MenuAction
+      label={download.zipLabel}
+      icon={download.DownloadIcon}
+      hint={mixed ? t('downloads.oneShelf') : undefined}
+      disabled={download.isPending || mixed || !server}
+      onPress={() => {
+        if (!server || mixed) return;
+        download.mutate(
+          archiveDownload(
+            server.client,
+            shelfId,
+            items.map((file) => file.uri)
+          )
+        );
+      }}
+    />
   );
 }

@@ -149,18 +149,18 @@ it.concurrent('accepts a read-only invitation and downloads a folder ZIP or its 
   await page.getByRole('button', { name: 'Files', exact: true }).click();
   // Exercise the browser download path without a native file picker.
   await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
-  const download = async (name: string, label: string) => {
-    await page.getByRole('button', { name: 'Actions', exact: true }).click();
+  const download = async (name: string, label: string, filename = name) => {
+    await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
     await page.getByRole('menuitem', { name: 'Info' }).waitFor();
     expect(await page.getByRole('menuitem').count()).toBe(2);
     const [file] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('menuitem', { name: label }).click(),
     ]);
-    expect(file.suggestedFilename()).toBe(name);
+    expect(file.suggestedFilename()).toBe(filename);
     return readFile(await file.path());
   };
-  const zip = unzipSync(await download('Reports.zip', 'Download ZIP'));
+  const zip = unzipSync(await download('Reports', 'Download ZIP', 'Reports.zip'));
   await page.getByRole('button', { name: /^Reports,/ }).click();
   await page.getByRole('button', { name: /^summary\.txt,/ }).waitFor();
   const file = await download('summary.txt', 'Download');

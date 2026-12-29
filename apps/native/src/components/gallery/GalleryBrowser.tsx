@@ -1026,6 +1026,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           albumName: currentAlbum.name,
         })}
         confirmLabel={t('continue')}
+        destructive
         onConfirm={() =>
           runPhotoAction(
             { type: 'remove-from-album', albumId: currentAlbum.id },
@@ -1372,9 +1373,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         disabled={!canCreateAlbum || !selectedShelf || !canEditSelection || actionPending}
         hint={albumHint}
       />
+      {(!showSources || selection.mixed || restricted) && (
+        <MenuAction icon={Icon.Info} label={t('gallery.review.title')} onPress={reviewSelection} />
+      )}
       {currentAlbum && selectedPhotos.length > 0 && (
         <MenuAction
           icon={Icon.FolderInput}
+          destructive
           label={t('albums.remove')}
           onPress={removeFromAlbum}
           disabled={!canRemoveFromAlbum || actionPending}
@@ -1389,9 +1394,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         disabled={!canTrashSelection || actionPending}
         hint={selection.hasAlbums ? albumHint : editHint}
       />
-      {(!showSources || selection.mixed || restricted) && (
-        <MenuAction icon={Icon.Info} label={t('gallery.review.title')} onPress={reviewSelection} />
-      )}
     </PageOptionsDropdown>
   );
 

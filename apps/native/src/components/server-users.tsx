@@ -21,6 +21,7 @@ import {
   Text,
   useModal,
   useThemeColors,
+  type DropdownActionItem,
 } from '@repo/shared/native';
 import { FormModal } from './modals/Confirm.modal';
 import { toast } from '@/lib/toast';
@@ -133,7 +134,7 @@ const DeleteUserModal = ({
   });
   const actionOptions = [
     { label: t('users.transfer'), value: 'transfer' },
-    { label: t('users.removeData'), value: 'delete' },
+    { label: t('users.removeData'), value: 'delete', destructive: true },
   ];
 
   return (
@@ -214,10 +215,11 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
     if (user.id === account.id || !canManageAccount(account.role, user.role)) return null;
 
     const isDisabled = !!user.disabledAt;
-    const actions = [
+    const actions: DropdownActionItem[] = [
       {
         label: t(isDisabled ? 'enable' : 'disable'),
-        icon: isDisabled ? <Icon.CircleCheck size={18} aria-hidden /> : <Icon.Pause size={18} aria-hidden />,
+        icon: isDisabled ? Icon.CircleCheck : Icon.Pause,
+        destructive: !isDisabled,
         onPress: () =>
           updateUser({
             id: user.id,
@@ -227,15 +229,15 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       },
       {
         label: t('users.delete'),
-        icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
-        color: colors.error.default,
+        icon: Icon.Trash,
+        destructive: true,
         onPress: () => openModal(<DeleteUserModal server={server} user={user} onDeleted={refreshUsers} />),
       },
     ];
     if (isOwner) {
       actions.unshift({
         label: t(user.role === 'admin' ? 'users.makeUser' : 'users.makeAdmin'),
-        icon: <Icon.User size={18} aria-hidden />,
+        icon: Icon.User,
         onPress: () =>
           updateUser({
             id: user.id,

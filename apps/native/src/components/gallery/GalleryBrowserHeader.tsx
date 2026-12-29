@@ -4,8 +4,8 @@ import { Icon, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Breadcrumb, type BreadcrumbItem } from '../breadcrumb';
+import { ItemActionsDropdown } from '../dropdowns/ItemActions.dropdown';
 import {
-  MenuAction,
   OptionSection,
   PageOptionsDropdown,
   MenuSwitch,
@@ -104,11 +104,14 @@ export function AlbumTrail({
     <Trail>
       <Breadcrumb items={items} />
       {canEdit && (
-        <PageOptionsDropdown kind="overflow" label={t('albums.actions')}>
-          <MenuAction icon={Icon.Pencil} label={t('albums.rename')} onPress={onRename} />
-          <MenuAction icon={Icon.FolderInput} label={t('albums.move')} onPress={onMove} />
-          <MenuAction icon={Icon.Trash} destructive label={t('albums.delete')} onPress={onDelete} />
-        </PageOptionsDropdown>
+        <ItemActionsDropdown
+          label={t('albums.actions')}
+          items={[
+            { icon: Icon.PencilLine, label: t('albums.rename'), onPress: onRename },
+            { icon: Icon.FolderInput, label: t('albums.move'), onPress: onMove },
+            { icon: Icon.Trash, label: t('albums.delete'), destructive: true, onPress: onDelete },
+          ]}
+        />
       )}
     </Trail>
   );

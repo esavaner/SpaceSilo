@@ -1,22 +1,20 @@
-import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dropdown, DropdownOption, Icon, IconButton, Text } from '@repo/shared/native';
+import { Dropdown, DropdownAction, Icon, IconButton, type DropdownActionItem } from '@repo/shared/native';
 
 export const ItemActionsDropdown = ({
   disabled,
   items,
-  label: customLabel,
+  label,
   onOpenChange,
   style,
 }: {
   disabled?: boolean;
-  items: { label: string; icon: ReactNode; color?: string; onPress: () => void }[];
-  label?: string;
+  items: DropdownActionItem[];
+  label: string;
   onOpenChange?: (open: boolean) => void;
   style?: React.ComponentProps<typeof Dropdown>['style'];
 }) => {
   const { t } = useTranslation();
-  const label = customLabel ?? t('actions');
 
   return (
     <Dropdown
@@ -39,18 +37,7 @@ export const ItemActionsDropdown = ({
       )}
     >
       {({ closeAndRun }) =>
-        items.map(({ label, icon, color, onPress }) => (
-          <DropdownOption
-            key={label}
-            onPress={(event) => {
-              event.stopPropagation();
-              closeAndRun(onPress);
-            }}
-          >
-            {icon}
-            <Text.S color={color}>{label}</Text.S>
-          </DropdownOption>
-        ))
+        items.map((item) => <DropdownAction key={item.label} {...item} closeAndRun={closeAndRun} />)
       }
     </Dropdown>
   );

@@ -1,6 +1,5 @@
 import type { ShelfAccessLevel, ShelfAccessRequirement, UserSearchResponse } from '@repo/shared/common';
-import { Avatar, Badge, Button, Dropdown, DropdownOption, Icon, IconButton, Text, theme } from '@repo/shared/native';
-import { View } from 'react-native';
+import { Avatar, Badge, Button, Dropdown, DropdownChoice, Icon, IconButton, Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { shelfAccessOptions } from '@/hooks/useShelfList';
@@ -61,23 +60,19 @@ export function ShelfMember({ user, access, disabled, onChange, onRemove, inviti
               </Button>
             )}
           >
-            {({ close }) => (
-              <View style={{ minWidth: 180 }}>
-                {shelfAccessOptions(t).map((option) => (
-                  <DropdownOption
-                    key={option.value}
-                    selected={access === option.value}
-                    onPress={() => {
-                      close();
-                      if (option.value !== access) onChange(option.value);
-                    }}
-                  >
-                    <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-                    {access === option.value && <Icon.Check size={18} aria-hidden />}
-                  </DropdownOption>
-                ))}
-              </View>
-            )}
+            {({ close }) =>
+              shelfAccessOptions(t).map((option) => (
+                <DropdownChoice
+                  key={option.value}
+                  label={option.label}
+                  selected={access === option.value}
+                  onPress={() => {
+                    close();
+                    if (option.value !== access) onChange(option.value);
+                  }}
+                />
+              ))
+            }
           </Dropdown>
           {onRemove && (
             <IconButton

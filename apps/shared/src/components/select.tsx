@@ -6,7 +6,7 @@ import { Text } from './text';
 import { getFieldA11y, Input, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
-import { DropdownMenu, DropdownOption } from './dropdown';
+import { DropdownChoice, DropdownList, DropdownMenu } from './dropdown';
 import { useControlId, useNativeInteraction, usePressableInteraction, webSpaceActivation } from './component-utils';
 
 const TriggerContent = styled.View`
@@ -73,6 +73,7 @@ const asValues = (value?: SelectValue) => (!value ? [] : typeof value === 'strin
 export type SelectOption = {
   label: string;
   value: string;
+  destructive?: boolean;
   /** Optional visual for the menu and selected value. The label still drives search and accessibility. */
   content?: ReactElement;
 };
@@ -134,6 +135,11 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
       .map((entry) => options.find((option) => option.value === entry))
       .filter((entry) => entry !== undefined);
     const selection = selectedOptions.map((option) => option.label).join(', ') || placeholder;
+    const valueColor = (option?: SelectOption) => {
+      if (disabled) return colors.text.disabled;
+      if (!option) return colors.text.secondary;
+      return option.destructive ? colors.text.error : colors.text.default;
+    };
     const triggerLabel = rest['aria-label'] ?? rest.accessibilityLabel ?? label;
     const query = searchable && search.trim().toLowerCase();
     const filteredOptions = query ? options.filter((option) => option.label.toLowerCase().includes(query)) : options;
@@ -212,7 +218,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                             style={{ flexShrink: 1 }}
                             pointerEvents="none"
                             aria-hidden
-                            color={disabled ? theme.colors.text.disabled : theme.colors.text.default}
+                            color={valueColor(option)}
                           >
                             {option.label}
                           </Text.Label>
@@ -236,17 +242,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                 ) : selectedOptions[0]?.content ? (
                   <OptionContent $disabled={disabled}>{selectedOptions[0].content}</OptionContent>
                 ) : (
-                  <Text.FormPlaceholder
-                    pointerEvents="none"
-                    aria-hidden
-                    color={
-                      disabled
-                        ? theme.colors.text.disabled
-                        : selectedOptions.length
-                          ? theme.colors.text.default
-                          : theme.colors.text.secondary
-                    }
-                  >
+                  <Text.FormPlaceholder pointerEvents="none" aria-hidden color={valueColor(selectedOptions[0])}>
                     {selectedOptions[0]?.label || placeholder || label}
                   </Text.FormPlaceholder>
                 )}
@@ -266,14 +262,15 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
           const preferred =
             filteredOptions.find((option) => selectedValues.includes(option.value)) ?? filteredOptions[0];
           const optionList = (
-            <View {...listProps}>
+            <DropdownList {...listProps}>
               {filteredOptions.map((option) => {
                 const isSelected = selectedValues.includes(option.value);
                 return (
-                  <DropdownOption
+                  <DropdownChoice
                     key={option.value}
                     role="option"
-                    accessibilityLabel={option.label}
+                    label={option.label}
+                    destructive={option.destructive}
                     selected={isSelected}
                     tabIndex={isMobile ? undefined : -1}
                     hasTVPreferredFocus={Platform.isTV && option === preferred}
@@ -282,16 +279,11 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                       if (!multiple) close();
                     }}
                   >
-                    {option.content ? (
-                      <OptionContent style={{ flex: 1 }}>{option.content}</OptionContent>
-                    ) : (
-                      <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-                    )}
-                    {isSelected && <Icon.Check size={20} aria-hidden />}
-                  </DropdownOption>
+                    {option.content && <OptionContent style={{ flex: 1 }}>{option.content}</OptionContent>}
+                  </DropdownChoice>
                 );
               })}
-            </View>
+            </DropdownList>
           );
           return (
             <View style={{ gap: 8 }}>

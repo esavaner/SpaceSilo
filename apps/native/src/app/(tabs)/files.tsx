@@ -18,7 +18,7 @@ import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { FileShareModal } from '@/components/modals/ShareLink.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
-import { Checkbox, EmptyState, Icon, IconButton, LoadingState, Text, theme, useModal } from '@repo/shared/native';
+import { Checkbox, EmptyState, Icon, IconButton, LoadingState, theme, useModal } from '@repo/shared/native';
 import { canEditShelf } from '@/hooks/useShelfList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
@@ -283,11 +283,11 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                     icon={Icon.Copy}
                     label={t('files.moveCopy')}
                     disabled={!canTransferSelection}
+                    hint={!canTransferSelection ? t('files.editRequired') : undefined}
                     onPress={() =>
                       openModal(<FileMoveCopyModal selectedItems={selectedItems} onSuccess={handleClearSelection} />)
                     }
                   />
-                  {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
                   <MenuAction
                     icon={Icon.Trash}
                     label={t('trash.move')}

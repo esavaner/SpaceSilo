@@ -8,7 +8,7 @@ import {
   ModalButtons,
   ErrorMessage,
   useModal,
-  useThemeColors,
+  type DropdownActionItem,
 } from '@repo/shared/native';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { ItemActionsDropdown } from './ItemActions.dropdown';
@@ -51,11 +51,10 @@ function MemberAction({ shelf, transfer = false }: Pick<Props, 'shelf'> & { tran
 export const ShelfOptionsDropdown = ({ shelf, onOpenChange, onExit }: Props) => {
   const { openModal } = useModal();
   const { t } = useTranslation();
-  const colors = useThemeColors();
-  const items = [
+  const items: DropdownActionItem[] = [
     {
       label: t('shelves.edit'),
-      icon: <Icon.PenLine size={18} aria-hidden />,
+      icon: Icon.PencilLine,
       onPress: () => openModal(<ShelfFormModal shelf={shelf} />),
     },
   ];
@@ -63,7 +62,7 @@ export const ShelfOptionsDropdown = ({ shelf, onOpenChange, onExit }: Props) => 
   if (!shelf.personal) {
     items.push({
       label: t('invites.add'),
-      icon: <Icon.Plus size={18} aria-hidden />,
+      icon: Icon.Plus,
       onPress: () => openModal(<MemberAction shelf={shelf} />),
     });
   }
@@ -72,7 +71,8 @@ export const ShelfOptionsDropdown = ({ shelf, onOpenChange, onExit }: Props) => 
   if (!shelf.personal && hasMembers) {
     items.push({
       label: t('shelves.transfer'),
-      icon: <Icon.Users size={18} aria-hidden />,
+      icon: Icon.Users,
+      destructive: true,
       onPress: () => openModal(<MemberAction shelf={shelf} transfer />),
     });
   }
@@ -84,8 +84,8 @@ export const ShelfOptionsDropdown = ({ shelf, onOpenChange, onExit }: Props) => 
         ...items,
         {
           label: t('shelves.remove'),
-          icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
-          color: colors.error.default,
+          icon: Icon.Trash,
+          destructive: true,
           onPress: () => openModal(<ShelfExitModal action="remove" shelf={shelf} onSuccess={onExit} />),
         },
       ]}

@@ -486,7 +486,7 @@ export function GalleryTrashModal(props: TrashProps) {
           disabled={isPending}
           options={[
             { label: t('albums.moveSubs'), value: 'move-to-parent' },
-            { label: t('albums.deleteSubs'), value: 'delete-recursively' },
+            { label: t('albums.deleteSubs'), value: 'delete-recursively', destructive: true },
           ]}
           onValueChange={(next) => setAction(next as AlbumChildDeletionAction)}
         />

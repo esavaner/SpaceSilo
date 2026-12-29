@@ -36,12 +36,7 @@ vi.mock('@/providers/ServerProvider', () => ({
   useServerContext: () => ({ servers: [{ id: 's', client: { files } }] }),
 }));
 vi.mock('@repo/shared/native', async () => ({
-  Text: {
-    S: ({ children }) => {
-      view.hint = children;
-      return null;
-    },
-  },
+  Text: { S: () => null },
   ...(await import('../fixtures/theme.mjs')),
   Button: captureButton,
 }));
@@ -167,7 +162,7 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
   ]) {
     render(other);
     expect(view.button.disabled).toBe(true);
-    expect(view.hint).toBe('downloads.oneShelf');
+    expect(view.button.hint).toBe('downloads.oneShelf');
   }
 });
 

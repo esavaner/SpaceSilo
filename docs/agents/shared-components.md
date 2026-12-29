@@ -18,6 +18,7 @@ Reuse and export controls in [`@repo/shared/native`](../../apps/shared/src/compo
 - Use `ErrorMessage` for load failures. Use the field's `error` prop or `InputInfo error` for validation.
 - Use `size="wide"` for editors, multi-column forms and detailed lists. Keep loading and empty states in the scrolling body. Only pickers may need separate scrolling.
 - Choose `Select` for input-like triggers or `Dropdown` for custom triggers. Set desktop popover insets and retain modal fallback on native, mobile web and unsupported browsers.
+- Use `DropdownAction` for commands and `DropdownChoice` for selectable rows. Set `destructive` on actions and `Select` options so their labels and icons use the theme's error color.
 - For inline menus set `keyboardShouldPersistTaps="handled"` on the scroll view. Handle backdrop hits with a plain `View` and `pointerEvents="box-none"`.
 - On web, `editable={false}` means read-only. Add `disabled` as needed. Wrap multiline inputs in a `Pressable` if taps miss.
 - Styled `Pressable` can lose its `style` callback on web. Use `:active` for feedback, transient props for persistent state and direct child styles on native.

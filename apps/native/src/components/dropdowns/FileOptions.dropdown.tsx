@@ -9,7 +9,7 @@ import { FileShareModal } from '../modals/ShareLink.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';
 import { FileInfoDrawer } from '../drawers/FileInfo.drawer';
-import { Icon, useModal } from '@repo/shared/native';
+import { Icon, useModal, type DropdownActionItem } from '@repo/shared/native';
 import { ItemActionsDropdown } from './ItemActions.dropdown';
 import { type FileListItem } from '@/hooks/useFileList';
 
@@ -31,18 +31,18 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
   const { servers } = useServerContext();
   const server = servers.find((item) => item.id === file.serverId);
   const download = useDownload();
-  const { DownloadIcon } = download;
-  const items = [
+  const items: DropdownActionItem[] = [
     {
       label: t('info'),
-      icon: <Icon.Info size={18} />,
+      icon: Icon.Info,
       onPress: () => setInfoOpen(true),
     },
   ];
   if (server && !Platform.isTV) {
     items.push({
       label: file.isDirectory ? download.zipLabel : download.fileLabel,
-      icon: <DownloadIcon size={18} />,
+      icon: download.DownloadIcon,
+      disabled: download.isPending,
       onPress: () => {
         if (download.isPending) return;
         const { shelfId, uri } = file;
@@ -54,34 +54,35 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
     items.push(
       {
         label: t('sharing.create'),
-        icon: <Icon.Share size={18} />,
+        icon: Icon.Share,
         onPress: () => openModal(<FileShareModal files={[file]} />),
       },
       {
         label: t('rename'),
-        icon: <Icon.PencilLine size={18} />,
+        icon: Icon.PencilLine,
         onPress: () => openModal(<FileRenameModal file={file} />),
       }
     );
   }
   if (canEdit || servers.some((candidate) => !candidate.hidden && candidate.id !== file.serverId)) {
     items.push({
-      label: canEdit ? `${t('move')} / ${t('copy')}` : t('copy'),
-      icon: <Icon.Copy size={18} />,
+      label: t(canEdit ? 'files.moveCopy' : 'copy'),
+      icon: Icon.Copy,
       onPress: () => openModal(<FileMoveCopyModal selectedItems={[file]} />),
     });
   }
   if (canEdit) {
     items.push({
       label: t('trash.move'),
-      icon: <Icon.Trash size={18} />,
+      icon: Icon.Trash,
+      destructive: true,
       onPress: () => openModal(<FileRemoveModal files={[file]} />),
     });
   }
 
   return (
     <>
-      <OptionsMenu items={items} onOpenChange={onOpenChange} />
+      <OptionsMenu label={t('actionsFor', { name: file.name })} items={items} onOpenChange={onOpenChange} />
       <FileInfoDrawer open={infoOpen} file={file} onClose={() => setInfoOpen(false)} />
     </>
   );

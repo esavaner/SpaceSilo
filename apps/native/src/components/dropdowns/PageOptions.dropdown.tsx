@@ -11,13 +11,15 @@ import styled from 'styled-components/native';
 import {
   Button,
   Dropdown,
-  DropdownOption,
+  DropdownAction,
+  DropdownChoice,
+  DropdownList,
   Icon,
   Switch,
   Text,
   theme,
   type DropdownState,
-  type LucideIcon,
+  type DropdownActionItem,
   useThemeColors,
 } from '@repo/shared/native';
 
@@ -36,19 +38,10 @@ type Props = {
   disabled?: boolean;
   shelfFilter?: PageOptionsShelfFilter;
   label: string;
-  kind?: 'filter' | 'add' | 'actions' | 'overflow';
+  kind?: 'filter' | 'add' | 'actions';
   active?: boolean;
   compact?: boolean;
 };
-
-const PageOptionsContent = styled.View`
-  min-width: 224px;
-  gap: ${theme.spacing[100]};
-`;
-
-const PageOptionsSection = styled.View`
-  gap: ${theme.spacing[100]};
-`;
 
 export const PageOptionsSeparator = styled.View`
   height: ${theme.spacing[200]};
@@ -74,7 +67,7 @@ export function OptionSection<T extends string>({
   options,
   value,
   onChange,
-  selectedIcon = <Icon.Check size={18} aria-hidden />,
+  selectedIcon,
 }: {
   label: string;
   options: LabelledOption<T>[];
@@ -84,22 +77,21 @@ export function OptionSection<T extends string>({
 }) {
   const { close } = usePageMenu();
   return (
-    <PageOptionsSection>
+    <DropdownList>
       <PageOptionsLabel>{label}</PageOptionsLabel>
       {options.map((option) => (
-        <DropdownOption
+        <DropdownChoice
           key={option.value}
+          label={option.label}
+          selectedIcon={selectedIcon}
           selected={option.value === value}
           onPress={() => {
             onChange(option.value);
             close();
           }}
-        >
-          <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-          {option.value === value ? selectedIcon : null}
-        </DropdownOption>
+        />
       ))}
-    </PageOptionsSection>
+    </DropdownList>
   );
 }
 
@@ -113,11 +105,7 @@ export function MenuSwitch({
   onChange: (value: boolean) => void;
 }) {
   const { closeAndRun } = usePageMenu();
-  return (
-    <PageOptionsSection>
-      <Switch label={label} checked={checked} onValueChange={(value) => closeAndRun(() => onChange(value))} />
-    </PageOptionsSection>
-  );
+  return <Switch label={label} checked={checked} onValueChange={(value) => closeAndRun(() => onChange(value))} />;
 }
 
 const ShelfFilterSection = ({ list }: { list: PageOptionsShelfFilter }) => {
@@ -128,7 +116,7 @@ const ShelfFilterSection = ({ list }: { list: PageOptionsShelfFilter }) => {
   const serverShelves = groupBy(shelves, (shelf) => shelf.serverId);
 
   return (
-    <PageOptionsSection>
+    <DropdownList>
       <PageOptionsLabel>{t('shelves.included')}</PageOptionsLabel>
       {[...serverShelves].map(([serverId, items]) => (
         <Fragment key={serverId}>
@@ -153,42 +141,13 @@ const ShelfFilterSection = ({ list }: { list: PageOptionsShelfFilter }) => {
         </Fragment>
       ))}
       {!shelves.length && <Text color={colors.text.secondary}>{t('shelves.none')}</Text>}
-    </PageOptionsSection>
+    </DropdownList>
   );
 };
 
-export function MenuAction({
-  label,
-  hint,
-  icon: ActionIcon,
-  onPress,
-  disabled,
-  destructive,
-}: {
-  label: string;
-  hint?: string;
-  icon: LucideIcon;
-  onPress: () => void;
-  disabled?: boolean;
-  destructive?: boolean;
-}) {
+export function MenuAction(props: DropdownActionItem) {
   const { closeAndRun } = usePageMenu();
-  const colors = useThemeColors();
-  const color = disabled ? colors.text.disabled : destructive ? colors.text.error : colors.text.default;
-  return (
-    <DropdownOption
-      disabled={disabled}
-      onPress={() => closeAndRun(onPress)}
-      accessibilityLabel={hint ? `${label}. ${hint}` : label}
-      style={hint ? { minHeight: 40, opacity: 1 } : { minHeight: 40 }}
-    >
-      <ActionIcon size={20} color={color} aria-hidden />
-      <PageOptionsSection style={{ flexShrink: 1 }}>
-        <Text.S color={color}>{label}</Text.S>
-        {hint ? <Text.Caption color={colors.text.secondary}>{hint}</Text.Caption> : null}
-      </PageOptionsSection>
-    </DropdownOption>
-  );
+  return <DropdownAction {...props} closeAndRun={closeAndRun} />;
 }
 
 export const PageOptionsDropdown = ({
@@ -202,7 +161,7 @@ export const PageOptionsDropdown = ({
 }: Props) => {
   const { t } = useTranslation();
   const small = useWindowDimensions().width < theme.breakpointNumbers.sm || compact;
-  const showLabel = kind === 'actions' || ((kind === 'add' || kind === 'filter') && !small) || Platform.isTV;
+  const showLabel = kind === 'actions' || !small || Platform.isTV;
   const filtered = active || shelfFilter?.shelves.some((shelf) => !shelfFilter.isShelfIncluded(shelf));
   const TriggerIcon = kind === 'add' ? Icon.Plus : kind === 'filter' ? Icon.Filter : Icon.Ellipsis;
 
@@ -226,11 +185,11 @@ export const PageOptionsDropdown = ({
       )}
     >
       {(state) => (
-        <PageOptionsContent>
-          <MenuContext value={state}>{children}</MenuContext>
+        <MenuContext value={state}>
+          {children}
           {shelfFilter && children && <PageOptionsSeparator />}
           {shelfFilter && <ShelfFilterSection list={shelfFilter} />}
-        </PageOptionsContent>
+        </MenuContext>
       )}
     </Dropdown>
   );

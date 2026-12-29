@@ -29,7 +29,7 @@ import {
   ErrorMessage,
   Select,
   Dropdown,
-  DropdownOption,
+  DropdownAction,
   Dropzone,
   EmptyState,
   LoadingState,
@@ -394,13 +394,26 @@ export default function ComponentsPage() {
           >
             {({ closeAndRun }) => (
               <>
-                <DropdownOption onPress={() => closeAndRun(() => setLastAction('blue'))}>
-                  <Icon.Eye size={20} aria-hidden />
-                  <Text.S>Use blue</Text.S>
-                </DropdownOption>
-                <DropdownOption disabled>
-                  <Text.S>Unavailable action</Text.S>
-                </DropdownOption>
+                <DropdownAction
+                  label="Use blue"
+                  icon={Icon.Eye}
+                  closeAndRun={closeAndRun}
+                  onPress={() => setLastAction('blue')}
+                />
+                <DropdownAction
+                  label="Unavailable action"
+                  disabled
+                  icon={Icon.Pencil}
+                  closeAndRun={closeAndRun}
+                  onPress={() => setLastAction('edit')}
+                />
+                <DropdownAction
+                  label="Clear last action"
+                  destructive
+                  icon={Icon.Trash}
+                  closeAndRun={closeAndRun}
+                  onPress={() => setLastAction('')}
+                />
               </>
             )}
           </Dropdown>
