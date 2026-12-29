@@ -1,8 +1,30 @@
-import { act, createElement, Fragment } from 'react';
+import { act, createElement, Fragment, useId, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { onTestFinished, vi } from 'vitest';
 
 export const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+// Read the props of mounted children, including children reused without a new render.
+export function trackComponent(render = () => null) {
+  const mounted = new Map();
+  function Component(props) {
+    const id = useId();
+    useLayoutEffect(() => {
+      mounted.set(id, props);
+      return () => {
+        mounted.delete(id);
+      };
+    }, [id, props]);
+    return render(props);
+  }
+  Component.all = () => [...mounted.values()];
+  Component.instanceId = () => {
+    if (mounted.size > 1) throw new Error('Multiple components mounted. Select one from all().');
+    return mounted.keys().next().value;
+  };
+  Component.current = () => mounted.get(Component.instanceId());
+  return Component;
+}
 
 export function stubDragEvents() {
   vi.stubGlobal('requestAnimationFrame', (tick) => setTimeout(() => tick(performance.now()), 16));

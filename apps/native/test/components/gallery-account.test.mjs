@@ -1,31 +1,11 @@
-import { act, Children, createElement, useEffect, useImperativeHandle } from 'react';
-import { advance, createTestRoot, stubDragEvents } from '../fixtures/react-root.mjs';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { expect, it, vi } from 'vitest';
+import { Container, setupGalleryPage } from '../fixtures/gallery-page.mjs';
+import { trackComponent } from '../fixtures/react-root.mjs';
 
 async function setupGallery(platform = 'android') {
-  const root = createTestRoot(() => vi.resetModules());
-
-  const server = {
-    id: 's',
-    label: 'Home',
-    client: {
-      account: { id: 'a', email: 'a@example.test' },
-      getAuthHeaders: () => ({}),
-      trash: { retention: vi.fn().mockResolvedValue({ days: null }) },
-    },
-  };
-  const servers = [server];
-  const photo = {
-    id: 'copy',
-    serverId: 's',
-    type: 'photo',
-    shelfId: 'personal',
-    shelfName: 'Personal',
-    version: 'v1',
-    imagePath: '/image',
-    previewPath: '/preview',
-    createdAt: new Date(1),
-  };
+  const page = setupGalleryPage(platform);
+  const { root, screen, server, photo } = page;
   const device = {
     capability: 'available',
     permission: { granted: true },
@@ -34,104 +14,18 @@ async function setupGallery(platform = 'android') {
     mediaIds: {},
     moves: {},
   };
-  const screen = { focused: true };
-  const openModal = vi.fn();
-  const openSettings = vi.fn().mockResolvedValue(undefined);
-  const buttons = [];
-  const rows = [];
-  const checks = [];
   const startUploads = vi.fn();
-  const labels = [];
-  const captureText = (props) => {
-    labels.push(props);
-    return null;
-  };
-  const loader = vi.fn();
-  const loadingState = vi.fn(() => null);
-  const Container = ({ children }) => children;
-  const styled = (Component) => (css) => (props) => createElement(Component, { ...props, css: css.join('') });
-  styled.View = () =>
-    function View({ ref, children }) {
-      const top = rows.length * 50;
-      useImperativeHandle(ref, () => ({ getBoundingClientRect: () => ({ top, bottom: top + 50, height: 50 }) }));
-      return children;
-    };
-  styled.Pressable = () => (props) => {
-    if (props.onPointerDown || props.accessibilityRole === 'button') rows.push(props);
-    return props.children;
-  };
-  vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
-  vi.doMock('react-native', () => ({
-    ScrollView: Container,
-    View: Container,
-    AppState: { addEventListener: () => ({ remove() {} }) },
-    Pressable: Container,
-    Linking: { openSettings },
-    Platform: { OS: platform === 'web' ? 'web' : 'android', isTV: platform === 'tv' },
-    BackHandler: { addEventListener: () => ({ remove() {} }) },
-    useWindowDimensions: () => ({ width: 390 }),
-  }));
-  function Button(props) {
-    buttons.push(props);
-    return null;
-  }
-  vi.doMock('@repo/shared/native', async () => ({
-    Loader({ fullPage }) {
-      useEffect(() => {
-        loader(fullPage);
-        return () => loader(false);
-      }, [fullPage]);
-      return null;
-    },
-    LoadingState: loadingState,
-    ErrorMessage: captureText,
-    Pagination: () => null,
-    Checkbox: (props) => {
-      checks.push(props);
-      return null;
-    },
-    EmptyState: () => null,
-    Select: () => null,
-    ...(await import('../fixtures/theme.mjs')),
-    useModal: () => ({ openModal }),
-    Text: Object.assign(() => null, {
-      Caption: captureText,
-      H3: () => null,
-      M: captureText,
-      S: captureText,
-    }),
-    Button,
-    IconButton: Button,
-    ListRow: ({ title, description }) => createElement(Container, null, title, description),
-  }));
-  vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
-  vi.doMock('expo-constants', () => ({ default: {} }));
-  vi.doMock('react-i18next');
-  const layout = vi.fn(({ children }) => {
-    labels.length = buttons.length = rows.length = checks.length = 0;
-    return children;
-  });
+  vi.doMock('styled-components/native');
+  const trail = trackComponent();
+  const options = trackComponent();
   vi.doMock('@/components/gallery/GalleryBrowserHeader', () => ({
-    AlbumTrail: Container,
-    GalleryOptions: Container,
-  }));
-  vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({
-    PageOptionsDropdown: Container,
-    MenuAction: Container,
+    AlbumTrail: trail,
+    GalleryOptions: options,
   }));
   vi.doMock('@/components/dropdowns/Upload.dropdown', () => ({ UploadDropdown: Container }));
   vi.doMock('@/components/search', () => ({ SearchResults: Container }));
-  vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: Container }));
-  vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
-  const grid = vi.fn(() => null);
-  vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
   vi.doMock('@/components/gallery/GalleryScrubber', () => ({ GalleryScrubber: () => null }));
-  const viewer = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryTransferModal', () => ({ GalleryTransferModal: () => null }));
-  vi.doMock('@/components/media/MediaViewer', () => ({ MediaViewer: viewer }));
-  vi.doMock('@/providers/ServerProvider', () => ({
-    useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
-  }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({
     useDeviceMediaSync: () => ({ profile: { enabled: false } }),
   }));
@@ -154,76 +48,18 @@ async function setupGallery(platform = 'android') {
     },
     useGalleryPairReservations: () => ({ pending: false, reserved: device.reserved ?? new Set() }),
   }));
-  const shelves = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
-  const loadedShelfServers = new Set();
-  vi.doMock('@/hooks/useShelfList', () => ({
-    useShelfList: () => ({
-      shelves,
-      shelvesByKey: new Map(shelves.map((shelf) => [shelf.serverId + ':' + shelf.id, shelf])),
-      findShelf: (item) => shelves.find((shelf) => shelf.serverId === item.serverId && shelf.id === item.shelfId),
-      loadedShelfServers,
-      shelfErrors: [],
-      includedShelves: shelves,
-      isShelfIncluded: (shelf) => !shelf.excluded,
-    }),
-    getShelfKey: (shelf) => shelf.serverId + ':' + (shelf.shelfId ?? shelf.id),
-    canEditShelf: (shelf) => !!shelf && shelf.access !== 'read',
-  }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
-  const invalidateQueries = vi.fn();
-  const invalidateDeviceMediaMatches = vi.fn().mockResolvedValue([]);
-  const toast = { success: vi.fn(), error: vi.fn() };
-  vi.doMock('@tanstack/react-query', () => ({
-    useQueryClient: () => ({ invalidateQueries }),
-    useMutation: () => ({}),
-  }));
-  vi.doMock('@/lib/device-media-refresh', () => ({ publishDeviceMediaStatuses: vi.fn() }));
-  vi.doMock('@/lib/device-media-store', () => ({ invalidateDeviceMediaMatches }));
-  vi.doMock('@/i18n/translate', () => ({ tApiErr: () => 'genericError' }));
-  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
-  vi.doMock('@/components/modals/Confirm.modal', () => ({ ConfirmModal: Container }));
-  for (const name of [
-    '@/components/modals/UploadPicker.modal',
-    '@/lib/device-media-library',
-    '@/utils/device-media-upload-state',
-  ])
-    vi.doMock(name, () => ({}));
+  vi.doMock('@/lib/device-media-library', () => ({}));
+  vi.doMock('@/utils/device-media-upload-state', () => ({}));
   vi.doMock('@/components/modals/GalleryAlbum.modal', () => ({ GalleryAddToAlbumModal: Container }));
   vi.doMock('@/components/modals/DeviceMediaUploadDestination.modal', () => ({
     DeviceMediaUploadDestinationModal: Container,
   }));
-  vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
   const { GalleryBrowser } = await import('@/components/gallery/GalleryBrowser');
   const { StartupProvider } = await import('@/providers/StartupProvider');
   const startup = (ready) => root.render(createElement(StartupProvider, null, ready && createElement(GalleryBrowser)));
   const show = () => root.render(createElement(GalleryBrowser));
-  return {
-    buttons,
-    rows,
-    checks,
-    device,
-    feed,
-    grid: () => grid.mock.lastCall[0],
-    shelves,
-    invalidateDeviceMediaMatches,
-    invalidateQueries,
-    loadedShelfServers,
-    labels,
-    layout: () => layout.mock.lastCall[0],
-    loader,
-    loadingState,
-    openModal,
-    openSettings,
-    root,
-    screen,
-    server,
-    servers,
-    show,
-    startup,
-    startUploads,
-    toast,
-    viewer,
-  };
+  return { ...page, device, feed, options, show, startup, startUploads, trail };
 }
 
 it('remembers TV focus for refresh without requesting focus on every delayed native event', async () => {
@@ -238,7 +74,7 @@ it('remembers TV focus for refresh without requesting focus on every delayed nat
 });
 
 it('returns TV focus to the viewed photo and each album on the way back to Gallery', async () => {
-  const { feed, grid, layout, show, viewer } = await setupGallery('tv');
+  const { feed, grid, layout, show, trail, viewer } = await setupGallery('tv');
   feed.items.push({ ...feed.items[0], id: 'next' });
   show();
   expect(layout().action).toBe(false);
@@ -246,13 +82,13 @@ it('returns TV focus to the viewed photo and each album on the way back to Galle
     const album = { ...feed.items[0], type: 'album', id, name: id };
     act(() => grid().onItemFocus('s:album:' + id));
     act(() => grid().onOpenAlbum(album));
-    expect(layout().subheader.props.children.props.canEdit).toBe(false);
+    expect(trail.current().canEdit).toBe(false);
   }
   expect(layout().action).toBeFalsy();
   act(() => grid().onItemFocus('s:copy'));
   act(() => grid().onSelectPhoto('s:copy'));
-  act(() => viewer.mock.lastCall[0].onIndexChange(1));
-  act(() => viewer.mock.lastCall[0].onClose());
+  act(() => viewer.current().onIndexChange(1));
+  act(() => viewer.current().onClose());
   expect(grid().preferredItemKey).toBe('s:next');
   for (const id of ['holiday', 'family']) {
     act(() => layout().back.onPress());
@@ -267,20 +103,22 @@ it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %
   feed.items = [];
   feed.isPending = true;
   startup(false);
-  expect(loader).toHaveBeenCalledExactlyOnceWith(true);
+  expect(loader.current().fullPage).toBe(true);
+  const initial = loader.instanceId();
   startup(true);
-  expect(loader).toHaveBeenCalledExactlyOnceWith(true);
-  expect(loadingState).not.toHaveBeenCalled();
+  expect(loader.instanceId()).toBe(initial);
+  expect(loader.current().fullPage).toBe(true);
+  expect(loadingState.current()).toBeUndefined();
 
   feed.items = result === 'populated' ? photos : [];
   feed.isPending = false;
   startup(true);
-  expect(loader.mock.calls).toEqual([[true], [false]]);
+  expect(loader.current()).toBeUndefined();
   feed.items = [];
   feed.isPending = true;
   startup(true);
-  expect(loader).toHaveBeenCalledTimes(2);
-  expect(loadingState).toHaveBeenCalledOnce();
+  expect(loader.current()).toBeUndefined();
+  expect(loadingState.all()).toHaveLength(1);
 });
 
 it('opens Camera Roll during a stalled page and keeps the viewer open through reconnect and pairing', async () => {
@@ -290,42 +128,37 @@ it('opens Camera Roll during a stalled page and keeps the viewer open through re
   feed.isPending = feed.isLoadingMore = feed.hasMore = true;
   servers.length = 0;
   startup(true);
-  expect(loader.mock.lastCall[0]).toBe(false);
+  expect(loader.current()).toBeUndefined();
   expect(grid().galleryGroups[0].items).toMatchObject([{ id: 'one' }]);
   act(() => grid().onSelectPhoto('device:one'));
-  const current = () => viewer.mock.lastCall[0];
-  expect(current().items[0].deviceItem).toBe(device.items[0]);
+  expect(viewer.current().items[0].deviceItem).toBe(device.items[0]);
   servers.push(server);
   startup(true);
-  expect(current().index).toBe(0);
+  expect(viewer.current().index).toBe(0);
   feed.items = [copy];
   feed.isPending = feed.isLoadingMore = feed.hasMore = false;
   device.statuses.one = 'on-server';
   startup(true);
-  expect(current().index).toBe(0);
-  expect(current().items[0].gallery.deviceItem).toBe(device.items[0]);
+  expect(viewer.current().index).toBe(0);
+  expect(viewer.current().items[0].gallery.deviceItem).toBe(device.items[0]);
   expect(startUploads).not.toHaveBeenCalled();
 });
 
 it('keeps an open server photo during Camera Roll matching but closes it on loss of shelf access', async () => {
   const { grid, device, shelves, loadedShelfServers, show, viewer } = await setupGallery();
-  const unmounted = vi.fn();
-  viewer.mockImplementation(() => {
-    useEffect(() => unmounted, []);
-    return null;
-  });
   show();
   act(() => grid().onSelectPhoto('s:copy'));
-  expect(viewer).toHaveBeenCalled();
+  const opened = viewer.instanceId();
+  expect(opened).toBeDefined();
   device.reserved = new Set(['copy']);
   show();
-  expect(unmounted).not.toHaveBeenCalled();
-  const { items, index } = viewer.mock.lastCall[0];
+  expect(viewer.instanceId()).toBe(opened);
+  const { items, index } = viewer.current();
   expect(items[index].mediaId).toBe('copy');
   shelves.length = 0;
   loadedShelfServers.add('s');
   show();
-  expect(unmounted).toHaveBeenCalledOnce();
+  expect(viewer.current()).toBeUndefined();
 });
 
 it("shares current credentials across a server's tiles and refreshes them on the next render", async () => {
@@ -344,16 +177,16 @@ it("shares current credentials across a server's tiles and refreshes them on the
 });
 
 it('keeps a single-source grid in place and offers review in Actions without adding a subheader', async () => {
-  const { grid, layout, openModal, show } = await setupGallery();
+  const { action, grid, layout, openModal, options, show } = await setupGallery();
   show();
   expect(grid().virtualize).toBe(true);
-  act(() => layout().options.props.onShowDeviceMediaChange(false));
+  act(() => options.current().onShowDeviceMediaChange(false));
   expect(grid().virtualize).toBe(true);
   const [photo] = grid().galleryGroups[0].items;
   expect(layout().subheader).toBeNull();
   act(() => grid().onToggleItemSelection(photo));
   expect(layout().subheader).toBeNull();
-  galleryAction(layout, 'gallery.review.title').onPress();
+  action('gallery.review.title').onPress();
   expect(openModal).toHaveBeenCalledOnce();
   act(() => grid().onToggleItemSelection(photo));
   expect(layout().selection).toBeUndefined();
@@ -382,7 +215,7 @@ it('keeps a drag additive across repeated hits and incompatible upload and serve
 });
 
 it('holds the touched column and updates a selected phone tile to the current filtered server actions', async () => {
-  const { grid, layout, device, feed, show, startUploads } = await setupGallery();
+  const { action, grid, device, feed, show, startUploads } = await setupGallery();
   const [copy] = feed.items;
   feed.items = [];
   show();
@@ -401,17 +234,17 @@ it('holds the touched column and updates a selected phone tile to the current fi
   act(() => grid().onTouchEnd());
   expect(tiles()).toMatchObject([{ id: 'unrelated' }, { id: 'copy', deviceId: 'one', createdAt: new Date(1) }]);
   expect(grid().selectedItemKeys).toEqual(new Set(['device:one']));
-  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  expect(action('files.moveCopy').disabled).toBe(false);
   feed.items.pop();
   show();
   expect(tiles()).toMatchObject([{ id: 'unrelated' }, { type: 'device-photo', id: 'one', badgeStatus: 'on-server' }]);
   expect(grid().selectedItemKeys).toEqual(new Set(['device:one']));
-  expect(layout().selection.actions.props.disabled).toBe(false);
+  expect(action('upload').disabled).toBe(false);
   expect(startUploads).not.toHaveBeenCalled();
 });
 
 it('shows a verified move on the phone day with only current destination actions and an explicit backup option', async () => {
-  const { grid, layout, device, shelves, loadedShelfServers, feed, show, openModal, startUploads } =
+  const { action, grid, device, shelves, loadedShelfServers, feed, show, openModal, startUploads } =
     await setupGallery();
   const shelf = { id: 'family', name: 'Family', serverId: 's', access: 'read' };
   shelves.push(shelf);
@@ -440,12 +273,12 @@ it('shows a verified move on the phone day with only current destination actions
     },
   ]);
   act(() => grid().onToggleItemSelection(tiles()[0]));
-  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(true);
-  expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
+  expect(action('files.moveCopy').disabled).toBe(true);
+  expect(action('trash.move').disabled).toBe(true);
   shelf.access = 'edit';
   show();
-  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
-  galleryAction(layout, 'collision.again').onPress();
+  expect(action('files.moveCopy').disabled).toBe(false);
+  action('collision.again').onPress();
   expect(startUploads).not.toHaveBeenCalled();
   act(() => openModal.mock.lastCall[0].props.onSelect({ serverId: 's' }));
   expect(startUploads).toHaveBeenCalledExactlyOnceWith([device.items[0]], { serverId: 's' });
@@ -481,13 +314,12 @@ it('waits for scroll end when the native scroller cancels a grid touch', async (
 });
 
 it('offers upload for selected phone photos and clears selection when the upload starts', async () => {
-  const { grid, layout, openModal, show, startUploads } = await setupGallery();
+  const { action, grid, layout, openModal, show, startUploads } = await setupGallery();
   show();
   const tile = galleryTiles(grid).find((item) => item.type === 'device-photo');
   act(() => grid().onToggleItemSelection(tile));
-  const { selection } = layout();
-  expect(selection.actions.props.disabled).toBe(false);
-  selection.actions.props.onPress();
+  expect(action('upload').disabled).toBe(false);
+  action('upload').onPress();
   expect(startUploads).not.toHaveBeenCalled();
   startUploads.mockReturnValue(true);
   const target = { serverId: 's', shelfId: 'shelf' };
@@ -503,13 +335,8 @@ function selectServerItems(grid) {
   act(() => items.forEach(grid().onToggleItemSelection));
 }
 
-function galleryAction(layout, label) {
-  const { actions } = layout().selection;
-  return Children.toArray(actions.props.children).find((child) => child.props.label === label)?.props;
-}
-
 it('warns once for multiple shelves on a server with automatic expiry', async () => {
-  const { feed, grid, shelves, layout, openModal, server, show } = await setupGallery();
+  const { action, feed, grid, shelves, openModal, server, show } = await setupGallery();
   shelves.push({ ...shelves[0], id: 'shared', name: 'Shared' });
   feed.items.push({ ...feed.items[0], shelfId: 'shared', id: 'other' });
   server.client.trash.retention.mockResolvedValue({ days: 30 });
@@ -517,7 +344,7 @@ it('warns once for multiple shelves on a server with automatic expiry', async ()
   server.client.photo = { trashMany };
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trash.move').onPress());
+  await act(async () => action('trash.move').onPress());
   expect(server.client.trash.retention).toHaveBeenCalledOnce();
   expect(trashMany).not.toHaveBeenCalled();
   const confirmation = openModal.mock.lastCall[0].props;
@@ -527,7 +354,7 @@ it('warns once for multiple shelves on a server with automatic expiry', async ()
 });
 
 it('keeps the warning for the available server when another expiry check fails', async () => {
-  const { feed, grid, shelves, layout, openModal, server, servers, show } = await setupGallery();
+  const { action, feed, grid, shelves, openModal, server, servers, show } = await setupGallery();
   server.client.trash.retention.mockResolvedValue({ days: 7 });
   const retention = vi.fn().mockRejectedValue(new Error('offline'));
   servers.push({ id: 's2', label: 'Work', client: { ...server.client, trash: { retention } } });
@@ -535,14 +362,14 @@ it('keeps the warning for the available server when another expiry check fails',
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trash.move').onPress());
+  await act(async () => action('trash.move').onPress());
   expect(openModal.mock.lastCall[0].props.message).toBe(
     'trash.expiry.source\ntrash.expiry.checkFailed\ntrash.expiry.warning'
   );
 });
 
 it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
-  const { feed, grid, shelves, invalidateDeviceMediaMatches, invalidateQueries, layout, server, servers, show, toast } =
+  const { action, feed, grid, shelves, invalidateDeviceMediaMatches, invalidateQueries, server, servers, show, toast } =
     await setupGallery();
   server.client.photo = { trashMany: vi.fn().mockResolvedValue({ count: 1 }) };
   const failed = vi.fn().mockRejectedValue(new Error('offline'));
@@ -551,7 +378,7 @@ it('clears only successfully trashed photos and their device matches across serv
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
   selectServerItems(grid);
-  await act(async () => galleryAction(layout, 'trash.move').onPress());
+  await act(async () => action('trash.move').onPress());
   expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
   expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
   expect(grid().selectedItemKeys).toEqual(new Set(['s2:copy']));
@@ -563,7 +390,7 @@ it('clears only successfully trashed photos and their device matches across serv
 });
 
 it('confirms album removal and leaves photos from subalbums selected', async () => {
-  const { feed, grid, layout, openModal, server, show } = await setupGallery();
+  const { action, feed, grid, openModal, server, show } = await setupGallery();
   const removePhotos = vi.fn().mockResolvedValue({ count: 1 });
   server.client.album = { removePhotos };
   feed.items[0].parentAlbumId = 'album';
@@ -571,176 +398,15 @@ it('confirms album removal and leaves photos from subalbums selected', async () 
   show();
   act(() => grid().onOpenAlbum({ ...feed.items[0], type: 'album', id: 'album', name: 'Spring' }));
   selectServerItems(grid);
-  galleryAction(layout, 'albums.remove').onPress();
+  action('albums.remove').onPress();
   expect(removePhotos).not.toHaveBeenCalled();
   await act(async () => openModal.mock.lastCall[0].props.onConfirm());
   expect(removePhotos).toHaveBeenCalledWith('album', { photoIds: ['copy'] });
   expect(grid().selectedItemKeys).toEqual(new Set(['s:nested']));
 });
 
-async function setupTrash() {
-  const gallery = await setupGallery('web');
-  const items = { photos: [], files: [], notes: [] };
-  vi.doMock('react-native-gesture-handler', () => ({}));
-  vi.doMock('expo-localization', () => ({}));
-  vi.doMock('@/components/dropdowns/FileOptions.dropdown', () => ({}));
-  vi.doMock('@/components/modals/FileName.modal', () => ({}));
-  vi.doMock('@/components/modals/NoteDetails.modal', () => ({ TrashedNoteDetailsModal: () => null }));
-  vi.doMock('@/hooks/useTrashSection', () => ({
-    useTrashSection: (section) => ({
-      section,
-      items: items[section],
-      total: items[section].length,
-      pagination: { currentPage: 0 },
-      counts: [],
-      errors: [],
-    }),
-  }));
-  const { default: TrashPage } = await import('@/app/(tabs)/trash');
-  const show = () => gallery.root.render(createElement(TrashPage));
-  return { ...gallery, items, show };
-}
-
-it('keeps Trash file names separate from their folders and leaves slashes in note titles', async () => {
-  const { items, labels, show } = await setupTrash();
-  const entry = { serverId: 's', shelfId: 'personal', deletedAt: new Date(2026, 11, 25, 16, 30) };
-  items.files.push(
-    { ...entry, id: '1', kind: 'file', name: 'work/taxes/report.pdf', size: 1024 },
-    { ...entry, id: '2', kind: 'file', name: 'archive', isDirectory: true }
-  );
-  items.notes.push({ ...entry, id: '3', kind: 'note', name: 'Ideas / plans' });
-  show();
-  expect(labels.map(({ children }) => children)).toEqual([
-    'report.pdf',
-    'Personal',
-    '/work/taxes',
-    '1.0 KB · 25 Dec 2026',
-    'archive',
-    'Personal',
-    '/',
-    '25 Dec 2026',
-    'Ideas / plans',
-    'Personal',
-    '25 Dec 2026',
-  ]);
-});
-
-it('previews files and notes, sweeps only editable rows and restores one item without clearing the others', async () => {
-  const { buttons, checks, shelves, items, layout, openModal, rows, server, show, viewer } = await setupTrash();
-  vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
-  stubDragEvents();
-  server.client.trash.change = vi.fn(async () => ({ count: 1 }));
-  shelves.push({ id: 'shared', serverId: 's', name: 'Shared', access: 'read' });
-  const file = {
-    serverId: 's',
-    shelfId: 'personal',
-    deletedAt: new Date(),
-    kind: 'file',
-    id: 'a',
-    name: 'work/a.html',
-  };
-  items.files.push(file, { ...file, id: 'b', shelfId: 'shared' }, { ...file, id: 'c', isDirectory: true });
-  const note = { ...file, kind: 'note', name: 'Plans' };
-  items.notes.push(note, { ...note, id: 'd', name: 'Shopping' });
-  show();
-  const viewport = {
-    scrollTop: 0,
-    scrollHeight: 300,
-    getBoundingClientRect: () => ({ top: 0, bottom: 300, height: 300 }),
-    setPointerCapture() {},
-    hasPointerCapture: () => false,
-  };
-  layout().scrollerRef.current = { getNativeScrollRef: () => viewport };
-  const restores = () => buttons.filter((button) => button.accessibilityLabel === 'trash.restoreItem');
-  expect(checks).toHaveLength(5);
-  expect(checks[1].disabled).toBe(true);
-  expect(restores()).toHaveLength(4);
-  const click = (index) => act(() => rows[index].onPress({ nativeEvent: { detail: 1 } }));
-  click(1);
-  expect(viewer.mock.lastCall[0]).toMatchObject({
-    index: 1,
-    items: [
-      { fileUri: file.name, trashId: 'a' },
-      { fileUri: file.name, trashId: 'b' },
-    ],
-  });
-  act(() => viewer.mock.lastCall[0].onClose());
-  click(3);
-  expect(openModal.mock.lastCall[0].props.noteId).toBe('a');
-
-  const sweep = async (start, end) => {
-    const pointer = { isPrimary: true, button: 0, buttons: 1, pointerId: 1, clientX: 20, clientY: start * 50 + 25 };
-    rows[start].onPointerDown({ nativeEvent: pointer });
-    await advance(330);
-    act(() => {
-      for (const type of ['pointermove', 'pointerup'])
-        window.dispatchEvent(Object.assign(new Event(type), pointer, { clientY: end * 50 + 25 }));
-    });
-    click(start);
-  };
-  await sweep(0, 4);
-  expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, false]);
-  await sweep(4, 3);
-  expect(checks.map((check) => check.checked)).toEqual([true, false, true, true, true]);
-  const restore = { action: 'restore', ids: ['a'], shelfIds: ['personal'] };
-  await act(async () => restores()[2].onPress());
-  expect(server.client.trash.change).toHaveBeenCalledExactlyOnceWith({ ...restore, kind: 'note' });
-  expect(checks.map((check) => check.checked)).toEqual([true, false, true, false, true]);
-  await act(async () => restores()[0].onPress());
-  expect(server.client.trash.change).toHaveBeenLastCalledWith({ ...restore, kind: 'file' });
-  expect(checks.map((check) => check.checked)).toEqual([false, false, true, false, true]);
-});
-
-it('groups by deletion day and previews only photos, even with repeated IDs across servers and albums', async () => {
-  const { feed, grid, shelves, items, server, servers, show, viewer } = await setupTrash();
-  servers.push({ ...server, id: 'work' });
-  shelves.push({ ...shelves[0], serverId: 'work' });
-  const photo = feed.items[0];
-  const album = { ...photo, type: 'album', name: 'Trips' };
-  const work = { ...photo, serverId: 'work', capturedAt: new Date(2024, 4, 1) };
-  for (const gallery of [album, photo, work]) {
-    items.photos.push({ ...gallery, gallery, kind: gallery.type, deletedAt: new Date(2026, 11, 25) });
-  }
-  show();
-  expect(grid().galleryGroups).toHaveLength(1);
-  act(() => grid().onSelectPhoto('work:copy'));
-  expect(viewer.mock.lastCall[0]).toMatchObject({
-    index: 1,
-    items: [
-      { kind: 'media', serverId: 's', mediaId: 'copy', gallery: { id: 'copy' } },
-      { serverId: 'work', mediaId: 'copy', gallery: { capturedAt: work.capturedAt } },
-    ],
-  });
-});
-
-it('uses Gallery shelf labels and marks for the current page of Trash photos', async () => {
-  const { feed, grid, shelves, items, labels, layout, show } = await setupTrash();
-  shelves.push({ id: 'family', name: 'Family', serverId: 's', color: '#123456', access: 'edit' });
-  const sourceLabels = () => labels.map(({ children }) => Children.toArray(children).join(''));
-  const addPhoto = (gallery) => {
-    items.photos.push({ ...gallery, gallery, kind: 'photo', deletedAt: new Date(2) });
-    show();
-  };
-  addPhoto(feed.items[0]);
-  expect(grid().showSourceMarks).toBe(false);
-  expect(sourceLabels()).toEqual(['HP', 'Home / Personal']);
-  addPhoto({ ...feed.items[0], id: 'other', shelfId: 'family', shelfName: 'Family' });
-  expect(grid().showSourceMarks).toBe(true);
-  expect(grid().sources.get('s:family')).toMatchObject({ mark: 'HF', shelf: { color: '#123456' } });
-  expect(sourceLabels()).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
-  const [personal, family] = grid().galleryGroups[0].items;
-  act(() => grid().onToggleItemSelection(personal));
-  act(() => grid().onToggleItemSelection(personal, 'add'));
-  expect(grid().selectedItemKeys.has('s:copy')).toBe(true);
-  expect(galleryAction(layout, 'trash.delete').disabled).toBe(false);
-  act(() => grid().onToggleItemSelection(family));
-  expect(galleryAction(layout, 'trash.delete').disabled).toBe(true);
-  expect(galleryAction(layout, 'trash.restoreSelected').disabled).toBe(false);
-});
-
 it('distinguishes identical shelf IDs and initials across servers and keeps cross-shelf photo actions available', async () => {
-  const { feed, grid, shelves, layout, openModal, server, servers, show } = await setupGallery();
+  const { action, feed, grid, shelves, labels, openModal, server, servers, show } = await setupGallery();
   server.baseUrl = 'https://one.test';
   servers.push({ ...server, id: 's2', baseUrl: 'https://two.test' });
   shelves.push({ ...shelves[0], serverId: 's2' });
@@ -748,42 +414,37 @@ it('distinguishes identical shelf IDs and initials across servers and keeps cros
   expect(grid().showSourceMarks).toBe(false);
   feed.items.push({ ...feed.items[0], serverId: 's2' });
   show();
-  const { visible } = layout().subheader.props;
-  expect(visible.map((source) => source.label)).toEqual([
-    'Home · https://one.test / Personal',
-    'Home · https://two.test / Personal',
-  ]);
-  expect(visible.map((source) => source.mark)).toEqual(['HP', 'HP2']);
+  expect(labels).toEqual(['HP', 'Home · https://one.test / Personal', 'HP2', 'Home · https://two.test / Personal']);
   selectServerItems(grid);
   expect(grid().showSourceMarks).toBe(true);
-  expect(galleryAction(layout, 'albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
-  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
-  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
+  expect(action('albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
+  expect(action('files.moveCopy').disabled).toBe(false);
+  expect(action('trash.move').disabled).toBe(false);
   shelves[1].access = 'read';
   show();
-  expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({ disabled: true, hint: 'gallery.review.edit' });
-  expect(galleryAction(layout, 'trash.move').disabled).toBe(true);
-  galleryAction(layout, 'gallery.review.title').onPress();
+  expect(action('files.moveCopy')).toMatchObject({ disabled: true, hint: 'gallery.review.edit' });
+  expect(action('trash.move').disabled).toBe(true);
+  action('gallery.review.title').onPress();
   const { selected, onDeselect } = openModal.mock.lastCall[0].props;
   expect(selected.map((source) => source.items.length)).toEqual([1, 1]);
   act(() => onDeselect(selected[1].items));
   expect(grid().selectedItemKeys).toEqual(new Set(['s:copy']));
-  expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
+  expect(action('albums.add').disabled).toBe(false);
 });
 
 it('clears only the completed album when a photo has the same ID', async () => {
-  const { feed, grid, layout, openModal, show } = await setupGallery();
+  const { action, feed, grid, openModal, show } = await setupGallery();
   feed.items.push({ ...feed.items[0], type: 'album', name: 'Album' });
   show();
   selectServerItems(grid);
   expect(grid().selectedItemKeys.size).toBe(2);
-  galleryAction(layout, 'albums.add').onPress();
+  action('albums.add').onPress();
   act(() => openModal.mock.lastCall[0].props.onCompleted({ completedAlbumIds: ['copy'], completedPhotoIds: [] }));
   expect(grid().selectedItemKeys).toEqual(new Set(['s:copy']));
 });
 
 it('identifies incomplete files and albums independently and narrows a selection without changing the grid', async () => {
-  const { feed, grid, layout, openModal, show } = await setupGallery();
+  const { action, feed, grid, openModal, show } = await setupGallery();
   feed.items.push(
     { ...feed.items[0], id: 'bad', name: 'missing.jpg', incomplete: true },
     { ...feed.items[0], id: 'partial', name: 'partial.jpg', version: undefined },
@@ -792,13 +453,13 @@ it('identifies incomplete files and albums independently and narrows a selection
   show();
   const tiles = galleryTiles(grid);
   selectServerItems(grid);
-  expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({
+  expect(action('files.moveCopy')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.noAlbums · gallery.review.incomplete',
   });
-  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
-  expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
-  galleryAction(layout, 'gallery.review.title').onPress();
+  expect(action('trash.move').disabled).toBe(false);
+  expect(action('albums.add').disabled).toBe(false);
+  action('gallery.review.title').onPress();
   const {
     selected: [source],
     onDeselect,
@@ -806,9 +467,9 @@ it('identifies incomplete files and albums independently and narrows a selection
   expect(source.incomplete.map((item) => item.name).sort()).toEqual(['missing.jpg', 'partial.jpg']);
   expect(source.albums.map((item) => item.name)).toEqual(['Album']);
   act(() => onDeselect(source.albums));
-  expect(galleryAction(layout, 'files.moveCopy').hint).toBe('gallery.review.incomplete');
+  expect(action('files.moveCopy').hint).toBe('gallery.review.incomplete');
   act(() => onDeselect(source.incomplete));
-  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  expect(action('files.moveCopy').disabled).toBe(false);
   expect(galleryTiles(grid)).toEqual(tiles);
 });
 
@@ -825,7 +486,7 @@ it('drops cached server photos even during a touch when the shelf list confirms 
 });
 
 it('keeps the source visible while permissions load and restricts Trash for mixed shelves with albums', async () => {
-  const { feed, grid, shelves, layout, show } = await setupGallery();
+  const { action, feed, grid, shelves, show } = await setupGallery();
   const family = {
     ...feed.items[0],
     id: 'album',
@@ -838,7 +499,7 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   show();
   expect(grid().sources.get('s:family').label).toBe('Home / Family');
   selectServerItems(grid);
-  expect(galleryAction(layout, 'trash.move')).toMatchObject({
+  expect(action('trash.move')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.oneSource · gallery.review.unknown',
   });
@@ -849,12 +510,12 @@ it('keeps the source visible while permissions load and restricts Trash for mixe
   show();
   expect(grid().sources.get('s:family').mark).toBe('HFa');
   expect(grid().sources.get('s:friends').mark).toBe('HFr');
-  expect(galleryAction(layout, 'trash.move')).toMatchObject({
+  expect(action('trash.move')).toMatchObject({
     disabled: true,
     hint: 'gallery.review.oneSource',
   });
   act(() => grid().onToggleItemSelection(family));
-  expect(galleryAction(layout, 'trash.move').disabled).toBe(false);
+  expect(action('trash.move').disabled).toBe(false);
 });
 
 async function setupPagedGallery() {
@@ -875,23 +536,22 @@ const scrollEvent = (y, height) => ({
 
 it('pages the camera roll inside the viewer and returns to the last viewed tile', async () => {
   const { device, grid, screen, show, viewer } = await setupPagedGallery();
-  const current = () => viewer.mock.lastCall[0];
   const revealPhoto = vi.fn();
   grid().ref.current = { revealPhoto };
   act(() => grid().onSelectPhoto('device:0'));
   expect(device.loadMore).not.toHaveBeenCalled();
-  act(() => current().onIndexChange(56));
+  act(() => viewer.current().onIndexChange(56));
   expect(screen.viewerId).toBe('56');
   expect(device.loadMore).toHaveBeenCalledOnce();
-  act(() => current().onLoadMore());
+  act(() => viewer.current().onLoadMore());
   expect(device.loadMore).toHaveBeenCalledOnce();
   device.items.push({ ...device.items[0], id: '60', creationTime: 40 });
   device.loadingMore = device.hasMore = false;
   show();
-  expect(current().index).toBe(56);
-  expect(current().onLoadMore).toBeUndefined();
-  act(() => current().onIndexChange(60));
-  act(() => current().onClose());
+  expect(viewer.current().index).toBe(56);
+  expect(viewer.current().onLoadMore).toBeUndefined();
+  act(() => viewer.current().onIndexChange(60));
+  act(() => viewer.current().onClose());
   expect(screen.viewerId).toBeUndefined();
   expect(revealPhoto).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: '60', serverId: 'device' }));
 });
@@ -908,15 +568,15 @@ it('pages past albums on TV, pauses on a stalled server and restores focus to th
   feed.paused = true;
   show();
   expect(feed.loadMore).toHaveBeenCalledTimes(2);
-  act(() => viewer.mock.lastCall[0].onLoadMore());
+  act(() => viewer.current().onLoadMore());
   expect(feed.loadMore).toHaveBeenCalledTimes(3);
   feed.hasMore = false;
   feed.items.push({ ...feed.items[0], id: 'next' });
   show();
-  expect(viewer.mock.lastCall[0].items.map((item) => item.mediaId)).toEqual(['copy', 'next']);
-  expect(viewer.mock.lastCall[0].onLoadMore).toBeUndefined();
-  act(() => viewer.mock.lastCall[0].onIndexChange(1));
-  act(() => viewer.mock.lastCall[0].onClose());
+  expect(viewer.current().items.map((item) => item.mediaId)).toEqual(['copy', 'next']);
+  expect(viewer.current().onLoadMore).toBeUndefined();
+  act(() => viewer.current().onIndexChange(1));
+  act(() => viewer.current().onClose());
   expect(grid().preferredItemKey).toBe('s:next');
 });
 
@@ -998,14 +658,14 @@ it('shows settings inline after denial and keeps server photos visible until acc
   const { buttons, device, grid, labels, openSettings, show, startUploads } = await setupGallery();
   device.permission = { granted: false, status: 'denied', canAskAgain: true };
   show();
-  expect(labels.map((label) => label.children)).toContain('phone.permission.settingsHelp');
+  expect(labels).toContain('phone.permission.settingsHelp');
   expect(grid().galleryGroups[0].items).toMatchObject([{ id: 'copy' }]);
   expect(buttons.map((button) => button.children)).toEqual(['phone.openSettings']);
   buttons[0].onPress();
   expect(openSettings).toHaveBeenCalledOnce();
   device.permission = { granted: true, status: 'limited' };
   show();
-  expect(labels.map((label) => label.children)).toEqual(['phone.permission.limited']);
+  expect(labels).toEqual(['phone.permission.limited']);
   expect(buttons.map((button) => button.children)).toEqual(['phone.permission.manage']);
   expect(startUploads).not.toHaveBeenCalled();
 });

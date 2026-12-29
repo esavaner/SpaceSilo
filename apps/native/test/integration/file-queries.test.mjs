@@ -5,6 +5,7 @@ import { useServerQueries } from '@/hooks/useServerQueries';
 import { useShelfDestination } from '@/hooks/useShelfDestination';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import { capture, createQueryRoot } from '../fixtures/query-root.mjs';
+import { advance } from '../fixtures/react-root.mjs';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { useNoteList } from '@/hooks/useNoteList';
@@ -141,24 +142,27 @@ it('merges Trash counts without requiring the same page count on each server', (
 });
 
 it('keeps the first visible Trash photo in range after a grid resize', async () => {
-  const { renderHook } = createQueryRoot();
+  const { renderHook } = createQueryRoot({ fakeTimers: true });
   const shelves = new Map([['a', ['g']]]);
-  const page = servers[0].client.trash.page.mockResolvedValue({
-    items: [],
-    counts: [{ shelfId: 'g', kind: 'photo', count: 60 }],
-  });
+  const photos = Array.from({ length: 60 }, (_, id) => ({ id, deletedAt: 60 - id }));
+  const page = servers[0].client.trash.page;
+  onTestFinished(() => page.mockReset());
+  page.mockImplementation(async ({ skip, take }) => ({
+    items: photos.slice(skip, skip + take),
+    counts: [{ shelfId: 'g', kind: 'photo', count: photos.length }],
+  }));
   let section;
   const render = renderHook(({ size }) => {
     section = useTrashSection('photos', shelves, true, size);
   });
   await render({ size: 14 });
+  await advance(0);
   await act(async () => section.pagination.paginate(2));
+  await advance(0);
+  expect(section.items[0].id).toBe(28);
   await render({ size: 8 });
-  expect(page.mock.calls.map(([{ skip, take }]) => [skip, take])).toEqual([
-    [0, 14],
-    [28, 14],
-    [24, 8],
-  ]);
+  await advance(0);
+  expect(section.items.map(({ id }) => id)).toEqual([24, 25, 26, 27, 28, 29, 30, 31]);
 });
 
 it('keeps pinned notes first across servers and reveals the extra row only on the next page', async () => {
@@ -188,7 +192,7 @@ it('keeps pinned notes first across servers and reveals the extra row only on th
 });
 
 it('keeps task edits open and refreshes note lists, storage and Trash on the affected server', async () => {
-  const { client, renderHook } = createQueryRoot();
+  const client = cachedClient();
   const { notes } = servers[1].client;
   const storage = ['notes', 'b', 'storage', 'user', 'user'];
   const keys = [
@@ -201,18 +205,15 @@ it('keeps task edits open and refreshes note lists, storage and Trash on the aff
   ];
   for (const key of keys) client.setQueryData(key, []);
   const stale = () => keys.filter((key) => client.getQueryState(key).isInvalidated);
-  let save;
-  await renderHook(() => {
-    save = useNoteActions().mutateAsync;
-  })();
+  const { mutateAsync: save } = capture(client, useNoteActions);
   const target = { serverId: 'b', id: 'one' };
   const data = { updatedAt: new Date(), content: '- [x] Done' };
-  await act(() => save({ ...target, action: 'update', data, quiet: true }));
+  await save({ ...target, action: 'update', data, quiet: true });
   expect(notes.update).toHaveBeenCalledWith(target.id, data);
   expect(closeModal).not.toHaveBeenCalled();
   expect(stale()).toEqual([['notes', 'b'], storage]);
   for (const key of stale()) client.setQueryData(key, []);
-  await act(() => save({ ...target, action: 'delete' }));
+  await save({ ...target, action: 'delete' });
   expect(stale()).toEqual([['notes', 'b'], storage, ['trash', 'b', 'notes']]);
 });
 

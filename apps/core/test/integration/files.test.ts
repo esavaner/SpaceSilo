@@ -3,13 +3,15 @@ import { hash } from 'node:crypto';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, uploadForm } from '../fixtures/core';
 import { type SharedShelf, startSharedShelf, fileTransfers } from '../fixtures/shared-shelf';
 
+const previewOrigin = 'https://viewer.example';
 let team: SharedShelf;
 
 beforeAll(async () => {
+  vi.stubEnv('CORS_ORIGINS', previewOrigin);
   team = await startSharedShelf();
 }, 120_000);
 
@@ -132,7 +134,9 @@ it('streams file previews with MIME types and byte ranges', async () => {
     size: 10,
   });
 
-  const full = await expectRequest(200, `/files/download?${query}`, reader);
+  const full = await expectRequest(200, `/files/download?${query}`, reader, 'GET', undefined, {
+    Origin: previewOrigin,
+  });
   expect(full.headers.get('content-type')).toContain('text/plain');
   expect(full.headers.get('accept-ranges')).toBe('bytes');
   expect(full.headers.get('content-length')).toBe('10');
