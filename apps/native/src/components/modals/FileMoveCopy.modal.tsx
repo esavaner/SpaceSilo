@@ -4,8 +4,8 @@ import styled from 'styled-components/native';
 import {
   Button,
   EmptyState,
+  ErrorMessage,
   Icon,
-  InputInfo,
   ListRow,
   LoadingState,
   Text,
@@ -162,7 +162,7 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
             }}
             homeDirName={t('home')}
           />
-          {failure && <InputInfo error>{failure}</InputInfo>}
+          {failure && <ErrorMessage>{failure}</ErrorMessage>}
         </FolderPath>
         <Folders
           key={currentPath}
@@ -174,8 +174,10 @@ export const FileMoveCopyModal = ({ selectedItems, dropTargets, onSuccess }: Pro
           {!serverErrors.length && !folders.length && !hasMore ? (
             isLoading ? (
               <LoadingState label={t('loading')} />
+            ) : unavailable ? (
+              <ErrorMessage>{t('files.unavailable')}</ErrorMessage>
             ) : (
-              <EmptyState role="status" description={t(unavailable ? 'files.unavailable' : 'files.noFolders')} />
+              <EmptyState role="status" description={t('files.noFolders')} />
             )
           ) : null}
           {folders.map((item) => (

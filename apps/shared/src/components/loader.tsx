@@ -1,10 +1,10 @@
 import { useId } from 'react';
-import { ActivityIndicator, Modal, Platform, StyleSheet, type ViewProps } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, type ViewProps } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 import { BrandMark } from './brand-mark';
-import { useWebScrollLock } from './component-utils';
+import { FullScreenModal } from './full-screen-modal';
 import { Text } from './text';
 
 const InlineWrapper = styled.View`
@@ -100,7 +100,6 @@ type Props = ViewProps & {
 export const Loader = ({ block, fullPage, title, size, color: colorProp, onRequestClose, ...rest }: Props) => {
   const colors = useThemeColors();
   const color = colorProp ?? (fullPage ? colors.text.light : colors.primary.inverted);
-  useWebScrollLock(!!fullPage);
 
   const props = {
     accessible: true,
@@ -115,11 +114,8 @@ export const Loader = ({ block, fullPage, title, size, color: colorProp, onReque
   if (fullPage) {
     return (
       // Loading remains blocking unless the caller explicitly allows dismissal.
-      <Modal
+      <FullScreenModal
         accessibilityLabel={props.accessibilityLabel}
-        transparent
-        statusBarTranslucent
-        navigationBarTranslucent
         supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
         onRequestClose={onRequestClose ?? (() => {})}
       >
@@ -143,7 +139,7 @@ export const Loader = ({ block, fullPage, title, size, color: colorProp, onReque
           </Brand>
           {indicator}
         </FullPageWrapper>
-      </Modal>
+      </FullScreenModal>
     );
   }
 

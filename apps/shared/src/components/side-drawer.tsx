@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
-import { useWebScrollLock } from './component-utils';
-import { ModalBackdrop, overlayModalProps } from './modal-backdrop';
+import { FullScreenModal } from './full-screen-modal';
+import { ModalBackdrop } from './modal-backdrop';
 
 const Frame = styled.View`
   flex: 1;
@@ -97,7 +97,6 @@ const OverlayPanel = ({
   const panelWidth = Math.min(width, screenWidth);
   const [shown, setShown] = useState(false);
   const visible = open || shown;
-  useWebScrollLock(visible);
   const progress = useDrawerProgress(open, shown, 0, setShown);
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: (side === 'left' ? -1 : 1) * panelWidth * (1 - progress.value) }],
@@ -108,12 +107,7 @@ const OverlayPanel = ({
 
   if (!visible) return null;
   return (
-    <Modal
-      {...overlayModalProps}
-      accessibilityLabel={accessibilityLabel}
-      onRequestClose={dismiss}
-      onShow={() => setShown(true)}
-    >
+    <FullScreenModal accessibilityLabel={accessibilityLabel} onRequestClose={dismiss} onShow={() => setShown(true)}>
       <View style={styles.overlay}>
         <ModalBackdrop progress={progress} onPress={dismiss} />
         <Animated.View style={[styles.panel, { width: panelWidth, [side]: 0 }, slide]}>
@@ -133,7 +127,7 @@ const OverlayPanel = ({
           </Panel>
         </Animated.View>
       </View>
-    </Modal>
+    </FullScreenModal>
   );
 };
 

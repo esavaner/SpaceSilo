@@ -70,7 +70,7 @@ export function SummaryDetailsButton({
 
   const showDetails = () => {
     openModal(
-      <Modal closeLabel={t('close')} title={title}>
+      <Modal closeLabel={t('close')} title={title} size="wide">
         {children}
         {metrics.length > 0 && <SummaryRows metrics={metrics} />}
         {details}

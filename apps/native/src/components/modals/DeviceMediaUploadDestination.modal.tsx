@@ -1,4 +1,3 @@
-import { SecondaryText } from '../layout';
 import { useState } from 'react';
 import { useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
@@ -31,12 +30,13 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
 
   return (
     <FormModal
+      size="wide"
       title={t('phone.upload.title')}
+      message={t('phone.upload.help')}
       confirmLabel={t('continue')}
       confirmDisabled={Boolean(destination.targetShelf) && destination.isAlbumsPending}
       onConfirm={chooseDestination}
     >
-      <SecondaryText>{t('phone.upload.help')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
         submitted={submitted}

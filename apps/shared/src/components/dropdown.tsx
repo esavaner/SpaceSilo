@@ -194,7 +194,7 @@ export const DropdownMenu = ({
   trigger: (state: DropdownMenuState) => ReactNode;
   children: (state: DropdownMenuState) => ReactNode;
   label?: string;
-  closeLabel?: string;
+  closeLabel: string;
   onClose?: () => void;
   style?: ViewProps['style'];
   matchTriggerWidth?: boolean;

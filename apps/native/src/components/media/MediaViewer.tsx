@@ -14,7 +14,17 @@ import {
   getViewerFileKind,
   type ViewerFileKind,
 } from '@repo/shared/common';
-import { Button, Icon, IconButton, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  FullScreenModal,
+  Icon,
+  IconButton,
+  Loader,
+  SideDrawer,
+  Text,
+  theme,
+  useThemeColors,
+} from '@repo/shared/native';
 import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -34,7 +44,7 @@ import {
   type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Modal, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -1274,6 +1284,12 @@ function MediaViewerShell({
     return () => subscription.remove();
   }, [handleEscapeOrBack]);
 
+  const SlideshowIcon = slideshowActive ? Icon.Pause : Icon.Play;
+  const slideshowAction = {
+    accessibilityLabel: t(slideshowActive ? 'viewer.pause' : 'viewer.play'),
+    accessibilityState: { selected: slideshowActive },
+    onPress: slideshowActive ? stopSlideshow : startSlideshow,
+  };
   const bottomControls =
     controlsVisible && (navigationVisible || slideshowAvailable) ? (
       <BottomControls
@@ -1334,20 +1350,20 @@ function MediaViewerShell({
             </Button>
           </>
         )}
-        {slideshowAvailable ? (
-          <Button
-            isIcon={!Platform.isTV}
-            variant="tertiary"
-            focusable={Platform.isTV ? controlsFocused : undefined}
-            onPress={slideshowActive ? stopSlideshow : startSlideshow}
-            accessibilityLabel={t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
-            accessibilityState={{ selected: slideshowActive }}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && !canPrevious && !canNext}
-          >
-            {slideshowActive ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
-            {Platform.isTV && t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
-          </Button>
-        ) : null}
+        {slideshowAvailable &&
+          (Platform.isTV ? (
+            <Button
+              {...slideshowAction}
+              variant="tertiary"
+              focusable={controlsFocused}
+              hasTVPreferredFocus={controlsFocused && !tvVideo && !canPrevious && !canNext}
+            >
+              <SlideshowIcon size={22} aria-hidden />
+              {slideshowAction.accessibilityLabel}
+            </Button>
+          ) : (
+            <IconButton {...slideshowAction} icon={SlideshowIcon} iconSize={22} />
+          ))}
       </BottomControls>
     ) : null;
 
@@ -1474,15 +1490,13 @@ function MediaViewerShell({
 
   // React Native Web claims focus when the fade ends, even if the details drawer has already opened.
   return presentation === 'modal' ? (
-    <Modal
-      visible
-      transparent
+    <FullScreenModal
+      accessibilityLabel={title}
       animationType={Platform.OS === 'web' || originalKey.startsWith('device:') ? 'none' : 'fade'}
-      statusBarTranslucent
       onRequestClose={() => void handleEscapeOrBack()}
     >
       <GestureHandlerRootView style={{ flex: 1 }}>{content}</GestureHandlerRootView>
-    </Modal>
+    </FullScreenModal>
   ) : (
     content
   );

@@ -1,12 +1,5 @@
 import { Children, isValidElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal as NativeModal,
-  Platform,
-  View,
-  useWindowDimensions,
-  type ViewProps,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, View, useWindowDimensions, type ViewProps } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -22,8 +15,9 @@ import { ModalContext } from '../context/modal-provider';
 import { theme, useThemeMode } from '../config/theme';
 import { IconButton } from './button';
 import { Text } from './text';
-import { ModalRegion, useWebScrollLock } from './component-utils';
-import { ModalBackdrop, overlayModalProps } from './modal-backdrop';
+import { ModalRegion } from './component-utils';
+import { FullScreenModal } from './full-screen-modal';
+import { ModalBackdrop } from './modal-backdrop';
 
 type StyledProps = {
   $drawer: boolean;
@@ -84,7 +78,7 @@ type ModalProps = ViewProps & {
   closing?: boolean;
   onRequestClose?: () => void;
   /** Pass a translated label, e.g. t('close'). */
-  closeLabel?: string;
+  closeLabel: string;
   disableClickOutside?: boolean;
 };
 
@@ -98,7 +92,7 @@ export const Modal = ({
   closeOverride,
   closing,
   onRequestClose,
-  closeLabel = 'Close modal',
+  closeLabel,
   disableClickOutside,
   accessibilityLabel,
   'aria-label': ariaLabel,
@@ -106,7 +100,6 @@ export const Modal = ({
   ...props
 }: ModalProps) => {
   const context = useContext(ModalContext);
-  useWebScrollLock();
   const { width, height } = useWindowDimensions();
   const { scheme } = useThemeMode();
   const insets = useSafeAreaInsets();
@@ -220,8 +213,7 @@ export const Modal = ({
   );
 
   return (
-    <NativeModal
-      {...overlayModalProps}
+    <FullScreenModal
       onShow={() => setIsShown(true)}
       onRequestClose={handleClose}
       accessibilityLabel={label}
@@ -274,7 +266,7 @@ export const Modal = ({
           </Animated.View>
         </View>
       </Wrapper>
-    </NativeModal>
+    </FullScreenModal>
   );
 };
 

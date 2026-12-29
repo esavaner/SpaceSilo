@@ -11,15 +11,17 @@ import { shelfOption } from './ShelfBadge';
 type Props = {
   destination: ReturnType<typeof useShelfDestination | typeof useUploadDestination>;
   showShelfSelect?: boolean;
+  disabled?: boolean;
 };
 
-export const ShelfDestinationFields = ({ destination, showShelfSelect = true }: Props) => {
+export const ShelfDestinationFields = ({ destination, showShelfSelect = true, disabled }: Props) => {
   const { t } = useTranslation();
   const personal = t('personal');
   return (
     <>
       {destination.availableServers.length > 1 ? (
         <Select
+          disabled={disabled}
           label={t('server')}
           closeLabel={t('close')}
           options={destination.availableServers.map((server) => ({ value: server.id, label: server.label }))}
@@ -30,6 +32,7 @@ export const ShelfDestinationFields = ({ destination, showShelfSelect = true }: 
 
       {showShelfSelect && destination.serverShelves.length > 0 ? (
         <Select
+          disabled={disabled}
           label={t('saveTo')}
           placeholder={t('shelves.select')}
           closeLabel={t('close')}

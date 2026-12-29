@@ -22,9 +22,8 @@ export const ShelfTransferOwnershipModal = ({ shelf }: { shelf: ShelfDetail }) =
       message={t('shelves.transferHelp')}
       confirmLabel={t('shelves.transfer')}
       destructive
-      disableClickOutside={false}
       loading={isPending}
-      confirmDisabled={isPending || !selectedUserId}
+      confirmDisabled={!selectedUserId}
       onConfirm={() => {
         if (selectedUserId) transferOwnership({ id: shelf.id, serverId: shelf.serverId, userId: selectedUserId });
       }}

@@ -48,6 +48,7 @@ async function setup() {
     Select,
     InfoNote: note,
     InputInfo: Text,
+    ErrorMessage: Text,
     LoadingState: empty,
     EmptyState: empty,
     Modal: container,

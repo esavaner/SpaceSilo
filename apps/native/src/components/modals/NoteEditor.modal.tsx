@@ -58,6 +58,7 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
       onConfirm={handleSubmit}
     >
       <Input
+        disabled={isPending}
         label={t('title')}
         value={title}
         onChangeText={setTitle}
@@ -66,6 +67,7 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
         {...formInputActions(handleSubmit, () => contentRef.current?.focus())}
       />
       <Textarea
+        disabled={isPending}
         ref={contentRef}
         label={t('content')}
         required
@@ -77,7 +79,7 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
       />
 
       <CompactStack>
-        <ShelfDestinationFields destination={destination} />
+        <ShelfDestinationFields destination={destination} disabled={isPending} />
         {selectedShelf ? (
           <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
         ) : (
@@ -89,16 +91,17 @@ export const NoteEditorModal = ({ shelves, note }: NoteEditorModalProps) => {
         )}
       </CompactStack>
 
-      <Switch reverse checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
+      <Switch reverse disabled={isPending} checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
 
       <WrappingRow style={{ alignItems: 'flex-end' }}>
         <ColorPicker
+          disabled={isPending}
           label={t('notes.color')}
           closeLabel={t('close')}
           value={color || colors.surface.brandPrimary}
           onValueChange={setColor}
         />
-        <Button variant="tertiary" onPress={() => setColor('')} disabled={!color}>
+        <Button variant="tertiary" onPress={() => setColor('')} disabled={isPending || !color}>
           {t('notes.clearColor')}
         </Button>
       </WrappingRow>

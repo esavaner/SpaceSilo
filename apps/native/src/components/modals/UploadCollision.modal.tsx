@@ -64,7 +64,7 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
         ) : (
           <>
             {transfer ? (
-              <Button variant="secondary" onPress={() => onResolve('cancel')}>
+              <Button variant="destructive" onPress={() => onResolve('cancel')}>
                 {t('transfers.cancelRemaining')}
               </Button>
             ) : (

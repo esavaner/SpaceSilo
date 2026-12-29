@@ -1,7 +1,7 @@
 import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
 import { compareDates, groupBy, type AlbumSummary } from '@repo/shared/common';
-import { Button, EmptyState, Icon, InputInfo, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, ErrorMessage, Icon, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import styled from 'styled-components/native';
@@ -176,7 +176,7 @@ export const GalleryAlbumTreePicker = ({
 }: GalleryAlbumTreePickerProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  if (error) return <InputInfo error>{tApiErr(t, error, 'albums.loadFailed')}</InputInfo>;
+  if (error) return <ErrorMessage>{tApiErr(t, error, 'albums.loadFailed')}</ErrorMessage>;
 
   const selectionMode = value !== undefined;
   const excludedIds = withDescendants(children, excludedAlbumIds);

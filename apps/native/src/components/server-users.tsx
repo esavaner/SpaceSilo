@@ -73,9 +73,15 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const submit = formSubmit(handleSubmit, create, isPending);
 
   return (
-    <FormModal title={t('users.add')} confirmLabel={t('create')} loading={isPending} onConfirm={submit}>
-      <SecondaryText>{t('users.createHelp')}</SecondaryText>
+    <FormModal
+      title={t('users.add')}
+      message={t('users.createHelp')}
+      confirmLabel={t('create')}
+      loading={isPending}
+      onConfirm={submit}
+    >
       <FormInput
+        disabled={isPending}
         control={control}
         name="email"
         label={t('form.email')}
@@ -85,12 +91,14 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
         {...formInputActions(submit, () => setFocus('name'))}
       />
       <FormInput
+        disabled={isPending}
         control={control}
         name="name"
         label={t('users.name')}
         {...formInputActions(submit, () => setFocus('password'))}
       />
       <FormInput
+        disabled={isPending}
         as={SetPasswordInput}
         control={control}
         name="password"
@@ -100,6 +108,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       />
       {canAssignRole && (
         <Select
+          disabled={isPending}
           label={t('role')}
           value={role.value}
           options={['user', 'admin'].map((value) => ({ value, label: t(value) }))}
@@ -140,14 +149,15 @@ const DeleteUserModal = ({
   return (
     <FormModal
       title={t('users.delete')}
+      message={t('users.deleteHelp', { name: user.name || user.email })}
       confirmLabel={t('users.delete')}
       destructive
       loading={isPending}
       onConfirm={() => remove()}
     >
-      <Text.S>{t('users.deleteHelp', { name: user.name || user.email })}</Text.S>
       <CompactStack>
         <Select
+          disabled={isPending}
           label={t('users.data')}
           value={personalShelfAction}
           options={actionOptions}

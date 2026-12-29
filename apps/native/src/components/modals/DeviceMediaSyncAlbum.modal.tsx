@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EmptyState, InputInfo, Select, useModal } from '@repo/shared/native';
+import { EmptyState, ErrorMessage, InputInfo, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
 import { albumTree, GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
@@ -48,6 +48,7 @@ export const DeviceMediaSyncAlbumModal = () => {
 
   return (
     <FormModal
+      size="wide"
       title={t('sync.addAlbum')}
       message={t('sync.album.help')}
       confirmLabel={t('sync.album.add')}
@@ -55,7 +56,7 @@ export const DeviceMediaSyncAlbumModal = () => {
       onConfirm={save}
     >
       {library === null ? (
-        <InputInfo error>{t('phone.accessFailed')}</InputInfo>
+        <ErrorMessage>{t('phone.accessFailed')}</ErrorMessage>
       ) : library && !library.permission.granted ? (
         <PermissionNotice description={t('sync.album.permission')} />
       ) : !loadingAlbums && !sourceAlbums.length ? (
@@ -79,11 +80,11 @@ export const DeviceMediaSyncAlbumModal = () => {
         />
       )}
       {!destinationBound ? (
-        <InputInfo error>{t('sync.album.signIn')}</InputInfo>
+        <ErrorMessage>{t('sync.album.signIn')}</ErrorMessage>
       ) : destination.albumsError ? (
-        <InputInfo error>{t('phone.upload.loadFailed')}</InputInfo>
+        <ErrorMessage>{t('phone.upload.loadFailed')}</ErrorMessage>
       ) : !destination.isShelvesLoading && !destination.targetShelf ? (
-        <InputInfo error>{t('sync.settings.noShelf')}</InputInfo>
+        <EmptyState description={t('sync.settings.noShelf')} />
       ) : (
         <>
           {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}

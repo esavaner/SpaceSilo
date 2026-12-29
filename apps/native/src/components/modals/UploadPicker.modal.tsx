@@ -128,6 +128,7 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
 
   return (
     <FormModal
+      size="wide"
       title={t(`${translationPrefix}.title`)}
       message={folder ? undefined : t(`${translationPrefix}.help`)}
       confirmLabel={hasSelection ? t(`${translationPrefix}.count`, { count: files.length }) : t('upload')}

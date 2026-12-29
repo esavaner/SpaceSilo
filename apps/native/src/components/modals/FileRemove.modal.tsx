@@ -63,6 +63,7 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
 
   return (
     <FormModal
+      size={files.length > 1 ? 'wide' : 'standard'}
       title={t('files.remove')}
       message={t('trash.moveHelp')}
       confirmLabel={t('trash.move')}

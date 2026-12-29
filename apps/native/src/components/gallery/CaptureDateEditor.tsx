@@ -79,7 +79,14 @@ export function CaptureDateEditor({
     </CompactStack>
   );
   return modalTitle ? (
-    <FormModal title={modalTitle} confirmLabel={t('save')} loading={pending} onCancel={onCancel} onConfirm={save}>
+    <FormModal
+      size={initialDate ? 'standard' : 'wide'}
+      title={modalTitle}
+      confirmLabel={t('save')}
+      loading={pending}
+      onCancel={onCancel}
+      onConfirm={save}
+    >
       {fields}
     </FormModal>
   ) : (

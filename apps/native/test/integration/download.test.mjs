@@ -39,6 +39,7 @@ vi.mock('@repo/shared/native', async () => ({
   Text: { S: () => null },
   ...(await import('../fixtures/theme.mjs')),
   Button: captureButton,
+  IconButton: captureButton,
 }));
 vi.mock('@/components/dropdowns/PageOptions.dropdown', () => ({
   MenuAction: captureButton,

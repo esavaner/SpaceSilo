@@ -125,7 +125,7 @@ async function mountViewer({
   const root = createTestRoot(() => vi.resetModules());
   if (os === 'web') {
     vi.stubGlobal('window', Object.assign(new EventTarget(), window));
-    vi.stubGlobal('document', new EventTarget());
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { body: { style: { overflow: 'auto' } } }));
     vi.stubGlobal('HTMLImageElement', class {});
   }
   const Container = ({ children }) => children;
@@ -140,14 +140,15 @@ async function mountViewer({
   };
   vi.doMock('@/utils/storage', () => ({ storage }));
   let remote;
-  let back;
+  const modal = trackComponent(Container);
   const onClose = vi.fn();
   const media = { kind: 'image', name: 'image.jpg', getHeaders: () => ({}) };
   const query = { data: media };
   const loader = trackComponent();
   const enabledQueries = vi.fn();
   const smallText = trackComponent();
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('../../../shared/src/components/full-screen-modal')),
     Loader: loader,
     theme: { ...theme, colors: darkColors },
     useThemeColors: () => darkColors,
@@ -161,10 +162,7 @@ async function mountViewer({
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));
   vi.doMock('react-native', () => ({
     Platform: { OS: os, Version: version, isTV },
-    Modal: ({ children, onRequestClose }) => {
-      back = onRequestClose;
-      return children;
-    },
+    Modal: modal,
     TVFocusGuideView: Container,
     useTVEventHandler: (handler) => {
       remote = handler;
@@ -219,7 +217,8 @@ async function mountViewer({
   return {
     ...touch,
     ...playback,
-    back: () => act(() => back()),
+    modal,
+    back: () => act(() => modal.current().onRequestClose()),
     onClose,
     smallText,
     button,
@@ -239,6 +238,15 @@ async function mountViewer({
 }
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
+
+it('names the full-screen dialog and locks page scrolling only while the viewer is open', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  viewer.render(photos, 0);
+  expect(viewer.modal.current().accessibilityLabel).toBe('image.jpg');
+  expect(document.body.style.overflow).toBe('hidden');
+  viewer.render([], 0);
+  expect(document.body.style.overflow).toBe('auto');
+});
 
 it('does not request the next page when a second finger cancels a photo swipe', async () => {
   const viewer = await mountViewer({ isTV: false });

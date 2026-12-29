@@ -1,4 +1,4 @@
-import { Button, Icon } from '@repo/shared/native';
+import { Button, Icon, IconButton } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { useDownload, type ViewerFile } from '../../hooks/useDownload';
@@ -19,24 +19,15 @@ export function ViewerFileActions({ media, onSelect, iconOnly, onDownload }: Pro
   if (Platform.isTV) return null;
   const { DownloadIcon } = download;
   const label = media.archive ? download.zipLabel : download.fileLabel;
-  const button = (
-    <Button
-      isIcon={iconOnly}
-      variant={'tertiary'}
-      style={iconOnly ? undefined : footerButton}
-      accessibilityLabel={label}
-      onPress={() => {
-        onDownload?.();
-        download.mutate(media);
-      }}
-      loading={download.isPending}
-      disabled={download.isPending}
-    >
-      <DownloadIcon size={18} aria-hidden />
-      {!iconOnly && label}
-    </Button>
-  );
-  if (iconOnly) return button;
+  const action = {
+    accessibilityLabel: label,
+    onPress: () => {
+      onDownload?.();
+      download.mutate(media);
+    },
+    loading: download.isPending,
+  };
+  if (iconOnly) return <IconButton icon={DownloadIcon} {...action} />;
   return (
     <ActionRow>
       {onSelect && (
@@ -45,7 +36,10 @@ export function ViewerFileActions({ media, onSelect, iconOnly, onDownload }: Pro
           {t('gallery.info.select')}
         </Button>
       )}
-      {button}
+      <Button variant="tertiary" style={footerButton} {...action}>
+        <DownloadIcon size={18} aria-hidden />
+        {label}
+      </Button>
     </ActionRow>
   );
 }

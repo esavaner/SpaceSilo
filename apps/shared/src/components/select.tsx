@@ -86,7 +86,7 @@ export type SelectProps = Omit<InputProps, 'onChange' | 'onChangeText' | 'onBlur
   searchable?: boolean;
   searchPlaceholder?: string;
   noOptionsLabel?: string;
-  closeLabel?: string;
+  closeLabel: string;
   removeLabel?: (label: string) => string;
   onBlur?: () => void;
   onValueChange?: (value: string) => void;

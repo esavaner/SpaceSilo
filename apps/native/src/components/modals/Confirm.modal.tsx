@@ -9,6 +9,7 @@ type Props = {
   message?: string;
   children?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   destructive?: boolean;
   confirmDisabled?: boolean;
   onCancel?: () => void;
@@ -21,27 +22,38 @@ export const FormModal = ({
   message,
   children,
   confirmLabel,
+  cancelLabel,
   destructive = false,
-  loading = false,
+  loading: pending = false,
   confirmDisabled = false,
-  disableClickOutside = loading,
   onCancel,
   onConfirm,
-}: Props & { loading?: boolean; disableClickOutside?: boolean }) => {
+}: Props & { loading?: boolean }) => {
   const { t } = useTranslation();
-  const { closeModal } = useModal();
+  const { closeModal, isClosing } = useModal();
+  const [submitting, setSubmitting] = useState(false);
+  const loading = pending || submitting;
+
+  const submit = () => {
+    if (loading || confirmDisabled || isClosing) return;
+    const result = onConfirm();
+    if (result) {
+      setSubmitting(true);
+      void result.finally(() => setSubmitting(false));
+    }
+  };
 
   return (
-    <Modal size={size} closeLabel={t('close')} title={title} disableClickOutside={disableClickOutside}>
+    <Modal size={size} closeLabel={t('close')} title={title} disableClickOutside={loading}>
       {message ? <SecondaryText>{message}</SecondaryText> : null}
       {children}
       <ModalButtons>
         <Button variant="secondary" onPress={onCancel ?? closeModal} disabled={loading}>
-          {t('cancel')}
+          {cancelLabel ?? t('cancel')}
         </Button>
         <Button
           variant={destructive ? 'destructive' : 'primary'}
-          onPress={() => void onConfirm()}
+          onPress={submit}
           loading={loading}
           disabled={confirmDisabled}
         >
@@ -55,20 +67,11 @@ export const FormModal = ({
 // Forms close after successful validation and mutation. Simple confirmations can close after the callback.
 export const ConfirmModal = ({ onConfirm, ...props }: Props) => {
   const { closeModal } = useModal();
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleConfirm = async () => {
+  const handleConfirm = () => {
     const result = onConfirm();
-    if (result && typeof result.then === 'function') {
-      setSubmitting(true);
-      try {
-        await result;
-      } finally {
-        setSubmitting(false);
-      }
-    }
+    if (result) return result.then(closeModal);
     closeModal();
   };
 
-  return <FormModal {...props} onConfirm={handleConfirm} loading={submitting} />;
+  return <FormModal {...props} onConfirm={handleConfirm} />;
 };

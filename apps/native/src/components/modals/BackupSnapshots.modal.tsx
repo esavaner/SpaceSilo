@@ -7,9 +7,9 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  ErrorMessage,
   Icon,
   IconButton,
-  InputInfo,
   ListRow,
   LoadingState,
   Modal,
@@ -19,7 +19,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
-import { CompactStack, ItemDetails, Row, SecondaryText, WrappingRow } from '@/components/layout';
+import { CompactStack, ItemDetails, Row, SecondaryText } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { deletionWarning } from '@/utils/backup-pairs';
@@ -147,7 +147,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
       {isPending && <LoadingState label={t('loading')} />}
       {error && (
         <CompactStack>
-          <InputInfo error>{tApiErr(t, error, 'backups.snapshots.loadFailed')}</InputInfo>
+          <ErrorMessage>{tApiErr(t, error, 'backups.snapshots.loadFailed')}</ErrorMessage>
           <Button variant="secondary" onPress={() => void refetch()}>
             {t('retry')}
           </Button>
@@ -163,6 +163,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     const changed = deletion && revision && deletion.revision !== revision;
     return (
       <FormModal
+        size={clearRetained ? 'wide' : 'standard'}
         title={t(clearRetained ? 'backups.confirmClear' : 'backups.snapshots.confirmDelete')}
         destructive
         confirmLabel={t(retry ? 'backups.retryCleanup' : clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}
@@ -174,7 +175,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
         <Text.M weight={600}>{route}</Text.M>
         <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
         {loadState}
-        {changed && <InputInfo error>{t('api.backup.changed')}</InputInfo>}
+        {changed && <ErrorMessage>{t('api.backup.changed')}</ErrorMessage>}
         {clearRetained ? (
           <>
             <Text.M>{t('backups.clearHelp')}</Text.M>
@@ -228,8 +229,10 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     );
   }
 
+  const nextOffset = data?.nextOffset;
+  const paginated = offset > 0 || nextOffset !== undefined;
   return (
-    <Modal closeLabel={t('close')} title={title} size="wide">
+    <Modal closeLabel={t('close')} title={title} size="wide" page={paginated ? offset : undefined}>
       <Text.M weight={600}>{route}</Text.M>
       {snapshot && <SecondaryText selectable>{[label(snapshot), path].filter(Boolean).join(' · ')}</SecondaryText>}
       {snapshot?.damage && <SecondaryText>{warning(snapshot)}</SecondaryText>}
@@ -312,16 +315,6 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
           ) : (
             <EmptyState description={t('backups.snapshots.empty')} />
           )}
-          {data.nextOffset !== undefined && (
-            <WrappingRow>
-              <Button
-                variant="secondary"
-                onPress={() => setHistory([...history, { snapshot, path, offset: data.nextOffset! }])}
-              >
-                {t('pagination.next')}
-              </Button>
-            </WrappingRow>
-          )}
         </CompactStack>
       )}
       <ModalButtons>
@@ -331,8 +324,12 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
             {t('back')}
           </Button>
         ) : (
-          <Button variant="secondary" onPress={closeModal}>
-            {t('close')}
+          <Button onPress={closeModal}>{t('close')}</Button>
+        )}
+        {nextOffset !== undefined && (
+          <Button variant="secondary" onPress={() => setHistory([...history, { snapshot, path, offset: nextOffset }])}>
+            {t('pagination.next')}
+            <Icon.ChevronRight size={18} aria-hidden />
           </Button>
         )}
         {restoreEnabled && data && !error && (

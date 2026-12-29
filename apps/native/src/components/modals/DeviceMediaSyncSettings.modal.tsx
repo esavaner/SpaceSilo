@@ -73,6 +73,7 @@ export const DeviceMediaSyncSettingsModal = () => {
           </InsetPanel>
         )}
         <UploadDestinationFields
+          disabled={saving}
           destination={destination}
           submitted={submitted}
           shelfRequired={t('sync.settings.noShelf')}
@@ -84,6 +85,7 @@ export const DeviceMediaSyncSettingsModal = () => {
       </CompactStack>
       <Section>
         <Select
+          disabled={saving}
           label={t('sync.settings.interval')}
           closeLabel={t('close')}
           value={draftInterval}
@@ -91,6 +93,7 @@ export const DeviceMediaSyncSettingsModal = () => {
           options={Object.entries(syncIntervals).map(([value, key]) => ({ value, label: t(key) }))}
         />
         <Select
+          disabled={saving}
           label={t('sync.settings.collisions')}
           closeLabel={t('close')}
           value={draftCollisionPolicy}
@@ -100,8 +103,15 @@ export const DeviceMediaSyncSettingsModal = () => {
             { value: 'skip', label: t('skip') },
           ]}
         />
-        <Switch reverse checked={draftWifiOnly} onValueChange={setDraftWifiOnly} label={t('sync.settings.wifi')} />
         <Switch
+          reverse
+          disabled={saving}
+          checked={draftWifiOnly}
+          onValueChange={setDraftWifiOnly}
+          label={t('sync.settings.wifi')}
+        />
+        <Switch
+          disabled={saving}
           reverse
           checked={draftChargingOnly}
           onValueChange={setDraftChargingOnly}

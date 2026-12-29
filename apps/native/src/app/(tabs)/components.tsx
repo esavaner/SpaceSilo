@@ -26,7 +26,6 @@ import {
   ProgressBar,
   Modal,
   ModalButtons,
-  ErrorMessage,
   Select,
   Dropdown,
   DropdownAction,
@@ -163,8 +162,7 @@ export default function ComponentsPage() {
                 ? 'Backdrop taps are disabled. Close with the button, Escape, or Android Back.'
                 : 'Resize the window or open the keyboard to check the scrolling area and actions.'}
             </Text.M>
-            <Input label="Modal value" placeholder="Check keyboard and focus" />
-            <ErrorMessage>Example validation error.</ErrorMessage>
+            <Input label="Modal value" placeholder="Check keyboard and focus" error="Example validation error." />
           </>
         )}
         {example === 'long' &&
@@ -173,11 +171,9 @@ export default function ComponentsPage() {
           <Button variant="secondary" onPress={closeModal}>
             Cancel
           </Button>
-          <Button disabled={example === 'empty'} onPress={closeModal}>
-            Done
-          </Button>
           {example !== 'empty' && (
             <Button
+              variant="secondary"
               onPress={() => {
                 setShowFullPageLoader(true);
                 closeModal();
@@ -188,6 +184,7 @@ export default function ComponentsPage() {
           )}
           {example === 'standard' && (
             <Button
+              variant="secondary"
               onPress={() => {
                 closeModal();
                 openExample('long');
@@ -196,6 +193,9 @@ export default function ComponentsPage() {
               Replace while closing
             </Button>
           )}
+          <Button disabled={example === 'empty'} onPress={closeModal}>
+            Done
+          </Button>
         </ModalButtons>
       </Modal>
     );
@@ -380,9 +380,15 @@ export default function ComponentsPage() {
             searchable
             closeLabel="Close multiple colors"
           />
-          <Select label="Required color" options={colorOptions} error="Please choose a color." required />
-          <Select label="Disabled color" options={colorOptions} defaultValue="green" disabled />
-          <Select label="Empty colors" options={[]} noOptionsLabel="No colors available" />
+          <Select
+            label="Required color"
+            closeLabel="Close"
+            options={colorOptions}
+            error="Please choose a color."
+            required
+          />
+          <Select label="Disabled color" closeLabel="Close" options={colorOptions} defaultValue="green" disabled />
+          <Select label="Empty colors" closeLabel="Close" options={[]} noOptionsLabel="No colors available" />
           <Dropdown
             label="Color actions"
             closeLabel="Close actions"
@@ -560,6 +566,7 @@ export default function ComponentsPage() {
         <Section title="Semantic colors">
           <Select
             label="Theme"
+            closeLabel="Close"
             options={[
               { label: 'Light', value: 'light' },
               { label: 'Dark', value: 'dark' },

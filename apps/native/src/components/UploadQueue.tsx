@@ -56,10 +56,8 @@ const Metadata = styled.View`
 
 export function QueueCancelButton({ children, onPress }: { children: string; onPress: () => void }) {
   return (
-    <Button variant="tertiary" onPress={onPress}>
-      <Text.S weight={600} color={theme.colors.text.error} style={{ flexShrink: 1 }}>
-        {children}
-      </Text.S>
+    <Button variant="destructive" onPress={onPress}>
+      {children}
     </Button>
   );
 }

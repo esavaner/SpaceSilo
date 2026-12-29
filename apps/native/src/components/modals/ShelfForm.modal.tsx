@@ -4,14 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { requiredTrimmedString } from '@repo/shared/common';
-import { ColorPicker, Select, Text, baseColors, theme } from '@repo/shared/native';
+import { ColorPicker, Select, Text, baseColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useShelfActions } from '@/hooks/useShelfActions';
 import type { ShelfDetail } from '@/hooks/useShelfList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { FormInput, formInputActions, formSubmit } from '../FormInput';
 import { ShelfInviteFields, inviteMembers, type Invitee } from '../ShelfInviteFields';
-import { Section } from '../layout';
+import { SecondaryText, Section } from '../layout';
 
 const palette = [
   baseColors.blue[500],
@@ -60,19 +60,19 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
 
   return (
     <FormModal
+      size={shelf ? 'standard' : 'wide'}
       title={title}
       confirmLabel={t(shelf ? 'save' : selected.length ? 'shelves.createAndInvite' : 'create')}
-      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!server}
       onConfirm={submit}
     >
       <Section>
         {shelf || (servers.length === 1 && server) ? (
-          <Text.S color={theme.colors.text.secondary}>
+          <SecondaryText>
             {server?.label ?? t('connections.empty')}
             {shelf ? ` · #${shelf.id}` : ''}
-          </Text.S>
+          </SecondaryText>
         ) : (
           <Select
             label={t('server')}

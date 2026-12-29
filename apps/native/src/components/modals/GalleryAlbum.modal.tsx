@@ -164,6 +164,7 @@ export const GalleryCreateAlbumModal = ({
 
   return (
     <FormModal
+      size="wide"
       title={selectionCount ? t('albums.fromSelection') : title}
       message={description}
       confirmLabel={title}
@@ -176,7 +177,7 @@ export const GalleryCreateAlbumModal = ({
         {source ? (
           albumContext && <SecondaryText>{albumContext}</SecondaryText>
         ) : (
-          <ShelfDestinationFields destination={destination} />
+          <ShelfDestinationFields destination={destination} disabled={isPending} />
         )}
         {selectedShelf && !selectedServer ? (
           <InputInfo error>{t('albums.noShelves')}</InputInfo>
@@ -191,6 +192,7 @@ export const GalleryCreateAlbumModal = ({
 
       <Input
         label={t('albums.name')}
+        disabled={isPending}
         value={name}
         onChangeText={setName}
         placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
@@ -279,6 +281,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
 
   return (
     <FormModal
+      size={isRename ? 'standard' : 'wide'}
       title={title}
       message={description}
       confirmLabel={title}
@@ -289,6 +292,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       {isRename ? (
         <Input
           label={t('albums.name')}
+          disabled={isPending}
           value={name}
           onChangeText={setName}
           placeholder={t('albums.name')}
@@ -375,7 +379,7 @@ export const GalleryAddToAlbumModal = ({
   });
 
   return (
-    <Modal closeLabel={t('close')} title={t('albums.add')} disableClickOutside={isPending}>
+    <Modal size="wide" closeLabel={t('close')} title={t('albums.add')} disableClickOutside={isPending}>
       <SecondaryText>
         {t('albums.selected', {
           itemCount: selectionCount,
@@ -400,7 +404,7 @@ export const GalleryAddToAlbumModal = ({
       />
 
       <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
+        <Button onPress={closeModal} disabled={isPending}>
           {t('close')}
         </Button>
       </ModalButtons>

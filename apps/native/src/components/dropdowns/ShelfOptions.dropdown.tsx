@@ -37,7 +37,11 @@ function MemberAction({ shelf, transfer = false }: Pick<Props, 'shelf'> & { tran
   if (detail)
     return transfer ? <ShelfTransferOwnershipModal shelf={detail} /> : <ShelfAddMembersModal shelf={detail} />;
   return (
-    <Modal title={t(transfer ? 'shelves.transfer' : 'invites.add')} closeLabel={t('close')}>
+    <Modal
+      title={t(transfer ? 'shelves.transfer' : 'invites.add')}
+      size={transfer ? 'standard' : 'wide'}
+      closeLabel={t('close')}
+    >
       {isError ? <ErrorMessage>{t('genericError')}</ErrorMessage> : <LoadingState label={t('shelves.loading')} />}
       {isError && (
         <ModalButtons>

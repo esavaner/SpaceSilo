@@ -70,18 +70,27 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
       title={t('files.createFolder')}
       message={folder ? undefined : t('files.folderHelp')}
       confirmLabel={t('create')}
-      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!!folder && !targetShelf}
       onConfirm={submit}
     >
-      {folder ? <FolderDestination folder={folder} /> : <ShelfDestinationFields destination={destination} />}
+      {folder ? (
+        <FolderDestination folder={folder} />
+      ) : (
+        <ShelfDestinationFields destination={destination} disabled={isPending} />
+      )}
       <ShelfDestinationStatus
         destination={destination}
         submitted={form.formState.isSubmitted}
         shelfRequired={t('shelves.noWritable')}
       />
-      <FormInput control={form.control} name="name" label={t('files.folderName')} {...formInputActions(submit)} />
+      <FormInput
+        disabled={isPending}
+        control={form.control}
+        name="name"
+        label={t('files.folderName')}
+        {...formInputActions(submit)}
+      />
     </FormModal>
   );
 }
@@ -110,12 +119,17 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
     <FormModal
       title={t('files.rename')}
       confirmLabel={t('rename')}
-      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!canRename}
       onConfirm={submit}
     >
-      <FormInput control={form.control} name="name" label={t('files.newName')} {...formInputActions(submit)} />
+      <FormInput
+        disabled={isPending}
+        control={form.control}
+        name="name"
+        label={t('files.newName')}
+        {...formInputActions(submit)}
+      />
     </FormModal>
   );
 }

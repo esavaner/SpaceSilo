@@ -19,11 +19,15 @@ export const ModalProvider = ({ children }: PropsWithChildren) => {
     setState({ currentModal: <Fragment key={id}>{modal}</Fragment>, id, isClosing: false });
   }, []);
 
-  const closeModal = useCallback(() => {
-    setState((current) => (current && !current.isClosing ? { ...current, isClosing: true } : current));
-  }, []);
-
   const id = state?.id;
+  const closeModal = useCallback(() => {
+    setState((current) => {
+      // Launchers can capture closeModal before opening. Saves inside a dialog belong to that dialog alone.
+      if (!current || current.isClosing || (id !== undefined && current.id !== id)) return current;
+      return { ...current, isClosing: true };
+    });
+  }, [id]);
+
   const completeClose = useCallback(() => {
     setState((current) => (current?.id === id && current?.isClosing ? undefined : current));
   }, [id]);

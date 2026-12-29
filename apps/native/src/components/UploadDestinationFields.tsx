@@ -1,4 +1,4 @@
-import { InputInfo } from '@repo/shared/native';
+import { ErrorMessage } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { albumTree, GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -9,18 +9,25 @@ type UploadDestinationFieldsProps = {
   destination: ReturnType<typeof useUploadDestination>;
   shelfRequired: string;
   submitted: boolean;
+  disabled?: boolean;
 };
 
-export const UploadDestinationFields = ({ destination, shelfRequired, submitted }: UploadDestinationFieldsProps) => {
+export const UploadDestinationFields = ({
+  destination,
+  shelfRequired,
+  submitted,
+  disabled,
+}: UploadDestinationFieldsProps) => {
   const { t } = useTranslation();
   const { deviceMedia, includeAlbums, showShelfSelect } = destination;
   return (
     <>
       <ServerErrors errors={destination.shelfErrors} />
-      <ShelfDestinationFields destination={destination} showShelfSelect={showShelfSelect} />
+      <ShelfDestinationFields destination={destination} showShelfSelect={showShelfSelect} disabled={disabled} />
 
       {destination.targetShelf && includeAlbums ? (
         <GalleryAlbumTreePicker
+          disabled={disabled}
           tree={albumTree(destination.albums)}
           label={t('album')}
           value={destination.requestedAlbumId}
@@ -37,7 +44,7 @@ export const UploadDestinationFields = ({ destination, shelfRequired, submitted 
       <ShelfDestinationStatus destination={destination} submitted={submitted} shelfRequired={shelfRequired} />
 
       {destination.albumsError && includeAlbums ? (
-        <InputInfo error>{t(deviceMedia ? 'phone.upload.loadFailed' : 'gallery.upload.loadFailed')}</InputInfo>
+        <ErrorMessage>{t(deviceMedia ? 'phone.upload.loadFailed' : 'gallery.upload.loadFailed')}</ErrorMessage>
       ) : null}
     </>
   );

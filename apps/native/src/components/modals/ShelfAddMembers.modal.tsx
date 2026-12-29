@@ -15,9 +15,9 @@ export function ShelfAddMembersModal({ shelf }: { shelf: ShelfDetail }) {
 
   return (
     <FormModal
+      size="wide"
       title={t('invites.add')}
       confirmLabel={t('invites.send')}
-      disableClickOutside={false}
       loading={isPending}
       confirmDisabled={!selected.length}
       onConfirm={() => addMembers({ id: shelf.id, serverId: shelf.serverId, members: inviteMembers(selected) })}

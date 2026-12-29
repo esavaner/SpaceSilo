@@ -1,17 +1,6 @@
 import { passwordLabels } from '@/i18n/control-labels';
 import { DAY_MS, MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
-import {
-  Button,
-  Checkbox,
-  Icon,
-  Input,
-  Modal,
-  ModalButtons,
-  PasswordInput,
-  Select,
-  Text,
-  useModal,
-} from '@repo/shared/native';
+import { Checkbox, Input, PasswordInput, Select, Text, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
@@ -75,19 +64,10 @@ export function CopyLinkModal({ url }: { url: string }) {
   };
 
   return (
-    <Modal closeLabel={t('close')} title={t('sharing.copy')}>
+    <FormModal title={t('sharing.copy')} cancelLabel={t('close')} confirmLabel={t('sharing.copy')} onConfirm={copy}>
       <Input label={t('sharing.url')} value={url} readOnly selectTextOnFocus />
       <SecondaryText>{t('sharing.reachability')}</SecondaryText>
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal}>
-          {t('close')}
-        </Button>
-        <Button onPress={copy}>
-          <Icon.Copy size={18} aria-hidden />
-          {t('sharing.copy')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 }
 
@@ -157,6 +137,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
         <SecondaryText>{t('sharing.downloadHelp')}</SecondaryText>
         <Select
           label={t('sharing.expires')}
+          disabled={busy}
           closeLabel={t('close')}
           options={[
             ...(current?.expiresAt ? [{ value: 'keep', label: new Date(current.expiresAt).toLocaleString() }] : []),
@@ -170,7 +151,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
         />
         <PasswordInput
           label={t(current?.passwordProtected ? 'sharing.replacePassword' : 'sharing.optionalPassword')}
-          disabled={removePassword}
+          disabled={busy || removePassword}
           value={password}
           autoComplete="new-password"
           autoCapitalize="none"
@@ -179,7 +160,12 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           maxLength={MAX_PASSWORD_BYTES}
         />
         {current?.passwordProtected && (
-          <Checkbox checked={removePassword} onValueChange={setRemovePassword} label={t('sharing.removePassword')} />
+          <Checkbox
+            disabled={busy}
+            checked={removePassword}
+            onValueChange={setRemovePassword}
+            label={t('sharing.removePassword')}
+          />
         )}
       </Section>
     </FormModal>

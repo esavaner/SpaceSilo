@@ -1,15 +1,6 @@
 import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-// The drawer and dialog animate their own content above the same full-screen backdrop.
-export const overlayModalProps = {
-  transparent: true,
-  animationType: 'none',
-  statusBarTranslucent: true,
-  navigationBarTranslucent: true,
-  hardwareAccelerated: true,
-} as const;
-
 // Keep opacity on the blur layer and the hit target out of keyboard and TV focus.
 const backdrop: ViewStyle & { backdropFilter?: string } = {
   backgroundColor: 'rgba(0, 0, 0, 0.4)',

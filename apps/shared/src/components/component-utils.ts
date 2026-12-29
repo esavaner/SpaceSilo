@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useEffect,
-  useId,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
+import { createContext, useCallback, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Platform, type PressableProps, type KeyDownEvent, type ViewInstance } from 'react-native';
 
 export const ModalRegion = createContext<'body' | 'sheetActions' | 'actions' | null>(null);
@@ -88,22 +81,6 @@ export const webGroupNavigation = (role: 'tab' | 'menu') => {
       if (role !== 'menu' && next !== target) next.click();
     },
   };
-};
-
-let locks = 0;
-let previousOverflow = '';
-
-export const useWebScrollLock = (enabled = true) => {
-  useEffect(() => {
-    if (!enabled || Platform.OS !== 'web') return;
-    if (locks++ === 0) {
-      previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-    }
-    return () => {
-      if (--locks === 0) document.body.style.overflow = previousOverflow;
-    };
-  }, [enabled]);
 };
 
 type Handlers = Pick<PressableProps, 'onFocus' | 'onBlur' | 'onPressIn' | 'onPressOut'>;
