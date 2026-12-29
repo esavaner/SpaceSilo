@@ -14,35 +14,37 @@ const photo: TrashEntry = {
 };
 
 describe('Trash actions', () => {
-  it('refreshes only the affected server and section, once for photos and albums together', async () => {
-    const client = new QueryClient();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
-    await invalidateTrash(client, photo, { serverId: 'home', kind: 'album' }, { serverId: 'work', kind: 'file' });
-    const keys = invalidate.mock.calls.map(([filter]) => filter?.queryKey);
-    expect(keys.filter((key) => key?.[0] === 'trash')).toEqual([
-      ['trash', 'home', 'photos'],
-      ['trash', 'work', 'files'],
-    ]);
-    expect(keys).toContainEqual(['gallery', 'home']);
-    expect(keys).toContainEqual(['viewer-file-siblings', 'work']);
-  });
-
-  it('keeps mixed selections scoped by server and type, even with repeated IDs', () => {
+  it('purges repeated IDs by server and type and refreshes each affected section once', async () => {
     const single = { serverId: 'home', action: 'purge', shelfIds: ['family'], ids: ['one'] };
     const selection: TrashEntry[] = [
       photo,
       { ...photo, kind: 'album' },
-      { ...photo, kind: 'file' },
+      { ...photo, kind: 'file', serverId: 'work' },
       { ...photo, kind: 'note' },
       { ...photo, serverId: 'work' },
       { ...photo, shelfId: 'private', id: 'two' },
     ];
     expect(new Set(selection.map(trashKey)).size).toBe(selection.length);
-    expect(trashRequests('purge', selection)).toEqual([
+    const requests = trashRequests('purge', selection);
+    expect(requests).toEqual([
       { serverId: 'home', kind: 'photo', action: 'purge', shelfIds: ['family', 'private'], ids: ['one', 'two'] },
-      ...['album', 'file', 'note'].map((kind) => ({ ...single, kind })),
+      { ...single, kind: 'album' },
+      { ...single, serverId: 'work', kind: 'file' },
+      { ...single, kind: 'note' },
       { ...single, serverId: 'work', kind: 'photo' },
     ]);
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await invalidateTrash(client, ...requests);
+    const keys = invalidate.mock.calls.map(([filter]) => filter?.queryKey);
+    expect(keys.filter((key) => key?.[0] === 'trash')).toEqual([
+      ['trash', 'home', 'photos'],
+      ['trash', 'work', 'files'],
+      ['trash', 'home', 'notes'],
+      ['trash', 'work', 'photos'],
+    ]);
+    expect(keys).toContainEqual(['gallery', 'home']);
+    expect(keys).toContainEqual(['viewer-file-siblings', 'work']);
   });
 
   it('uses explicit all-page requests for each included shelf and kind, never for an empty selection', () => {

@@ -2,14 +2,13 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { expect, it } from 'vitest';
-import { add, signIn } from '../test/fixtures/web';
+import { add, selectionAction, signIn } from '../test/fixtures/web';
 
 const textFile = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('new') });
 const readText = (...path: string[]) => readFile(join(...path), 'utf8');
 
 async function openTransfer(page: Page) {
-  await page.getByRole('button', { name: 'Actions', exact: true }).click();
-  await page.getByRole('menu', { name: 'Actions' }).getByText('Move or copy').click();
+  await selectionAction(page, 'Move or copy');
   return page.getByRole('dialog', { name: 'Move or copy' });
 }
 

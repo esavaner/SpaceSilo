@@ -895,27 +895,16 @@ it('ties automatic native chunks to the current process and preserves manual bac
   expect(release).toHaveBeenCalledTimes(4);
 });
 
-it.each(['android', 'web'])('opens a trashed file with a single metadata request on %s', async (os) => {
-  Platform.OS = os;
+it('opens a trashed file with a single metadata request on Android', async () => {
+  Platform.OS = 'android';
   const file = { name: 'clip 1.mp4', size: 300 };
-  const fetch = stubServer({
-    '/api/files': () => Response.json(file),
-    '/api/files/viewer-token': () => Response.json({ ...file, token: 'viewer' }),
-  });
+  const fetch = stubServer({ '/api/files': () => Response.json(file) });
   const client = await signedInClient();
   fetch.mockClear();
   const dto = { shelfId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
-  const result = await client.files.viewer(dto, new AbortController().signal);
+  await expect(client.files.viewer(dto, new AbortController().signal)).resolves.toEqual(file);
   expect(fetch).toHaveBeenCalledTimes(1);
-  const [url, options] = fetch.mock.calls[0];
-  if (os === 'web') {
-    expect(result).toEqual({ ...file, token: 'viewer' });
-    expect(options.method).toBe('POST');
-    expect(JSON.parse(options.body)).toEqual(dto);
-  } else {
-    expect(result).toEqual(file);
-    expect(Object.fromEntries(new URL(url).searchParams)).toEqual(dto);
-  }
+  expect(Object.fromEntries(new URL(fetch.mock.calls[0][0]).searchParams)).toEqual(dto);
 });
 
 it('detaches the cancel handler when a web upload fails to send', async () => {

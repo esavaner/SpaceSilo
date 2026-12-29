@@ -33,8 +33,6 @@ export function setupGalleryPage(platform) {
   const openModal = vi.fn();
   const openSettings = vi.fn().mockResolvedValue(undefined);
   const buttons = [];
-  const rows = [];
-  const checks = [];
   const labels = [];
   const captureText = ({ children }) => {
     labels.push(Children.toArray(children).join(''));
@@ -62,10 +60,6 @@ export function setupGalleryPage(platform) {
     LoadingState: loadingState,
     ErrorMessage: captureText,
     Pagination: () => null,
-    Checkbox: (props) => {
-      checks.push(props);
-      return null;
-    },
     EmptyState: () => null,
     Select: () => null,
     useModal: () => ({ openModal }),
@@ -77,14 +71,13 @@ export function setupGalleryPage(platform) {
     }),
     Button,
     IconButton: Button,
-    ListRow: ({ title, description }) => createElement(Container, null, title, description),
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
   vi.doMock('expo-constants', () => ({ default: {} }));
   vi.doMock('react-i18next');
   const menuAction = trackComponent();
   const layout = trackComponent(({ children, options, selection, subheader }) => {
-    labels.length = buttons.length = rows.length = checks.length = 0;
+    labels.length = buttons.length = 0;
     return createElement(Fragment, null, options, subheader, selection?.actions, children);
   });
   vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({
@@ -138,8 +131,6 @@ export function setupGalleryPage(platform) {
     viewer,
     photo,
     buttons,
-    rows,
-    checks,
     shelves,
     invalidateDeviceMediaMatches,
     invalidateQueries,
