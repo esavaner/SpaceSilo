@@ -15,6 +15,7 @@ import {
   InfoNote,
   Text,
   Input,
+  SearchInput,
   Textarea,
   SetPasswordInput,
   Loader,
@@ -124,6 +125,7 @@ export default function ComponentsPage() {
   const { openModal, closeModal } = useModal();
   const { mode: themeMode, setMode: setThemeMode, colors } = useThemeMode();
   const [name, setName] = useState('');
+  const [search, setSearch] = useState('');
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
   const [showFullPageLoader, setShowFullPageLoader] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
@@ -329,9 +331,12 @@ export default function ComponentsPage() {
             defaultValue="Invalid value"
             leftIcon={<Icon.Eye />}
           />
-          <Input label="Disabled input" disabled icon={<Icon.Eye />} />
+          <Input label="Disabled input" disabled info="This field is locked." icon={<Icon.Eye />} />
         </Section>
         <Section title="Input variations">
+          <SearchInput label="Search" value={search} onChangeText={setSearch} clearLabel="Clear search" />
+          <SearchInput label="Disabled search" value={search} onChangeText={setSearch} disabled />
+          <SearchInput label="Invalid search" value={search} onChangeText={setSearch} error="Search unavailable." />
           <Textarea label="Textarea" placeholder="Write more than one line" info="Try entering multiple lines." />
           <SetPasswordInput
             label="Password"
@@ -435,7 +440,7 @@ export default function ComponentsPage() {
             onValueChange={setUpdatesEnabled}
             info="You can change this preference later."
           />
-          <Checkbox label="Agreement" error="Please confirm this choice." />
+          <Checkbox required label="Agreement" error="Please confirm this choice." />
           <Checkbox label="Disabled checkbox" disabled defaultChecked />
         </Section>
         <Section title="Loader">
@@ -446,9 +451,8 @@ export default function ComponentsPage() {
           <ProgressBar label="Example upload progress" value={35} />
           <Dropzone
             accessibilityLabel="Choose example files"
-            accessibilityRole="button"
             onPress={() => setLastAction('choose files')}
-            onFilesDrop={(files) => setLastAction(`${files.length} dropped`)}
+            onWebFiles={(files) => setLastAction(`${files.length} selected`)}
           >
             <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
             <Text.L>Drop files here or choose files</Text.L>

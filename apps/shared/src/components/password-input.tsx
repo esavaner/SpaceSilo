@@ -31,6 +31,8 @@ export const PasswordInput = forwardRef<TextInputInstance, PasswordInputProps>(
       <Input
         ref={ref}
         autoComplete={autoComplete}
+        autoCorrect={false}
+        autoCapitalize="none"
         {...inputProps}
         disabled={disabled}
         secureTextEntry={!isVisible}

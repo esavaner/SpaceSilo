@@ -25,18 +25,42 @@ type InputInfoProps = {
 };
 
 const InputWrapper = Platform.OS === 'web' ? View : Pressable;
-const InputLabel = styled(Text.FormLabel)`
-  padding-bottom: ${theme.spacing[100]};
-  padding-left: ${theme.spacing[150]};
-  ${
-    Platform.OS === 'web' &&
-    css`
-      display: flex;
-      gap: ${theme.spacing[50]};
-      width: fit-content;
-    `
-  }
+const LabelRow = styled.View<{ $toggle?: boolean }>`
+  flex-direction: row;
+  gap: ${theme.spacing[50]};
+  ${({ $toggle }) =>
+    $toggle
+      ? 'flex: 1;'
+      : css`
+          padding-bottom: ${theme.spacing[100]};
+          padding-left: ${theme.spacing[150]};
+        `}
 `;
+
+type FieldLabelProps = {
+  id?: string;
+  label: ReactNode;
+  required?: boolean;
+  toggle?: boolean;
+  disabled?: boolean;
+};
+
+export function FieldLabel({ id, label, required, toggle, disabled }: FieldLabelProps) {
+  const Label = toggle ? Text.FormMessage : Text.FormLabel;
+  return (
+    <LabelRow $toggle={toggle}>
+      <Label nativeID={id} style={{ flexShrink: 1 }} color={disabled ? theme.colors.text.disabled : undefined}>
+        {label}
+      </Label>
+      {required && (
+        <Text.FormLabel aria-hidden color={theme.colors.text.error}>
+          *
+        </Text.FormLabel>
+      )}
+    </LabelRow>
+  );
+}
+
 const InputContainer = styled.View`
   position: relative;
   border-radius: ${theme.radius[150]};
@@ -163,7 +187,7 @@ export const getFieldA11y = (
   { info, error, disabled }: { info?: string; error?: string; disabled?: boolean },
   style?: ViewProps['style']
 ) => {
-  const hasInfo = !!info && !disabled;
+  const hasInfo = !!info;
   const hasError = !!error && !disabled;
   const infoId = `${id}-info`;
   const errorId = `${id}-error`;
@@ -239,10 +263,14 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
     const { isActive, ...interactionHandlers } = useNativeInteraction(props);
     const labelId = `${inputId}-label`;
     const isDisabled = !!disabled || editable === false;
-    const { messages, describedBy, accessibilityHint } = getFieldA11y(inputId, { info, error, disabled: isDisabled });
+    const { hasError, messages, describedBy, accessibilityHint } = getFieldA11y(inputId, {
+      info,
+      error,
+      disabled: isDisabled,
+    });
     const fieldProps = {
       nativeID: inputId,
-      $isError: !!error,
+      $isError: hasError,
       $hasIcon: !!icon || !!iconComponent,
       $hasIconLeft: !!leftIcon,
       $disabled: isDisabled,
@@ -274,7 +302,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       accessibilityHint,
       'aria-labelledby': !hideLabel && label && !props.accessibilityLabel && !props['aria-label'] ? labelId : undefined,
       'aria-describedby': describedBy,
-      'aria-invalid': !!error || undefined,
+      'aria-invalid': hasError || undefined,
       'aria-required': required || undefined,
       $isActive: isActive,
       ...props,
@@ -283,12 +311,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
 
     return (
       <InputWrapper style={wrapperStyle} {...wrapperProps}>
-        {!hideLabel && !!label && (
-          <InputLabel nativeID={labelId}>
-            {label}
-            {required && <Text.FormLabel color={theme.colors.text.error}>*</Text.FormLabel>}
-          </InputLabel>
-        )}
+        {!hideLabel && !!label && <FieldLabel id={labelId} label={label} required={required} disabled={isDisabled} />}
         <InputContainer>
           <InputField>
             {leftIcon && <IconSlot $left>{leftIcon}</IconSlot>}
@@ -364,3 +387,36 @@ export const InputIconButton = forwardRef<ViewInstance, PressableProps>(
 );
 
 InputIconButton.displayName = 'InputIconButton';
+
+type SearchInputProps = Omit<InputProps, 'leftIcon' | 'icon' | 'iconComponent'> & {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  clearLabel?: string;
+};
+
+export function SearchInput({ clearLabel, value, onChangeText, ...props }: SearchInputProps) {
+  const colors = useThemeColors();
+  const disabled = props.disabled || props.editable === false || props.readOnly;
+  return (
+    <Input
+      hideLabel
+      autoCapitalize="none"
+      autoCorrect={false}
+      // A web search input already has a browser clear action.
+      inputMode={clearLabel && Platform.OS === 'web' ? 'text' : 'search'}
+      returnKeyType="search"
+      {...props}
+      value={value}
+      onChangeText={onChangeText}
+      leftIcon={<Icon.Search size={18} color={disabled ? colors.text.disabled : colors.text.secondary} aria-hidden />}
+      iconComponent={
+        value && clearLabel && !disabled ? (
+          <InputIconButton accessibilityLabel={clearLabel} onPress={() => onChangeText('')}>
+            <Icon.X size={18} aria-hidden />
+          </InputIconButton>
+        ) : undefined
+      }
+    />
+  );
+}

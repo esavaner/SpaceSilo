@@ -119,6 +119,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               <Input
                 wrapperStyle={{ flexGrow: 1, flexBasis: 210, minWidth: 0 }}
                 label={t('name')}
+                disabled={isSaving}
                 placeholder={t('profile.name')}
                 value={name}
                 onChangeText={setName}
@@ -148,6 +149,8 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
           <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
           <SecondaryText>{t('password.help')}</SecondaryText>
           <FormInput
+            required
+            disabled={isChangingPassword}
             as={PasswordInput}
             control={control}
             name="currentPassword"
@@ -157,6 +160,8 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             {...passwordLabels(t)}
           />
           <FormInput
+            required
+            disabled={isChangingPassword}
             as={SetPasswordInput}
             control={control}
             name="newPassword"

@@ -1,5 +1,5 @@
 import type { ShelfAccessLevel, UserSearchResponse } from '@repo/shared/common';
-import { Avatar, Button, DropdownMenu, Icon, Input, ListRow, Loader, useThemeColors } from '@repo/shared/native';
+import { Avatar, Button, DropdownMenu, Icon, SearchInput, ListRow, Loader, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { useUserSearch } from '@/hooks/useUserSearch';
 import { ShelfMember } from './ShelfMember';
@@ -53,18 +53,15 @@ export function ShelfInviteFields({ serverId, excluded, selected, onChange, disa
             accessibilityLabel={t('invites.search')}
             style={isMobile ? undefined : { padding: 8, minWidth: 280 }}
           >
-            <Input
+            <SearchInput
               autoFocus
-              hideLabel
+              clearLabel={t('files.clearSearch')}
               label={t('invites.search')}
               placeholder={t('invites.nameOrEmail')}
               value={query}
               error={errors.length ? t('genericError') : undefined}
               onChangeText={setQuery}
               disabled={disabled}
-              autoCapitalize="none"
-              autoCorrect={false}
-              leftIcon={<Icon.Search size={16} color={colors.text.secondary} aria-hidden />}
             />
             {query.trim() && !errors.length && (isLoading || !available.length) ? (
               isLoading ? (

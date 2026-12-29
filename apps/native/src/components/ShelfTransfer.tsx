@@ -181,6 +181,8 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
         </Row>
         <WrappingGrid>
           <Select
+            required
+            disabled={files?.pending}
             containerStyle={fieldStyle}
             label={t('server')}
             placeholder={t('transfers.selectServer')}
@@ -196,6 +198,8 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
             }}
           />
           <Select
+            required
+            disabled={files?.pending}
             containerStyle={fieldStyle}
             label={t('shelf')}
             placeholder={t('shelves.select')}

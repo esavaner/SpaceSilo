@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { tApiErr } from '@/i18n/translate';
 import { toast } from '@/lib/toast';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { SecondaryText } from '../layout';
+import { formInputActions } from '../FormInput';
 import { FormModal } from './Confirm.modal';
 
 export function GalleryTrashRetentionModal({
@@ -36,15 +36,20 @@ export function GalleryTrashRetentionModal({
   const invalid = next !== null && (!/^\d+$/.test(days) || next < 1 || next > MAX_TRASH_RETENTION_DAYS);
   const shortens = next !== null && (current === null || next < current);
 
+  const disabled = invalid || next === current || (shortens && !confirmed);
+  const save = () => {
+    if (!disabled && !isPending) mutate(next);
+  };
+
   return (
     <FormModal
       title={t('trash.expiry.title')}
       message={t('trash.expiry.scope', { server: server.label })}
       confirmLabel={t('save')}
-      confirmDisabled={invalid || next === current || (shortens && !confirmed)}
+      confirmDisabled={disabled}
       destructive={shortens}
       loading={isPending}
-      onConfirm={() => mutate(next)}
+      onConfirm={save}
     >
       <Switch
         reverse
@@ -59,7 +64,10 @@ export function GalleryTrashRetentionModal({
       {enabled && (
         <>
           <Input
+            required
             label={t('trash.expiry.days')}
+            info={t('trash.expiry.help')}
+            {...formInputActions(save)}
             keyboardType="number-pad"
             value={days}
             disabled={isPending}
@@ -69,10 +77,10 @@ export function GalleryTrashRetentionModal({
               setConfirmed(false);
             }}
           />
-          <SecondaryText>{t('trash.expiry.help')}</SecondaryText>
           <Text.S color={theme.colors.error.default}>{t('trash.expiry.warning')}</Text.S>
           {shortens && (
             <Checkbox
+              required
               label={t('trash.expiry.confirm')}
               checked={confirmed}
               disabled={isPending}

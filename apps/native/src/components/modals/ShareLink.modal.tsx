@@ -1,5 +1,7 @@
+import { sharePasswordError } from '@/hooks/useValidators';
+import { formInputActions } from '../FormInput';
 import { passwordLabels } from '@/i18n/control-labels';
-import { DAY_MS, MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
+import { DAY_MS, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
 import { Checkbox, Input, PasswordInput, Select, Text, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
@@ -65,8 +67,7 @@ export function CopyLinkModal({ url }: { url: string }) {
 
   return (
     <FormModal title={t('sharing.copy')} cancelLabel={t('close')} confirmLabel={t('sharing.copy')} onConfirm={copy}>
-      <Input label={t('sharing.url')} value={url} readOnly selectTextOnFocus />
-      <SecondaryText>{t('sharing.reachability')}</SecondaryText>
+      <Input label={t('sharing.url')} info={t('sharing.reachability')} value={url} readOnly selectTextOnFocus />
     </FormModal>
   );
 }
@@ -88,8 +89,9 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState('');
 
+  const passwordError = removePassword ? undefined : sharePasswordError(password);
   const submit = async () => {
-    if (!server || busy) return;
+    if (!server || busy || passwordError) return;
     setBusy(true);
     try {
       const expiresAt =
@@ -122,7 +124,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
       title={title}
       confirmLabel={current ? t('save') : title}
       loading={busy}
-      confirmDisabled={!server}
+      confirmDisabled={!server || !!passwordError}
       onConfirm={submit}
     >
       <Section>
@@ -154,10 +156,10 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           disabled={busy || removePassword}
           value={password}
           autoComplete="new-password"
-          autoCapitalize="none"
+          {...formInputActions(submit)}
           onChangeText={setPassword}
           {...passwordLabels(t)}
-          maxLength={MAX_PASSWORD_BYTES}
+          error={passwordError && t(passwordError)}
         />
         {current?.passwordProtected && (
           <Checkbox

@@ -88,6 +88,7 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
         disabled={isPending}
         control={form.control}
         name="name"
+        required
         label={t('files.folderName')}
         {...formInputActions(submit)}
       />
@@ -127,6 +128,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
         disabled={isPending}
         control={form.control}
         name="name"
+        required
         label={t('files.newName')}
         {...formInputActions(submit)}
       />

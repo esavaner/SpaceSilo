@@ -6,27 +6,88 @@ import * as controls from '../../../shared/src/components/button';
 import { Disclosure } from '../../../shared/src/components/info-note';
 import { ListRow } from '../../../shared/src/components/list-row';
 import { ErrorMessage } from '../../../shared/src/components/text';
+import { Input, SearchInput } from '../../../shared/src/components/input';
+import { Checkbox } from '../../../shared/src/components/checkbox';
+import { Switch } from '../../../shared/src/components/switch';
+import { Dropzone } from '../../../shared/src/components/dropzone';
 import { ColorPicker } from '../../../shared/src/components/color-picker';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 
 vi.mock('react-native', () => import('react-native-web'));
 vi.mock('../../../shared/node_modules/reanimated-color-picker', () => ({}));
 vi.mock('../../../shared/src/components/dropdown', () => ({ DropdownMenu: () => null }));
-vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}) }));
 // Render the controls against RN Web without a browser stylesheet.
 vi.mock('styled-components/native', async (importOriginal) => {
   const { css, createTheme } = await importOriginal();
-  const { Pressable, Text, View } = await import('react-native-web');
+  const { Pressable, Text, TextInput, View } = await import('react-native-web');
   const styled = (component) => () => component;
   styled.Pressable = styled(Pressable);
   styled.Text = styled(Text);
   styled.View = styled(View);
+  styled.View.attrs = () => styled.View;
+  styled.TextInput = styled(TextInput);
   return { default: styled, css, createTheme };
 });
 vi.mock('../../../shared/src/assets/icons', async () => ({
   ...(await import('../fixtures/theme.mjs')),
   IconProvider: ({ children }) => children,
 }));
+
+it('keeps required markers out of field names and connects help and errors to the input', () => {
+  const html = markup(
+    createElement(Input, {
+      id: 'email',
+      label: 'Email',
+      required: true,
+      info: 'Account email',
+      error: 'Check the address',
+    })
+  );
+  expect(html).toContain('aria-labelledby="email-label"');
+  expect(html).toMatch(/id="email-label"[^>]*>Email<\//);
+  expect(html).toContain('aria-required="true"');
+  expect(html).toContain('aria-invalid="true"');
+  expect(html).toContain('aria-describedby="email-info email-error"');
+  expect(html).toContain('role="alert"');
+});
+
+it.each([
+  ['input', Input],
+  ['checkbox', Checkbox],
+  ['switch', Switch],
+])('keeps disabled %s help available without announcing stale errors', (_, Control) => {
+  const html = markup(
+    createElement(Control, {
+      id: 'field',
+      label: 'Field',
+      disabled: true,
+      info: 'Locked',
+      error: 'Invalid',
+    })
+  );
+  expect(html).toContain('aria-describedby="field-info"');
+  expect(html).toContain('Locked');
+  expect(html).not.toContain('aria-invalid="true"');
+  expect(html).not.toContain('role="alert"');
+});
+
+it('offers a clear action only for editable, nonempty searches', () => {
+  const props = { label: 'Search', value: 'flower', onChangeText: vi.fn(), clearLabel: 'Clear' };
+  const search = (overrides) => markup(createElement(SearchInput, { ...props, ...overrides }));
+  expect(search()).toContain('aria-label="Clear"');
+  expect(search({ value: '' })).not.toContain('aria-label="Clear"');
+  expect(search({ disabled: true })).not.toContain('aria-label="Clear"');
+  expect(search({ readOnly: true })).not.toContain('aria-label="Clear"');
+});
+
+it('connects web file selection to the dropzone with the same filter and disabled state', () => {
+  const props = { accessibilityLabel: 'Upload', accept: 'image/*,video/*', onWebFiles: vi.fn() };
+  const render = (disabled) => markup(createElement(Dropzone, { ...props, disabled }, 'Pick files'));
+  const html = render(false);
+  expect(html).toContain('role="button"');
+  expect(html).toMatch(/<input[^>]*type="file"[^>]*accept="image\/\*,video\/\*"[^>]*multiple/);
+  expect(render(true)).toMatch(/<input[^>]*disabled/);
+});
 
 it('labels the icon button once and keeps disabled actions out of the tab order', () => {
   const icon = vi.fn(() => null);

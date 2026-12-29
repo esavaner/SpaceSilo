@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { pressableFocus } from './component-utils';
@@ -27,17 +27,22 @@ const Target = styled.Pressable<{ $active: boolean }>`
 
 type Props = Omit<PressableProps, 'children' | 'style'> & {
   children: ReactNode;
-  onFilesDrop?: (files: File[]) => void;
+  /** On web the same callback receives dropped files and files from the browser picker. Native uses onPress. */
+  onWebFiles?: (files: File[]) => void;
+  accept?: string;
   style?: ViewProps['style'];
 };
 
-export const Dropzone = ({ children, disabled, onFilesDrop, ...props }: Props) => {
+export const Dropzone = ({ children, disabled, onWebFiles, accept, onPress, ...props }: Props) => {
   const [dragActive, setDragActive] = useState(false);
-  const interactive = !!props.onPress || !!props.onLongPress;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const press = Platform.OS === 'web' && onWebFiles ? () => inputRef.current?.click() : onPress;
+  const interactive = !!press || !!props.onLongPress;
   const target = (
     <Target
       accessibilityRole={interactive ? 'button' : undefined}
       {...props}
+      onPress={press}
       $active={dragActive}
       disabled={disabled}
       {...pressableFocus(interactive && !disabled, props)}
@@ -46,12 +51,12 @@ export const Dropzone = ({ children, disabled, onFilesDrop, ...props }: Props) =
     </Target>
   );
 
-  if (Platform.OS !== 'web' || !onFilesDrop) return target;
+  if (Platform.OS !== 'web' || !onWebFiles) return target;
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragActive(false);
-    if (!disabled) onFilesDrop(Array.from(event.dataTransfer.files));
+    if (!disabled) onWebFiles(Array.from(event.dataTransfer.files));
   };
 
   return (
@@ -67,6 +72,18 @@ export const Dropzone = ({ children, disabled, onFilesDrop, ...props }: Props) =
         style={{ width: '100%' }}
       >
         {target}
+        <input
+          ref={inputRef}
+          type="file"
+          accept={accept}
+          multiple
+          disabled={!!disabled}
+          onChange={(event) => {
+            onWebFiles(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = '';
+          }}
+          style={{ display: 'none' }}
+        />
       </div>
     </View>
   );

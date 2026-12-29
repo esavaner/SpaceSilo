@@ -33,6 +33,7 @@ export const ShelfTransferOwnershipModal = ({ shelf }: { shelf: ShelfDetail }) =
         <EmptyState description={t('shelves.noCandidates')} />
       ) : (
         <Select
+          required
           label={t('shelves.newOwner')}
           placeholder={t('shelves.chooseOwner')}
           value={selectedUserId}

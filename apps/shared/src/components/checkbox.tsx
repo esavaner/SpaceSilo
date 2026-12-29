@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
+import { FieldLabel } from './input';
 import { Icon } from '../assets/icons';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
@@ -43,12 +44,6 @@ const Label = styled.Pressable<{ $disabled?: boolean }>`
   `}
 `;
 
-const LabelText = styled.Text`
-  ${theme.text.formMessage}
-  color: ${theme.colors.text.default};
-  flex: 1;
-`;
-
 type Props = ToggleProps & { name?: string };
 
 export const Checkbox = forwardRef<ViewInstance, Props>(({ name, ...props }, ref) => {
@@ -63,7 +58,7 @@ export const Checkbox = forwardRef<ViewInstance, Props>(({ name, ...props }, ref
             <Icon.Check size={16} color={disabled ? colors.text.disabled : colors.text.light} aria-hidden />
           )}
         </CheckboxVisual>
-        {!hideLabel && <LabelText nativeID={labelId}>{label}</LabelText>}
+        {!hideLabel && <FieldLabel toggle id={labelId} label={label} required={props.required} disabled={disabled} />}
       </Label>
       {messages}
     </View>

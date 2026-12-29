@@ -16,6 +16,10 @@ const devCoreAddress = new RegExp(
   'i'
 );
 
+// Empty means no password when sharing. The guest form requires a value before unlocking.
+export const sharePasswordError = (value: string) =>
+  value && (!value.trim() || !fitsPasswordLimit(value)) ? 'api.share.password' : undefined;
+
 export const useValidators = (emailPattern?: RegExp) => {
   const { t } = useTranslation();
 

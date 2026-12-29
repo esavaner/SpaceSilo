@@ -1,8 +1,8 @@
 import { passwordLabels } from '@/i18n/control-labels';
 import { FormActions, Panel } from '@/components/layout';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { FormEmailInput, FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import type { LoginRequest, SetupRequest } from '@repo/shared/common';
-import { BrandMark, Button, PasswordInput, Text, theme } from '@repo/shared/native';
+import { BrandMark, Button, PasswordInput, SetPasswordInput, Text, theme } from '@repo/shared/native';
 import { useForm, type Control, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSyncExternalStore } from 'react';
@@ -20,13 +20,15 @@ export function CredentialFields<T extends CredentialValues>({
   submit,
   setFocus,
   includeServerUrl,
-  passwordAutoComplete,
+  disabled,
+  newPasswordProps,
 }: {
   control: Control<T>;
   submit: () => void;
   setFocus: (field: 'email' | 'password') => void;
   includeServerUrl?: boolean;
-  passwordAutoComplete?: 'current-password' | 'new-password';
+  disabled: boolean;
+  newPasswordProps?: ReturnType<typeof usePasswordRequirements>['passwordProps'];
 }) {
   const { t } = useTranslation();
   return (
@@ -35,6 +37,8 @@ export function CredentialFields<T extends CredentialValues>({
         <FormInput
           control={control}
           name={'serverUrl' as Path<T>}
+          required
+          disabled={disabled}
           label={t('form.url')}
           placeholder={t('form.urlHint')}
           keyboardType="url"
@@ -44,24 +48,20 @@ export function CredentialFields<T extends CredentialValues>({
           {...formInputActions(submit, () => setFocus('email'))}
         />
       )}
-      <FormInput
+      <FormEmailInput
         control={control}
         name={'email' as Path<T>}
-        label={t('form.email')}
-        placeholder={t('form.emailHint')}
-        keyboardType="email-address"
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="email"
+        disabled={disabled}
         {...formInputActions(submit, () => setFocus('password'))}
       />
       <FormInput
-        as={PasswordInput}
+        as={newPasswordProps ? SetPasswordInput : PasswordInput}
         control={control}
         name={'password' as Path<T>}
+        required
+        disabled={disabled}
         label={t('form.password')}
-        {...passwordLabels(t)}
-        autoComplete={passwordAutoComplete}
+        {...(newPasswordProps ?? passwordLabels(t))}
         {...formInputActions(submit)}
       />
     </>
@@ -120,7 +120,7 @@ export function OnboardingAuthForm({
 }) {
   const { t } = useTranslation();
   const validators = useValidators(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
-  const { passwordSchema } = usePasswordRequirements();
+  const { passwordSchema, passwordProps } = usePasswordRequirements();
   const schema = validators.credentials.extend({
     name: z.string().optional(),
     password: setup ? passwordSchema : validators.credentials.shape.password,
@@ -142,6 +142,8 @@ export function OnboardingAuthForm({
           <FormInput
             control={control}
             name="serverName"
+            required
+            disabled={submitting}
             label={t('form.server')}
             placeholder={t('form.serverHint')}
             autoFocus
@@ -150,6 +152,7 @@ export function OnboardingAuthForm({
           <FormInput
             control={control}
             name="name"
+            disabled={submitting}
             label={t('form.name')}
             placeholder={t('auth.name')}
             {...formInputActions(submit, () => setFocus('email'))}
@@ -161,7 +164,8 @@ export function OnboardingAuthForm({
         submit={submit}
         setFocus={setFocus}
         includeServerUrl={includeServerUrl}
-        passwordAutoComplete={setup ? 'new-password' : 'current-password'}
+        disabled={submitting}
+        newPasswordProps={setup ? passwordProps : undefined}
       />
       <FormActions>
         <Button onPress={submit} loading={submitting}>

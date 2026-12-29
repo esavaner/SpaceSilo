@@ -21,6 +21,7 @@ export const ShelfDestinationFields = ({ destination, showShelfSelect = true, di
     <>
       {destination.availableServers.length > 1 ? (
         <Select
+          required
           disabled={disabled}
           label={t('server')}
           closeLabel={t('close')}
@@ -32,6 +33,7 @@ export const ShelfDestinationFields = ({ destination, showShelfSelect = true, di
 
       {showShelfSelect && destination.serverShelves.length > 0 ? (
         <Select
+          required
           disabled={disabled}
           label={t('saveTo')}
           placeholder={t('shelves.select')}

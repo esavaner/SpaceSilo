@@ -1,10 +1,12 @@
+import { sharePasswordError } from '@/hooks/useValidators';
+import { formInputActions } from '@/components/FormInput';
 import { passwordLabels } from '@/i18n/control-labels';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { MAX_PASSWORD_BYTES, PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
+import { PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
 import {
   BrandMark,
@@ -256,8 +258,9 @@ function SharedContent({ fragment }: { fragment: string }) {
     return () => controller.abort();
   }, [secret]);
 
+  const passwordError = sharePasswordError(password) ?? (error === 'sharing.wrongPassword' ? error : undefined);
   const submit = () => {
-    if (!busy && password) void load('', false, password);
+    if (!busy && password && !passwordError) void load('', false, password);
   };
   const inPreview = page?.collection && selected;
   const { width, height } = useWindowDimensions();
@@ -284,16 +287,19 @@ function SharedContent({ fragment }: { fragment: string }) {
           <PasswordInput
             label={t('form.password')}
             value={password}
-            autoCapitalize="none"
-            onChangeText={setPassword}
-            onSubmitEditing={submit}
+            required
+            disabled={busy}
+            onChangeText={(value) => {
+              setPassword(value);
+              if (error === 'sharing.wrongPassword') setError('');
+            }}
+            {...formInputActions(submit)}
             {...passwordLabels(t)}
-            error={error === 'sharing.wrongPassword' ? t(error) : undefined}
-            maxLength={MAX_PASSWORD_BYTES}
+            error={passwordError && t(passwordError)}
           />
           {error && error !== 'sharing.wrongPassword' ? <ErrorMessage>{t(error)}</ErrorMessage> : null}
           <FormActions>
-            <Button loading={busy} disabled={!password} onPress={submit}>
+            <Button loading={busy} disabled={!password || !!passwordError} onPress={submit}>
               {t('continue')}
             </Button>
           </FormActions>

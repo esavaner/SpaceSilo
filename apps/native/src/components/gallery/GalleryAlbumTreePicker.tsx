@@ -1,7 +1,17 @@
 import { formatAlbumCounts } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
 import { compareDates, groupBy, type AlbumSummary } from '@repo/shared/common';
-import { Button, EmptyState, ErrorMessage, Icon, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  ErrorMessage,
+  FieldLabel,
+  Icon,
+  LoadingState,
+  Text,
+  theme,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 import styled from 'styled-components/native';
@@ -11,6 +21,7 @@ const IDENT_COLOR = theme.colors.text.assistive;
 type GalleryAlbumTreePickerProps = {
   tree: ReturnType<typeof albumTree>;
   label?: string;
+  required?: boolean;
   value?: string | null;
   onValueChange: (albumId: string | null) => void;
   rootOption?: {
@@ -163,6 +174,7 @@ const AlbumCount = styled.View`
 export const GalleryAlbumTreePicker = ({
   tree: { albums, children, disabledIds },
   label,
+  required,
   value,
   onValueChange,
   rootOption,
@@ -187,7 +199,7 @@ export const GalleryAlbumTreePicker = ({
     empty && emptyLabel ? (
       <EmptyState description={emptyLabel} />
     ) : (
-      <AlbumRows role={selectionMode ? 'radiogroup' : undefined}>
+      <AlbumRows role={selectionMode ? 'radiogroup' : undefined} accessibilityLabel={label} aria-required={required}>
         {treeRows.map((row) => {
           const { depth, album, path, branchContinues, hasNextSibling } = row;
           const albumId = album?.id ?? null;
@@ -283,7 +295,7 @@ export const GalleryAlbumTreePicker = ({
     );
   return (
     <Container>
-      {label ? <Text.FormLabel>{label}</Text.FormLabel> : null}
+      {label ? <FieldLabel label={label} required={required} disabled={disabled} /> : null}
       {maxHeight ? (
         <ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="handled" nestedScrollEnabled bounces={false}>
           {rows}

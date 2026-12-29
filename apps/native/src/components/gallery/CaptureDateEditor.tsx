@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, InputInfo, Tabs, useModal } from '@repo/shared/native';
+import { formInputActions, useInputSequence } from '../FormInput';
 import { FormModal } from '../modals/Confirm.modal';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../../utils/capture-date';
-import { CompactStack, FormActions, WrappingRow, SecondaryText } from '../layout';
+import { CompactStack, FormActions, WrappingGrid, SecondaryText } from '../layout';
 
 export type CaptureDateChange = { capturedAt: string } | { offsetMinutes: number };
 type Props = {
@@ -34,6 +35,8 @@ export function CaptureDateEditor({
     } else if (offsetMinutes) onSave({ offsetMinutes });
   };
 
+  const units = ['days', 'hours', 'minutes'] as const;
+  const input = useInputSequence(save, units.length);
   const fields = (
     <CompactStack>
       {initialDate ? (
@@ -45,7 +48,8 @@ export function CaptureDateEditor({
           error={submitted && !capturedAt ? t('gallery.capture.invalid') : undefined}
           disabled={pending}
           autoCorrect={false}
-          onSubmitEditing={save}
+          required
+          {...formInputActions(save)}
         />
       ) : (
         <>
@@ -58,10 +62,11 @@ export function CaptureDateEditor({
             value={direction}
             onValueChange={setDirection}
           />
-          <WrappingRow>
-            {(['days', 'hours', 'minutes'] as const).map((unit) => (
+          <WrappingGrid>
+            {units.map((unit, index) => (
               <Input
                 key={unit}
+                {...input(index)}
                 wrapperStyle={{ flexGrow: 1, flexBasis: 80 }}
                 keyboardType="number-pad"
                 disabled={pending}
@@ -71,7 +76,7 @@ export function CaptureDateEditor({
                 onChangeText={(value) => setOffset((current) => ({ ...current, [unit]: value }))}
               />
             ))}
-          </WrappingRow>
+          </WrappingGrid>
           {submitted && !offsetMinutes && <InputInfo error>{t('gallery.capture.invalidOffset')}</InputInfo>}
         </>
       )}

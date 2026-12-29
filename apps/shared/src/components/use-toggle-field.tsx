@@ -44,7 +44,7 @@ export const useToggleField = (
   const [internalChecked, setInternalChecked] = useState(!!defaultChecked);
   const isChecked = checked === undefined ? internalChecked : checked;
   const { $active, ...interactionHandlers } = usePressableInteraction(!disabled, rest);
-  const { messages, describedBy, accessibilityHint } = getFieldA11y(
+  const { hasError, messages, describedBy, accessibilityHint } = getFieldA11y(
     inputId,
     { info, error, disabled },
     { paddingLeft: 0 }
@@ -61,7 +61,7 @@ export const useToggleField = (
       rest['aria-labelledby'] ?? (hideLabel || rest.accessibilityLabel || rest['aria-label'] ? undefined : labelId),
     'aria-checked': isChecked,
     'aria-describedby': describedBy,
-    'aria-invalid': !!error || undefined,
+    'aria-invalid': hasError || undefined,
     'aria-required': required || undefined,
     ...interactionHandlers,
     ...webSpaceActivation,
@@ -74,7 +74,7 @@ export const useToggleField = (
 
   return {
     controlProps,
-    visualProps: { $active, $checked: isChecked, $disabled: disabled, $error: !!error },
+    visualProps: { $active, $checked: isChecked, $disabled: disabled, $error: hasError },
     labelId,
     style,
     label: children || label,

@@ -61,7 +61,9 @@ export default function ConnectionsPage() {
     <BaseLayout
       title={t('nav.connections')}
       scrollerRef={scroller}
-      back={adding ? { label: t('nav.backToConnections'), onPress: () => setAdding(false) } : undefined}
+      back={
+        adding && !isSubmitting ? { label: t('nav.backToConnections'), onPress: () => setAdding(false) } : undefined
+      }
       refresh={{ page: 'connections' }}
       action={!isTv && !adding && <AddButton label={t('connections.add')} onPress={startAdding} />}
     >
@@ -69,9 +71,15 @@ export default function ConnectionsPage() {
         {adding ? (
           <SettingsPanel>
             <SettingsHeading icon={Icon.Plus} title={t('connections.add')} />
-            <CredentialFields control={control} submit={submit} includeServerUrl setFocus={setFocus} />
+            <CredentialFields
+              disabled={isSubmitting}
+              control={control}
+              submit={submit}
+              includeServerUrl
+              setFocus={setFocus}
+            />
             <FormActions>
-              <Button variant="secondary" onPress={() => setAdding(false)}>
+              <Button variant="secondary" disabled={isSubmitting} onPress={() => setAdding(false)}>
                 {t('cancel')}
               </Button>
               <Button onPress={submit} loading={isSubmitting}>

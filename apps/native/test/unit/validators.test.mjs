@@ -2,7 +2,7 @@ import { emailSchema, nonBlankString, requiredTrimmedString } from '@repo/shared
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { useValidators } from '@/hooks/useValidators';
+import { sharePasswordError, useValidators } from '@/hooks/useValidators';
 
 vi.mock('react-i18next');
 
@@ -75,6 +75,16 @@ it('defaults to HTTPS in production and respects explicit schemes', async () => 
   ]) {
     expect(schema.parse(address), address).toBe(expected);
   }
+});
+
+it('allows an optional share password and checks the full value in bytes without truncating it', () => {
+  expect(sharePasswordError('')).toBeUndefined();
+  expect(sharePasswordError(' short ')).toBeUndefined();
+  expect(sharePasswordError('   ')).toBe('api.share.password');
+  expect(sharePasswordError('a'.repeat(73))).toBe('api.share.password');
+  const limit = '\u00e9'.repeat(36);
+  expect(sharePasswordError(limit)).toBeUndefined();
+  expect(sharePasswordError(limit + '1')).toBe('api.share.password');
 });
 
 it('reports the first unmet password requirement and enforces the byte limit', async () => {

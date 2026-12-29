@@ -1474,7 +1474,9 @@ function MediaViewerShell({
               currentFile={media}
               imageSettings={
                 media?.kind === 'image' && (
-                  <ShowOriginalsSwitch previewOnly={!media.device && needsConvertedPreview(media)} />
+                  <ShowOriginalsSwitch
+                    info={!media.device && needsConvertedPreview(media) ? t('viewer.convertedPreview') : undefined}
+                  />
                 )
               }
               onSelectComponent={(fileId) => {

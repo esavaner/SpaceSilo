@@ -1,8 +1,8 @@
 import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
-import { CompactStack, SecondaryText, WrappingRow } from './layout';
+import { SecondaryText, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { FormEmailInput, FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -80,14 +80,10 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       loading={isPending}
       onConfirm={submit}
     >
-      <FormInput
+      <FormEmailInput
         disabled={isPending}
         control={control}
         name="email"
-        label={t('form.email')}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
         {...formInputActions(submit, () => setFocus('name'))}
       />
       <FormInput
@@ -102,6 +98,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
         as={SetPasswordInput}
         control={control}
         name="password"
+        required
         label={t('users.password')}
         {...formInputActions(submit)}
         {...passwordProps}
@@ -155,19 +152,15 @@ const DeleteUserModal = ({
       loading={isPending}
       onConfirm={() => remove()}
     >
-      <CompactStack>
-        <Select
-          disabled={isPending}
-          label={t('users.data')}
-          value={personalShelfAction}
-          options={actionOptions}
-          onValueChange={(value) => setPersonalShelfAction(value as PersonalShelfDeleteAction)}
-          closeLabel={t('close')}
-        />
-        <SecondaryText>
-          {t(personalShelfAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
-        </SecondaryText>
-      </CompactStack>
+      <Select
+        disabled={isPending}
+        label={t('users.data')}
+        info={t(personalShelfAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
+        value={personalShelfAction}
+        options={actionOptions}
+        onValueChange={(value) => setPersonalShelfAction(value as PersonalShelfDeleteAction)}
+        closeLabel={t('close')}
+      />
     </FormModal>
   );
 };

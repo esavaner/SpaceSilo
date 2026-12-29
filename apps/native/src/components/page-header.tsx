@@ -1,14 +1,4 @@
-import {
-  Button,
-  Icon,
-  IconButton,
-  Input,
-  InputIconButton,
-  Text,
-  theme,
-  useModal,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Button, Icon, IconButton, SearchInput, Text, theme, useModal } from '@repo/shared/native';
 import { useIsFocused } from 'expo-router';
 import { Fragment, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -78,7 +68,6 @@ export function PageHeader({
   refreshButton,
 }: PageHeaderProps & { refreshButton?: ReactNode }) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const navigation = useContext(NavigationToggleContext);
   const { width } = useWindowDimensions();
   const focused = useIsFocused();
@@ -177,32 +166,16 @@ export function PageHeader({
                 />
               ) : (
                 <Field>
-                  <Input
-                    hideLabel
+                  <SearchInput
+                    clearLabel={t('files.clearSearch')}
                     autoFocus={expanded && editing}
                     disabled={search.disabled}
                     label={search.label}
-                    placeholder={search.label}
                     value={search.value}
-                    returnKeyType="search"
                     onChangeText={(value) => {
                       setEditing(compact && !value);
                       search.onChangeText(value);
                     }}
-                    leftIcon={<Icon.Search size={18} color={colors.text.secondary} aria-hidden />}
-                    iconComponent={
-                      search.value ? (
-                        <InputIconButton
-                          accessibilityLabel={t('files.clearSearch')}
-                          onPress={() => {
-                            setEditing(compact);
-                            search.onChangeText('');
-                          }}
-                        >
-                          <Icon.X size={18} aria-hidden />
-                        </InputIconButton>
-                      ) : undefined
-                    }
                   />
                 </Field>
               ))}

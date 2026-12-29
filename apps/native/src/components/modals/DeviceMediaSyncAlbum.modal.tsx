@@ -63,6 +63,7 @@ export const DeviceMediaSyncAlbumModal = () => {
         <EmptyState description={t('sync.album.noSource')} />
       ) : (
         <Select
+          required
           label={t('sync.album.source')}
           error={submitted && !source && !loadingAlbums ? t('sync.album.choose') : undefined}
           closeLabel={t('close')}
@@ -89,6 +90,7 @@ export const DeviceMediaSyncAlbumModal = () => {
         <>
           {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}
           <GalleryAlbumTreePicker
+            required
             tree={albumTree(destination.albums)}
             label={t('sync.album.target')}
             value={destination.requestedAlbumId}

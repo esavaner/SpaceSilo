@@ -1,6 +1,7 @@
 import { act, createElement, useImperativeHandle } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from '../fixtures/react-root.mjs';
+import { useInputSequence } from '@/components/FormInput';
 import { OnboardingAuthForm } from '@/components/onboarding/auth-form';
 import { FullScreenPage } from '@/components/full-screen-page';
 
@@ -27,6 +28,7 @@ vi.mock('@repo/shared/native', async () => ({
   BrandMark: image,
   Input: input,
   PasswordInput: input,
+  SetPasswordInput: (props) => createElement(input, { ...props, newPassword: true }),
   Button: button,
   Text: { H1: () => null },
   ...(await import('../fixtures/theme.mjs')),
@@ -70,9 +72,11 @@ it('makes room for the keyboard and restores the welcome image after dismissal',
 it('validates every visible login field, focuses the first error and submits corrected values with Enter', async () => {
   const { fields, focus, onSubmit, edit, enter, submit } = await mountAuth({ includeServerUrl: true });
   expect(fields['form.password']).toMatchObject({
+    required: true,
     showPasswordLabel: 'password.show',
     hidePasswordLabel: 'password.hide',
   });
+  expect(fields['form.password'].newPassword).toBeUndefined();
   expect(submit.disabled).toBeFalsy();
   await act(async () => submit.onPress());
   expect(onSubmit).not.toHaveBeenCalled();
@@ -104,6 +108,13 @@ it('validates every visible login field, focuses the first error and submits cor
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {
   const { fields, edit, enter, onSubmit } = await mountAuth({ setup: true, height: 600 });
+  expect(fields['form.password']).toMatchObject({
+    newPassword: true,
+    requirementsLabel: 'password.rules',
+    requirements: expect.arrayContaining([expect.objectContaining({ label: 'password.rule.length' })]),
+  });
+  expect(fields['form.name'].required).toBeFalsy();
+  expect(fields['form.server'].required).toBe(true);
   expect(image).not.toHaveBeenCalled();
   await edit('server', '   ');
   await enter('name');
@@ -138,8 +149,26 @@ it('advances through native login fields without blurring and submits on Done', 
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverUrl: 'https://example.com' }));
 });
 
+it('advances grouped number fields on native and submits only the last one', async () => {
+  platform.OS = 'android';
+  const save = vi.fn();
+  const focus = vi.fn();
+  let input;
+  await createTestRoot().renderHook(() => {
+    input = useInputSequence(save, 2);
+  })();
+  input(1).ref({ focus });
+  input(0).onSubmitEditing();
+  expect(focus).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+  input(1).onSubmitEditing();
+  expect(save).toHaveBeenCalledOnce();
+});
+
 it('ignores Enter while a login request is pending', async () => {
-  const { edit, enter, onSubmit } = await mountAuth({ submitting: true });
+  const { fields, edit, enter, onSubmit } = await mountAuth({ submitting: true, includeServerUrl: true });
+  expect(Object.values(fields).every((field) => field.disabled)).toBe(true);
+  await edit('url', 'example.com');
   await edit('email', 'user@example.com');
   await edit('password', 'secret');
   await enter('password');

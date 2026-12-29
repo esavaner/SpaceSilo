@@ -18,6 +18,9 @@ Reuse and export controls in [`@repo/shared/native`](../../apps/shared/src/compo
 - Return the submit promise or pass mutation state as `loading`. Forms disable footer actions and backdrop dismissal while saving. Pass a translated `closeLabel` to dialogs, selects and menus.
 - [FullScreenModal](../../apps/shared/src/components/full-screen-modal.tsx) handles system bars and web scroll locking for dialogs, drawers, the loader and media viewer. Native download errors use a system alert so they appear above the viewer.
 - Use `ErrorMessage` for load failures. Use the field's `error` prop or `InputInfo error` for validation.
+- Use `required` for mandatory fields and `info` for field-specific guidance. Use `FieldLabel` for grouped controls and `SearchInput` for searches. A translated `clearLabel` enables the shared clear button.
+- Use [formInputActions](../../apps/native/src/components/FormInput.tsx) with the same guarded submit handler as the save button. Enter submits on web. Native Next moves focus and Done submits. Use `useInputSequence` for groups of plain inputs.
+- `Dropzone` sends both dropped files and browser picker selections to `onWebFiles`. Supply `onPress` for the native picker and `accept` for the browser filter.
 - Use `size="wide"` for editors, multi-column forms and detailed lists. Keep loading and empty states in the scrolling body. Only pickers may need separate scrolling.
 - Choose `Select` for input-like triggers or `Dropdown` for custom triggers. Set desktop popover insets and retain modal fallback on native, mobile web and unsupported browsers.
 - Use `DropdownAction` for commands and `DropdownChoice` for selectable rows. Set `destructive` on actions and `Select` options so their labels and icons use the theme's error color.

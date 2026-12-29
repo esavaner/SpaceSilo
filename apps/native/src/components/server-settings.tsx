@@ -12,20 +12,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { z } from 'zod';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { FormInput } from './FormInput';
-import { CompactStack, FormActions, SecondaryText, Section, WrappingGrid } from './layout';
+import { FormInput, formInputActions, formSubmit } from './FormInput';
+import { FormActions, SecondaryText, Section, WrappingGrid } from './layout';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { MediaJobControls, useMediaJob } from './server-media-settings';
 
-const Field = styled.View`
-  flex-grow: 1;
-  flex-basis: 172px;
-  min-width: 0;
-`;
+const fieldStyle = { flexGrow: 1, flexBasis: 172, minWidth: 0 };
 
 const mediaSizeFields = [
   ['thumbnailMaxSize', 'mediaSettings.thumbnailSize'],
@@ -76,6 +71,7 @@ export function ServerSettings({ server, visible, children }: Props) {
   const {
     control,
     handleSubmit,
+    setFocus,
     reset,
     formState: { isDirty, dirtyFields },
   } = useForm({
@@ -130,16 +126,21 @@ export function ServerSettings({ server, visible, children }: Props) {
 
   const mediaBusy = maintenance.busy || isSaving;
   const mediaChanged = dirtyFields.previewsEnabled || dirtyFields.thumbnailMaxSize || dirtyFields.previewMaxSize;
-  const apply = handleSubmit((values) => {
-    mutate({
-      serverName: values.serverName,
-      // Preserve exact byte limits that the whole-MB field cannot represent.
-      maxUploadSize: dirtyFields.maxUploadSizeMb ? Number(values.maxUploadSizeMb) * MEBIBYTE : data.maxUploadSize,
-      previewsEnabled: values.previewsEnabled,
-      thumbnailMaxSize: Number(values.thumbnailMaxSize),
-      previewMaxSize: Number(values.previewMaxSize),
-    });
-  });
+  const disabled = !isDirty || isSaving || Boolean(maintenance.busy && mediaChanged);
+  const apply = formSubmit(
+    handleSubmit,
+    (values) => {
+      mutate({
+        serverName: values.serverName,
+        // Preserve exact byte limits that the whole-MB field cannot represent.
+        maxUploadSize: dirtyFields.maxUploadSizeMb ? Number(values.maxUploadSizeMb) * MEBIBYTE : data.maxUploadSize,
+        previewsEnabled: values.previewsEnabled,
+        thumbnailMaxSize: Number(values.thumbnailMaxSize),
+        previewMaxSize: Number(values.previewMaxSize),
+      });
+    },
+    disabled
+  );
 
   return (
     <>
@@ -147,60 +148,58 @@ export function ServerSettings({ server, visible, children }: Props) {
         <Section>
           <SettingsHeading icon={Icon.Settings} title={t('limits.general')} />
           <WrappingGrid>
-            <Field>
-              <FormInput
-                control={control}
-                name="serverName"
-                label={t('form.server')}
-                placeholder={t('form.serverHint')}
-                disabled={isSaving}
-              />
-            </Field>
-            <Field>
-              <FormInput
-                control={control}
-                name="maxUploadSizeMb"
-                label={t('limits.upload')}
-                keyboardType="number-pad"
-                disabled={isSaving}
-              />
-            </Field>
+            <FormInput
+              wrapperStyle={fieldStyle}
+              control={control}
+              name="serverName"
+              required
+              {...formInputActions(apply, () => setFocus('maxUploadSizeMb'))}
+              label={t('form.server')}
+              placeholder={t('form.serverHint')}
+              disabled={isSaving}
+            />
+            <FormInput
+              wrapperStyle={fieldStyle}
+              control={control}
+              name="maxUploadSizeMb"
+              required
+              info={t('limits.uploadHelp')}
+              {...formInputActions(apply, mediaBusy ? undefined : () => setFocus('thumbnailMaxSize'))}
+              label={t('limits.upload')}
+              keyboardType="number-pad"
+              disabled={isSaving}
+            />
           </WrappingGrid>
-          <SecondaryText>{t('limits.uploadHelp')}</SecondaryText>
         </Section>
         <Section>
           <SettingsHeading icon={Icon.Image} title={t('mediaSettings.title')} />
-          <CompactStack>
-            <Switch
-              reverse
-              label={t('mediaSettings.enable')}
-              checked={previews.value}
-              disabled={mediaBusy}
-              onValueChange={previews.onChange}
-            />
-            <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
-          </CompactStack>
+          <Switch
+            reverse
+            label={t('mediaSettings.enable')}
+            info={t('mediaSettings.enableHelp')}
+            checked={previews.value}
+            disabled={mediaBusy}
+            onValueChange={previews.onChange}
+          />
           <WrappingGrid>
             {mediaSizeFields.map(([name, label]) => (
-              <Field key={name}>
-                <FormInput
-                  control={control}
-                  name={name}
-                  label={t(label)}
-                  keyboardType="number-pad"
-                  disabled={mediaBusy}
-                />
-              </Field>
+              <FormInput
+                key={name}
+                wrapperStyle={fieldStyle}
+                control={control}
+                name={name}
+                required
+                {...formInputActions(apply, name === 'thumbnailMaxSize' ? () => setFocus('previewMaxSize') : undefined)}
+                label={t(label)}
+                keyboardType="number-pad"
+                disabled={mediaBusy}
+              />
             ))}
           </WrappingGrid>
           <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
         </Section>
         <FormActions>
-          <Button
-            onPress={() => void apply()}
-            disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
-            loading={isSaving}
-          >
+          <Button onPress={apply} disabled={disabled} loading={isSaving}>
             {t('limits.apply')}
           </Button>
         </FormActions>

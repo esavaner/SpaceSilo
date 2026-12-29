@@ -15,7 +15,7 @@ import {
   ListRow,
   Select,
   Tabs,
-  Text,
+  FieldLabel,
   useThemeColors,
   useThemeMode,
   type ThemeMode,
@@ -58,7 +58,7 @@ export default function SettingsPage() {
         <SettingsPanel>
           <SettingsHeading icon={Icon.Settings} title={t('settings.appearance')} />
           <CompactStack>
-            <Text.FormLabel>{t('settings.theme')}</Text.FormLabel>
+            <FieldLabel label={t('settings.theme')} />
             <Tabs
               accessibilityLabel={t('settings.theme')}
               items={THEME_MODES.map((value) => ({ value, label: t(`settings.mode.${value}`) }))}
@@ -77,10 +77,7 @@ export default function SettingsPage() {
 
         <SettingsPanel>
           <SettingsHeading icon={Icon.Image} title={t('nav.viewer')} />
-          <CompactStack>
-            <ShowOriginalsSwitch reverse />
-            <SecondaryText>{t('settings.viewer')}</SecondaryText>
-          </CompactStack>
+          <ShowOriginalsSwitch reverse info={t('settings.viewer')} />
           <Select
             label={t('settings.duration')}
             options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({

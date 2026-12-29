@@ -15,7 +15,7 @@ import { FileSelection } from './FileSelection';
 import { toast } from '@/lib/toast';
 import { File as ExpoFile } from 'expo-file-system';
 import { Image } from 'expo-image';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -81,7 +81,6 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
   const [files, setFiles] = useState(() => initialFiles.map(selectedFile));
   const hasSelection = files.length > 0;
   const [submitted, setSubmitted] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const gallery = kind === 'gallery';
   const translationPrefix = gallery ? 'gallery.upload' : 'files.upload';
   const { folder } = options;
@@ -95,10 +94,6 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
 
   const chooseFiles = async () => {
     if (!destination.targetShelf) return;
-    if (Platform.OS === 'web') {
-      inputRef.current?.click();
-      return;
-    }
     try {
       const result = await ExpoFile.pickFileAsync({
         multipleFiles: true,
@@ -145,10 +140,10 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
 
       <Dropzone
         disabled={!destination.targetShelf || destination.isShelvesLoading}
-        accessibilityRole="button"
         accessibilityLabel={t(hasSelection ? `${translationPrefix}.more` : 'uploads.choose')}
         onPress={() => void chooseFiles()}
-        onFilesDrop={addFiles}
+        onWebFiles={addFiles}
+        accept={gallery ? 'image/*,video/*' : undefined}
         style={hasSelection ? { minHeight: 52, padding: 12 } : undefined}
       >
         {hasSelection ? (
@@ -205,20 +200,6 @@ export const UploadPickerModal = ({ initialFiles = [], kind, ...options }: Uploa
           />
         )}
       </FileSelection>
-
-      {Platform.OS === 'web' ? (
-        <input
-          ref={inputRef}
-          type="file"
-          accept={gallery ? 'image/*,video/*' : undefined}
-          multiple
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            addFiles(Array.from(event.target.files ?? []));
-            event.target.value = '';
-          }}
-          style={{ display: 'none' }}
-        />
-      ) : null}
     </FormModal>
   );
 };

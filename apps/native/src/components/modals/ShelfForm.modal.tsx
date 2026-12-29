@@ -65,6 +65,7 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
           </SecondaryText>
         ) : (
           <Select
+            required
             label={t('server')}
             closeLabel={t('close')}
             options={servers.map((item) => ({ value: item.id, label: item.label }))}
@@ -79,6 +80,7 @@ export function ShelfFormModal({ shelf }: { shelf?: Pick<ShelfDetail, 'id' | 'se
         <FormInput
           control={control}
           name="name"
+          required
           label={t('name')}
           disabled={isPending}
           {...formInputActions(submit, shelf ? undefined : () => setFocus('id'))}

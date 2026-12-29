@@ -50,7 +50,8 @@ vi.mock('@repo/shared/native', async () => {
     Badge: Text,
     Button: Control,
     IconButton: Control,
-    Input: () => null,
+    Input: Control,
+    InputInfo: Text,
     Select: () => null,
     Checkbox: Control,
     Switch: (props) => {
@@ -106,6 +107,17 @@ async function openDialog(name) {
   expect(openModal).toHaveBeenCalledOnce();
   return openModal.mock.lastCall[0];
 }
+
+it('shows retention errors on the affected period when submitting by keyboard', async () => {
+  await createTestRoot().render(createElement(BackupFormModal, { servers }));
+  await act(async () => controls.get('Weekly').onChangeText('1.5'));
+  expect(controls.get('Weekly').error).toBeUndefined();
+  await act(async () => controls.get('Weekly').onSubmitEditing());
+  expect(controls.get('Weekly').error).toBe(t('api.backup.invalidRetention'));
+  expect(controls.get('Daily').error).toBeUndefined();
+  await act(async () => controls.get('Weekly').onChangeText('1'));
+  expect(controls.get('Weekly').error).toBeUndefined();
+});
 
 it('names the direction and keeps editing, details, snapshots, unlink and a paused manual run independent', async () => {
   data[0].active = data[1].active = false;

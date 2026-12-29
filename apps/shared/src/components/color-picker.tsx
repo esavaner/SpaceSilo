@@ -1,3 +1,4 @@
+import { View } from 'react-native';
 import { useId } from 'react';
 import Picker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
 import styled from 'styled-components/native';
@@ -6,12 +7,7 @@ import { contrastTextColor, randomHexColor } from '../config/colors';
 import { theme } from '../config/theme';
 import { Button, IconButton } from './button';
 import { DropdownMenu } from './dropdown';
-import { getFieldA11y } from './input';
-import { Text } from './text';
-
-const Field = styled.View`
-  gap: ${theme.spacing[100]};
-`;
+import { FieldLabel, getFieldA11y } from './input';
 
 export const ColorSwatch = styled.View`
   width: ${theme.spacing[300]};
@@ -60,8 +56,8 @@ export const ColorPicker = ({
   const hex = value.toUpperCase();
 
   return (
-    <Field>
-      <Text.FormLabel>{label}</Text.FormLabel>
+    <View>
+      <FieldLabel label={label} disabled={disabled} />
       <Controls>
         <IconButton
           icon={Icon.RefreshCw}
@@ -107,6 +103,6 @@ export const ColorPicker = ({
         </DropdownMenu>
       </Controls>
       {messages}
-    </Field>
+    </View>
   );
 };

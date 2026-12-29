@@ -112,11 +112,10 @@ async function setup(os = 'android') {
       },
     }),
     Text: Object.assign(empty, { S: empty, L: empty, Caption: empty }),
-    Input: (props) => {
+    SearchInput: (props) => {
       useContext(context).input = props;
       return null;
     },
-    InputIconButton: empty,
     Checkbox: empty,
     EmptyState: empty,
     LoadingState: empty,

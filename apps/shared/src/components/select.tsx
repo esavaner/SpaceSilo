@@ -3,7 +3,7 @@ import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, typ
 import styled, { css } from 'styled-components/native';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
-import { getFieldA11y, Input, type InputProps } from './input';
+import { getFieldA11y, Input, SearchInput, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
 import { DropdownChoice, DropdownList, DropdownMenu } from './dropdown';
@@ -126,7 +126,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
     const triggerRef = useRef<ViewInstance>(null);
     useImperativeHandle(ref, () => triggerRef.current!, []);
     const colors = useThemeColors();
-    const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
+    const { hasError, describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
     const [search, setSearch] = useState('');
     const [internalValues, setInternalValues] = useState(() => asValues(defaultValue));
     const interaction = usePressableInteraction(!disabled, rest);
@@ -196,7 +196,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                   aria-haspopup="listbox"
                   aria-expanded={isOpen}
                   aria-controls={isOpen ? menuId : undefined}
-                  aria-invalid={!!error || undefined}
+                  aria-invalid={hasError || undefined}
                   aria-required={rest.required || undefined}
                   aria-describedby={describedBy}
                   disabled={disabled}
@@ -287,16 +287,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
           );
           return (
             <View style={{ gap: 8 }}>
-              {searchable && (
-                <Input
-                  hideLabel
-                  label={searchPlaceholder}
-                  placeholder={searchPlaceholder}
-                  value={search}
-                  onChangeText={setSearch}
-                  inputMode="search"
-                />
-              )}
+              {searchable && <SearchInput label={searchPlaceholder} value={search} onChangeText={setSearch} />}
               {filteredOptions.length === 0 && (
                 <Text.FormMessage role="status" aria-live="polite">
                   {noOptionsLabel}

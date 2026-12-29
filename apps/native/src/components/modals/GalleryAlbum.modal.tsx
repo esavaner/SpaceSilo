@@ -1,3 +1,4 @@
+import { formInputActions } from '../FormInput';
 import { CompactStack, SecondaryText } from '../layout';
 import {
   formatSelectionCount,
@@ -197,7 +198,8 @@ export const GalleryCreateAlbumModal = ({
         onChangeText={setName}
         placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
         error={submitted && !name.trim() ? t('albums.nameRequired') : undefined}
-        onSubmitEditing={submit}
+        required
+        {...formInputActions(submit)}
         autoFocus
       />
 
@@ -297,7 +299,8 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           onChangeText={setName}
           placeholder={t('albums.name')}
           error={submitted ? nameError : undefined}
-          onSubmitEditing={submit}
+          required
+          {...formInputActions(submit)}
           autoFocus
         />
       ) : (
@@ -482,6 +485,7 @@ export function GalleryTrashModal(props: TrashProps) {
     >
       <CompactStack>
         <Select
+          required
           label={t('albums.subalbums')}
           placeholder={t('albums.chooseAction')}
           error={submitted && !action ? t('albums.chooseAction') : undefined}

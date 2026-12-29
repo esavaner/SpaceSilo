@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Checkbox, Input, InputInfo, Select, Switch, Text, useModal } from '@repo/shared/native';
+import { useInputSequence } from '../FormInput';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
 import { ApiError } from '@/api/_client';
@@ -54,9 +55,10 @@ export function BackupFormModal({ servers, pair }: Props) {
   const schedule = settings.schedule.trim();
   const scheduleError = !schedule || schedule === invalidSchedule;
   const mediaError = !selectedBackupCategories(settings).length;
-  const retentionError = backupPeriods.some(
+  const invalidPeriods = backupPeriods.filter(
     (key) => !/^\d+$/.test(retention[key]) || Number(retention[key]) > MAX_BACKUP_RETENTION
   );
+  const retentionError = invalidPeriods.length > 0;
   const current = pair?.outgoing;
   const reducesRetention =
     current && !retentionError && backupPeriods.some((key) => Number(retention[key]) < current[key]);
@@ -93,6 +95,7 @@ export function BackupFormModal({ servers, pair }: Props) {
     closeModal();
   }
 
+  const input = useInputSequence(save, 1 + backupPeriods.length);
   return (
     <FormModal
       size="wide"
@@ -105,6 +108,7 @@ export function BackupFormModal({ servers, pair }: Props) {
     >
       <WrappingGrid>
         <Select
+          required
           label={t('backups.source')}
           containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
           options={options}
@@ -117,6 +121,7 @@ export function BackupFormModal({ servers, pair }: Props) {
           }}
         />
         <Select
+          required
           label={t('backups.destination')}
           containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
           options={options.filter(({ value }) => value !== sourceId)}
@@ -150,6 +155,8 @@ export function BackupFormModal({ servers, pair }: Props) {
         onValueChange={(active) => setSettings({ ...settings, active })}
       />
       <Input
+        {...input(0)}
+        required
         label={t('schedule')}
         value={settings.schedule}
         autoCapitalize="none"
@@ -164,9 +171,12 @@ export function BackupFormModal({ servers, pair }: Props) {
         <Text.M weight={600}>{t('backups.retention.title')}</Text.M>
         <SecondaryText>{t('backups.retention.help')}</SecondaryText>
         <WrappingGrid>
-          {backupPeriods.map((key) => (
+          {backupPeriods.map((key, index) => (
             <Input
               key={key}
+              {...input(index + 1)}
+              required
+              error={submitted && invalidPeriods.includes(key) ? t('api.backup.invalidRetention') : undefined}
               label={t(`backups.retention.${key}`)}
               value={retention[key]}
               keyboardType="number-pad"
@@ -179,9 +189,9 @@ export function BackupFormModal({ servers, pair }: Props) {
             />
           ))}
         </WrappingGrid>
-        {submitted && retentionError && <InputInfo error>{t('api.backup.invalidRetention')}</InputInfo>}
         {reducesRetention && (
           <Checkbox
+            required
             label={t('backups.retention.confirm')}
             checked={acceptPruning}
             disabled={saving}

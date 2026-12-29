@@ -1,6 +1,7 @@
 import { forwardRef, isValidElement } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import styled from 'styled-components/native';
+import { FieldLabel } from './input';
 import { outlineOffset, theme } from '../config/theme';
 import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
 
@@ -50,12 +51,6 @@ const Thumb = styled.View<ToggleVisualProps>`
   transition: left 0.15s ease;
 `;
 
-const LabelText = styled.Text<{ $disabled?: boolean }>`
-  ${theme.text.formMessage}
-  color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.default)};
-  flex: 1;
-`;
-
 type Props = ToggleProps & { reverse?: boolean };
 
 export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, ref) => {
@@ -72,9 +67,7 @@ export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, re
             {label}
           </View>
         ) : (
-          <LabelText nativeID={labelId} $disabled={disabled}>
-            {label}
-          </LabelText>
+          <FieldLabel toggle id={labelId} label={label} required={props.required} disabled={disabled} />
         )}
       </Control>
       {messages}

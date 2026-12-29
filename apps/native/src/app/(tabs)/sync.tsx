@@ -112,13 +112,13 @@ const SyncPage = () => {
             <Switch
               reverse
               accessibilityLabel={t('sync.enabled')}
+              info={t('sync.help')}
               checked={profile.enabled}
               disabled={!profile.enabled && !canEnable}
               onValueChange={(enabled) => void sync.setEnabled(enabled)}
             >
               <Text.H3>{t('sync.title')}</Text.H3>
             </Switch>
-            <SecondaryText>{t('sync.help')}</SecondaryText>
 
             <WrappingGrid>
               <StatusCell style={{ flexBasis: '100%' }}>

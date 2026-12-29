@@ -15,7 +15,7 @@ const subscribe = (listener: () => void) => {
 
 export const useShowOriginals = () => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-export function ShowOriginalsSwitch({ previewOnly = false, reverse }: { previewOnly?: boolean; reverse?: boolean }) {
+export function ShowOriginalsSwitch({ info, reverse }: { info?: string; reverse?: boolean }) {
   const { t } = useTranslation();
   const checked = useShowOriginals();
   const [saving, setSaving] = useState(false);
@@ -38,7 +38,7 @@ export function ShowOriginalsSwitch({ previewOnly = false, reverse }: { previewO
     <Switch
       reverse={reverse}
       label={t('settings.showOriginals')}
-      info={previewOnly ? t('viewer.convertedPreview') : undefined}
+      info={info}
       checked={checked}
       disabled={saving}
       onValueChange={(value) => void save(value)}

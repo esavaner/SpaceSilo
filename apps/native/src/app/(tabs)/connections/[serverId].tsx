@@ -2,7 +2,7 @@ import { invalidateServerQueries } from '@/utils/list-state';
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
-import { CompactStack, FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
+import { FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import { hasServerWideAccess, type GalleryScanRequest, type LoginRequest } from '@repo/shared/common';
 import { Button, Icon, Select, Switch, Tabs, useModal } from '@repo/shared/native';
@@ -231,7 +231,9 @@ export default function ConnectionDetailsPage() {
       ) : (
         <Fragment key={help}>
           <SecondaryText>{t(help)}</SecondaryText>
-          {needsLogin && <CredentialFields control={control} submit={submitLogin} setFocus={setFocus} />}
+          {needsLogin && (
+            <CredentialFields disabled={isLoggingIn} control={control} submit={submitLogin} setFocus={setFocus} />
+          )}
           <FormActions>
             {needsLogin ? (
               <Button onPress={submitLogin} loading={isLoggingIn}>
@@ -293,6 +295,7 @@ export default function ConnectionDetailsPage() {
               <Select
                 containerStyle={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}
                 label={t('scan.mode')}
+                disabled={isScanning}
                 options={scanOptions.map(({ value, label }) => ({ value, label: t(label) }))}
                 value={scan.value}
                 onValueChange={setSelectedScanOption}
@@ -340,16 +343,14 @@ export default function ConnectionDetailsPage() {
         {selectedTab === 'settings' && canManageServerSettings && (
           <SettingsPanel>
             <SettingsHeading icon={Icon.Users} title={t('availability.title')} />
-            <CompactStack>
-              <Switch
-                reverse
-                label={t('availability.access')}
-                checked={!availabilityDisabled}
-                disabled={isServerStatePending || isUpdatingServerState}
-                onValueChange={confirmAvailabilityChange}
-              />
-              <SecondaryText>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.help')}</SecondaryText>
-            </CompactStack>
+            <Switch
+              reverse
+              label={t('availability.access')}
+              info={t(availabilityDisabled ? 'availability.isDisabled' : 'availability.help')}
+              checked={!availabilityDisabled}
+              disabled={isServerStatePending || isUpdatingServerState}
+              onValueChange={confirmAvailabilityChange}
+            />
           </SettingsPanel>
         )}
       </SettingsContent>
