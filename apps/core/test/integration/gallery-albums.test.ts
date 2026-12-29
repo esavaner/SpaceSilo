@@ -10,37 +10,36 @@ import type {
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { beforeAll, expect, it, vi } from 'vitest';
-import { expectStatus, uploadForm, sha256 } from '../fixtures/core';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { uploadForm, sha256 } from '../fixtures/core';
 import { type SharedShelf, startSharedShelf } from '../fixtures/shared-shelf';
 
 let team: SharedShelf;
+const extraShelfId = 'extra-albums';
 
 beforeAll(async () => {
   team = await startSharedShelf();
+  await team.prisma.shelf.create({
+    data: {
+      id: extraShelfId,
+      name: 'Extra',
+      ownerId: team.owner.user.id,
+      members: { create: { userId: team.editor.user.id, access: 'edit' } },
+    },
+  });
 }, 120_000);
+
+afterEach(async () => {
+  const where = { shelfId: { in: ['shared-shelf', 'personal-owner', extraShelfId] } };
+  await team.prisma.album.deleteMany({ where });
+  await team.prisma.media.deleteMany({ where });
+});
 
 const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
   team.prisma.album.create({ data: { name, ownerId: team.owner.user.id, shelfId: 'shared-shelf', ...fields } });
 
 const albumWithPhotos = (id: string) =>
   team.prisma.album.findUniqueOrThrow({ where: { id }, include: { media: { select: { id: true } } } });
-
-const createEditableShelf = (id: string) =>
-  team.prisma.shelf.create({
-    data: {
-      id,
-      name: id,
-      ownerId: team.owner.user.id,
-      members: { create: { userId: team.editor.user.id, access: 'edit' } },
-    },
-  });
-
-async function removeAlbums(ids: string[]) {
-  const where = { id: { in: ids } };
-  await team.prisma.album.updateMany({ where, data: { parentId: null } });
-  await team.prisma.album.deleteMany({ where });
-}
 
 function uploadGalleryFile(
   actor: Account,
@@ -79,8 +78,7 @@ it('pages albums and photos together and purges only the selected trashed album'
 it.each(['all', 'selected'])('restores %s albums to their nearest surviving parent within one shelf', async (scope) => {
   const { prisma, editor, requestJson } = team;
   const deletedAt = new Date();
-  const { id: shelfId } = await createEditableShelf('restore-albums');
-  const trash = { shelfId, deletedAt };
+  const trash = { shelfId: extraShelfId, deletedAt };
   const child = await createAlbum('leaf', trash);
   const root = await createAlbum('root', trash);
   const middle = await createAlbum('middle', { ...trash, parentId: root.id });
@@ -88,36 +86,41 @@ it.each(['all', 'selected'])('restores %s albums to their nearest surviving pare
   const other = await createAlbum('other', { deletedAt });
   const all = scope === 'all';
   const ids = all ? 'all' : [child.id, root.id];
-  const action = { shelfIds: [shelfId], kind: 'album', ids, action: 'restore' };
-  try {
-    expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: all ? 3 : 2 });
-    const album = (id: string) => prisma.album.findUniqueOrThrow({ where: { id } });
-    expect(await album(child.id)).toMatchObject({ deletedAt: null, parentId: all ? middle.id : root.id });
-    expect(await album(middle.id)).toMatchObject({ deletedAt: all ? null : deletedAt, parentId: root.id });
-    expect((await album(other.id)).deletedAt).toEqual(deletedAt);
-  } finally {
-    await removeAlbums([child.id, middle.id, root.id, other.id]);
-    await prisma.shelf.delete({ where: { id: shelfId } });
-  }
+  const action = { shelfIds: [extraShelfId], kind: 'album', ids, action: 'restore' };
+  expect(await requestJson(200, '/trash', editor, 'PATCH', action)).toEqual({ count: all ? 3 : 2 });
+  const album = (id: string) => prisma.album.findUniqueOrThrow({ where: { id } });
+  expect((await album(root.id)).deletedAt).toBeNull();
+  expect(await album(child.id)).toMatchObject({ deletedAt: null, parentId: all ? middle.id : root.id });
+  expect(await album(middle.id)).toMatchObject({ deletedAt: all ? null : deletedAt, parentId: root.id });
+  expect((await album(other.id)).deletedAt).toEqual(deletedAt);
 });
 
-it('uses shelf access for linked albums and media', async () => {
-  const { owner, editor, reader, shelfAdmin, outsider, expectRequest, createGalleryMedia } = team;
-  const { id: linkedMediaId } = await createGalleryMedia('linked-access', { capturedAt: new Date() });
-  const { id: linkedAlbumId } = await createAlbum('Shared album');
-  await expectRequest(200, `/gallery?parentAlbumId=${linkedAlbumId}`, reader);
-  await expectRequest(200, `/gallery/photo/${linkedMediaId}`, reader);
-  await expectRequest(401, `/gallery/photo/${linkedMediaId}`, outsider);
-  await expectRequest(403, `/gallery/album/${linkedAlbumId}`, reader, 'PATCH', { name: 'Reader change' });
-  await expectRequest(200, `/gallery/album/${linkedAlbumId}`, editor, 'PATCH', { name: 'Editor change' });
-  await expectRequest(403, '/gallery/photo/trash', reader, 'PATCH', { photoIds: [linkedMediaId] });
-  await expectRequest(200, '/gallery/photo/trash', editor, 'PATCH', { photoIds: [linkedMediaId] });
+it('enforces shelf access when creating and editing an album with photos', async () => {
+  const { owner, editor, reader, shelfAdmin, outsider, requestJson, expectRequest, createGalleryMedia } = team;
+  const fields = { name: 'Editor album', shelfId: 'shared-shelf' };
+  const photo = await uploadGalleryFile(owner, 'linked.jpg', 'linked photo', { shelfId: fields.shelfId });
+  const personal = await createGalleryMedia('private-album-photo', { shelfId: 'personal-owner' });
+  await expectRequest(403, '/gallery/album', reader, 'POST', fields);
+  await expectRequest(400, '/gallery/album', owner, 'POST', { ...fields, photoIds: [personal.id] });
+  const photoIds = [photo.id];
+  const album: AlbumResponse = await requestJson(201, '/gallery/album', editor, 'POST', { ...fields, photoIds });
+  expect(album).toEqual({ ...fields, id: expect.any(String), parentId: null });
+  expect((await albumWithPhotos(album.id)).media).toEqual([{ id: photo.id }]);
+
+  const page: GalleryImagePageResponse = await requestJson(200, `/gallery?parentAlbumId=${album.id}`, reader);
+  expect(page.items).toMatchObject([{ id: photo.id }]);
+  await expectRequest(200, `/gallery/photo/${photo.id}`, reader);
+  await expectRequest(401, `/gallery/photo/${photo.id}`, outsider);
+  await expectRequest(403, `/gallery/album/${album.id}`, reader, 'PATCH', { name: 'Reader change' });
+  await expectRequest(200, `/gallery/album/${album.id}`, editor, 'PATCH', { name: 'Editor change' });
+  await expectRequest(403, '/gallery/photo/trash', reader, 'PATCH', { photoIds });
+  await expectRequest(200, '/gallery/photo/trash', editor, 'PATCH', { photoIds });
   await expectRequest(400, '/gallery/photo/trash', owner, 'PATCH', { photoIds: 'all' });
   await expectRequest(200, '/trash', shelfAdmin, 'PATCH', {
     kind: 'photo',
     action: 'restore',
     shelfIds: ['shared-shelf'],
-    ids: [linkedMediaId],
+    ids: photoIds,
   });
 });
 
@@ -129,51 +132,43 @@ it('rejects the entire photo selection if one shelf is unavailable for editing',
     createGalleryMedia('bulk-private', { shelfId: 'personal-owner' }),
   ]);
   const photoIds = photos.map(({ id }) => id);
-  try {
-    await expectRequest(403, '/gallery/photo/trash', editor, 'PATCH', { photoIds });
-    expect(await prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(3);
-    await expectRequest(200, '/gallery/photo/trash', owner, 'PATCH', { photoIds });
-    expect(await prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(0);
-  } finally {
-    await prisma.media.deleteMany({ where: { id: { in: photoIds } } });
-  }
+  const activeCount = () => prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } });
+  await expectRequest(403, '/gallery/photo/trash', editor, 'PATCH', { photoIds });
+  expect(await activeCount()).toBe(3);
+  await expectRequest(200, '/gallery/photo/trash', owner, 'PATCH', { photoIds });
+  expect(await activeCount()).toBe(0);
 });
 
 it('lists only album summaries and confirms only requested photo memberships', async () => {
-  const { prisma, editor, reader, requestJson, expectRequest, createGalleryMedia } = team;
+  const { editor, reader, requestJson, expectRequest, createGalleryMedia } = team;
   const album = await createAlbum('Picker');
-  const child = await createAlbum('Child', { parentId: album.id });
+  await createAlbum('Child', { parentId: album.id });
   const deletedAt = new Date();
-  const trashedChild = await createAlbum('Hidden', { parentId: album.id, deletedAt });
+  await createAlbum('Hidden', { parentId: album.id, deletedAt });
   const albums = { connect: { id: album.id } };
-  const existing = await createGalleryMedia('picker-existing', { albums });
-  const removed = await createGalleryMedia('picker-removed', { albums, deletedAt });
+  await createGalleryMedia('picker-existing', { albums });
+  await createGalleryMedia('picker-removed', { albums, deletedAt });
   const added = await createGalleryMedia('picker-added');
-  try {
-    const path = `/gallery/album/${album.id}/photos`;
-    const body = { photoIds: [added.id, added.id] };
-    await expectRequest(403, path, reader, 'POST', body);
-    expect(await requestJson(201, path, editor, 'POST', body)).toEqual({
-      id: album.id,
-      shelfId: album.shelfId,
-      deletedAt: null,
-      photoIds: [added.id],
-    });
-    const summaries: { id: string }[] = await requestJson(200, '/gallery/album?shelfId=shared-shelf', reader);
-    expect(summaries.find(({ id }) => id === album.id)).toEqual({
-      id: album.id,
-      name: album.name,
-      shelfId: album.shelfId,
-      parentId: null,
-      createdAt: album.createdAt.toISOString(),
-      capturedAt: expect.any(String),
-      photoCount: 2,
-      subalbumCount: 1,
-    });
-  } finally {
-    await removeAlbums([album.id, child.id, trashedChild.id]);
-    await prisma.media.deleteMany({ where: { id: { in: [existing.id, removed.id, added.id] } } });
-  }
+  const path = `/gallery/album/${album.id}/photos`;
+  const body = { photoIds: [added.id, added.id] };
+  await expectRequest(403, path, reader, 'POST', body);
+  expect(await requestJson(201, path, editor, 'POST', body)).toEqual({
+    id: album.id,
+    shelfId: album.shelfId,
+    deletedAt: null,
+    photoIds: [added.id],
+  });
+  const summaries: { id: string }[] = await requestJson(200, '/gallery/album?shelfId=shared-shelf', reader);
+  expect(summaries.find(({ id }) => id === album.id)).toEqual({
+    id: album.id,
+    name: album.name,
+    shelfId: album.shelfId,
+    parentId: null,
+    createdAt: album.createdAt.toISOString(),
+    capturedAt: expect.any(String),
+    photoCount: 2,
+    subalbumCount: 1,
+  });
 });
 
 it('supports album trash actions, recursive deletion, and restore fallback', async () => {
@@ -191,60 +186,48 @@ it('supports album trash actions, recursive deletion, and restore fallback', asy
   const recursiveGrandparent = await createAlbum('Recursive grandparent');
   const recursiveRoot = await albumWithPhoto('recursive-root', recursiveGrandparent.id, '2024-04-30');
   const recursiveDescendant = await albumWithPhoto('recursive-descendant', recursiveRoot.id, '2024-04-15');
-  const children = [moveTarget, moveChild, recursiveRoot, recursiveDescendant];
-  const albumIds = [moveParent.id, recursiveGrandparent.id, ...children.map(({ id }) => id)];
-  const mediaIds = children.map(({ mediaId }) => mediaId);
+  const mediaIds = [moveTarget, moveChild, recursiveRoot, recursiveDescendant].map(({ mediaId }) => mediaId);
 
-  try {
-    await expectRequest(403, `/gallery/album/${moveTarget.id}`, reader, 'DELETE', {
-      childAction: 'move-to-parent',
-    });
-    await expectRequest(200, `/gallery/album/${moveTarget.id}`, editor, 'DELETE', {
-      childAction: 'move-to-parent',
-    });
+  const move = { childAction: 'move-to-parent' };
+  await expectRequest(403, `/gallery/album/${moveTarget.id}`, reader, 'DELETE', move);
+  await expectRequest(200, `/gallery/album/${moveTarget.id}`, editor, 'DELETE', move);
 
-    expect(await prisma.album.findUniqueOrThrow({ where: { id: moveChild.id } })).toMatchObject({
+  expect(await prisma.album.findUniqueOrThrow({ where: { id: moveChild.id } })).toMatchObject({
+    deletedAt: null,
+    parentId: moveParent.id,
+  });
+  const recomputedMoveParent = await prisma.album.findUniqueOrThrow({ where: { id: moveParent.id } });
+  expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
+
+  await expectRequest(200, `/gallery/album/${recursiveRoot.id}`, editor, 'DELETE', {
+    childAction: 'delete-recursively',
+  });
+
+  expect(await prisma.media.count({ where: { id: { in: mediaIds }, deletedAt: null } })).toBe(mediaIds.length);
+
+  const active: { id: string }[] = await requestJson(200, '/gallery/album', reader);
+  const activeIds = active.map(({ id }) => id);
+  for (const album of [moveTarget, recursiveRoot, recursiveDescendant]) {
+    expect(await albumWithPhotos(album.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
+    expect(activeIds).not.toContain(album.id);
+  }
+  expect(activeIds).toContain(moveChild.id);
+
+  for (const [album, parent] of [
+    [moveTarget, moveParent],
+    [recursiveDescendant, recursiveGrandparent],
+    [recursiveRoot, recursiveGrandparent],
+  ]) {
+    await expectRequest(200, '/trash', editor, 'PATCH', {
+      shelfIds: ['shared-shelf'],
+      kind: 'album',
+      ids: [album.id],
+      action: 'restore',
+    });
+    expect(await prisma.album.findUniqueOrThrow({ where: { id: album.id } })).toMatchObject({
       deletedAt: null,
-      parentId: moveParent.id,
+      parentId: parent.id,
     });
-    const recomputedMoveParent = await prisma.album.findUniqueOrThrow({ where: { id: moveParent.id } });
-    expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
-
-    await expectRequest(200, `/gallery/album/${recursiveRoot.id}`, editor, 'DELETE', {
-      childAction: 'delete-recursively',
-    });
-
-    for (const album of [moveTarget, recursiveRoot, recursiveDescendant]) {
-      expect(await albumWithPhotos(album.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
-    }
-    expect(await prisma.media.count({ where: { id: { in: mediaIds }, deletedAt: null } })).toBe(mediaIds.length);
-
-    const active: { id: string }[] = await requestJson(200, '/gallery/album', reader);
-    const activeIds = active.map(({ id }) => id);
-    expect(activeIds).not.toContain(moveTarget.id);
-    expect(activeIds).not.toContain(recursiveRoot.id);
-    expect(activeIds).not.toContain(recursiveDescendant.id);
-    expect(activeIds).toContain(moveChild.id);
-
-    for (const [album, parent] of [
-      [moveTarget, moveParent],
-      [recursiveDescendant, recursiveGrandparent],
-      [recursiveRoot, recursiveGrandparent],
-    ]) {
-      await expectRequest(200, '/trash', editor, 'PATCH', {
-        shelfIds: ['shared-shelf'],
-        kind: 'album',
-        ids: [album.id],
-        action: 'restore',
-      });
-      expect(await prisma.album.findUniqueOrThrow({ where: { id: album.id } })).toMatchObject({
-        deletedAt: null,
-        parentId: parent.id,
-      });
-    }
-  } finally {
-    await removeAlbums(albumIds);
-    await prisma.media.deleteMany({ where: { id: { in: mediaIds } } });
   }
 });
 
@@ -261,14 +244,10 @@ it('stores gallery uploads in the selected shelf reserved date path', async () =
   const media = await prisma.media.findUniqueOrThrow({ where: { id: result.id }, include: { files: true } });
   expect(result.shelfId).toBe('shared-shelf');
   expect(media.shelfId).toBe('shared-shelf');
-  expect(media.path).toBe('shared-shelf/_media/2024/05/holiday.cr2');
-  expect(media.files.map((file) => file.path)).toEqual([
-    'shared-shelf/_media/2024/05/holiday.cr2',
-    'shared-shelf/_media/2024/05/holiday.cr2.xmp',
-  ]);
-  expect(await readFile(join(tempDir, 'storage', 'shared-shelf', '_media', '2024', '05', 'holiday.cr2'), 'utf8')).toBe(
-    'shelf upload data'
-  );
+  const original = 'shared-shelf/_media/2024/05/holiday.cr2';
+  expect(media.path).toBe(original);
+  expect(media.files.map((file) => file.path).sort()).toEqual([original, original + '.xmp']);
+  expect(await readFile(join(tempDir, 'storage', original), 'utf8')).toBe('shelf upload data');
 
   const derivativeImage = await sharp({
     create: { width: 1921, height: 1081, channels: 3, background: { r: 20, g: 40, b: 60 } },
@@ -283,18 +262,12 @@ it('stores gallery uploads in the selected shelf reserved date path', async () =
     where: { id },
     select: { hash: true, thumbnailPath: true },
   });
-  const derivativeName = `${derivativeMedia.hash.slice(0, 16)}.jpg`;
-  expect(derivativeMedia.thumbnailPath).toBe(`thumbnails/shared-shelf/2024/05/${derivativeName}`);
-  expect(
-    (await lstat(join(tempDir, 'appdata', 'thumbnails', 'shared-shelf', '2024', '05', derivativeName))).isFile()
-  ).toBe(true);
-  expect(
-    (
-      await lstat(
-        join(tempDir, 'appdata', 'previews', 'shared-shelf', '2024', '05', derivativeName.replace('.jpg', '.preview'))
-      )
-    ).isFile()
-  ).toBe(true);
+  const stem = `shared-shelf/2024/05/${derivativeMedia.hash.slice(0, 16)}`;
+  const thumbnail = `thumbnails/${stem}.jpg`;
+  expect(derivativeMedia.thumbnailPath).toBe(thumbnail);
+  for (const path of [thumbnail, `previews/${stem}.preview`]) {
+    expect((await lstat(join(tempDir, 'appdata', path))).isFile()).toBe(true);
+  }
 
   const infoBody: MediaInfoResponse = await requestJson(200, `/gallery/photo/${result.id}/info`, reader);
   expect(infoBody).toMatchObject({ shelfId: 'shared-shelf', shelfName: 'Shared' });
@@ -311,127 +284,75 @@ it('defaults uploads to the personal shelf and scopes exact deduplication by she
   expect(shared.shelfId).toBe('shared-shelf');
   expect(personal.shelfId).toBe(personalShelf.id);
   expect(shared.id).not.toBe(personal.id);
-  expect(
-    await prisma.mediaFile.count({
-      where: { hash: sha256(content) },
-    })
-  ).toBe(2);
-});
-
-it('keeps albums and their media in one shelf', async ({ onTestFinished }) => {
-  const { prisma, owner, editor, reader, requestJson, expectRequest, createGalleryMedia } = team;
-  const { id: linkedMediaId } = await createGalleryMedia('linked-album', { capturedAt: new Date() });
-  const personalPhoto = await createGalleryMedia('private-album-photo', { shelfId: 'personal-owner' });
-  onTestFinished(async () => {
-    await prisma.media.delete({ where: { id: personalPhoto.id } });
-  });
-
-  await expectRequest(403, '/gallery/album', reader, 'POST', {
-    name: 'Reader album',
-    shelfId: 'shared-shelf',
-  });
-
-  const album: AlbumResponse = await requestJson(201, '/gallery/album', editor, 'POST', {
-    name: 'Editor album',
-    shelfId: 'shared-shelf',
-    photoIds: [linkedMediaId],
-  });
-  expect(album).toEqual({ id: expect.any(String), name: 'Editor album', shelfId: 'shared-shelf', parentId: null });
-  expect(await albumWithPhotos(album.id)).toMatchObject({ media: [{ id: linkedMediaId }] });
-
-  await expectRequest(400, '/gallery/album', owner, 'POST', {
-    name: 'Mixed album',
-    shelfId: 'shared-shelf',
-    photoIds: [personalPhoto.id],
-  });
+  expect(await prisma.mediaFile.count({ where: { hash: sha256(content) } })).toBe(2);
 });
 
 it('supports same-shelf album parent moves and rejects unsafe moves', async () => {
-  const { prisma, editor, reader, request, expectRequest, createGalleryMedia } = team;
-  const crossShelf = await createEditableShelf('spa91-cross-shelf');
+  const { prisma, editor, reader, expectRequest, createGalleryMedia } = team;
   const firstParent = await createAlbum('SPA-91 first parent');
   const secondParent = await createAlbum('SPA-91 second parent');
   const targetAlbum = await createAlbum('SPA-91 target');
   const descendant = await createAlbum('SPA-91 descendant', { parentId: targetAlbum.id });
-  const crossShelfParent = await createAlbum('SPA-91 cross parent', { shelfId: crossShelf.id });
+  const crossShelfParent = await createAlbum('SPA-91 cross parent', { shelfId: extraShelfId });
   const preservedMedia = await createGalleryMedia('spa91-preserved', {
     capturedAt: '2025-01-15T12:00:00.000Z',
     albums: { connect: { id: targetAlbum.id } },
   });
-  const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossShelfParent.id];
-  const moveAlbum = (parentId: string, account = editor) =>
-    request(`/gallery/album/${targetAlbum.id}`, account, 'PATCH', { parentId });
+  const moveAlbum = (status: number, parentId: string, account = editor) =>
+    expectRequest(status, `/gallery/album/${targetAlbum.id}`, account, 'PATCH', { parentId });
   const getTarget = () => prisma.album.findUniqueOrThrow({ where: { id: targetAlbum.id } });
 
-  try {
-    await expectStatus(403, moveAlbum(firstParent.id, reader));
-    await expectStatus(200, moveAlbum(firstParent.id));
-    const beforeMove = await getTarget();
-    expect(beforeMove.parentId).toBe(firstParent.id);
-    for (const unsafeParent of [targetAlbum, descendant, crossShelfParent]) {
-      await expectStatus(400, moveAlbum(unsafeParent.id));
-    }
-    await expectStatus(200, moveAlbum(secondParent.id));
-    expect((await getTarget()).parentId).toBe(secondParent.id);
-
-    // Another edit can finish between checking permissions and moving the children.
-    using _staleLookup = vi.spyOn(prisma.album, 'findUnique').mockResolvedValueOnce(beforeMove);
-    await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
-
-    expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
-    expect(await prisma.album.findUniqueOrThrow({ where: { id: descendant.id } })).toMatchObject({
-      deletedAt: null,
-      parentId: secondParent.id,
-    });
-    expect((await prisma.media.findUniqueOrThrow({ where: { id: preservedMedia.id } })).deletedAt).toBeNull();
-  } finally {
-    await removeAlbums(albumIds);
-    await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
-    await prisma.shelf.delete({ where: { id: crossShelf.id } });
+  await moveAlbum(403, firstParent.id, reader);
+  await moveAlbum(200, firstParent.id);
+  const beforeMove = await getTarget();
+  expect(beforeMove.parentId).toBe(firstParent.id);
+  for (const unsafeParent of [targetAlbum, descendant, crossShelfParent]) {
+    await moveAlbum(400, unsafeParent.id);
   }
+  await moveAlbum(200, secondParent.id);
+  expect((await getTarget()).parentId).toBe(secondParent.id);
+
+  // Another edit can finish between checking permissions and moving the children.
+  using _staleLookup = vi.spyOn(prisma.album, 'findUnique').mockResolvedValueOnce(beforeMove);
+  await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
+
+  expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
+  expect(await prisma.album.findUniqueOrThrow({ where: { id: descendant.id } })).toMatchObject({
+    deletedAt: null,
+    parentId: secondParent.id,
+  });
+  expect((await prisma.media.findUniqueOrThrow({ where: { id: preservedMedia.id } })).deletedAt).toBeNull();
 });
 
 it('permanently removes only trashed albums in admin-accessible shelves', async () => {
   const { prisma, owner, editor, requestJson, expectRequest, createGalleryMedia } = team;
-  const shelf = await createEditableShelf('spa91-purge-shelf');
-  const activeAlbum = await createAlbum('SPA-91 active album', { shelfId: shelf.id });
-  const trash = { shelfId: shelf.id, deletedAt: '2025-01-02T00:00:00.000Z' };
+  const activeAlbum = await createAlbum('SPA-91 active album', { shelfId: extraShelfId });
+  const trash = { shelfId: extraShelfId, deletedAt: '2025-01-02T00:00:00.000Z' };
   const trashedParent = await createAlbum('SPA-91 trashed parent', trash);
   const trashedChild = await createAlbum('SPA-91 trashed child', { ...trash, parentId: trashedParent.id });
   const preservedMedia = await createGalleryMedia('spa91-purge-preserved', {
-    shelfId: shelf.id,
+    shelfId: extraShelfId,
     albums: { connect: { id: trashedChild.id } },
   });
 
+  const purge = { shelfIds: [extraShelfId], kind: 'album', action: 'purge', ids: 'all' };
+  await expectRequest(403, '/trash', editor, 'PATCH', purge);
+  const where = { id: extraShelfId };
+  await prisma.shelf.update({ where, data: { deletedAt: new Date() } });
   try {
-    const purge = (actor: Account, status = 200) =>
-      expectRequest(status, '/trash', actor, 'PATCH', {
-        shelfIds: [shelf.id],
-        kind: 'album',
-        action: 'purge',
-        ids: 'all',
-      });
-    await purge(editor, 403);
-    const where = { id: shelf.id };
-    await prisma.shelf.update({ where, data: { deletedAt: new Date() } });
-    expect(await requestJson(200, '/gallery/album?shelfId=' + shelf.id, owner)).toEqual([]);
-    await purge(owner, 403);
-    await prisma.shelf.update({ where, data: { deletedAt: null } });
-    expect(await (await purge(owner)).json()).toEqual({ count: 2 });
-    expect(await prisma.album.count({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).toBe(0);
-    expect(await prisma.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
-    expect(await prisma.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
+    expect(await requestJson(200, '/gallery/album?shelfId=' + extraShelfId, owner)).toEqual([]);
+    await expectRequest(403, '/trash', owner, 'PATCH', purge);
   } finally {
-    await prisma.album.deleteMany({ where: { shelfId: shelf.id } });
-    await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
-    await prisma.shelf.delete({ where: { id: shelf.id } });
+    await prisma.shelf.update({ where, data: { deletedAt: null } });
   }
+  expect(await requestJson(200, '/trash', owner, 'PATCH', purge)).toEqual({ count: 2 });
+  expect(await prisma.album.count({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).toBe(0);
+  expect(await prisma.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
+  expect(await prisma.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
 });
 
 it('removes only requested album membership and refreshes album metadata', async () => {
-  const { prisma, owner, editor, reader, outsider, requestJson, expectRequest, findPersonalShelf, createGalleryMedia } =
-    team;
-  const personalShelf = await findPersonalShelf(owner);
+  const { prisma, editor, reader, outsider, requestJson, expectRequest, createGalleryMedia } = team;
   const newestDate = new Date('2025-05-10T12:00:00.000Z');
   const olderDate = new Date('2024-02-10T12:00:00.000Z');
   const removedPhoto = await createGalleryMedia('spa89-newest', {
@@ -453,7 +374,7 @@ it('removes only requested album membership and refreshes album metadata', async
   });
   const personalPhoto = await createGalleryMedia('spa89-private', {
     capturedAt: olderDate,
-    shelfId: personalShelf.id,
+    shelfId: 'personal-owner',
   });
   const parentAlbum = await createAlbum('SPA-89 parent', { capturedAt: newestDate });
   const targetAlbum = await createAlbum('SPA-89 target', {
@@ -466,64 +387,55 @@ it('removes only requested album membership and refreshes album metadata', async
     media: { connect: { id: removedPhoto.id } },
   });
 
-  try {
-    const disconnect = (actor: Account, photoIds: string[], status = 200) =>
-      expectRequest(status, `/gallery/album/${targetAlbum.id}/photos`, actor, 'DELETE', { photoIds });
-    for (const actor of [reader, outsider]) await disconnect(actor, [removedPhoto.id], 403);
-    await disconnect(editor, [personalPhoto.id], 400);
-    await disconnect(editor, [removedPhoto.id, 'missing-photo'], 400);
-    expect((await albumWithPhotos(targetAlbum.id)).media).toHaveLength(2);
+  const disconnect = (actor: Account, photoIds: string[], status = 200) =>
+    expectRequest(status, `/gallery/album/${targetAlbum.id}/photos`, actor, 'DELETE', { photoIds });
+  for (const actor of [reader, outsider]) await disconnect(actor, [removedPhoto.id], 403);
+  await disconnect(editor, [personalPhoto.id], 400);
+  await disconnect(editor, [removedPhoto.id, 'missing-photo'], 400);
+  expect((await albumWithPhotos(targetAlbum.id)).media).toHaveLength(2);
 
-    const membership = async (parentAlbumId: string) => {
-      const { items }: GalleryImagePageResponse = await requestJson(
-        200,
-        `/gallery?parentAlbumId=${parentAlbumId}&viewMode=photos-only`,
-        reader
-      );
-      return items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId;
-    };
-    expect(await membership(parentAlbum.id)).toBeUndefined();
-    expect(await membership(targetAlbum.id)).toBe(targetAlbum.id);
-
-    expect(await (await disconnect(editor, [removedPhoto.id, removedPhoto.id])).json()).toEqual({ count: 1 });
-    expect(await (await disconnect(editor, [removedPhoto.id])).json()).toEqual({ count: 0 });
-
-    const updatedTarget = await albumWithPhotos(targetAlbum.id);
-    const updatedParent = await albumWithPhotos(parentAlbum.id);
-    const preservedOtherAlbum = await albumWithPhotos(otherAlbum.id);
-    const preservedPhoto = await prisma.media.findUniqueOrThrow({
-      where: { id: removedPhoto.id },
-      include: { files: { select: { id: true } } },
-    });
-
-    expect(updatedTarget.media).toEqual([{ id: retainedPhoto.id }]);
-    expect(updatedTarget.capturedAt?.toISOString()).toBe(olderDate.toISOString());
-    expect(updatedParent.capturedAt?.toISOString()).toBe(olderDate.toISOString());
-    expect(preservedOtherAlbum.media).toEqual([{ id: removedPhoto.id }]);
-    expect(preservedPhoto.deletedAt).toBeNull();
-    expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(removedPhoto.files.map(({ id }) => id).sort());
-
-    const gallery: GalleryImagePageResponse = await requestJson(
+  const membership = async (parentAlbumId: string) => {
+    const { items }: GalleryImagePageResponse = await requestJson(
       200,
-      `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=albums-only`,
+      `/gallery?parentAlbumId=${parentAlbumId}&viewMode=photos-only`,
       reader
     );
-    expect(gallery.items.find(({ id }) => id === targetAlbum.id)).toMatchObject({
-      photoCount: 1,
-      thumbnailPath: `/api/gallery/photo/${retainedPhoto.id}/thumbnail`,
-    });
+    return items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId;
+  };
+  expect(await membership(parentAlbum.id)).toBeUndefined();
+  expect(await membership(targetAlbum.id)).toBe(targetAlbum.id);
 
-    await disconnect(editor, [retainedPhoto.id]);
-    expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ media: [], capturedAt: null });
-    const emptyParent = await prisma.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
-    expect(emptyParent.capturedAt).toBeNull();
-  } finally {
-    await prisma.album.deleteMany({ where: { id: { in: [targetAlbum.id, otherAlbum.id] } } });
-    await prisma.album.deleteMany({ where: { id: parentAlbum.id } });
-    await prisma.media.deleteMany({
-      where: { id: { in: [removedPhoto.id, retainedPhoto.id, personalPhoto.id] } },
-    });
-  }
+  expect(await (await disconnect(editor, [removedPhoto.id, removedPhoto.id])).json()).toEqual({ count: 1 });
+  expect(await (await disconnect(editor, [removedPhoto.id])).json()).toEqual({ count: 0 });
+
+  expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({
+    media: [{ id: retainedPhoto.id }],
+    capturedAt: olderDate,
+  });
+  expect((await albumWithPhotos(parentAlbum.id)).capturedAt).toEqual(olderDate);
+  expect((await albumWithPhotos(otherAlbum.id)).media).toEqual([{ id: removedPhoto.id }]);
+  const preservedPhoto = await prisma.media.findUniqueOrThrow({
+    where: { id: removedPhoto.id },
+    include: { files: { select: { id: true } } },
+  });
+
+  expect(preservedPhoto.deletedAt).toBeNull();
+  expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(removedPhoto.files.map(({ id }) => id).sort());
+
+  const gallery: GalleryImagePageResponse = await requestJson(
+    200,
+    `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=albums-only`,
+    reader
+  );
+  expect(gallery.items.find(({ id }) => id === targetAlbum.id)).toMatchObject({
+    photoCount: 1,
+    thumbnailPath: `/api/gallery/photo/${retainedPhoto.id}/thumbnail`,
+  });
+
+  await disconnect(editor, [retainedPhoto.id]);
+  expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ media: [], capturedAt: null });
+  const emptyParent = await prisma.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
+  expect(emptyParent.capturedAt).toBeNull();
 });
 
 it('returns gallery stats and lists only from shelves the caller can read', async () => {
@@ -534,13 +446,9 @@ it('returns gallery stats and lists only from shelves the caller can read', asyn
   const storage = await requestJson(201, '/files/storage', reader, 'POST');
   expect(storage).not.toHaveProperty('backups');
   expect(await requestJson(200, '/files/storage', reader)).toEqual(storage);
-  expect(storage.shelves.map((shelf: { shelfId: string }) => shelf.shelfId).sort()).toEqual(
-    stats.shelves.map((shelf) => shelf.shelfId).sort()
-  );
-  expect(stats.shelves.map((shelf) => shelf.shelfId)).toEqual(
-    expect.arrayContaining(['shared-shelf', 'personal-reader'])
-  );
-  expect(stats.shelves.map((shelf) => shelf.shelfId)).not.toContain('personal-owner');
+  const visible = stats.shelves.map(({ shelfId }) => shelfId).sort();
+  expect(storage.shelves.map((shelf: { shelfId: string }) => shelf.shelfId).sort()).toEqual(visible);
+  expect(visible).toEqual(['personal-reader', 'shared-shelf']);
 
   const gallery: GalleryImagePageResponse = await requestJson(200, '/gallery?shelfIds=shared-shelf', reader);
   expect(gallery.items).toContainEqual(expect.objectContaining({ id: photo.id }));

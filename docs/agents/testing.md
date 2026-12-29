@@ -27,7 +27,7 @@ Keep helpers local until another suite needs them. Put reusable setup in the pac
 
 ## Browser E2E
 
-Use browser tests when a workflow depends on the real screen, client and server working together. [Files](../../apps/core/e2e/files.e2e.ts) checks the result on disk. [Gallery uploads](../../apps/core/e2e/gallery-upload.e2e.ts) checks related files in photo details after a reload. Keep each scenario independently runnable. Remove overlapping mock assertions once the new scenario passes. Keep permission failures, interrupted work and device-specific behavior in focused tests.
+Use browser tests when a workflow depends on the real screen, client and server working together. [Files](../../apps/core/e2e/files.e2e.ts) checks the result on disk. [Gallery](../../apps/core/e2e/gallery.e2e.ts) checks related files after a reload and selection across nested albums. Keep each scenario independently runnable. Remove overlapping mock assertions once the new scenario passes. Keep permission failures, interrupted work and device-specific behavior in focused tests.
 
 Run from the root with Docker available. Install Chromium once and repeat after Playwright upgrades.
 

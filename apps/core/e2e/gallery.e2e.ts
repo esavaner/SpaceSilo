@@ -1,7 +1,7 @@
 import type { Page } from 'playwright';
 import sharp from 'sharp';
-import { expect, it } from 'vitest';
-import { add, signIn } from '../test/fixtures/web';
+import { expect, it, type TestContext } from 'vitest';
+import { add, selectionAction, signIn } from '../test/fixtures/web';
 
 async function jpeg(name: string, background: string) {
   const buffer = await sharp({ create: { width: 12, height: 8, channels: 3, background } })
@@ -72,4 +72,67 @@ it.concurrent('applies Keep both to this batch only, including conflicts after a
   expect(await all.isChecked()).toBe(false);
   await page.getByRole('button', { name: 'Skip' }).click();
   await page.getByText('1 skipped', { exact: true }).waitFor();
+});
+
+async function openAlbums(ctx: TestContext, shelfId: string) {
+  const { page, prisma, userId } = await signIn(ctx, shelfId);
+  const shelf = { shelfId, ownerId: userId };
+  await prisma.album.create({
+    data: { ...shelf, name: 'Family', subalbums: { create: { ...shelf, name: 'Beach' } } },
+  });
+  await page.reload();
+  return page;
+}
+
+it.concurrent('prevents album cycles and groups the selected branch under a new album', async (ctx) => {
+  const page = await openAlbums(ctx, 'grouping');
+  const family = page.getByRole('button', { name: /^Family/ });
+  await family.press('Space');
+  await selectionAction(page, 'Add to album');
+  await page.getByText('Create an album first, then add your selection.').waitFor();
+  await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await selectionAction(page, 'Create album from selection');
+  await page.getByRole('radio', { name: /Top-level album/, checked: true }).waitFor();
+  await page.getByRole('radio', { name: /Family\. 1 album/, disabled: true }).waitFor();
+  await page.getByRole('radio', { name: /Family \/ Beach/, disabled: true }).waitFor();
+  await page.getByLabel('Album name').fill('Summer');
+  await page.getByRole('button', { name: 'Create album', exact: true }).click();
+  await page.getByRole('button', { name: /^Summer/ }).click();
+  await family.click();
+  await page.getByRole('button', { name: /^Beach/ }).waitFor();
+  await page.getByRole('button', { name: 'Album actions' }).click();
+  await page.getByText('Move album', { exact: true }).click();
+  await page.getByRole('radio', { name: /Summer/, checked: true }).waitFor();
+  expect(await page.getByRole('radio', { name: /Family|Beach/ }).count()).toBe(0);
+});
+
+it.concurrent('removes only direct photos and keeps the subalbum photo selected', async (ctx) => {
+  const page = await openAlbums(ctx, 'removal');
+  await upload(page, jpeg('spring.jpg', 'red'), jpeg('sea.jpg', 'blue'));
+  await page.getByText('2 uploaded', { exact: true }).waitFor();
+  const direct = page.getByRole('button', { name: /^spring\.jpg/ });
+  const nested = page.getByRole('button', { name: /^sea\.jpg/ });
+  for (const [photo, album] of [
+    [direct, /Family\. 1 album/],
+    [nested, /Family \/ Beach/],
+  ] as const) {
+    await photo.hover();
+    await page.getByRole('button', { name: /^Select photo,/ }).click();
+    await selectionAction(page, 'Add to album');
+    await page.getByRole('button', { name: album }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  }
+  await page.reload();
+  await page.getByRole('button', { name: /^Family/ }).click();
+  await page.getByRole('button', { name: 'Album actions' }).waitFor();
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByText('Photos only', { exact: true }).click();
+  await direct.press('Space');
+  await nested.press('Space');
+  await selectionAction(page, 'Remove from album');
+  await page.getByText(/Remove 1 photo from Family\?/).waitFor();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByText('Removed 1 photo from album').waitFor();
+  await page.getByRole('button', { name: /^Deselect photo, sea\.jpg/ }).waitFor();
+  await direct.waitFor({ state: 'hidden' });
 });

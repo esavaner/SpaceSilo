@@ -389,22 +389,6 @@ it('clears only successfully trashed photos and their device matches across serv
   expect(toast.error).toHaveBeenCalledWith('gallery.serverFailed');
 });
 
-it('confirms album removal and leaves photos from subalbums selected', async () => {
-  const { action, feed, grid, openModal, server, show } = await setupGallery();
-  const removePhotos = vi.fn().mockResolvedValue({ count: 1 });
-  server.client.album = { removePhotos };
-  feed.items[0].parentAlbumId = 'album';
-  feed.items.push({ ...feed.items[0], id: 'nested', parentAlbumId: 'subalbum' });
-  show();
-  act(() => grid().onOpenAlbum({ ...feed.items[0], type: 'album', id: 'album', name: 'Spring' }));
-  selectServerItems(grid);
-  action('albums.remove').onPress();
-  expect(removePhotos).not.toHaveBeenCalled();
-  await act(async () => openModal.mock.lastCall[0].props.onConfirm());
-  expect(removePhotos).toHaveBeenCalledWith('album', { photoIds: ['copy'] });
-  expect(grid().selectedItemKeys).toEqual(new Set(['s:nested']));
-});
-
 it('distinguishes identical shelf IDs and initials across servers and keeps cross-shelf photo actions available', async () => {
   const { action, feed, grid, shelves, labels, openModal, server, servers, show } = await setupGallery();
   server.baseUrl = 'https://one.test';
