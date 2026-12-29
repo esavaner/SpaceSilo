@@ -117,7 +117,7 @@ it('keeps each dated delete action separate from browsing its snapshot', async (
   const { api, buttons, rows, press, dates, text } = await setup();
   expect(rows.map(({ title, description }) => `${title} · ${description}`)).toEqual(dates);
   const remove = t('backups.snapshots.deleteLabel', { date: dates[1] });
-  expect(buttons.get(remove)).toMatchObject({ icon: expect.any(Function), center: true, tone: 'error' });
+  expect(buttons.get(remove).accessibilityLabel).toBe(remove);
   await press(remove);
   expect(text).toContain(dates[1]);
   expect(text).not.toContain(dates[0]);

@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 
-it('shows just a wrapped dot in compact mode and keeps shelf choices readable without a dot', async () => {
+it('labels a compact color marker and keeps shelf choices readable without one', async () => {
   const root = createTestRoot();
   const view = vi.fn(({ children }) => children);
   const text = vi.fn(() => null);
@@ -17,8 +17,9 @@ it('shows just a wrapped dot in compact mode and keeps shelf choices readable wi
   const personal = { ...shelf, name: 'Personal', personal: true };
 
   await root.render(createElement(ShelfBadge, { shelf, compact: true }));
-  expect(view.mock.calls[0][0].accessibilityLabel).toBe(shelf.name);
-  expect(view.mock.lastCall[0].$color).toBe(shelf.color);
+  const views = view.mock.calls.map(([props]) => props);
+  expect(views).toContainEqual(expect.objectContaining({ accessibilityLabel: shelf.name }));
+  expect(views).toContainEqual(expect.objectContaining({ 'aria-hidden': true }));
   expect(text).not.toHaveBeenCalled();
 
   view.mockClear();

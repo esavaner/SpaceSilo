@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act, createElement, useEffect } from 'react';
 import { expect, it, vi } from 'vitest';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { createTestRoot } from '../fixtures/react-root.mjs';
@@ -35,10 +35,9 @@ async function setupQueue() {
     labels.push(children);
     return null;
   };
-  const progress = vi.fn(empty);
+  const progress = new Map();
   const toggle = vi.fn(empty);
   const modal = vi.fn(({ pinnedHeader, children }) => createElement(container, null, pinnedHeader, children));
-  const footer = vi.fn(container);
   const files = { items: [], resolveCollision: vi.fn(), cancelItem: vi.fn(), retryItem: vi.fn() };
   const device = { manualItems: [], cancelItem: vi.fn() };
   const job = {
@@ -76,11 +75,19 @@ async function setupQueue() {
     ...(await import('../../../shared/src/components/pagination')),
     useModal: () => ({ closeModal: vi.fn() }),
     Modal: modal,
-    ModalButtons: footer,
+    ModalButtons: container,
     Switch: toggle,
     EmptyState: ({ description }) => text({ children: description }),
     Text: { S: text, Label: text, M: text, Caption: text },
-    ProgressBar: progress,
+    ProgressBar({ label, value }) {
+      useEffect(() => {
+        progress.set(label, value);
+        return () => {
+          progress.delete(label);
+        };
+      }, [label, value]);
+      return null;
+    },
     IconButton: button,
     Button: button,
   }));
@@ -91,7 +98,7 @@ async function setupQueue() {
     labels.length = 0;
     await root.render(createElement(UploadDetailsModal));
   };
-  return { buttons, device, files, footer, job, labels, modal, progress, render, toggle, transfers };
+  return { buttons, device, files, job, labels, modal, progress, render, toggle, transfers };
 }
 
 it('shows per-file progress only for moving data and keeps the right action on each row', async () => {
@@ -106,10 +113,7 @@ it('shows per-file progress only for moving data and keeps the right action on e
   }));
   files.hasActiveUploads = true;
   await render();
-  expect(progress.mock.calls.map(([props]) => props)).toEqual([
-    expect.objectContaining({ label: 'uploads.files', value: 69 }),
-    expect.objectContaining({ label: 'uploads.itemProgress uploading.jpg', value: 45 }),
-  ]);
+  expect(Object.fromEntries(progress)).toEqual({ 'uploads.files': 69, 'uploads.itemProgress uploading.jpg': 45 });
   expect(buttons.get('uploads.retry failed.jpg').disabled).toBe(true);
   buttons.get('uploads.cancel queued.jpg').onPress();
   expect(files.cancelItem).toHaveBeenCalledWith('queued');
@@ -118,9 +122,8 @@ it('shows per-file progress only for moving data and keeps the right action on e
   expect(buttons.has('uploads.cancel uploaded.jpg')).toBe(false);
   files.items = files.items.slice(2);
   files.hasActiveUploads = false;
-  progress.mockClear();
   await render();
-  expect(progress).not.toHaveBeenCalled();
+  expect(progress.size).toBe(0);
   expect(buttons.get('uploads.retry failed.jpg').disabled).toBe(false);
   buttons.get('uploads.retry failed.jpg').onPress();
   expect(files.retryItem).toHaveBeenCalledWith('failed');
@@ -167,12 +170,12 @@ it('shows both names and starts the batch switch off for each upload prompt', as
 it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
   const { buttons, files, job, labels, progress, render, toggle, transfers } = await setupQueue();
   await render();
-  expect(progress.mock.lastCall[0]).toMatchObject({ value: 36, label: 'transfers.itemProgress file.txt' });
+  expect(progress.get('transfers.itemProgress file.txt')).toBe(36);
   buttons.get('transfers.cancel file.txt').onPress();
   expect(transfers.cancel).toHaveBeenCalledWith(job.id);
   transfers.collision = { id: 't', name: job.name, kind: 'transfer', source: 'A', destination: 'B', canReplace: false };
   await render();
-  expect([...buttons.keys()]).toEqual(['transfers.cancelRemaining', 'skip', 'keepBoth']);
+  expect(new Set(buttons.keys())).toEqual(new Set(['transfers.cancelRemaining', 'skip', 'keepBoth']));
   expect(toggle).not.toHaveBeenCalled();
   files.collision = { id: 'f', name: job.name, kind: 'file', canReplace: true };
   await render();
@@ -194,8 +197,8 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
   expect(transfers.retry).toHaveBeenCalledWith(job.id);
 });
 
-it('pins progress and the shared pager while the queue changes pages and shrinks', async () => {
-  const { buttons, files, footer, labels, modal, render, transfers } = await setupQueue();
+it('keeps progress visible across pages and removes the pager when the queue shrinks', async () => {
+  const { buttons, files, labels, modal, progress, render, transfers } = await setupQueue();
   transfers.jobs = [];
   files.items = Array.from({ length: 20 }, (_, id) => ({ id, name: `done-${id}`, status: 'uploaded', progress: 100 }));
   files.items.push({ id: 20, name: 'active', target: { kind: 'file' }, status: 'uploading', progress: 10 });
@@ -203,14 +206,19 @@ it('pins progress and the shared pager while the queue changes pages and shrinks
   await render();
   expect(modal.mock.lastCall[0].pinnedHeader).toBeTruthy();
   expect(modal.mock.lastCall[0].page).toBe(0);
-  const { Pagination } = await import('../../../shared/src/components/pagination');
-  expect(footer.mock.lastCall[0].children[0].type).toBe(Pagination);
+  const overall = progress.get('uploads.files');
+  expect(overall).toBeDefined();
+  expect(progress.get('uploads.itemProgress active')).toBe(10);
   expect(labels).toContain('active');
   expect(labels).not.toContain('done-19');
   expect(buttons.get('pagination.previous').disabled).toBe(true);
+  expect(buttons.get('pagination.next').disabled).toBeFalsy();
   labels.length = 0;
   await act(async () => buttons.get('pagination.next').onPress());
   expect(modal.mock.lastCall[0].page).toBe(1);
+  expect(progress.get('uploads.files')).toBe(overall);
+  expect(progress.has('uploads.itemProgress active')).toBe(false);
+  expect(buttons.get('pagination.previous').disabled).toBeFalsy();
   expect(buttons.get('pagination.next').disabled).toBe(true);
   expect(labels).toContain('done-19');
   expect(labels).not.toContain('active');
@@ -220,6 +228,7 @@ it('pins progress and the shared pager while the queue changes pages and shrinks
   expect(labels).toContain('active');
   expect(modal.mock.lastCall[0].page).toBeUndefined();
   expect(buttons.has('pagination.next')).toBe(false);
+  expect(buttons.has('pagination.previous')).toBe(false);
   files.items = [];
   files.hasActiveUploads = false;
   await render();

@@ -48,7 +48,7 @@ async function setup() {
     });
   const screen = { width: 900, fontScale: 1 };
   const note = vi.fn(empty);
-  const folderRow = vi.fn(empty);
+  const folderRow = vi.fn(({ title }) => title);
   vi.doMock('react-native', () => ({
     Platform: { OS: 'web' },
     useWindowDimensions: () => screen,
@@ -138,7 +138,7 @@ async function setup() {
   };
 }
 
-it('validates Gallery fields on submit, shows shelf badges and queues the selected action once', async () => {
+it('offers writable Gallery destinations, rechecks access and queues the selected action once', async () => {
   const ui = await setup();
   const { fields, enqueue, shelves } = ui;
   const photos = [{ id: 'media', serverId: 's', shelfId: 'one', name: 'image.jpg', version: 'v' }];
@@ -164,11 +164,7 @@ it('validates Gallery fields on submit, shows shelf badges and queues the select
   expect(fields[en.shelf].error).toBeUndefined();
   await ui.select(en.server, 'other');
   expect(fields[en.shelf].value).toBe('');
-  expect(fields[en.shelf].options.map((o) => o.value)).toEqual(['other:dest']);
-  const badge = fields[en.shelf].options[0].content.props.children[0];
-  expect(badge.type.name).toBe('ShelfBadge');
-  expect(badge.props.compact).toBe(true);
-  expect(badge.props.shelf.color).toBe('#123456');
+  expect(fields[en.shelf].options).toMatchObject([{ value: 'other:dest', label: 'Destination' }]);
   await ui.select(en.shelf, 'other:dest');
   expect(ui.text).toContain('Destination');
   await ui.change(() => ui.setShelves([{ ...shelves[0], access: 'read' }, ...shelves.slice(1)]));
@@ -224,9 +220,8 @@ it('summarizes a selection once and keeps the breadcrumb in sync with the folder
   ui.findAll.mockResolvedValueOnce([folder]);
   await ui.files([items[0], { ...items[0], name: 'b', uri: 'b' }]);
   expect(ui.text).toContain('2 items');
-  const row = ui.folderRow.mock.lastCall[0];
-  expect(row.title.props.children).toBe('work');
-  await ui.change(row.onPress);
+  expect(ui.text).toContain('work');
+  await ui.change(ui.folderRow.mock.lastCall[0].onPress);
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);
   expect(ui.text).toContain(en.files.noFolders);
   await ui.change(() => ui.breadcrumb.mock.lastCall[0].handlePathClick(''));

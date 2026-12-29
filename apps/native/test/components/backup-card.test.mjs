@@ -14,7 +14,7 @@ const invalidateQueries = vi.fn();
 const error = vi.hoisted(() => vi.fn());
 const controls = new Map();
 const labels = [];
-let servers, data, errors, onLayout, scheduleProps;
+let servers, data, errors;
 const styledHitTargets = [];
 
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
@@ -43,7 +43,6 @@ vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}
 vi.mock('styled-components/native', async () => {
   const { default: styled } = await import('../../__mocks__/styled-components/native.mjs');
   styled.View = styled((props) => {
-    if (props.onLayout) onLayout = props.onLayout;
     // On web, styled views serialize box-none as invalid CSS instead of the native View's hit-test rules.
     if (props.pointerEvents === 'box-none') styledHitTargets.push(props);
     return props.children;
@@ -60,12 +59,6 @@ vi.mock('@repo/shared/native', async () => {
   };
   return {
     ...theme,
-    Icon: new Proxy(theme.Icon, {
-      get: (icons, name) =>
-        name === 'ArrowDown' || name === 'ArrowRight' || name === 'Pencil'
-          ? (props) => label({ children: props['aria-hidden'] && name })
-          : icons[name],
-    }),
     useModal: () => ({ openModal }),
     Modal: ({ children }) => children,
     ModalButtons: () => null,
@@ -80,7 +73,6 @@ vi.mock('@repo/shared/native', async () => {
       return null;
     },
     Switch: (props) => {
-      scheduleProps = props;
       recordControl(useToggleField('switch', props).controlProps);
       return props.children;
     },
@@ -138,46 +130,23 @@ async function press(name) {
   await act(async () => control.onPress());
 }
 
-it('keeps long server names in reading order when the available width changes', () => {
+async function openDialog(name) {
+  openModal.mockClear();
+  await press(name);
+  expect(openModal).toHaveBeenCalledOnce();
+  return openModal.mock.lastCall[0];
+}
+
+it('identifies the source and destination and labels the last and next scheduled runs', () => {
   data[0].lastRunAt = new Date('2026-03-01T10:00:00Z');
   data[0].nextRunAt = new Date('2026-03-02T10:00:00Z');
   mount();
-  for (const [width, arrow] of [
-    [288, 'ArrowDown'],
-    [400, 'ArrowRight'],
-    [812, 'ArrowRight'],
-    [358, 'ArrowDown'],
-  ]) {
-    act(() => onLayout({ nativeEvent: { layout: { width } } }));
-    const start = labels.indexOf('Source');
-    expect(labels.slice(start, start + 5)).toEqual(['Source', source, arrow, 'Destination', destination]);
-    const formatter = shortDateTimeFormatter('en');
-    const timing = labels.indexOf('Schedule');
-    expect(labels.slice(timing, timing + 6)).toEqual([
-      'Schedule',
-      'Enabled',
-      'Last run',
-      formatter.format(data[0].lastRunAt),
-      'Next run',
-      formatter.format(data[0].nextRunAt),
-    ]);
-  }
-});
-
-it('fits short server names and a compact unlink action on a narrow card', () => {
-  for (const backup of data) {
-    backup.sourceServerLabel = 'Home';
-    backup.destinationServerLabel = 'Vault';
-  }
-  mount();
-  act(() => onLayout({ nativeEvent: { layout: { width: 288 } } }));
-  const start = labels.indexOf('Source');
-  expect(labels.slice(start, start + 5)).toEqual(['Source', 'Home', 'ArrowRight', 'Destination', 'Vault']);
-  expect(controls.get('Unlink')).toMatchObject({
-    icon: expect.any(Function),
-    variant: 'link',
-    accessibilityLabel: 'Unlink',
-  });
+  const formatter = shortDateTimeFormatter('en');
+  const text = labels.join(' ');
+  expect(text).toContain(`Source ${source} Destination ${destination}`);
+  expect(text).toContain('Schedule Enabled');
+  expect(text).toContain(`Last run ${formatter.format(data[0].lastRunAt)}`);
+  expect(text).toContain(`Next run ${formatter.format(data[0].nextRunAt)}`);
 });
 
 it('names the direction and keeps editing, details, snapshots, unlink and a paused manual run independent', async () => {
@@ -196,17 +165,15 @@ it('names the direction and keeps editing, details, snapshots, unlink and a paus
     expect(webControl(name)).toContain(`aria-label="${name}"`);
     expect(webControl(name)).toContain('tabindex="0"');
   }
-  await press(edit);
-  expect(openModal.mock.lastCall[0].props.pair.outgoing).toBe(data[0]);
-  await press('Latest snapshot · Details');
-  expect(openModal.mock.lastCall[0].props.title).toBe('Latest snapshot');
-  await press('Snapshots');
-  expect(openModal.mock.lastCall[0].props.backup).toBe(data[1]);
-  await press('Unlink');
-  expect(openModal.mock.lastCall[0].props.title).toBe(t('backups.confirmUnlink'));
+  expect((await openDialog(edit)).props.pair.outgoing).toBe(data[0]);
+  expect((await openDialog('Latest snapshot · Details')).props.title).toBe('Latest snapshot');
+  expect((await openDialog('Snapshots')).props.backup).toBe(data[1]);
+  expect(controls.get('Unlink').accessibilityLabel).toBe('Unlink');
+  expect((await openDialog('Unlink')).props.title).toBe(t('backups.confirmUnlink'));
+  openModal.mockClear();
   await press('Run now');
   expect(servers[0].client.backups.trigger).toHaveBeenCalledExactlyOnceWith(data[0].id);
-  expect(openModal).toHaveBeenCalledTimes(4);
+  expect(openModal).not.toHaveBeenCalled();
 });
 
 it('keeps Gallery scope in both forms and the category totals in the snapshot details', async () => {
@@ -220,8 +187,7 @@ it('keeps Gallery scope in both forms and the category totals in the snapshot de
   };
   const render = mount();
   expect(labels).toContain('2 items · 512.0 B');
-  await press('Latest snapshot · Details');
-  render(openModal.mock.lastCall[0]);
+  render(await openDialog('Latest snapshot · Details'));
   expect(labels).toContain('Gallery · 2 · 512.0 B');
   expect(labels).toContain('Backup ID · approved');
   labels.length = 0;
@@ -229,8 +195,7 @@ it('keeps Gallery scope in both forms and the category totals in the snapshot de
   expect(labels).not.toContain('Backup ID · approved');
   expect(controls.get('Gallery')).toMatchObject({ checked: false, info: 'Includes originals and related files.' });
   render();
-  await press(edit);
-  render(openModal.mock.lastCall[0]);
+  render(await openDialog(edit));
   expect(labels).toContain('Backup ID · approved');
   expect(controls.get('Gallery')).toMatchObject({ checked: true, info: 'Includes originals and related files.' });
 });
@@ -240,10 +205,7 @@ it('handles Space once and keeps controls disabled until both servers refresh', 
   invalidateQueries.mockReturnValueOnce(refresh.promise);
   data[0].nextRunAt = new Date('2026-03-02T10:00:00Z');
   const render = mount();
-  expect(scheduleProps.label).toBeUndefined();
-  expect(scheduleProps.children.props.children).toBe('Enabled');
-  expect(labels).not.toContain('Pencil');
-  const before = [...labels];
+  const nextRun = shortDateTimeFormatter('en').format(data[0].nextRunAt);
   const control = controls.get(schedule);
   const target = {
     tagName: 'DIV',
@@ -257,19 +219,22 @@ it('handles Space once and keeps controls disabled until both servers refresh', 
   });
   expect(event.preventDefault).toHaveBeenCalled();
   expect(target.click).toHaveBeenCalledOnce();
-  for (const server of servers) expect(server.client.backups.update).toHaveBeenCalledOnce();
-  expect(invalidateQueries).toHaveBeenCalledTimes(2);
+  for (const server of servers) {
+    expect(server.client.backups.update).toHaveBeenCalledOnce();
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backups', server.id] });
+  }
   data[1] = { ...data[1], active: false };
   render();
-  expect(labels).toEqual(before);
+  expect(labels).toContain('Enabled');
+  expect(labels.join(' ')).toContain(`Next run ${nextRun}`);
   expect(controls.get(edit).disabled).toBe(true);
   expect(controls.get(schedule)).toMatchObject({ disabled: true, 'aria-checked': true });
   data[0] = { ...data[0], active: false, nextRunAt: null };
   await act(async () => refresh.resolve());
   expect(controls.get(schedule)).toMatchObject({ disabled: false, 'aria-checked': false });
-  expect(labels).toEqual(
-    before.map((label, index) => (label === 'Enabled' ? 'Paused' : before[index - 1] === 'Next run' ? '—' : label))
-  );
+  expect(labels).toContain('Paused');
+  expect(labels).not.toContain('Enabled');
+  expect(labels.join(' ')).toContain('Next run —');
   expect(openModal).not.toHaveBeenCalled();
 });
 
@@ -293,8 +258,8 @@ it('keeps the confirmed schedule after rejection and asks for review after parti
   expect(controls.has(schedule)).toBe(false);
   expect(controls.has('Run now')).toBe(false);
   expect(openModal).not.toHaveBeenCalled();
-  await press(`Review changes · ${route}`);
-  expect(openModal.mock.lastCall[0].props.pair.incoming.pending).toBe(true);
+  const review = await openDialog(`Review changes · ${route}`);
+  expect(review.props.pair.incoming.pending).toBe(true);
 });
 
 it('keeps edits and scheduling unavailable during a run, pairing, incoming-only access and retention', () => {

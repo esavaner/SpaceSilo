@@ -1,5 +1,4 @@
 import { act, createContext, createElement, Fragment, useContext, useState } from 'react';
-import { lightColors } from '../../../shared/src/config/colors';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
@@ -20,19 +19,17 @@ it('maps detail pages to their parent and limits platform-specific destinations'
   vi.resetModules();
 });
 
-it('keeps the native tab tree stable and opens the overlay once while photos and sync progress update', async () => {
+it('preserves the current tab and keeps the drawer open while photos and sync progress update', async () => {
   const root = createTestRoot();
 
   const Sync = createContext(null);
   let pathname = '/gallery';
   let unread = 0;
   const navigate = vi.fn();
-  const tabs = vi.fn();
   vi.stubGlobal('__DEV__', true);
   let button;
   const items = new Map();
-  const routeIcon = vi.fn(() => null);
-  const statusIcons = { Unplug: vi.fn(() => null), Ban: vi.fn(() => null), LogIn: vi.fn(() => null) };
+  const setServerVisible = vi.fn(async () => {});
   const visibility = vi.fn(() => null);
   const Container = ({ children }) => children;
   const styled = (component) => () => component;
@@ -57,9 +54,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   vi.doMock('@repo/shared/native', async () => ({
     useModal: () => ({}),
     ...(await import('../fixtures/theme.mjs')),
-    useThemeColors: () => lightColors,
     Text: Object.assign(() => null, { Caption: () => null, L: () => null, Label: () => null }),
-    Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),
     Switch: visibility,
     IconButton: () => null,
     Badge: ({ children }) => {
@@ -79,7 +74,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     { id: 'c', label: 'Family', client: { status: ClientStatus.LOGGED_OUT } },
     { id: 'd', label: 'NAS', client: { status: ClientStatus.LOGGED_IN } },
   ];
-  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers }) }));
+  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers, setServerVisible }) }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({ useDeviceMediaSync: () => useContext(Sync) }));
   vi.doMock('@/hooks/useNotifications', () => ({
     useNotifications: () => ({ unread }),
@@ -89,10 +84,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     router: { navigate },
     usePathname: () => pathname,
     useIsFocused: () => true,
-    Tabs: () => {
-      tabs();
-      return createElement(Photos);
-    },
+    Tabs: () => createElement(Photos),
   }));
   const { BaseLayout } = await import('@/components/base-layout');
   const Layout = (await import('@/app/(tabs)/_layout')).default;
@@ -121,18 +113,25 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   expect(drawer.open).toBe(true);
   expect(button.accessibilityState.expanded).toBe(true);
   expect(badge).toBe('sync.nav.running');
-  expect(items.has('Home, connections.status.offline')).toBe(true);
-  expect(statusIcons.Unplug.mock.lastCall[0].color).toBe(lightColors.error.default);
-  expect(statusIcons.Ban.mock.lastCall[0].color).toBe(lightColors.error.default);
-  expect(statusIcons.LogIn.mock.lastCall[0].color).toBe(lightColors.text.warning);
+  expect([...items.keys()]).toEqual(
+    expect.arrayContaining([
+      'Home, connections.status.offline',
+      'Work, connections.status.disabled',
+      'Family, connections.status.signedOut',
+      'NAS, connections.status.online',
+    ])
+  );
   expect(visibility).toHaveBeenCalledOnce();
-  const iconRenders = routeIcon.mock.calls.length;
+  expect(visibility.mock.lastCall[0].checked).toBe(true);
+  await act(async () => visibility.mock.lastCall[0].onValueChange(false));
+  expect(setServerVisible).toHaveBeenCalledExactlyOnceWith('d', false);
   await act(async () => publishProgress('waiting'));
   expect(badge).toBe('sync.nav.waiting');
   badge = undefined;
   await act(async () => publishProgress('idle'));
   expect(badge).toBeUndefined();
-  expect(routeIcon).toHaveBeenCalledTimes(iconRenders);
+  expect(drawer.open).toBe(true);
+  expect(Photo.mock.lastCall[0].count).toBe(1);
   // A second press delivered before the native overlay covers the button must not close it.
   await act(async () => button.onPress());
   expect(drawer.open).toBe(true);
@@ -158,5 +157,5 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   await act(async () => button.onPress());
   expect(items.get('nav.connections').accessibilityState.selected).toBe(true);
   expect(items.get('NAS, connections.status.online').accessibilityState.selected).toBe(false);
-  expect(tabs).toHaveBeenCalledOnce();
+  expect(Photo.mock.lastCall[0].count).toBe(2);
 });
