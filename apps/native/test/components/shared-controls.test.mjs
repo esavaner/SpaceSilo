@@ -14,6 +14,11 @@ import { ColorPicker } from '../../../shared/src/components/color-picker';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 
 vi.mock('react-native', () => import('react-native-web'));
+vi.mock('react-native-reanimated', async () => ({
+  default: { View: (await import('react-native-web')).View },
+  useAnimatedStyle: (read) => read(),
+  withTiming: (value) => value,
+}));
 vi.mock('../../../shared/node_modules/reanimated-color-picker', () => ({}));
 vi.mock('../../../shared/src/components/dropdown', () => ({ DropdownMenu: () => null }));
 // Render the controls against RN Web without a browser stylesheet.

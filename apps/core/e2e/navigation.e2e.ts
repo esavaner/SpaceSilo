@@ -16,7 +16,27 @@ it.concurrent('returns focus to More when the right arrow dismisses the narrow d
   const page = await signInExisting(ctx, 'owner');
   await page.setViewportSize({ width: 390, height: 840 });
   const more = page.getByRole('button', { name: 'More', exact: true });
-  await more.press('Enter');
+  await more.focus();
+  // Focusing the off-screen panel must not scroll it into its final position before it slides in.
+  const [offset] = await Promise.all([
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          document.addEventListener(
+            'focusin',
+            () => {
+              let offset = 0;
+              for (let node = document.activeElement; node; node = node.parentElement)
+                offset += Math.abs(node.scrollLeft);
+              resolve(offset);
+            },
+            { once: true }
+          );
+        })
+    ),
+    more.press('Enter'),
+  ]);
+  expect(offset).toBe(0);
   const drawer = page.getByRole('dialog', { name: 'Navigation' });
   await drawer.getByRole('button', { name: 'Backups' }).press('ArrowRight');
   await drawer.waitFor({ state: 'hidden' });

@@ -16,6 +16,7 @@ vi.mock('react-native', async () => {
     Modal: vi.fn(({ children }) => children),
   };
 });
+vi.mock('expo-blur', () => ({ BlurTargetView: 'div' }));
 vi.mock('react-native-svg', () => ({
   default: 'svg',
   Circle: 'circle',

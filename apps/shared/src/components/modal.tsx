@@ -128,7 +128,7 @@ export const Modal = ({
   const cardStyle = useAnimatedStyle(() =>
     drawer
       ? { transform: [{ translateY: (1 - progress.value) * cardHeight }], opacity: cardHeight === 0 ? 0 : 1 }
-      : { opacity: progress.value }
+      : { opacity: progress.value, transform: [{ translateY: (1 - progress.value) * 10 }] }
   );
   const onClosed = useCallback(() => onClosedRef.current?.(), []);
 
@@ -141,11 +141,14 @@ export const Modal = ({
       if (isClosing) onClosed();
       return;
     }
-    progress.value = withTiming(isClosing ? 0 : 1, { duration: 300, easing: Easing.out(Easing.cubic) }, (finished) => {
+    const timing = isClosing
+      ? { duration: 180, easing: Easing.inOut(Easing.quad) }
+      : { duration: drawer ? 300 : 220, easing: Easing.out(Easing.cubic) };
+    progress.value = withTiming(isClosing ? 0 : 1, timing, (finished) => {
       if (finished && isClosing) scheduleOnRN(onClosed);
     });
     return () => cancelAnimation(progress);
-  }, [progress, isClosing, isShown, cardHeight, onClosed]);
+  }, [progress, isClosing, isShown, cardHeight, drawer, onClosed]);
 
   const handleClose = () => {
     if (isClosing) return;

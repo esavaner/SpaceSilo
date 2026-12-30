@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Modal, Platform, type ModalProps } from 'react-native';
+import { ModalSurface } from './modal-surface';
 
 type Props = Pick<
   ModalProps,
@@ -10,7 +11,7 @@ let locks = 0;
 let previousOverflow = '';
 
 // A drawer or picker can open over another dialog. Only the last one to close restores scrolling.
-export function FullScreenModal(props: Props) {
+export function FullScreenModal({ children, ...props }: Props) {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     if (locks++ === 0) {
@@ -30,6 +31,8 @@ export function FullScreenModal(props: Props) {
       hardwareAccelerated
       animationType="none"
       {...props}
-    />
+    >
+      <ModalSurface>{children}</ModalSurface>
+    </Modal>
   );
 }

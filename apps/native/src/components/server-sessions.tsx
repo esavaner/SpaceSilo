@@ -1,10 +1,22 @@
 import { FormActions, InsetPanel, SecondaryText, WrappingRow } from './layout';
 import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
+import { paginationLabels } from '@/i18n/control-labels';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getListState } from '@/utils/list-state';
-import { Badge, Button, EmptyState, ErrorMessage, Icon, LoadingState, Text, useModal } from '@repo/shared/native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorMessage,
+  Icon,
+  LoadingState,
+  Pagination,
+  Text,
+  useModal,
+  usePagination,
+} from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -47,20 +59,31 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     );
   };
 
+  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(sessions, 5);
   const formatDate = (date: string | Date) => new Date(date).toLocaleString(i18n.language);
-  const listState = getListState(sessions.length, isFetching);
+  const listState = getListState(totalCount, isFetching);
 
   return (
     <SettingsPanel>
       <SettingsHeading icon={Icon.Smartphone} title={t('sessions.title')} />
       <SecondaryText>{t('sessions.help')}</SecondaryText>
       {isError && <ErrorMessage>{tApiErr(t, error, 'sessions.loadFailed')}</ErrorMessage>}
+      <Pagination
+        variant="simple"
+        jumper
+        style={{ alignSelf: 'center' }}
+        currentPage={currentPage}
+        totalCount={totalCount}
+        perPage={itemsPerPage}
+        paginate={paginate}
+        labels={paginationLabels(t)}
+      />
       {listState === 'loading' ? (
         <LoadingState label={t('loading')} />
       ) : !isError && listState === 'empty' ? (
         <EmptyState compact description={t('sessions.empty')} />
       ) : (
-        sessions.map((session) => (
+        currentItems.map((session) => (
           <InsetPanel key={session.id}>
             <WrappingRow>
               <Text.M weight={700} style={{ maxWidth: '100%' }}>

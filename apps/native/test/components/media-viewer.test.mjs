@@ -129,6 +129,7 @@ async function mountViewer({
     vi.stubGlobal('HTMLImageElement', class {});
   }
   const Container = ({ children }) => children;
+  vi.doMock('expo-blur', () => ({ BlurTargetView: Container }));
   const touch = mockViewerGestures(Container);
   const playback = mockViewerMedia();
   const Empty = () => null;
@@ -153,7 +154,7 @@ async function mountViewer({
     theme: { ...theme, colors: darkColors },
     useThemeColors: () => darkColors,
     Icon,
-    SideDrawer: ({ panel }) => panel,
+    SideDrawer: ({ panel, open }) => open && panel,
     Switch: toggle,
     Button,
     IconButton: Button,

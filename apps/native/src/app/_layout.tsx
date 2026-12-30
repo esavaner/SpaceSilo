@@ -12,7 +12,14 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
-import { Loader, ModalProvider, ThemeModeProvider, useThemeMode, type ThemeMode } from '@repo/shared/native';
+import {
+  Loader,
+  ModalProvider,
+  ModalSurface,
+  ThemeModeProvider,
+  useThemeMode,
+  type ThemeMode,
+} from '@repo/shared/native';
 import { ActivityToaster } from '@/components/ActivityToaster';
 import { toast } from '@/lib/toast';
 import { storage } from '@/utils/storage';
@@ -175,7 +182,9 @@ export default function RootLayout() {
 
   return (
     <ThemeModeProvider initialMode={initialThemeMode} onModeChange={(mode) => storage.set(THEME_MODE_KEY, mode)}>
-      <StartupProvider>{loaded && <AppLayout />}</StartupProvider>
+      <StartupProvider>
+        <ModalSurface>{loaded && <AppLayout />}</ModalSurface>
+      </StartupProvider>
     </ThemeModeProvider>
   );
 }

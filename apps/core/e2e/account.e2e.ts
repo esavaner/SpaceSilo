@@ -101,6 +101,32 @@ it.concurrent('signs out only the other device after confirmation', async (ctx) 
   expect(await sessions()).toEqual(current);
 });
 
+it.concurrent('pages signed-in devices and returns to the previous page after revoking its last entry', async (ctx) => {
+  const { page, prisma, userId } = await signIn(ctx, 'many-devices');
+  const now = Date.now();
+  await prisma.session.createMany({
+    data: Array.from({ length: 5 }, (_, i) => ({
+      userId,
+      tokenHash: 'unused',
+      deviceLabel: `Phone ${i + 1}`,
+      lastUsedAt: new Date(now - (i + 1) * 60_000),
+      expiresAt: new Date(now + 3_600_000),
+    })),
+  });
+  await openServerTab(page, 'Account');
+  const current = page.getByText('This device', { exact: true });
+  const oldest = page.getByText('Phone 5', { exact: true });
+  await current.waitFor();
+  expect(await oldest.count()).toBe(0);
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await oldest.waitFor();
+  expect(await current.count()).toBe(0);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await current.waitFor();
+  expect(await page.getByRole('button', { name: 'Next page' }).count()).toBe(0);
+});
+
 it.concurrent('reuses the member list when switching from invitations to ownership transfer', async (ctx) => {
   const { page, prisma, userId, serverOwnerId } = await signIn(ctx, 'transfer');
   const { id } = await prisma.shelf.create({

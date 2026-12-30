@@ -1,14 +1,9 @@
-import { Platform, type ViewProps } from 'react-native';
+import { I18nManager, Platform, type ViewProps } from 'react-native';
+import Animated, { steps, useReducedMotion } from 'react-native-reanimated';
 import styled, { css } from 'styled-components/native';
-import { focusOutline, theme } from '../config/theme';
+import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { useNativeInteraction, webGroupNavigation, webSpaceActivation } from './component-utils';
 import { Text } from './text';
-
-type StyledProps = {
-  $active: boolean;
-  $disabled: boolean;
-  $selected: boolean;
-};
 
 const Container = styled.View`
   flex-direction: row;
@@ -19,7 +14,26 @@ const Container = styled.View`
   background-color: ${theme.colors.surface.medium};
 `;
 
-const TabButton = styled.Pressable<StyledProps>`
+// Each slot includes half the gap on either side, so one slot is exactly one tab step.
+const Rail = styled.View`
+  position: absolute;
+  top: ${theme.spacing[100]};
+  bottom: ${theme.spacing[100]};
+  left: ${theme.spacing[50]};
+  right: ${theme.spacing[50]};
+`;
+
+const Highlight = styled.View`
+  flex: 1;
+  margin: 0 ${theme.spacing[50]};
+  border-radius: ${theme.radius[150]};
+  background-color: ${theme.colors.primary.default};
+`;
+
+const TabLabel = Animated.createAnimatedComponent(Text.S);
+const switchAtMidpoint = steps(2, 'jump-none');
+
+const TabButton = styled.Pressable<{ $active: boolean }>`
   flex: 1;
   align-items: center;
   justify-content: center;
@@ -31,8 +45,6 @@ const TabButton = styled.Pressable<StyledProps>`
   ${
     Platform.OS === 'web' &&
     css`
-      transition: background-color 0.15s ease;
-
       &[aria-disabled='true'] {
         cursor: not-allowed;
       }
@@ -45,12 +57,11 @@ const TabButton = styled.Pressable<StyledProps>`
 
   ${focusOutline('1px')}
 
-  ${({ $active, $disabled, $selected }) =>
-    !$disabled && ($active || $selected)
-      ? css`
-          background-color: ${$selected ? theme.colors.primary.default : theme.colors.surface.stronger};
-        `
-      : ''}
+  ${({ $active }) =>
+    $active &&
+    css`
+      background-color: ${theme.colors.surface.stronger};
+    `}
 `;
 
 export type TabItem = {
@@ -61,20 +72,20 @@ export type TabItem = {
 };
 
 type TabProps = {
+  duration: number;
   item: TabItem;
   onValueChange: (value: string) => void;
   selected: boolean;
   tabIndex: 0 | -1;
 };
 
-const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
+const Tab = ({ duration, item, onValueChange, selected, tabIndex }: TabProps) => {
   const { isActive, ...interactionHandlers } = useNativeInteraction();
+  const { text } = useThemeColors();
 
   return (
     <TabButton
-      $active={isActive}
-      $disabled={!!item.disabled}
-      $selected={selected}
+      $active={isActive && !item.disabled && !selected}
       accessibilityLabel={item.accessibilityLabel ?? item.label}
       aria-selected={selected}
       disabled={item.disabled}
@@ -85,15 +96,18 @@ const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
       {...webSpaceActivation}
       {...interactionHandlers}
     >
-      <Text.S
+      <TabLabel
         weight={selected ? 700 : 500}
-        color={
-          item.disabled ? theme.colors.text.disabled : selected ? theme.colors.text.light : theme.colors.text.default
-        }
         center
+        style={{
+          color: item.disabled ? text.disabled : selected ? text.light : text.default,
+          transitionProperty: 'color',
+          transitionDuration: duration,
+          transitionTimingFunction: switchAtMidpoint,
+        }}
       >
         {item.label}
-      </Text.S>
+      </TabLabel>
     </TabButton>
   );
 };
@@ -105,17 +119,37 @@ type Props = Omit<ViewProps, 'children'> & {
 };
 
 export const Tabs = ({ items, onValueChange, value, ...rest }: Props) => {
-  const tabStop = items.find((item) => item.value === value && !item.disabled) ?? items.find((item) => !item.disabled);
+  const selected = items.findIndex((item) => item.value === value && !item.disabled);
+  const tabStop = selected < 0 ? items.findIndex((item) => !item.disabled) : selected;
+  const duration = useReducedMotion() ? 0 : 190;
+  const direction = I18nManager.isRTL ? -1 : 1;
 
   return (
     <Container {...rest} role="tablist" {...webGroupNavigation('tab')}>
-      {items.map((item) => (
+      {selected >= 0 && (
+        <Rail pointerEvents="none" aria-hidden>
+          <Animated.View
+            style={{
+              width: `${100 / items.length}%`,
+              height: '100%',
+              transform: [{ translateX: `${selected * direction * 100}%` }],
+              transitionProperty: 'transform',
+              transitionDuration: duration,
+              transitionTimingFunction: 'ease-in-out',
+            }}
+          >
+            <Highlight />
+          </Animated.View>
+        </Rail>
+      )}
+      {items.map((item, index) => (
         <Tab
           key={item.value}
+          duration={duration}
           item={item}
           onValueChange={onValueChange}
           selected={item.value === value}
-          tabIndex={item === tabStop ? 0 : -1}
+          tabIndex={index === tabStop ? 0 : -1}
         />
       ))}
     </Container>

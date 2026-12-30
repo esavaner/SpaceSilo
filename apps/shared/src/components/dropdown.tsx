@@ -215,6 +215,15 @@ export const DropdownMenu = ({
     const root = document.getElementById(rootId);
     root?.style.setProperty('anchor-name', anchorName);
     popover.showPopover();
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      popover.animate(
+        [
+          { opacity: 0, transform: 'translateY(-4px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ],
+        { duration: 140, easing: 'ease-out' }
+      );
+    }
     const options = popover.querySelectorAll<HTMLElement>(menuOptionSelector);
     const initial = openAtEnd.current
       ? options[options.length - 1]

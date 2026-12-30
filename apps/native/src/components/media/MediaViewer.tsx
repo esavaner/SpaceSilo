@@ -1466,25 +1466,23 @@ function MediaViewerShell({
         width={Math.min(width, 480)}
         onClose={() => setInfoOpen(false)}
         panel={
-          infoOpen && (
-            <MediaViewerInfo
-              key={currentKey}
-              source={source}
-              onClose={() => setInfoOpen(false)}
-              currentFile={media}
-              imageSettings={
-                media?.kind === 'image' && (
-                  <ShowOriginalsSwitch
-                    info={!media.device && needsConvertedPreview(media) ? t('viewer.convertedPreview') : undefined}
-                  />
-                )
-              }
-              onSelectComponent={(fileId) => {
-                setComponent(fileId ? { key: originalKey, fileId } : undefined);
-                setInfoOpen(false);
-              }}
-            />
-          )
+          <MediaViewerInfo
+            key={currentKey}
+            source={source}
+            onClose={() => setInfoOpen(false)}
+            currentFile={media}
+            imageSettings={
+              media?.kind === 'image' && (
+                <ShowOriginalsSwitch
+                  info={!media.device && needsConvertedPreview(media) ? t('viewer.convertedPreview') : undefined}
+                />
+              )
+            }
+            onSelectComponent={(fileId) => {
+              setComponent(fileId ? { key: originalKey, fileId } : undefined);
+              setInfoOpen(false);
+            }}
+          />
         }
       />
     </Root>

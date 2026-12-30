@@ -23,7 +23,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Platform } from 'react-native';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { useReconnectServer } from '@/hooks/useReconnectServer';
@@ -83,6 +83,8 @@ export default function ConnectionDetailsPage() {
     ...(canManageServerSettings ? [{ label: t('nav.settings'), value: 'settings' }] : []),
   ];
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
+  // Let the highlight move while React mounts the forms and device cards.
+  const contentTab = useDeferredValue(selectedTab);
   const overview = canQuery && isFocused && selectedTab === 'overview';
   const files = useFileStorage(server, overview);
 
@@ -277,11 +279,11 @@ export default function ConnectionDetailsPage() {
           onValueChange={setActiveTab}
         />
 
-        {selectedTab === 'overview' && <ServerStorage server={server} focused={isFocused} files={files} />}
+        {contentTab === 'overview' && <ServerStorage server={server} focused={isFocused} files={files} />}
 
-        {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
+        {contentTab === 'users' && canManageUsers && <ServerUsers server={server} />}
 
-        {selectedTab === 'account' && (
+        {contentTab === 'account' && (
           <>
             {!Platform.isTV && <ServerProfile server={server} />}
             {!Platform.isTV && <ServerSessions server={server} />}
@@ -290,7 +292,7 @@ export default function ConnectionDetailsPage() {
         )}
 
         {canManageServerSettings && (
-          <ServerSettings key={server.id} server={server} visible={selectedTab === 'settings'}>
+          <ServerSettings key={server.id} server={server} visible={contentTab === 'settings'}>
             <FormActions style={{ alignItems: 'flex-end' }}>
               <Select
                 containerStyle={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}
@@ -313,7 +315,7 @@ export default function ConnectionDetailsPage() {
             {scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
           </ServerSettings>
         )}
-        {(selectedTab === 'overview' || selectedTab === 'settings') && (
+        {(contentTab === 'overview' || contentTab === 'settings') && (
           <SettingsPanel>
             <SettingsHeading icon={Icon.Trash} title={t('trash.expiry.title')} />
             <WrappingRow>
@@ -328,7 +330,7 @@ export default function ConnectionDetailsPage() {
                         : t('trash.expiry.off')}
                 </SecondaryText>
               </ItemDetails>
-              {canManageServerSettings && selectedTab === 'settings' && retention && !retentionFailed && (
+              {canManageServerSettings && contentTab === 'settings' && retention && !retentionFailed && (
                 <Button
                   variant="secondary"
                   onPress={() => openModal(<GalleryTrashRetentionModal current={retention.days} server={server} />)}
@@ -339,7 +341,7 @@ export default function ConnectionDetailsPage() {
             </WrappingRow>
           </SettingsPanel>
         )}
-        {selectedTab === 'settings' && canManageServerSettings && (
+        {contentTab === 'settings' && canManageServerSettings && (
           <SettingsPanel>
             <SettingsHeading icon={Icon.Users} title={t('availability.title')} />
             <Switch

@@ -99,10 +99,20 @@ it.concurrent('loads server fields before editing and persists upload and previe
     [page.getByLabel('Preview (px)'), '1920', '1600'],
   ] as const;
   const previews = page.getByRole('switch', { name: 'Generate previews' });
+  const thumbSide = () =>
+    previews.evaluate((control) => {
+      const track = control.firstElementChild!;
+      const thumb = track.firstElementChild!;
+      const box = thumb.getBoundingClientRect();
+      if (!box.height || getComputedStyle(thumb).backgroundColor === 'rgba(0, 0, 0, 0)') return 'hidden';
+      const bounds = track.getBoundingClientRect();
+      return box.x + box.width / 2 > bounds.x + bounds.width / 2 ? 'right' : 'left';
+    });
   const apply = page.getByRole('button', { name: 'Apply changes' });
   expect(await name.count()).toBe(0);
   settings.resolve();
   await ctx.expect.poll(() => previews.isChecked()).toBe(true);
+  await ctx.expect.poll(thumbSide).toBe('right');
   expect(await name.inputValue()).toBe('Test');
   for (const [field, initial] of fields) expect(await field.inputValue()).toBe(initial);
 
@@ -115,6 +125,7 @@ it.concurrent('loads server fields before editing and persists upload and previe
   expect(saves).toBe(0);
   for (const [field, , changed] of fields) await field.fill(changed);
   await previews.uncheck();
+  await ctx.expect.poll(thumbSide).toBe('left');
   await apply.click();
   await page.getByText('Server settings saved').waitFor();
   expect(saves).toBe(1);

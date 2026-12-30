@@ -14,6 +14,7 @@ export * from './list-row';
 export * from './loader';
 export * from './loading-state';
 export * from './modal';
+export { ModalSurface } from './modal-surface';
 export * from './overflow-fade';
 export * from './pagination';
 export * from './password-input';

@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
@@ -16,6 +22,12 @@ const Frame = styled.View`
 const Content = styled.View`
   flex: 1;
   min-width: 0;
+`;
+
+// Unlike hidden, clip prevents browser autofocus from scrolling the off-screen panel into view.
+const Overlay = styled.View`
+  flex: 1;
+  overflow: ${Platform.OS === 'web' ? 'clip' : 'hidden'};
 `;
 
 const Panel = styled.View`
@@ -48,7 +60,10 @@ const useDrawerProgress = (open: boolean, ready: boolean, initial: number, setPr
     const hide = () => {
       if (active) setPresent(false);
     };
-    progress.value = withTiming(open ? 1 : 0, { duration: 250 }, (finished) => {
+    const timing = open
+      ? { duration: 260, easing: Easing.out(Easing.cubic) }
+      : { duration: 190, easing: Easing.inOut(Easing.quad) };
+    progress.value = withTiming(open ? 1 : 0, timing, (finished) => {
       if (finished && !open) scheduleOnRN(hide);
     });
     return () => {
@@ -108,7 +123,7 @@ const OverlayPanel = ({
   if (!visible) return null;
   return (
     <FullScreenModal accessibilityLabel={accessibilityLabel} onRequestClose={dismiss} onShow={() => setShown(true)}>
-      <View style={styles.overlay}>
+      <Overlay>
         <ModalBackdrop progress={progress} onPress={dismiss} />
         <Animated.View style={[styles.panel, { width: panelWidth, [side]: 0 }, slide]}>
           <Panel
@@ -126,7 +141,7 @@ const OverlayPanel = ({
             {panel}
           </Panel>
         </Animated.View>
-      </View>
+      </Overlay>
     </FullScreenModal>
   );
 };
@@ -162,7 +177,6 @@ export const SideDrawer = (props: SideDrawerProps) => {
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, overflow: 'hidden' },
   panel: { position: 'absolute', top: 0, bottom: 0 },
   pushClip: { overflow: 'hidden' },
 });
