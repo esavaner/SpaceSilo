@@ -76,3 +76,4 @@ function filledIcon(Icon: LucideIcon): LucideIcon {
 
 export const Cloud = filledIcon(CloudOutline);
 export const Star = filledIcon(StarOutline);
+export { StarOutline };

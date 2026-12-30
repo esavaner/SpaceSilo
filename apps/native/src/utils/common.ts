@@ -1,6 +1,12 @@
 import type { NoteResponse } from '@repo/shared/common';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
 
+export function sortServers(servers: readonly ServerConnectionWithClient[], defaultServerId?: string) {
+  return [...servers].sort(
+    (a, b) => Number(b.id === defaultServerId) - Number(a.id === defaultServerId) || a.label.localeCompare(b.label)
+  );
+}
+
 // A saved connection can be reused by a different account while queued work is pending.
 export function findAccountServer(
   servers: ServerConnectionWithClient[],

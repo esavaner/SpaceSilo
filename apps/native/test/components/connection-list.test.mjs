@@ -8,7 +8,8 @@ const context = { allServers: [] };
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
 vi.mock('react-i18next');
 vi.mock('expo-router', () => ({
-  Link: ({ href, children }) => createElement('a', { href: href.params.serverId }, children),
+  Link: ({ href, children }) =>
+    createElement('a', { href: href.params.serverId, 'aria-label': children.props.accessibilityLabel }, children),
 }));
 vi.mock('styled-components/native');
 vi.mock('@repo/shared/native/toast', () => ({}));
@@ -24,7 +25,7 @@ vi.mock('@repo/shared/native', async () => {
   };
 });
 
-it('links the entire summary in both groups and keeps card controls outside the link', () => {
+it('sorts each group with its default first and keeps controls outside the card link', () => {
   const server = (id, status, serverDisabled = false) => ({
     id,
     label: id,
@@ -36,21 +37,46 @@ it('links the entire summary in both groups and keeps card controls outside the 
     server('work', ClientStatus.LOGGED_IN),
     server('family', ClientStatus.LOGGED_OUT),
     server('archive', ClientStatus.LOGGED_IN, true),
+    server('studio', ClientStatus.LOGGED_IN),
+    server('backup', ClientStatus.LOGGED_IN),
   ];
+  context.defaultServer = context.allServers[0];
   const render = () => renderToStaticMarkup(createElement(ConnectionList));
-  const html = render();
-  const [online, others] = html.split('<h3>connections.otherServers</h3>');
-  expect(online).toContain('<h3>connections.onlineServers</h3>');
-  const card = (id, status) =>
-    `<a href="${id}">${id}<span>connections.status.${status}</span>https://${id}</a>removeconnections.setDefault`;
-  expect(online).toContain(card('work', 'online'));
-  expect(others).toContain(card('home', 'offline'));
-  expect(others).toContain(card('family', 'signedOut'));
-  expect(others).toContain(card('archive', 'disabled'));
-  expect(html.match(/<a /g)).toHaveLength(4);
+  const online = '<h3>connections.onlineServers</h3>';
+  const others = '<h3>connections.otherServers</h3>';
+  const card = (id, status) => {
+    const isDefault = id === context.defaultServer?.id;
+    const label = isDefault ? 'nav.defaultServer' : id;
+    return (
+      `<a href="${id}" aria-label="${label}, connections.status.${status}, https://${id}"></a>` +
+      `${id}<span>connections.status.${status}</span>https://${id}` +
+      (isDefault ? '' : 'connections.setDefault') +
+      'remove'
+    );
+  };
+  expect(render()).toBe(
+    online +
+      card('backup', 'online') +
+      card('studio', 'online') +
+      card('work', 'online') +
+      others +
+      card('home', 'offline') +
+      card('archive', 'disabled') +
+      card('family', 'signedOut')
+  );
 
-  context.allServers = [server('home', ClientStatus.LOGGED_IN)];
-  const recovered = render();
-  expect(recovered).toContain('<a href="home">home');
-  expect(recovered).not.toContain('connections.otherServers');
+  context.defaultServer = context.allServers[1];
+  expect(render()).toBe(
+    online +
+      card('work', 'online') +
+      card('backup', 'online') +
+      card('studio', 'online') +
+      others +
+      card('archive', 'disabled') +
+      card('family', 'signedOut') +
+      card('home', 'offline')
+  );
+
+  context.allServers = [context.defaultServer];
+  expect(render()).toBe(online + card('work', 'online'));
 });

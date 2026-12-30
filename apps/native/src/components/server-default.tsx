@@ -71,5 +71,5 @@ export function SetDefaultServerButton({ server }: { server: ServerConnection })
     }
   };
 
-  return <IconButton icon={Icon.Star} accessibilityLabel={label} onPress={handlePress} />;
+  return <IconButton icon={Icon.StarOutline} accessibilityLabel={label} onPress={handlePress} />;
 }

@@ -22,6 +22,7 @@ import {
   type AppRoute,
 } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
+import { sortServers } from '@/utils/common';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
@@ -261,9 +262,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
   const { unread } = useNotifications();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
-  const sortedServers = [...allServers].sort(
-    (a, b) => Number(b.id === defaultServer?.id) - Number(a.id === defaultServer?.id) || a.label.localeCompare(b.label)
-  );
+  const sortedServers = sortServers(allServers, defaultServer?.id);
   const colors = useThemeColors();
   const pathname = usePathname();
   const active = activeRoute(pathname);
