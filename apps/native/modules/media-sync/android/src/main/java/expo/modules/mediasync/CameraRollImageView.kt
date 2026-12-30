@@ -22,7 +22,6 @@ internal data class CameraRollImage(
   @Field val id: String,
   @Field val version: String,
   @Field val video: Boolean,
-  @Field val jpeg: Boolean,
   @Field val preview: Boolean,
   @Field val detail: Boolean = false
 ) : Record
@@ -34,8 +33,7 @@ internal class CameraRollImageView(context: Context, appContext: AppContext) : E
   private companion object {
     val thumbnails = Executors.newFixedThreadPool(3)
     val previews = Executors.newFixedThreadPool(2)
-    // The mounted grid already owns these bitmaps. Keep a weak index so even
-    // a large provider thumbnail stays reachable as long as its tile is visible.
+    // The mounted grid already owns these bitmaps. Reuse them without extending their lifetime.
     val cache = LruCache<String, WeakReference<Bitmap>>(128)
   }
 
@@ -100,7 +98,11 @@ internal class CameraRollImageView(context: Context, appContext: AppContext) : E
         request.throwIfCanceled()
         val base = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = ContentUris.withAppendedId(base, item.id.toLong())
-        cameraRollBitmap(context.contentResolver, uri, size, request, item.preview, item.jpeg)
+        val resolver = context.contentResolver
+        item.loadBitmap(
+          decodePhoto = { decodeCameraRollPhoto(resolver, uri, size, request) },
+          providerThumbnail = { resolver.loadThumbnail(uri, size, request) }
+        )
       } catch (_: Exception) {
         null
       }

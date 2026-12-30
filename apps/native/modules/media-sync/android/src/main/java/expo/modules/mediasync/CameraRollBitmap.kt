@@ -3,7 +3,6 @@ package expo.modules.mediasync
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.CancellationSignal
 import android.util.Size
@@ -12,33 +11,24 @@ import java.io.IOException
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal fun isMirroredOrientation(orientation: Int) = when (orientation) {
-  ExifInterface.ORIENTATION_FLIP_HORIZONTAL, ExifInterface.ORIENTATION_FLIP_VERTICAL,
-  ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE -> true
-  else -> false
+// MediaStore thumbnails can mirror selfies independently of the original's EXIF tags.
+// Decode both sizes from the same photo whenever the device can read it.
+internal inline fun <T> CameraRollImage.loadBitmap(decodePhoto: () -> T, providerThumbnail: () -> T): T {
+  if (video) return providerThumbnail()
+  return try {
+    decodePhoto()
+  } catch (error: IOException) {
+    if (preview) throw error // Let the viewer try the backed-up photo.
+    providerThumbnail()
+  }
 }
 
-// MediaStore can rotate an embedded JPEG thumbnail but lose its reflection.
-// The original decoder applies all eight EXIF transforms, including on a grid-sized decode.
-private fun hasMirroredThumbnail(resolver: ContentResolver, uri: Uri, request: CancellationSignal): Boolean =
-  try {
-    resolver.openFileDescriptor(uri, "r", request)?.use { file ->
-      val exif = ExifInterface(file.fileDescriptor)
-      exif.hasThumbnail() && isMirroredOrientation(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
-    } == true
-  } catch (_: IOException) {
-    false
-  }
-
 @RequiresApi(29)
-internal fun cameraRollBitmap(
-  resolver: ContentResolver, uri: Uri, size: Size, request: CancellationSignal, preview: Boolean, jpeg: Boolean
-): Bitmap {
-  if (!preview && (!jpeg || !hasMirroredThumbnail(resolver, uri, request))) {
-    return resolver.loadThumbnail(uri, size, request)
+internal fun decodeCameraRollPhoto(resolver: ContentResolver, uri: Uri, size: Size, request: CancellationSignal): Bitmap {
+  val source = ImageDecoder.createSource {
+    resolver.openTypedAssetFileDescriptor(uri, "image/*", null, request) ?: throw IOException()
   }
-  request.throwIfCanceled()
-  return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+  return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
     request.throwIfCanceled()
     val scale = min(size.width.toDouble() / info.size.width, size.height.toDouble() / info.size.height)
     if (scale < 1) decoder.setTargetSize(

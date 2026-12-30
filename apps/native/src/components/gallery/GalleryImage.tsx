@@ -9,7 +9,7 @@ import type { GalleryAlbumItem, GalleryDevicePhotoItem, GalleryPhotoItem } from 
 type PreviewSize = { width: number; height: number };
 
 type CameraRollProps = ViewProps & {
-  asset: { id: string; version: string; video: boolean; jpeg: boolean; preview: boolean; detail: boolean };
+  asset: { id: string; version: string; video: boolean; preview: boolean; detail: boolean };
   onError: () => void;
   onPreviewSize?: (event: { nativeEvent: PreviewSize }) => void;
 };
@@ -36,11 +36,7 @@ export function PhoneImage({
   const version = phoneImageKey(item);
   const id = item.platformAssetId;
   const video = item.type === 'video';
-  const jpeg = /\.jpe?g$/i.test(item.filename);
-  const asset = useMemo(
-    () => ({ id, version, video, jpeg, preview, detail }),
-    [id, version, video, jpeg, preview, detail]
-  );
+  const asset = useMemo(() => ({ id, version, video, preview, detail }), [id, version, video, preview, detail]);
   const uri = item.uri!;
   const source = useMemo(() => ({ uri, cacheKey: version }), [uri, version]);
   if (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)) {
