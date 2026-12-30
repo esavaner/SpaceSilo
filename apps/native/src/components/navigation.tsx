@@ -261,6 +261,9 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
   const { unread } = useNotifications();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
+  const sortedServers = [...allServers].sort(
+    (a, b) => Number(b.id === defaultServer?.id) - Number(a.id === defaultServer?.id) || a.label.localeCompare(b.label)
+  );
   const colors = useThemeColors();
   const pathname = usePathname();
   const active = activeRoute(pathname);
@@ -310,7 +313,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
         {managementRoutes(Platform.OS !== 'web').map(renderRoute)}
         <SectionLabel>{t('nav.servers')}</SectionLabel>
         {renderRoute('connections')}
-        {allServers.map((server) => {
+        {sortedServers.map((server) => {
           const selected = server.id === activeServerId;
           const isDefault = defaultServer?.id === server.id;
           const status = getConnectionStatus(server.client.status, server.client.serverDisabled);

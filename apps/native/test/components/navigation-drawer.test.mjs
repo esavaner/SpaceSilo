@@ -74,7 +74,9 @@ it('preserves the current tab and keeps the drawer open while photos and sync pr
     { id: 'c', label: 'Family', client: { status: ClientStatus.LOGGED_OUT } },
     { id: 'd', label: 'NAS', client: { status: ClientStatus.LOGGED_IN } },
   ];
-  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers, setServerVisible }) }));
+  vi.doMock('@/providers/ServerProvider', () => ({
+    useServerContext: () => ({ allServers, defaultServer: allServers[1], setServerVisible }),
+  }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({ useDeviceMediaSync: () => useContext(Sync) }));
   vi.doMock('@/hooks/useNotifications', () => ({
     useNotifications: () => ({ unread }),
@@ -113,14 +115,12 @@ it('preserves the current tab and keeps the drawer open while photos and sync pr
   expect(drawer.open).toBe(true);
   expect(button.accessibilityState.expanded).toBe(true);
   expect(badge).toBe('sync.nav.running');
-  expect([...items.keys()]).toEqual(
-    expect.arrayContaining([
-      'Home, connections.status.offline',
-      'Work, connections.status.disabled',
-      'Family, connections.status.signedOut',
-      'NAS, connections.status.online',
-    ])
-  );
+  expect([...items.keys()].filter((label) => label.includes('connections.status.'))).toEqual([
+    'nav.defaultServer, connections.status.disabled',
+    'Family, connections.status.signedOut',
+    'Home, connections.status.offline',
+    'NAS, connections.status.online',
+  ]);
   expect(visibility).toHaveBeenCalledOnce();
   expect(visibility.mock.lastCall[0].checked).toBe(true);
   await act(async () => visibility.mock.lastCall[0].onValueChange(false));
