@@ -104,11 +104,11 @@ function createSelection(
       if (moving) {
         moving.update(point, moved ? elapsed : 0);
       } else {
-        const { top, bottom, height } = viewport.getBoundingClientRect();
-        if (!height) return stop();
+        const bounds = viewport.getBoundingClientRect();
+        if (!bounds.height) return stop();
         // Showing the selection controls can shift rows under a still finger.
-        if (moved) sweep(Math.max(top, Math.min(bottom, point.y)));
-        if (scroll(listRef.current, point.y, elapsed)) moved = true;
+        if (moved) sweep(Math.max(bounds.top, Math.min(bounds.bottom, point.y)));
+        if (scroll(listRef.current, bounds, point.y, elapsed)) moved = true;
       }
       frame = requestAnimationFrame(tick);
     };

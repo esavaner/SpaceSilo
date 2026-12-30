@@ -351,7 +351,7 @@ it('continues a native hold across a page boundary after the original row unmoun
   target(56).onTouchStart();
   await change(() => {
     pan.onStart({ absoluteY: 125 });
-    pan.onUpdate({ absoluteY: 299 });
+    pan.onUpdate({ absoluteY: 360 });
   });
   expect(pane.list.selectedItems).toEqual(pane.list.items.slice(56));
   pane.selection.register(56, '', null);
@@ -359,9 +359,9 @@ it('continues a native hold across a page boundary after the original row unmoun
   expect(pane.list.items).toHaveLength(64);
   for (let index = 60; index < 64; index++) mount(index);
   viewport.scrollHeight = 400;
-  await advance(160);
+  await advance(260);
   expect(pane.list.selectedItems).toEqual(pane.list.items.slice(56, 63));
-  act(() => pan.onUpdate({ absoluteY: 101 }));
+  act(() => pan.onUpdate({ absoluteY: 50 }));
   const offset = viewport.scrollTop;
   await advance(32);
   expect(viewport.scrollTop).toBeLessThan(offset);

@@ -203,14 +203,25 @@ it('keeps a drag additive across repeated hits and incompatible upload and serve
     [server, local, 's:copy'],
   ]) {
     act(() => grid().onToggleItemSelection(first));
-    act(() => {
-      grid().onToggleItemSelection(first, 'add');
-      grid().onToggleItemSelection(other, 'add');
-    });
+    act(() => grid().onSelectRange([first, other]));
     expect(grid().selectedItemKeys).toEqual(new Set([key]));
     act(() => grid().onToggleItemSelection(first));
     expect(grid().selectedItemKeys.size).toBe(0);
   }
+});
+
+it('fills indexed photos that load during a hold without changing the touched order', async () => {
+  const { grid, feed, show } = await setupGallery();
+  const next = { ...feed.items[0], id: 'next' };
+  feed.positions = [feed.items[0], next].map((item) => ({ ...item, time: 100 }));
+  show();
+  const order = grid().timeline;
+  expect(grid().loadedTiles.has('s:next')).toBe(false);
+  act(() => grid().onTouchStart());
+  feed.items.push(next);
+  show();
+  expect(grid().timeline).toBe(order);
+  expect(grid().loadedTiles.get('s:next')).toMatchObject({ id: 'next' });
 });
 
 it('holds the touched column and updates a selected phone tile to the current filtered server actions', async () => {

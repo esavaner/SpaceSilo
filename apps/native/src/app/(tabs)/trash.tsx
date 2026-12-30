@@ -176,7 +176,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
   });
   const galleryGroups = groupGalleryItems(galleryItems, formatGroup, (item) => item.deletedAt);
   const { sources, visible, showSources, showSourceMarks } = gallerySources(filteredServers, shelves, galleryItems);
-  const toggleTile = (tile: GalleryItem, intent?: 'add') => select([galleryTileKey(tile)], intent);
+  const toggleTile = (tile: GalleryItem) => select([galleryTileKey(tile)]);
   const open = (key: string) => {
     const item = entries.get(key);
     if (!item) return;
@@ -329,6 +329,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
                 onOpenAlbum={toggleTile}
                 onSelectPhoto={open}
                 onToggleItemSelection={toggleTile}
+                onSelectRange={(items) => select(items.map(galleryTileKey), 'add')}
                 onItemFocus={setFocusedTile}
                 preferredItemKey={preview ? null : focusedTile}
               />

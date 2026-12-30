@@ -5,7 +5,7 @@ import type { FileSearchItem } from './useFileSearch';
 import { canEditShelf, getShelfKey } from './useShelfList';
 import type { ShelfLocation } from '../utils/shelf-transfers';
 import { moveProblem, type MoveTarget } from '../utils/file-transfers';
-import { selectionScrollDelta } from './selection-drag';
+import { createSelectionScrollDelta } from './selection-drag';
 
 type List = ReturnType<typeof useFileList>;
 type Bounds = Pick<ReturnType<ViewInstance['getBoundingClientRect']>, 'left' | 'right' | 'top' | 'bottom'>;
@@ -54,9 +54,15 @@ function clip(a: Bounds, b: Bounds) {
 
 // Keep fractional offsets between frames even when the native scroll view rounds them.
 export function createEdgeScroll() {
+  const selectionScrollDelta = createSelectionScrollDelta();
   let active: FlatList<FileSearchItem> | FlatList<FileListItem> | ScrollViewInstance | null = null;
   let offset = 0;
-  return (list: typeof active, pointerY: number, elapsed: number) => {
+  return (
+    list: typeof active,
+    bounds: ReturnType<ViewInstance['getBoundingClientRect']>,
+    pointerY: number,
+    elapsed: number
+  ) => {
     const viewport = list?.getNativeScrollRef();
     if (!viewport) {
       active = null;
@@ -64,9 +70,10 @@ export function createEdgeScroll() {
     }
     if (active !== list) offset = viewport.scrollTop;
     active = list;
-    const { top, bottom, height } = viewport.getBoundingClientRect();
+    const { top, bottom, height } = bounds;
     if (!height) return false;
-    const delta = selectionScrollDelta(pointerY, top, bottom, elapsed, height / 3);
+    const delta = selectionScrollDelta(pointerY, top, bottom, elapsed);
+    if (!delta) return false;
     const next = Math.max(0, Math.min(viewport.scrollHeight - height, offset + delta));
     if (next === offset) return false;
     offset = next;
@@ -120,7 +127,7 @@ function hitTest(
     const flatList = searching ? pane.searchRef.current : pane.listRef.current;
     const viewport = flatList?.getNativeScrollRef()?.getBoundingClientRect();
     if (!viewport || !contains(viewport, point)) return background();
-    if (elapsed) scroll(flatList, point.y, elapsed);
+    if (elapsed) scroll(flatList, viewport, point.y, elapsed);
     const row = (item: FileSearchItem, bounds: Bounds) =>
       item.isDirectory
         ? {

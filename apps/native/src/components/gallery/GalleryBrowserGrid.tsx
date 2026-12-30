@@ -23,7 +23,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { getShelfKey } from '@/hooks/useShelfList';
-import { guardWebDrag, HOLD_MS, selectionScrollDelta } from '@/hooks/selection-drag';
+import { createSelectionScrollDelta, guardWebDrag, HOLD_MS } from '@/hooks/selection-drag';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
@@ -36,6 +36,7 @@ import {
   galleryDatePosition,
   galleryGroupAt,
   galleryPositionAt,
+  galleryTileLocation,
   getAnchoredGalleryOffset,
   getGalleryAnchor,
   getGalleryRowWindow,
@@ -333,6 +334,9 @@ type DragPoint = {
 
 type SelectionDrag = {
   sourceKey: string;
+  source: GalleryItem;
+  cursor: GalleryItem | TimelinePosition;
+  pending: Set<string>;
   startPoint: DragPoint;
   lastPoint?: DragPoint;
   targetScrollY: number;
@@ -752,6 +756,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   onOpenAlbum,
   onSelectPhoto,
   onToggleItemSelection,
+  onSelectRange,
   onScrollToOffset,
   onItemFocus,
   preferredItemKey,
@@ -776,7 +781,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
-  onToggleItemSelection: (item: GalleryItem, intent?: 'add') => void;
+  onToggleItemSelection: (item: GalleryItem) => void;
+  onSelectRange: (items: GalleryItem[]) => void;
   onScrollToOffset: (offsetY: number) => void;
   onItemFocus: (itemKey: string) => void;
   preferredItemKey?: string | null;
@@ -982,10 +988,34 @@ export const GalleryGrid = memo(function GalleryGrid({
   // subscribe to mode changes when the first or last item is toggled.
   const selectionModeRef = useRef(isSelectionMode);
   selectionModeRef.current = isSelectionMode;
-  const callbacks = { onTouchStart, onTouchEnd, selectedItemKeys, onToggleItemSelection, onScrollToOffset };
+  const callbacks = { onTouchStart, onTouchEnd, selectedItemKeys, onSelectRange, onScrollToOffset };
   const latest = useRef(callbacks);
   latest.current = callbacks;
   const dragStateRef = useRef<SelectionDrag | null>(null);
+
+  const addRange = useCallback((items: GalleryItem[]) => {
+    const { selectedItemKeys, onSelectRange } = latest.current;
+    const added = items.filter(
+      (item) =>
+        (item.type === 'device-photo' || item.selectable !== false) && !selectedItemKeys.has(galleryTileKey(item))
+    );
+    if (added.length) onSelectRange(added);
+  }, []);
+
+  // A page may arrive after the finger has moved past its placeholders.
+  useLayoutEffect(() => {
+    const pending = dragStateRef.current?.pending;
+    if (!pending?.size || !loadedTiles || !timeline) return;
+    const ready: GalleryItem[] = [];
+    for (const key of pending) {
+      const item = loadedTiles.get(key);
+      if (item && timeline.index.has(key)) {
+        pending.delete(key);
+        ready.push(item);
+      }
+    }
+    addRange(ready);
+  }, [addRange, loadedTiles, timeline]);
 
   const endSelectionDrag = useCallback(
     (sourceKey?: string) => {
@@ -1004,33 +1034,55 @@ export const GalleryGrid = memo(function GalleryGrid({
   const processSelectionPoint = useCallback(
     (state: SelectionDrag) => {
       const { lastPoint: point, root, viewport } = state;
-      if (!point || !root || !viewport || point.y < viewport.top || point.y > viewport.bottom) return;
-
-      const x = point.x - root.x;
-      const y = point.y - root.y + (scrollMetricsRef.current.offsetY - root.offsetY);
+      if (!point || !root || !viewport) return;
+      // The raw finger position drives speed. Project the selection onto the
+      // last visible pixel, even over the toolbar or the tab bar.
+      const edge = point.y <= viewport.top || point.y >= viewport.bottom;
+      const screenY = Math.max(viewport.top, Math.min(viewport.bottom - 1, point.y));
+      const y = screenY - root.y + (scrollMetricsRef.current.offsetY - root.offsetY);
 
       // A date above the finger can disappear without a layout event on any
       // of its siblings' tiles. Use the same coordinates as the row window.
-      const { groups, layouts, columns } = dragLayout.current;
-      const group = groups[galleryGroupAt({ groups, layouts, origin: 0 }, y)];
+      const { groups, layouts, columns, resolveTile } = dragLayout.current;
+      const groupIndex = galleryGroupAt({ groups, layouts, origin: 0 }, y);
+      const group = groups[groupIndex];
       if (!group) return;
       const { width, gridY, y: top = 0 } = layouts[group.key];
       const size = width / columns;
       const dy = y - top - gridY;
-      if (dy < 0 || !size || x < 0 || x >= width) return;
-      const row = Math.floor(dy / size);
-      const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
-      const gap = parseFloat(SPACING);
-      if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
-      const slot = group.items[row * columns + column];
-      const item = slot && dragLayout.current.resolveTile(slot);
-      if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
-      const key = galleryTileKey(item);
-      if (state.visitedKeys.has(key)) return;
-      state.visitedKeys.add(key);
-      if (!latest.current.selectedItemKeys.has(key)) latest.current.onToggleItemSelection(item, 'add');
+      const x = point.x - root.x;
+      if (!size || (!edge && (dy < 0 || x < 0 || x >= width))) return;
+      const column = Math.max(0, Math.min(columns - 1, Math.floor((I18nManager.isRTL ? width - x : x) / size)));
+      const index = Math.floor(dy / size) * columns + column;
+      const target = edge ? Math.max(0, Math.min(group.items.length - 1, index)) : index;
+      const slot = group.items[target];
+      if (!slot || galleryTileKey(state.cursor) === galleryTileKey(slot)) return;
+
+      // Walk only newly crossed slots, even if a single event spans dates.
+      const from =
+        galleryTileLocation(dragLayout.current, state.cursor) ?? galleryTileLocation(dragLayout.current, state.source);
+      if (!from) return;
+      const to = { group: groupIndex, index: target };
+      const backwards = to.group < from.group || (to.group === from.group && to.index < from.index);
+      const [first, last] = backwards ? [to, from] : [from, to];
+      const ready: GalleryItem[] = [];
+      for (let g = first.group; g <= last.group; g++) {
+        const items = groups[g].items;
+        const start = g === first.group ? first.index : 0;
+        const end = g === last.group ? last.index : items.length - 1;
+        for (let i = start; i <= end; i++) {
+          const key = galleryTileKey(items[i]);
+          if (state.visitedKeys.has(key)) continue;
+          state.visitedKeys.add(key);
+          const item = resolveTile(items[i]);
+          if (item) ready.push(item);
+          else state.pending.add(key);
+        }
+      }
+      state.cursor = slot;
+      addRange(ready);
     },
-    [scrollMetricsRef]
+    [addRange, scrollMetricsRef]
   );
 
   const measureSelectionDrag = useCallback(
@@ -1057,15 +1109,19 @@ export const GalleryGrid = memo(function GalleryGrid({
       latest.current.onTouchStart?.();
       const state: SelectionDrag = {
         sourceKey: itemKey,
+        source: item,
+        cursor: item,
+        pending: new Set(),
         startPoint: point,
         targetScrollY: scrollMetricsRef.current.offsetY,
         visitedKeys: new Set([itemKey]),
       };
       dragStateRef.current = state;
-      if (!latest.current.selectedItemKeys.has(itemKey)) latest.current.onToggleItemSelection(item, 'add');
+      addRange([item]);
       state.restoreWebSelection = guardGalleryDrag(() => endSelectionDrag(itemKey));
       measureSelectionDrag(state);
 
+      const selectionScrollDelta = createSelectionScrollDelta();
       let previous: number | undefined;
       const frame = (now: number) => {
         if (dragStateRef.current !== state) return;
@@ -1088,7 +1144,7 @@ export const GalleryGrid = memo(function GalleryGrid({
       };
       state.frameId = requestAnimationFrame(frame);
     },
-    [endSelectionDrag, measureSelectionDrag, processSelectionPoint, scrollMetricsRef]
+    [addRange, endSelectionDrag, measureSelectionDrag, processSelectionPoint, scrollMetricsRef]
   );
 
   const moveSelectionDrag = useCallback(
@@ -1127,7 +1183,7 @@ export const GalleryGrid = memo(function GalleryGrid({
 
   useEffect(() => {
     if (dragStateRef.current) measureSelectionDrag(dragStateRef.current);
-  }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
+  }, [columnCount, width, originY, viewport.viewportHeight, isSelectionMode, measureSelectionDrag]);
 
   const itemKeys =
     Platform.isTV && preferredItemKey !== undefined
@@ -1140,11 +1196,16 @@ export const GalleryGrid = memo(function GalleryGrid({
   };
 
   const buffer = (seeking ? 1 : placeholders ? ANDROID_PLACEHOLDER_ROWS : 5) * viewportStep;
-  const limitGroups = windowed && width && !dragStateRef.current;
+  const drag = dragStateRef.current;
+  const owner = windowed && drag ? galleryTileLocation(after, drag.source) : undefined;
+  const limitGroups = windowed && width && galleryGroups.length;
   const startGroup = limitGroups ? galleryGroupAt(after, Math.min(anchoredOffset, nativeOffset) - buffer) : 0;
   const endGroup = limitGroups
     ? galleryGroupAt(after, Math.max(anchoredOffset, nativeOffset) + viewport.viewportHeight + buffer) + 1
     : galleryGroups.length;
+  const groupIndices = Array.from({ length: endGroup - startGroup }, (_, i) => startGroup + i);
+  if (owner && owner.group < startGroup) groupIndices.unshift(owner.group);
+  if (owner && owner.group >= endGroup) groupIndices.push(owner.group);
   const content = (
     <Groups
       ref={groupsRef}
@@ -1158,8 +1219,8 @@ export const GalleryGrid = memo(function GalleryGrid({
         setOriginY(layout.y);
       }}
     >
-      {galleryGroups.slice(startGroup, endGroup).map((group, relativeIndex) => {
-        const index = startGroup + relativeIndex;
+      {groupIndices.map((index) => {
+        const group = galleryGroups[index];
         const layout = groupLayouts[group.key];
         const rowHeight = layout ? layout.width / columnCount : 0;
         const extraHeight = index === galleryGroups.length - 1 ? tail : 0;
@@ -1179,10 +1240,11 @@ export const GalleryGrid = memo(function GalleryGrid({
           : group.items;
         // Auto-scroll may take the pan's original tile outside overscan.
         // Keep only that gesture owner mounted alongside the current window.
-        const dragKey = dragStateRef.current?.sourceKey;
-        const pin = window && dragKey ? group.items.findIndex((item) => galleryTileKey(item) === dragKey) : -1;
+        const pin = owner?.group === index ? owner.index : -1;
         const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
-        if (pinned) visibleItems.push(group.items[pin]);
+        // Moving the captured DOM node to the other end loses pointer capture.
+        if (pinned && pin < window.start * columnCount) visibleItems.unshift(group.items[pin]);
+        else if (pinned) visibleItems.push(group.items[pin]);
         // A sparse library can have one heading per photo. Mount only the dates
         // needed for visible rows, Android's fling buffer or the active gesture.
         const bounds = window && placeholders ? rowWindow(ANDROID_PLACEHOLDER_ROWS) : null;
@@ -1222,7 +1284,8 @@ export const GalleryGrid = memo(function GalleryGrid({
               {window && bounds && placeholders?.(window, bounds, group.items.length, previous, extraHeight)}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((slot) => {
-                const item = resolveTile(slot);
+                // The data window can evict the original page during a hold.
+                const item = resolveTile(slot) ?? (drag?.sourceKey === galleryTileKey(slot) ? drag.source : undefined);
                 // Shrink the window while scrubbing, but keep loaded tiles mounted.
                 // Remounting a web image restarts its authenticated thumbnail fetch.
                 if (!item)
@@ -1255,7 +1318,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                     sourceColor={source?.shelf?.personal ? undefined : source?.shelf?.color}
                     columnCount={columnCount}
                     pinned={
-                      pinned && itemKey === dragKey
+                      pinned && itemKey === drag?.sourceKey
                         ? {
                             top: Math.floor(pin / columnCount) * rowHeight,
                             start: (pin % columnCount) * rowHeight,

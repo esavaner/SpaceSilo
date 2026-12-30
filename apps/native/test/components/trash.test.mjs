@@ -56,7 +56,7 @@ it('uses Gallery shelf labels and marks for the current page of Trash photos', a
   expect(labels).toEqual(['HP', 'Home / Personal', 'HF', 'Home / Family']);
   const [personal, family] = grid().galleryGroups[0].items;
   act(() => grid().onToggleItemSelection(personal));
-  act(() => grid().onToggleItemSelection(personal, 'add'));
+  act(() => grid().onSelectRange([personal]));
   expect(grid().selectedItemKeys.has('s:copy')).toBe(true);
   expect(action('trash.delete').disabled).toBe(false);
   act(() => grid().onToggleItemSelection(family));

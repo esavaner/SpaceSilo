@@ -703,6 +703,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       });
   const galleryGroups = activeTimeline ? [] : groupGalleryItems(gridItems, formatGroup);
   const loadedTiles = activeTimeline ? new Map(gridItems.map((item) => [galleryTileKey(item), item])) : undefined;
+  // Keep the touched order and existing pairs stable, but let newly loaded
+  // pages fill empty slots while a long press scrolls through the timeline.
+  if (hold && loadedTiles) {
+    for (const item of mergedItems) {
+      const key = galleryTileKey(item);
+      if (!loadedTiles.has(key)) loadedTiles.set(key, item);
+    }
+  }
   const viewerItems: MediaViewerSource[] = !viewerKey
     ? []
     : photos.map((item) => {
@@ -772,13 +780,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   }, [viewerKey]);
 
   const handleToggleItemSelection = useCallback(
-    (item: GalleryItem, intent?: 'add') => {
+    (item: GalleryItem) => {
       if (isTv) return;
       const key = galleryItemKey(item);
       setSelectedItemMap((current) => {
         const selectedKey = current[key] ? key : galleryTileKey(item);
         if (current[selectedKey]) {
-          if (intent === 'add') return current;
           const next = { ...current };
           delete next[selectedKey];
           return next;
@@ -786,13 +793,31 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         // Uploads and server actions cannot share a selection. Only a tap can switch between them.
         const first = Object.values(current)[0];
         if (first && (item.type === 'device-photo') !== (first.type === 'device-photo')) {
-          return intent === 'add' ? current : { [key]: item };
+          return { [key]: item };
         }
 
         return {
           ...current,
           [key]: item,
         };
+      });
+    },
+    [isTv]
+  );
+
+  const handleSelectRange = useCallback(
+    (items: GalleryItem[]) => {
+      if (isTv) return;
+      setSelectedItemMap((current) => {
+        const device = (Object.values(current)[0] ?? items[0]).type === 'device-photo';
+        let next = current;
+        for (const item of items) {
+          const key = galleryItemKey(item);
+          if ((item.type === 'device-photo') !== device || next[key] || next[galleryTileKey(item)]) continue;
+          if (next === current) next = { ...current };
+          next[key] = item;
+        }
+        return next;
       });
     },
     [isTv]
@@ -1607,6 +1632,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         onOpenAlbum={handleOpenAlbum}
         onSelectPhoto={setViewerKey}
         onToggleItemSelection={handleToggleItemSelection}
+        onSelectRange={handleSelectRange}
         onScrollToOffset={handleScrollToOffset}
         onItemFocus={rememberFocus}
         preferredItemKey={selectedPhotoIndex === null ? preferredItemKey : undefined}

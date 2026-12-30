@@ -124,32 +124,33 @@ export function getGalleryAnchor(before: GalleryLayout, offset: number) {
   }
 }
 
-export function getGalleryTilePosition(layout: GalleryLayout, tile: AnchorTile) {
-  const { origin, timeline, columns } = layout;
-  if (origin === null) return;
-  const position = (key: string, index: number) => {
-    const measured = layout.layouts[key];
-    if (measured?.y === undefined || !measured.width) return;
-    const height = measured.width / columns;
-    const top = origin + measured.y + measured.gridY + Math.floor(index / columns) * height;
-    return { top, height };
-  };
+export function galleryTileLocation({ groups, timeline }: GalleryLayout, tile: AnchorTile) {
   if (timeline) {
     const index = timeline.index.get(galleryTileKey(tile)) ?? timeline.index.get(galleryItemKey(tile));
     if (index === undefined) return;
-    const end = partitionPoint(timeline.groups, (group) => group.start <= index);
-    const group = timeline.groups[end - 1];
-    return position(group.key, index - group.start);
+    const group = partitionPoint(timeline.groups, (group) => group.start <= index) - 1;
+    return { group, index: index - timeline.groups[group].start };
   }
   const local = deviceId(tile);
-  for (const next of layout.groups) {
+  for (const [group, next] of groups.entries()) {
     const index = next.items.findIndex(
       (item) =>
         (tile.type === item.type && tile.serverId === item.serverId && tile.id === item.id) ||
         (local !== undefined && local === deviceId(item))
     );
-    if (index >= 0) return position(next.key, index);
+    if (index >= 0) return { group, index };
   }
+}
+
+export function getGalleryTilePosition(layout: GalleryLayout, tile: AnchorTile) {
+  if (layout.origin === null) return;
+  const at = galleryTileLocation(layout, tile);
+  if (!at) return;
+  const measured = layout.layouts[layout.groups[at.group].key];
+  if (measured?.y === undefined || !measured.width) return;
+  const height = measured.width / layout.columns;
+  const top = layout.origin + measured.y + measured.gridY + Math.floor(at.index / layout.columns) * height;
+  return { top, height };
 }
 
 export function getAnchoredGalleryOffset(
