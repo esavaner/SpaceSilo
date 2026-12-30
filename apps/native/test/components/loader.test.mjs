@@ -40,6 +40,10 @@ it.each([lightColors, darkColors])('covers system bars with a themed, labeled pr
   expect(html).toContain('aria-label="Loading gallery"');
   const [modal] = Modal.mock.lastCall;
   expect(modal).toMatchObject({ statusBarTranslucent: true, navigationBarTranslucent: true });
+  // Android can cache percentage-based rect bounds before the modal expands under the system bars.
+  expect(html).toContain('viewBox="0 0 1 1"');
+  expect(html).toContain('preserveAspectRatio="none"');
+  expect(html).toContain('<rect width="1" height="1"');
   expect(html).toContain(colors.surface.gradient.start);
   expect(html).toContain(colors.surface.gradient.end);
   expect(Image.mock.lastCall[0].source).toBe(perch);

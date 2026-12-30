@@ -44,7 +44,14 @@ function LoaderBackdrop() {
 
   return (
     <OrbitBackdrop style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
-      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 1 1"
+        preserveAspectRatio="none"
+        style={StyleSheet.absoluteFill}
+        aria-hidden
+      >
         <Defs>
           <LinearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
             <Stop offset="0%" stopColor={surface.gradient.end} />
@@ -52,7 +59,7 @@ function LoaderBackdrop() {
             <Stop offset="100%" stopColor={primary.active} />
           </LinearGradient>
         </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+        <Rect width={1} height={1} fill={`url(#${gradientId})`} />
       </Svg>
       <Svg
         width={720}
