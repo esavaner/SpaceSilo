@@ -22,7 +22,7 @@ import type { FileUploadSource } from '@/api/core.client';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { groupUploadBatches, isUploadFinished, onProgressChange } from '@/utils/upload-summary';
 import { notifyUpload } from '../lib/upload-notification';
 import { createId, findAccountServer } from '@/utils/common';
 
@@ -99,17 +99,21 @@ function useFileUploadQueue() {
   const [items, setItems] = useState<FileUploadItem[]>([]);
   const { collision, requestCollision, resolveCollision, finishBatch } = useUploadCollision<FileUploadCollision>();
   const itemsRef = useRef(items);
+  const positions = useRef(new Map<string, number>());
   const active = useRef<Map<string, AbortController> | null>(null);
   const notifiedBatches = useRef(new Set<string>());
 
-  const updateItems = (update: (current: FileUploadItem[]) => FileUploadItem[]) => {
-    const next = update(itemsRef.current);
+  const updateItems = (next: FileUploadItem[]) => {
     itemsRef.current = next;
     setItems(next);
   };
 
   const updateItem = (id: string, patch: Partial<FileUploadItem>) => {
-    updateItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    const index = positions.current.get(id);
+    if (index === undefined) return;
+    const next = itemsRef.current.slice();
+    next[index] = { ...next[index], ...patch };
+    updateItems(next);
   };
 
   const chooseConflict = async (item: FileUploadItem, result: FileUploadCheckResponse, signal: AbortSignal) => {
@@ -162,13 +166,6 @@ function useFileUploadQueue() {
       await Promise.all(earlier);
       if (!signal.aborted) return chooseConflict(item, result, signal);
     };
-    const options: UploadRequestOptions = {
-      signal,
-      onProgress: ({ loaded, total }) => {
-        if (signal.aborted || total <= 0) return;
-        updateItem(id, { progress: Math.max(1, Math.min(99, Math.round((loaded / total) * 100))) });
-      },
-    };
     let conflict: UploadConflict | undefined;
     if (!gallery) {
       updateItem(id, { status: 'checking', progress: 0, error: undefined });
@@ -182,6 +179,14 @@ function useFileUploadQueue() {
 
     while (!signal.aborted) {
       const client = getClient(item);
+      const report = onProgressChange((progress) => updateItem(id, { progress }));
+      const options: UploadRequestOptions = {
+        signal,
+        onProgress: ({ loaded, total }) => {
+          if (signal.aborted || total <= 0) return;
+          report(Math.max(1, Math.min(99, Math.round((loaded / total) * 100))));
+        },
+      };
       updateItem(id, { status: 'uploading', progress: 0, error: undefined, warning: undefined });
       try {
         if (gallery) {
@@ -227,8 +232,8 @@ function useFileUploadQueue() {
     } catch (error) {
       warning = tApiErr(t, error, 'gallery.upload.placeFailed');
     }
-    updateItems((current) =>
-      current.map((entry) =>
+    updateItems(
+      itemsRef.current.map((entry) =>
         entry.batchId === item.batchId && entry.pendingPhotoId
           ? { ...entry, warning: placed.has(entry.pendingPhotoId) ? undefined : warning, pendingPhotoId: undefined }
           : entry
@@ -303,7 +308,11 @@ function useFileUploadQueue() {
       status: 'queued',
     }));
     if (target.kind === 'gallery') prepareGalleryUploads(next);
-    updateItems((current) => (hasPreviousActive ? [...current, ...next] : next));
+    // Items retain their positions across progress, cancellation and retries.
+    if (!hasPreviousActive) positions.current.clear();
+    const offset = positions.current.size;
+    next.forEach((item, index) => positions.current.set(item.id, offset + index));
+    updateItems(hasPreviousActive ? [...itemsRef.current, ...next] : next);
     toast.info('uploadStarted', t('uploads.started', { count: files.length }));
     void drainQueue();
   };
@@ -322,8 +331,10 @@ function useFileUploadQueue() {
     for (const item of itemsRef.current) {
       if (!isUploadFinished(item.status)) abortItem(item.id);
     }
-    updateItems((current) =>
-      current.map((item) => (isUploadFinished(item.status) ? item : { ...item, status: 'canceled', error: undefined }))
+    updateItems(
+      itemsRef.current.map((item) =>
+        isUploadFinished(item.status) ? item : { ...item, status: 'canceled', error: undefined }
+      )
     );
   };
 
@@ -332,8 +343,8 @@ function useFileUploadQueue() {
     if (!item || !canRetry(item)) return;
     notifiedBatches.current.delete(item.batchId);
     const photoId = item.pairedPhotoId ?? id;
-    updateItems((current) =>
-      current.map((entry) =>
+    updateItems(
+      itemsRef.current.map((entry) =>
         (entry.id === photoId || entry.pairedPhotoId === photoId) && canRetry(entry)
           ? { ...entry, status: 'queued', progress: 0, error: undefined }
           : entry

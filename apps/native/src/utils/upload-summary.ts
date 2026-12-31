@@ -12,6 +12,16 @@ export type UploadSummaryItem = {
 export const isUploadFinished = (status: string) =>
   ['uploaded', 'copied', 'moved', 'skipped', 'failed', 'canceled'].includes(status);
 
+// Large transfers can report the same rounded percentage many times.
+export function onProgressChange(report: (percent: number) => void) {
+  let previous: number | undefined;
+  return (percent: number) => {
+    if (previous === percent) return;
+    previous = percent;
+    report(percent);
+  };
+}
+
 export const prioritizeUploadQueue = <T extends { status: string }>(items: T[]) => {
   const priority = (status: string) => {
     if (status === 'failed') return 1;

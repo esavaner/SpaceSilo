@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { canEditShelf, isOwnPersonalShelf, useShelfList } from './useShelfList';
 import { useServerPaging, useServerQueries } from './useServerQueries';
 import type { FileSearchItem } from './useFileSearch';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
-import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
+import { createFilePageMerger, FILE_PAGE_SIZE, getFileKey, type FileListItem } from '@/utils/file-pages';
 import { getListState, mergeServerErrors, sortedShelfIds } from '@/utils/list-state';
 import { shelfLabel, type ShelfLocation } from '../utils/shelf-transfers';
 
@@ -111,12 +111,14 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const unavailable = Boolean(
     folder && !isShelvesLoading && (!scopedShelves.length || shelfErrors.length || sources[0]?.firstPageFailed)
   );
-  const { items, next } = mergeFilePages(unavailable ? [] : sources, comparator);
+  const merge = useMemo(() => createFilePageMerger(comparator), [comparator]);
+  const { items, next } = merge(unavailable ? [] : sources);
   const loadMore = () => {
     if (!enabled || !next) return;
     loadPage(next);
   };
-  const selectedItems = selectedKeys.size ? items.filter((item) => selectedKeys.has(getFileKey(item))) : [];
+  const keys = useMemo(() => items.map(getFileKey), [items]);
+  const selectedItems = selectedKeys.size ? items.filter((_, i) => selectedKeys.has(keys[i])) : [];
 
   const hasSelectedItems = selectedItems.length > 0;
   const hasSelectedAll = items.length > 0 && selectedItems.length === items.length;
@@ -180,7 +182,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     handleClearSelection: () => setSelectedKeys(new Set()),
     handleToggleIncludedShelf,
     handlePathClick,
-    handleSelectAll: () => setSelectedKeys(new Set(items.map(getFileKey))),
+    handleSelectAll: () => setSelectedKeys(new Set(keys)),
     handleSort,
     hasSelectedAll,
     hasSelectedItems,

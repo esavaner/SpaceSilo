@@ -26,6 +26,10 @@ import type { DeviceMediaSyncScope } from '../utils/device-media-sync-state';
 type History = NonNullable<ReturnType<typeof deviceMediaHistory>>;
 type Snapshot = NonNullable<Awaited<ReturnType<History>>>;
 
+// Only mapped albums send these IDs to the server. Replay the Camera Roll
+// in larger local batches to amortize SQLite reads and progress writes.
+const LOCAL_REPLAY_BATCH = 500;
+
 // Only remember potential companion stems. A collision merely requests a full
 // page scan. Do not copy filenames, URIs or upload manifests into discovery.
 function stem(item: DeviceMediaItem) {
@@ -141,7 +145,7 @@ export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scop
       return remaining > 0;
     },
     async readCached() {
-      const size = Math.min(remaining, DEVICE_MEDIA_CHECK_BATCH_MAX);
+      const size = Math.min(remaining, scope.mapping ? DEVICE_MEDIA_CHECK_BATCH_MAX : LOCAL_REPLAY_BATCH);
       const rows = await readVerifiedBatch(options, members.slice(offset, offset + size));
       if (!rows) {
         // A due check needs the actual source. Restart with normal pagination.

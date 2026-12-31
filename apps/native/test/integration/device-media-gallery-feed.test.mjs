@@ -21,7 +21,7 @@ import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
 import { getDeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS } from '@/utils/device-media-status-cache';
 import { mergeGalleryFeedSources, mergeGalleryPairs } from '@/utils/gallery-feed-merge';
-import { galleryChecks, galleryDemand, galleryTimeline } from '@/utils/gallery-timeline';
+import { createGalleryTimeline, galleryChecks, galleryDemand } from '@/utils/gallery-timeline';
 
 it('keeps the deep Camera Roll extent during re-enumeration and clears it when access is revoked', async () => {
   const [first, last] = galleryFixture(2);
@@ -195,7 +195,7 @@ it('keeps one tile per phone photo plus unmatched server photos throughout verif
     for (const row of local) {
       if (reservations.offPage.has(row.assetId)) matches.set(row.id, reservations.offPage.get(row.assetId));
     }
-    timeline = galleryTimeline(index, state.timeline ?? [], server.id, matches, undefined, reservations.reserved);
+    timeline = createGalleryTimeline(index, state.timeline ?? [], server.id)(matches, reservations.reserved);
     if (state.timeline)
       frames.push(timeline.entries.map((entry) => entry.serverId + ':' + entry.type + ':' + entry.id));
   });

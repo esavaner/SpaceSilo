@@ -7,9 +7,9 @@ import { createGalleryItemResolver, galleryColumnCount } from './gallery-items';
 import { GalleryScrubber, type GalleryScrubberHandle } from './GalleryScrubber';
 import {
   cameraRollPositions,
+  createGalleryTimeline,
   galleryChecks,
   galleryDemand,
-  galleryTimeline,
   viewerWindow,
   type GalleryDemand,
   type GalleryTimeline,
@@ -449,12 +449,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
     return { matches, matchKey: JSON.stringify([[...matches], [...reservations.reserved]]) };
   }, [remoteIndex, localPositions, pairKey, reservations.offPage, reservations.reserved]);
-  const timeline = useMemo(
-    () =>
-      remoteIndex &&
-      galleryTimeline(remoteIndex, localPositions, targetId, matches, formatGroup, reservations.reserved),
-    [remoteIndex, localPositions, targetId, matchKey, formatGroup]
+  const buildTimeline = useMemo(
+    () => remoteIndex && createGalleryTimeline(remoteIndex, localPositions, targetId, formatGroup),
+    [remoteIndex, localPositions, targetId, formatGroup]
   );
+  const timeline = useMemo(() => buildTimeline?.(matches, reservations.reserved), [buildTimeline, matchKey]);
   // Cursor-only fallback and the head still need to resolve ambiguous server
   // rows whose local candidates are just outside the viewport.
   useEffect(() => {

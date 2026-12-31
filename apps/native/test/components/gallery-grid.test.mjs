@@ -591,14 +591,13 @@ it('keeps extending from both navigation bars while the finger stays still outsi
 
 it('keeps the held photo and fills crossed placeholders when the next page arrives', async () => {
   const { render, props, pans, selected, images } = await mountSelectionGrid();
-  const { galleryTimeline } = await import('@/utils/gallery-timeline');
+  const { createGalleryTimeline } = await import('@/utils/gallery-timeline');
   const photos = Array.from({ length: 10 }, (_, i) => remote(String(i)));
-  props.timeline = galleryTimeline(
+  props.timeline = createGalleryTimeline(
     photos.map((item) => ({ ...item, time: 100 - Number(item.id) })),
     [],
-    '',
-    new Map()
-  );
+    ''
+  )(new Map());
   const page = (items) => {
     props.loadedTiles = new Map(items.map((item) => ['server:' + item.id, item]));
     render([]);

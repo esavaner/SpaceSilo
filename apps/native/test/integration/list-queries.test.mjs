@@ -84,6 +84,28 @@ it('keeps files from a fast server visible while another server is still loading
   expect(folder().listState).toBe('loading');
 });
 
+it('reuses merged files during selection and drops stale rows after a page refresh', async () => {
+  const { client, renderHook } = createQueryRoot();
+  client.setQueryData(['shelves', 'a'], [{ id: 'g', serverId: 'a', access: 'read' }]);
+  client.setQueryData(['shelves', 'b'], []);
+  const key = ['files', 'a', '', ['g'], 'user', { sort: 'name', order: 1 }, false, 0];
+  const file = { name: 'song', uri: 'song', shelfId: 'g', serverId: 'a' };
+  client.setQueryData(key, [file]);
+  let list;
+  const render = renderHook(() => {
+    list = useFileList({});
+  });
+  await render();
+  const original = list.items;
+  await act(async () => list.select(['a:g:song']));
+  expect(list.items).toBe(original);
+  expect(list.selectedItems).toEqual([file]);
+  client.setQueryData(key, []);
+  await render();
+  expect(list.items).toEqual([]);
+  expect(list.selectedItems).toEqual([]);
+});
+
 it('queries only the writable source shelf when picking a destination', () => {
   const client = cachedClient();
   const folders = (writableShelfId) =>

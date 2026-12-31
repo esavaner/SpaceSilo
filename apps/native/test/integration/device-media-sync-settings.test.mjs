@@ -1,9 +1,10 @@
-import { target } from '../fixtures/device-media-ledger.mjs';
+import { localPhotos, runAsync, target } from '../fixtures/device-media-ledger.mjs';
 import { expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { firstUse, interruptedRun, mountInterruptedRun, runtimeKey } from '../fixtures/device-media-sync-runtime.mjs';
 import { fullPermission } from '../fixtures/device-media-sync.mjs';
 import { advance } from '../fixtures/react-root.mjs';
+import { readDeviceMediaUploadQueue } from '@/lib/device-media-store';
 
 const syncSettings = {
   serverId: target.serverId,
@@ -20,6 +21,20 @@ async function mountDisabledSync() {
   await fixture.render();
   return fixture;
 }
+
+it('cancels the active and queued phone uploads in one durable update', async () => {
+  const { view, server, gallery } = await mountDisabledSync();
+  server.client.notifications = { upload: vi.fn(async () => {}) };
+  gallery.uploadDeviceMediaChunk.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => view.uploads.startUploads(localPhotos(3), target));
+  expect(view.uploads.manualItems.map((item) => item.status)).toEqual(['uploading', 'queued', 'queued']);
+  runAsync.mockClear();
+  await act(async () => view.uploads.cancelRemaining());
+  expect(gallery.cancelDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(runAsync.mock.calls.filter(([sql]) => sql.includes('INSERT INTO upload_queue'))).toHaveLength(1);
+  expect((await readDeviceMediaUploadQueue()).map((item) => item.status)).toEqual(['canceled', 'canceled', 'canceled']);
+  expect(server.client.notifications.upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ canceled: 3 }));
+});
 
 it('refreshes Gallery on manual settlement without replaying restored or unchanged batches', async () => {
   const { view, server, gallery, item, completed, reopen, queryClient } = await mountDisabledSync();

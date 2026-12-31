@@ -46,6 +46,9 @@ it('keeps four independent Files uploads busy and cancels individual transfers o
   expect([...transfers.keys()]).toEqual(['a.txt', 'b', 'c', 'd']);
   await act(async () => transfers.get('c').onProgress({ loaded: 1, total: 4 }));
   expect(queue().items[3].progress).toBe(25);
+  const snapshot = queue().items;
+  await act(async () => transfers.get('c').onProgress({ loaded: 251, total: 1000 }));
+  expect(queue().items).toBe(snapshot);
   await act(async () => queue().cancelItem(queue().items[2].id));
   expect(transfers.get('b').signal.aborted).toBe(true);
   expect(transfers.has('e')).toBe(true);
@@ -56,6 +59,20 @@ it('keeps four independent Files uploads busy and cancels individual transfers o
   await act(async () => queue().cancelRemaining());
   expect([...transfers.values()].filter(({ signal }) => !signal.aborted)).toHaveLength(1);
   expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uploaded: 1, canceled: 6 }));
+});
+
+it('tracks appended batches and ignores late progress once the queue has been replaced', async () => {
+  const { createFile, queue, target } = await setupQueue();
+  const first = Promise.withResolvers();
+  createFile.mockReturnValueOnce(first.promise);
+  await act(async () => queue().startUploads([{ name: 'first' }], target));
+  const { onProgress } = createFile.mock.calls[0][2];
+  await act(async () => queue().startUploads([{ name: 'second' }], target));
+  await act(async () => first.resolve({ file: { name: 'first' } }));
+  expect(queue().items.map((item) => item.status)).toEqual(['uploaded', 'uploaded']);
+  await act(async () => queue().startUploads([{ name: 'third' }], target));
+  await act(async () => onProgress({ loaded: 1, total: 2 }));
+  expect(queue().items).toMatchObject([{ status: 'uploaded', progress: 100 }]);
 });
 
 it('keeps an immediate retry queued until the canceled transfer has settled', async () => {

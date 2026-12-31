@@ -29,7 +29,7 @@ import {
 } from '@/lib/device-media-store';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { groupUploadBatches, isUploadFinished, onProgressChange } from '@/utils/upload-summary';
 import { notifyUpload } from '../lib/upload-notification';
 import { createId, findAccountServer } from '@/utils/common';
 import { LocalMessageError } from '@/i18n/translate';
@@ -142,9 +142,8 @@ function useDeviceUploadQueue() {
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const queueWrite = useRef(Promise.resolve(true));
 
-  const updateItems = (update: (current: DeviceMediaUploadItem[]) => DeviceMediaUploadItem[], durable = true) => {
+  const updateItems = (next: DeviceMediaUploadItem[], durable = true) => {
     const current = itemsRef.current;
-    const next = update(current);
     if (durable && supportsDeviceMediaStore()) {
       const previous = new Map(current.map((item) => [item.id, item]));
       const pending = new Map(
@@ -177,14 +176,22 @@ function useDeviceUploadQueue() {
     if (durable) settleBatches(next);
   };
 
+  const recordFinished = (finished: DeviceMediaUploadItem[]) => {
+    const run = activeRun.current;
+    if (!run) return;
+    const results = finished.filter((item) => item.automatic?.runId === run.runId).map(syncResult);
+    // The runner awaits these serialized writes again at batch settlement.
+    if (results.length) void run.progress.record(results).catch(() => undefined);
+  };
+
   const updateItem = (id: string, patch: Partial<DeviceMediaUploadItem>, durable = true) => {
-    updateItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)), durable);
-    if (!patch.status || !isUploadFinished(patch.status)) return;
-    const entry = itemsRef.current.find((item) => item.id === id);
-    if (entry?.automatic && activeRun.current?.runId === entry.automatic.runId) {
-      // The runner awaits these serialized writes again at batch settlement.
-      void activeRun.current.progress.record([syncResult(entry)]).catch(() => undefined);
-    }
+    const current = itemsRef.current;
+    const index = current.findIndex((item) => item.id === id);
+    if (index < 0 || (patch.status === 'canceled' && current[index].status === 'canceled')) return;
+    const next = current.slice();
+    next[index] = { ...next[index], ...patch };
+    updateItems(next, durable);
+    if (patch.status && isUploadFinished(patch.status)) recordFinished([next[index]]);
   };
 
   const awaitCollision = (item: DeviceMediaUploadItem, next: Omit<DeviceMediaUploadCollision, 'id' | 'name'>) => {
@@ -246,7 +253,7 @@ function useDeviceUploadQueue() {
           updateItem(id, { sessionId, status: 'uploading' });
           if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },
-        onProgress: (progress) => updateItem(id, { progress }, false),
+        onProgress: onProgressChange((progress) => updateItem(id, { progress }, false)),
         onChunkAcknowledged: run?.acknowledged,
         resolveCollision: (collision) => awaitCollision(item, collision),
       };
@@ -457,18 +464,16 @@ function useDeviceUploadQueue() {
       const hash = automatic?.prepared.get(entry.deviceItem.id);
       if (hash?.complete) prepared.current.set(entry.id, hash);
     }
-    updateItems((current) => {
-      const manualActive = current.some((item) => !item.automatic && !isDeviceMediaUploadTerminal(item.status));
-      const queued = new Set(next.map((item) => item.id));
-      const keep = current.filter(
-        (item) =>
-          !queued.has(item.id) &&
-          (!settledBatches.current.has(item.batchId) ||
-            !isDeviceMediaUploadTerminal(item.status) ||
-            (!item.automatic && manualActive))
-      );
-      return [...keep, ...next];
-    });
+    const manualActive = itemsRef.current.some((item) => !item.automatic && !isDeviceMediaUploadTerminal(item.status));
+    const queued = new Set(next.map((item) => item.id));
+    const keep = itemsRef.current.filter(
+      (item) =>
+        !queued.has(item.id) &&
+        (!settledBatches.current.has(item.batchId) ||
+          !isDeviceMediaUploadTerminal(item.status) ||
+          (!item.automatic && manualActive))
+    );
+    updateItems([...keep, ...next]);
     if (!automatic) toast.info('uploadStarted', t('phone.upload.started', { count: next.length }));
     void drainQueue();
     return batchId;
@@ -484,27 +489,29 @@ function useDeviceUploadQueue() {
     });
   };
 
-  const cancelItem = (id: string) => {
-    prepared.current.delete(id);
-    const item = itemsRef.current.find((candidate) => candidate.id === id);
-    if (!item || isDeviceMediaUploadTerminal(item.status)) return;
-    activeUploads.current.get(id)?.controller.abort();
-    resolveCollision(id, 'cancel');
-    const server = findAccountServer(servers, item);
-    if (item.sessionId && server) {
-      void server.client.gallery
-        .cancelDeviceMediaUpload(item.sessionId)
-        .catch((error) => console.warn('Failed to cancel device media upload session', error));
-    }
-    updateItem(id, { status: 'canceled', error: undefined });
-  };
-
   const cancelMatching = (matches: (item: DeviceMediaUploadItem) => boolean) => {
-    for (const item of itemsRef.current) {
-      if (!isDeviceMediaUploadTerminal(item.status) && matches(item)) cancelItem(item.id);
-    }
+    const canceled: DeviceMediaUploadItem[] = [];
+    const next = itemsRef.current.map((item) => {
+      if (isDeviceMediaUploadTerminal(item.status) || !matches(item)) return item;
+      prepared.current.delete(item.id);
+      activeUploads.current.get(item.id)?.controller.abort();
+      resolveCollision(item.id, 'cancel');
+      const server = item.sessionId && findAccountServer(servers, item);
+      if (item.sessionId && server) {
+        void server.client.gallery
+          .cancelDeviceMediaUpload(item.sessionId)
+          .catch((error) => console.warn('Failed to cancel device media upload session', error));
+      }
+      const entry = { ...item, status: 'canceled' as const, error: undefined };
+      canceled.push(entry);
+      return entry;
+    });
+    if (!canceled.length) return;
+    updateItems(next);
+    recordFinished(canceled);
   };
 
+  const cancelItem = (id: string) => cancelMatching((item) => item.id === id);
   const cancelRemaining = () => cancelMatching((item) => !item.automatic);
   const cancelAutomatic = () => cancelMatching((item) => !!item.automatic);
   const cancelMapping = (mappingId: string) => cancelMatching((item) => item.automatic?.mappingId === mappingId);
@@ -530,8 +537,8 @@ function useDeviceUploadQueue() {
     progress.activity('uploading');
     await progress.record(suspended.map((item) => ({ item: item.deviceItem, status: 'queued' })));
     suspended.forEach((item) => settledBatches.current.delete(item.batchId));
-    updateItems((current) =>
-      current.map((item) =>
+    updateItems(
+      itemsRef.current.map((item) =>
         item.automatic?.runId === runId && item.status === 'suspended'
           ? { ...item, status: 'queued' as const, error: undefined }
           : item
@@ -607,8 +614,8 @@ function useDeviceUploadQueue() {
 
   useEffect(() => {
     if (!restored) return;
-    updateItems((current) =>
-      current.map((item) => {
+    updateItems(
+      itemsRef.current.map((item) => {
         const bound = findAccountServer(servers, item)?.client.status === ClientStatus.LOGGED_IN;
         if (!isUploadFinished(item.status) && !bound) {
           prepared.current.delete(item.id);

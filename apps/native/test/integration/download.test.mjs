@@ -18,6 +18,7 @@ const alert = vi.hoisted(() => vi.fn());
 const copy = vi.fn();
 const removeDirectory = vi.fn();
 const write = vi.fn();
+const closeFile = vi.fn();
 const view = {};
 const item = { serverId: 's', shelfId: 'g', uri: 'dir/one.txt' };
 
@@ -48,6 +49,7 @@ vi.mock('styled-components/native');
 
 const fileSystem = {
   Paths: { cache: 'cache' },
+  FileMode: { WriteOnly: 'write' },
   Directory: class {
     create() {}
     delete = removeDirectory;
@@ -60,8 +62,9 @@ const fileSystem = {
       return copy(this.uri, destination.uri);
     }
     create() {}
-    writableStream() {
-      return new WritableStream({ write });
+    open() {
+      // Capture the bytes when written. The stream can reuse its buffer afterwards.
+      return { writeBytes: (bytes) => write(bytes.slice()), close: closeFile };
     }
   },
 };
@@ -123,6 +126,42 @@ it('shows a native error over the photo viewer and shares the streamed original 
     mimeType: 'image/jpeg',
     dialogTitle: 'downloads.saveShare',
   });
+});
+
+it('batches small native writes and preserves large chunks and the final partial buffer', async () => {
+  platform.OS = 'android';
+  const chunks = [
+    ...Array.from({ length: 40 }, (_, i) => new Uint8Array(8192).fill(i)),
+    new Uint8Array(256 * 1024).fill(42),
+    new Uint8Array([9, 8, 7]),
+  ];
+  const download = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(chunk);
+          controller.close();
+        },
+      })
+    );
+  const media = { name: 'movie.mp4', mimeType: 'video/mp4', download };
+  createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
+  await press();
+  expect(write.mock.calls.length).toBeLessThan(10);
+  expect(Buffer.concat(write.mock.calls.map(([bytes]) => bytes)).equals(Buffer.concat(chunks))).toBe(true);
+  expect(closeFile).toHaveBeenCalledOnce();
+  expect(share).toHaveBeenCalledOnce();
+});
+
+it('closes the native file and discards the download if flushing the last bytes fails', async () => {
+  platform.OS = 'android';
+  write.mockRejectedValueOnce(new Error('disk full'));
+  const media = { name: 'small.txt', mimeType: 'text/plain', download: async () => new Response('tail') };
+  createTestRoot().render(createElement(ViewerFileActions, { media, iconOnly: true }));
+  await press();
+  expect(closeFile).toHaveBeenCalledOnce();
+  expect(removeDirectory).toHaveBeenCalledOnce();
+  expect(share).not.toHaveBeenCalled();
 });
 
 it('streams ZIPs to the web save picker and skips the request when cancelled', async () => {
@@ -212,6 +251,47 @@ async function galleryDownload(os) {
   return { selected, servers, data, save, abort, close, second: servers[1].client.files };
 }
 
+it.each(['success', 'read error', 'account switch'])(
+  'reads one photo ahead while preserving ZIP order and access (%s)',
+  async (outcome) => {
+    const { selected, servers, save, abort } = await galleryDownload('web');
+    const first = selected[0];
+    const ids = outcome === 'success' ? ['one', 'two', 'three'] : ['one', 'two'];
+    const photos = ids.map((id) => ({ ...first.items[0], id }));
+    const source = servers[0].client.files;
+    source.archiveOriginals.mockResolvedValueOnce(
+      photos.map(({ id }) => ({
+        mediaId: id,
+        fileId: id,
+        name: id + '.jpg',
+        size: id.length,
+        sha256: hash('sha256', id),
+      }))
+    );
+    const slow = Promise.withResolvers();
+    source.readArchiveChunk.mockImplementation(async ({ mediaId }) => {
+      if (mediaId === 'one') await slow.promise;
+      if (mediaId === 'two' && outcome === 'read error') throw new Error('offline');
+      return new Response(mediaId, { headers: { 'Content-Length': String(mediaId.length) } });
+    });
+    const pending = save([{ ...first, items: photos }, selected[1]]);
+    try {
+      await vi.waitFor(() => expect(source.readArchiveChunk).toHaveBeenCalledTimes(2));
+      if (outcome === 'account switch') servers[0].client.account = { id: 'another' };
+    } finally {
+      slow.resolve();
+      await pending;
+    }
+    if (outcome === 'success') {
+      const entries = unzipSync(Buffer.concat(write.mock.calls.map(([bytes]) => bytes)));
+      expect(Object.keys(entries)).toEqual(['one.jpg', 'two.jpg', 'three.jpg', 'IMG.jpg']);
+    } else {
+      expect(abort).toHaveBeenCalledOnce();
+      expect(toast.success).not.toHaveBeenCalled();
+    }
+  }
+);
+
 it('preserves the single-source Gallery ZIP on mobile', async () => {
   const { selected, save } = await galleryDownload('android');
   await save([selected[0]]);
@@ -247,14 +327,15 @@ it.each(['android', 'web'])(
     const { save, abort, close, second } = await galleryDownload(os);
     second.readArchiveChunk.mockRejectedValueOnce(new Error('access revoked'));
     await save();
-    expect(write).toHaveBeenCalled();
     expect(share).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     if (os === 'web') {
+      expect(write).toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalledWith('downloads.archive.failed');
       expect(abort).toHaveBeenCalledOnce();
     } else {
+      expect(closeFile).toHaveBeenCalledOnce();
       expect(alert).toHaveBeenCalledWith('downloads.saveShare', 'downloads.archive.failed');
       expect(removeDirectory).toHaveBeenCalledOnce();
     }

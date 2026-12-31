@@ -84,57 +84,78 @@ export function galleryChecks(
   return checks;
 }
 
-// Deferred server rows contribute neither a placeholder nor a date heading.
-export function galleryTimeline(
+// Sort and format the two indexes once. Verification updates can hide
+// server copies or pair them with a phone row without moving other rows.
+export function createGalleryTimeline(
   remote: ServerPosition[],
   local: CameraRollPosition[],
   target: string,
-  pairs: ReadonlyMap<string, string>,
-  format?: (date: Date) => { key: string; label: string },
-  reserved?: ReadonlySet<string>
+  format?: (date: Date) => { key: string; label: string }
 ) {
-  const sorted: TimelinePosition[] = [];
-  const paired = new Set<string>();
-  const allowed = pairs.size
-    ? new Set(remote.filter((row) => row.type === 'photo' && row.serverId === target).map((row) => row.id))
-    : undefined;
-  for (const item of local) {
-    const id = pairs.get(item.id);
-    const pairedId = id && allowed?.has(id) && !paired.has(id) ? id : undefined;
-    if (pairedId) paired.add(pairedId);
-    sorted.push({ ...item, type: 'device-photo', serverId: 'device', pairedId });
-  }
-  for (const row of remote) {
-    if (row.type !== 'photo' || row.serverId !== target || !paired.has(row.id)) sorted.push(row);
-  }
+  const sorted: TimelinePosition[] = [...remote];
+  for (const item of local) sorted.push({ ...item, type: 'device-photo', serverId: 'device', pairedId: undefined });
   sorted.sort((a, b) => b.time - a.time || compareGalleryTie(a, b));
 
-  const groups: { key: string; label: string; items: TimelinePosition[]; start: number }[] = [];
-  const index = new Map<string, number>();
-  const entries: TimelinePosition[] = [];
-  const pending: { position: number; id: string }[] = [];
+  const allowed = new Set<string>();
+  const keys = sorted.map(galleryItemKey);
+  const headings: { key: string; label: string; start: number }[] = [];
   let dayStart = Infinity;
-  for (const entry of sorted) {
-    const i = entries.length;
-    if (entry.type === 'photo' && entry.serverId === target && reserved?.has(entry.id)) {
-      pending.push({ position: i, id: entry.id });
-      continue;
-    }
-    entries.push(entry);
-    index.set(galleryItemKey(entry), i);
-    if (entry.type === 'device-photo' && entry.pairedId) index.set(`${target}:${entry.pairedId}`, i);
-    if (!groups.length || (format && entry.time < dayStart)) {
+  for (const [i, entry] of sorted.entries()) {
+    if (local.length && entry.type === 'photo' && entry.serverId === target) allowed.add(entry.id);
+    if (!headings.length || (format && entry.time < dayStart)) {
       const date = new Date(entry.time);
       dayStart = date.setHours(0, 0, 0, 0);
       const heading = format?.(date) ?? { key: 'all', label: '' };
-      if (heading.key !== groups.at(-1)?.key) groups.push({ ...heading, items: [], start: i });
+      if (heading.key !== headings.at(-1)?.key) headings.push({ ...heading, start: i });
     }
-    groups[groups.length - 1].items.push(entry);
   }
-  return { entries, groups, index, target, pending };
+
+  return (pairs: ReadonlyMap<string, string>, reserved?: ReadonlySet<string>) => {
+    // When two originals have the same bytes, only the first owns the server row.
+    const paired = new Map<string, string>();
+    if (pairs.size) {
+      for (const item of local) {
+        const id = pairs.get(item.id);
+        if (id && allowed.has(id) && !paired.has(id)) paired.set(id, item.id);
+      }
+    }
+
+    const groups: { key: string; label: string; items: TimelinePosition[]; start: number }[] = [];
+    const index = new Map<string, number>();
+    const entries: TimelinePosition[] = [];
+    const pending: { position: number; id: string }[] = [];
+    for (const [g, heading] of headings.entries()) {
+      const end = headings[g + 1]?.start ?? sorted.length;
+      const start = entries.length;
+      const items: TimelinePosition[] = [];
+      for (let j = heading.start; j < end; j++) {
+        let entry = sorted[j];
+        const i = entries.length;
+        if (entry.type === 'photo' && entry.serverId === target) {
+          if (paired.has(entry.id)) continue;
+          if (reserved?.has(entry.id)) {
+            pending.push({ position: i, id: entry.id });
+            continue;
+          }
+        } else if (entry.type === 'device-photo') {
+          const pairedId = pairs.get(entry.id);
+          if (pairedId && paired.get(pairedId) === entry.id) {
+            entry = { ...entry, pairedId };
+            index.set(`${target}:${pairedId}`, i);
+          }
+        }
+        entries.push(entry);
+        index.set(keys[j], i);
+        items.push(entry);
+      }
+      // A date with only deferred or paired copies has no heading.
+      if (items.length) groups.push({ ...heading, items, start });
+    }
+    return { entries, groups, index, target, pending };
+  };
 }
 
-export type GalleryTimeline = ReturnType<typeof galleryTimeline>;
+export type GalleryTimeline = ReturnType<ReturnType<typeof createGalleryTimeline>>;
 
 // Keep the viewer on a contiguous run of photos. A retained head page and
 // a deep window are not adjacent, even when both are already in memory.

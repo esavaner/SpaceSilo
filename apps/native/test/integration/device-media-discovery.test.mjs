@@ -9,6 +9,7 @@ import {
   platform,
   readBytes,
   readInfo,
+  readsOf,
   target,
   withCompanion,
 } from '../fixtures/device-media-ledger.mjs';
@@ -476,7 +477,7 @@ it.each(['android', 'ios'])('matches a full scan after changes, a gap and interr
 });
 
 it('replays a late stale batch without double counting, and isolates account and limited coverage', async () => {
-  const items = Array.from({ length: 205 }, (_, id) => photo({ id: String(id) }));
+  const items = Array.from({ length: 505 }, (_, id) => photo({ id: String(id) }));
   const { run, page, checkDeviceMedia } = scopedRunner([]);
   page.mockImplementation(async (options) => libraryPage(items, options));
   const history = discoveryHistory(async (previous) => ({
@@ -495,27 +496,29 @@ it('replays a late stale batch without double counting, and isolates account and
     }))
   );
   const uploadBatch = vi.fn();
-  const expected = { deduplicated: 203, excluded: 2, uploaded: 0 };
+  const expected = { deduplicated: 503, excluded: 2, uploaded: 0 };
   expect((await run({ uploadBatch })).summary).toMatchObject(expected);
+  const reads = readsOf('statuses').length;
   expect((await run({ uploadBatch })).summary).toMatchObject(expected);
-  expect(page).toHaveBeenCalledTimes(3);
-  await invalidateDeviceMediaMatches('server', 'account', ['204']);
-  bytesByUri.set(items[204].uri, new Uint8Array(3));
+  expect(readsOf('statuses').length - reads).toBe(2);
+  expect(page).toHaveBeenCalledTimes(6);
+  await invalidateDeviceMediaMatches('server', 'account', ['504']);
+  bytesByUri.set(items[504].uri, new Uint8Array(3));
   readInfo.mockReturnValue(42);
   expect((await run({ uploadBatch })).summary).toMatchObject(expected);
-  expect(page).toHaveBeenCalledTimes(6);
+  expect(page).toHaveBeenCalledTimes(12);
   expect(checkDeviceMedia).toHaveBeenCalledOnce();
   expect(uploadBatch).not.toHaveBeenCalled();
   page.mockResolvedValueOnce({ items: [], permission: { granted: true, accessPrivileges: 'limited' }, hasMore: false });
   const other = createDefaultSyncProfile({ ...target, accountId: 'other', personalShelfId: 'shelf' });
   expect((await run({ profile: other })).summary.incompleteScopes).toBe(1);
-  expect(page).toHaveBeenCalledTimes(7);
+  expect(page).toHaveBeenCalledTimes(13);
   expect(db.prepare('SELECT count(*) AS n FROM sync_discovery').get().n).toBe(1);
   history.mockReturnValueOnce(async () => undefined);
   page.mockResolvedValueOnce({ items: [], permission: { granted: true, accessPrivileges: 'limited' }, hasMore: false });
   expect((await run()).summary.incompleteScopes).toBe(1);
   expect(db.prepare('SELECT count(*) AS n FROM sync_discovery').get().n).toBe(0);
-  expect(db.prepare('SELECT count(*) AS n FROM statuses').get().n).toBe(205);
+  expect(db.prepare('SELECT count(*) AS n FROM statuses').get().n).toBe(505);
 });
 
 it('regroups a changed companion and checks the full manifest while reusing the original hash', async () => {

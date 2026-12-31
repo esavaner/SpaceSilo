@@ -43,21 +43,21 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
     const { serverId, baseUrl, accountId, shelfId } = items[0];
     const server = servers.find(({ id }) => id === serverId);
     const request = { shelfId, items: [...new Set(items.map((item) => item.id))] };
-    const files = () => {
+    const requireFiles = () => {
       if (!server || !accountId || server.client.account?.id !== accountId || server.baseUrl !== baseUrl) {
         throw new LocalMessageError('downloads.archive.failed', { source: label });
       }
       return server.client.files;
     };
-    return { label, request, files };
+    return { label, request, requireFiles };
   });
   if (sources.length === 1) {
-    const { label, request, files } = sources[0];
+    const { label, request, requireFiles } = sources[0];
     return {
       ...archive,
       download: async (signal) => {
         try {
-          return await files().archive({ ...request, source: 'gallery' }, signal);
+          return await requireFiles().archive({ ...request, source: 'gallery' }, signal);
         } catch {
           throw new LocalMessageError('downloads.archive.failed', { source: label });
         }
@@ -70,14 +70,14 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
     async write(output: WritableStream<Uint8Array>, signal: AbortSignal) {
       const entryName = createArchiveNamer();
       const zip = new ZipWriter(output, { level: 0, useWebWorkers: false, signal });
-      for (const { label, request, files } of sources) {
+      for (const { label, request, requireFiles } of sources) {
         const { shelfId, items } = request;
         if (signal.aborted) throw signal.reason;
         try {
-          const manifest = await files().archiveOriginals(request, signal);
+          const manifest = await requireFiles().archiveOriginals(request, signal);
           const byId = new Map(manifest.map((entry) => [entry.mediaId, entry]));
           if (manifest.length !== items.length) throw new Error('Incomplete manifest');
-          for (const mediaId of items) {
+          const prepare = (mediaId: string) => {
             const entry = byId.get(mediaId);
             if (!entry || !isNonNegativeSafeInteger(entry.size)) throw new Error('Invalid entry');
             // Never interpret a server-provided name as a path.
@@ -85,12 +85,19 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
               throw new Error('Invalid archive name');
             const name = entryName(entry.name);
             const read = (offset: number) =>
-              files().readArchiveChunk({ shelfId, mediaId, fileId: entry.fileId, offset }, signal);
-            // Serialize entries to keep the ZIP writer from buffering concurrent inputs.
+              requireFiles().readArchiveChunk({ shelfId, mediaId, fileId: entry.fileId, offset }, signal);
             const reader = { readable: originalStream(entry, read, signal), size: entry.size };
-            await zip.add(name, reader, {
-              lastModDate: entry.modifiedAt ? new Date(entry.modifiedAt) : undefined,
-            });
+            return { name, reader, lastModDate: entry.modifiedAt ? new Date(entry.modifiedAt) : undefined };
+          };
+          // An idle ReadableStream pulls one chunk. Start the next photo while
+          // keeping ZIP writes sequential and read-ahead bounded to one chunk.
+          let next = items.length ? prepare(items[0]) : undefined;
+          for (let i = 1; next; i++) {
+            const { name, reader, lastModDate } = next;
+            next = i < items.length ? prepare(items[i]) : undefined;
+            await zip.add(name, reader, { lastModDate });
+            // A prefetched photo may already be buffered when the account changes.
+            requireFiles();
           }
         } catch (error) {
           if (error instanceof LocalMessageError) throw error;

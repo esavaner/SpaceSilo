@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { galleryDateFormatter } from '@/utils/dates';
 import {
+  createGalleryTimeline,
   galleryChecks,
   galleryDemand,
-  galleryTimeline,
   viewerWindow,
   type ServerPosition,
 } from '@/utils/gallery-timeline';
@@ -29,6 +29,26 @@ const older = +new Date(2010, 7, 1, 10);
 const day = galleryDateFormatter('day', 'en');
 
 describe('full Gallery timeline', () => {
+  it('reuses day headings when checks resolve without changing the previous timeline', () => {
+    let headings = 0;
+    const build = createGalleryTimeline([server('copy', newer)], [device('one', older)], 'home', (date) => {
+      headings++;
+      return day!(date);
+    });
+    const hidden = build(new Map(), new Set(['copy']));
+    const released = build(new Map());
+    const paired = build(new Map([['one', 'copy']]));
+    expect(headings).toBe(2);
+    expect(hidden.pending).toEqual([{ position: 0, id: 'copy' }]);
+    expect(hidden.groups).toHaveLength(1);
+    expect(released.groups).toHaveLength(2);
+    expect(released.index.get('device:one')).toBe(1);
+    expect(released.entries[1]).not.toHaveProperty('pairedId', 'copy');
+    expect(paired.pending).toEqual([]);
+    expect(paired.index.get('home:copy')).toBe(0);
+    expect(paired.entries[0]).toHaveProperty('pairedId', 'copy');
+  });
+
   it('places a verified pair on the phone day and only removes that copy in the visible target', () => {
     const remote = [server('copy', newer), server('copy', newer, 'away'), server('other', newer)];
     const roll = [device('one', older), device('two', older)];
@@ -36,7 +56,8 @@ describe('full Gallery timeline', () => {
       ['one', 'copy'],
       ['two', 'copy'],
     ]);
-    const timeline = galleryTimeline(remote, roll, 'home', pairs, day);
+    const build = createGalleryTimeline(remote, roll, 'home', day);
+    const timeline = build(pairs);
     expect(timeline.groups.map(({ items }) => items.length)).toEqual([2, 2]);
     expect(timeline.index.get('home:copy')).toBe(2);
     expect(timeline.index.get('device:one')).toBe(2);
@@ -46,15 +67,15 @@ describe('full Gallery timeline', () => {
       { id: 'other', type: 'photo' },
       { id: 'copy', type: 'photo' },
     ]);
-    const filtered = galleryTimeline(remote.slice(1), roll, 'home', pairs, day);
+    const filtered = createGalleryTimeline(remote.slice(1), roll, 'home', day)(pairs);
     expect(filtered.index.has('home:copy')).toBe(false);
     expect(galleryDemand(filtered, 2).device).toEqual(['asset-one', 'asset-two']);
-    expect(galleryTimeline(remote, roll, 'home', new Map(), day).entries).toHaveLength(5);
+    expect(build(new Map()).entries).toHaveLength(5);
   });
 
   it('maps every pixel in both directions across uneven dates, headings and partial rows', () => {
     const remote = Array.from({ length: 10 }, (_, i) => server(String(i), i < 7 ? newer : older));
-    const { groups } = galleryTimeline(remote, [], '', new Map(), day);
+    const { groups } = createGalleryTimeline(remote, [], '', day)(new Map());
     const { layouts, height } = layoutGalleryGroups(groups, 300, 3, 24, 16);
     expect(height).toBe(3 * 100 + 100 + 2 * 24 + 16);
     const layout = { groups, layouts, origin: 20, columns: 3 };
@@ -70,7 +91,7 @@ describe('full Gallery timeline', () => {
 
   it('loads neighbors of a deep jump without walking the intervening pages or bridging a viewer gap', () => {
     const remote = Array.from({ length: 20000 }, (_, i) => server('p' + i, newer - i));
-    const timeline = galleryTimeline(remote, [], '', new Map());
+    const timeline = createGalleryTimeline(remote, [], '')(new Map());
     const demand = galleryDemand(timeline, 17048).servers.get('home')!.flat();
     expect(demand).toHaveLength(180);
     expect(demand[0].id).toBe('p16980');
@@ -84,7 +105,7 @@ describe('full Gallery timeline', () => {
   it('anchors an unloaded phone row as a delayed server joins with a displaced match', () => {
     const roll = Array.from({ length: 600 }, (_, i) => device(String(i), older - i));
     const layout = (remote: ServerPosition[]) => {
-      const { groups } = galleryTimeline(remote, roll, 'home', new Map([['300', 'copy']]), day);
+      const { groups } = createGalleryTimeline(remote, roll, 'home', day)(new Map([['300', 'copy']]));
       return { groups, origin: 0, columns: 3, ...layoutGalleryGroups(groups, 300, 3, 24, 16) };
     };
     const before = layout([]);
@@ -96,7 +117,12 @@ describe('full Gallery timeline', () => {
   it('keeps a server anchor when its photo moves to the phone position', () => {
     const photo = server('copy', newer);
     const roll = [device('one', older)];
-    const timeline = galleryTimeline([photo, server('other', newer)], roll, 'home', new Map([['one', 'copy']]), day);
+    const timeline = createGalleryTimeline(
+      [photo, server('other', newer)],
+      roll,
+      'home',
+      day
+    )(new Map([['one', 'copy']]));
     const { groups } = timeline;
     const layout = {
       timeline,
@@ -110,7 +136,7 @@ describe('full Gallery timeline', () => {
   });
 
   it('seeks to a deep viewport and checks every hidden candidate at its first position', () => {
-    const timeline = galleryTimeline([], [], 'home', new Map());
+    const timeline = createGalleryTimeline([], [], 'home')(new Map());
     let reads = 0;
     timeline.pending = Array.from({ length: 20000 }, (_, i) => ({
       id: String(i),

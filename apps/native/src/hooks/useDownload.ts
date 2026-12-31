@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError, tApiErr } from '../i18n/translate';
+import { downloadStream } from '../utils/download-stream';
 
 export type ViewerFile = {
   name: string;
@@ -153,7 +154,7 @@ async function nativeFile(target: DownloadTarget, signal: AbortSignal) {
     return { uri };
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Directory, File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
+  const { Directory, File, FileMode, Paths } = require('expo-file-system') as typeof import('expo-file-system');
   // A share target may still be reading a previous file with the same name.
   const directory = new Directory(Paths.cache, 'downloads', String(Date.now()));
   directory.create({ intermediates: true });
@@ -164,7 +165,16 @@ async function nativeFile(target: DownloadTarget, signal: AbortSignal) {
       await new File(target.localUri).copy(file);
     } else {
       file.create();
-      await writeDownload(target, file.writableStream(), signal);
+      const handle = file.open(FileMode.WriteOnly);
+      try {
+        await writeDownload(
+          target,
+          downloadStream((bytes) => handle.writeBytes(bytes)),
+          signal
+        );
+      } finally {
+        handle.close();
+      }
     }
     return { uri: file.uri, cleanup: () => directory.delete() };
   } catch (error) {
