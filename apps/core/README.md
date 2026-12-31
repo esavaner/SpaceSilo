@@ -4,13 +4,11 @@ After [local setup](../../README.md#development), run `pnpm.cmd --filter @repo/c
 
 ## Tests
 
-`pnpm.cmd --filter @repo/core test` builds Core and runs both [standalone](test/standalone) and [integration](test/integration) tests. Integration tests use [disposable PostgreSQL and storage](test/fixtures/core.ts). [Two-server tests](test/integration/backups.test.ts) need OpenSSL on `PATH` or from Git for Windows.
-
-Import providers via [`#build/*`](package.json) so integration tests and Nest use the same compiled classes. See the [testing guide](../../docs/agents/testing.md) for isolation and focused runs. [Check migrations and first-owner setup](../../README.md#validation) with `test/integration/setup.test.ts`.
+`pnpm.cmd --filter @repo/core test` builds Core and runs [standalone and integration tests](../../docs/agents/testing.md#run-and-isolate-tests). [Setup tests](test/integration/setup.test.ts) cover migrations and owner creation.
 
 ## Test first-owner setup
 
-For a manual check, use a fresh migrated **unseeded** database, separate data directories and a free port 3100. Serve the exported site from Core.
+Use a fresh migrated **unseeded** database, separate data directories and a free port 3100.
 
 ```powershell
 pnpm.cmd --filter @repo/native export:web
@@ -18,60 +16,60 @@ $env:WEB_DIST_PATH = (Resolve-Path 'apps/native/dist').Path
 pnpm.cmd --filter @repo/core dev
 ```
 
-[Core](http://localhost:3100) should redirect to `/setup` until the owner exists. Run `Remove-Item Env:WEB_DIST_PATH` before restarting Core with Expo Web.
+[Core](http://localhost:3100) should redirect to `/setup` until an owner exists. Run `Remove-Item Env:WEB_DIST_PATH` before restarting with Expo Web.
 
 ## Upload recovery
 
-- **HTTP 413** — Allow [20 MiB phone uploads](../shared/src/constants/device-media.ts) and 4 MiB fallback chunks plus multipart overhead at the proxy. Core enforces the file limit.
-- **Interrupted replacement** — Keep `.stowfinch-replace-<session>-*` and `APPDATA_PATH/device-media-uploads`. Check free space, path conflicts and hard-link support in `STORAGE_PATH`. [Recovery](src/services/device-media-replacement.ts) runs at startup and hourly.
-- **Failed cross-server move** — Stay connected to both servers. Retry in **Files → Add → Upload queue** before reloading. Check both copies and source Trash. [Staging](src/common/transfer-staging.ts) expires after 24 hours idle. [Source cleanup](src/services/file-transfer.service.ts) requires an unchanged source and a signed receipt within 24 hours of the snapshot.
+- **HTTP 413** — Allow [20 MiB phone uploads and 4 MiB fallback chunks](../shared/src/constants/device-media.ts) plus multipart overhead at the proxy.
+- **Interrupted replacement** — Preserve `.stowfinch-replace-<session>-*` and `APPDATA_PATH/device-media-uploads`. Check space, naming conflicts and hard links in `STORAGE_PATH`. [Recovery](src/services/device-media-replacement.ts) runs at startup and hourly.
+- **Failed cross-server move** — Keep both connections. Retry in **Files → Add → Upload queue** before reloading. Check both copies and source Trash. [Staging](src/common/transfer-staging.ts) expires after 24 hours idle. [Source cleanup](src/services/file-transfer.service.ts) requires an unchanged source and signed receipt within 24 hours of the snapshot.
 
 ## Gallery Trash expiry
 
-**Expiry can delete the last server copy and its companions.** Only the owner can enable it in **Connections → server → Settings**. The limit (off by default, 1–3,650 days) covers all shelves and existing Trash. Restoring cancels expiry.
+**Expiry can delete the last copy and companions.** Only the owner can set 1–3,650 days in **Connections → server → Settings**. Off by default, it covers all shelves and existing Trash. Restoring cancels expiry.
 
-The [worker](src/services/gallery-purge.service.ts) runs at startup and hourly, counting 24-hour days since the latest move to Trash. Changed or missing files and pending phone cleanup can delay deletion. Preserve `.stowfinch-purge-*` files for rollback. If names collide, keep both copies and resolve the conflict before retrying.
+The [worker](src/services/gallery-purge.service.ts) counts 24-hour days since the latest move to Trash and runs at startup and hourly. Changed or missing files and pending phone cleanup can delay deletion. Preserve `.stowfinch-purge-*` for rollback. Keep both copies on name conflicts.
 
 ## Server backups
 
-Snapshots cover selected Files, Gallery originals and sidecars, and active notes across shelves. For accounts, permissions, albums or upload receipts use [full instance recovery](../../docs/instance-recovery.md).
+Snapshots cover selected Files, Gallery originals and sidecars, and active notes. Use [instance recovery](../../docs/instance-recovery.md) for accounts, permissions, albums and upload receipts.
 
-1. Use trusted HTTPS. The source must reach the [receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` on the source.
-2. Forward `X-Backup-*` headers, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
-3. Sign in as owner or admin on both servers. Pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use the source time zone and run with the client closed.
+1. Connect the source to a trusted [HTTPS receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` on the source.
+2. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
+3. As owner or admin on both servers, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use source time and run with clients closed.
 
 ### Manage snapshots
 
-**Never edit snapshots in place.** Dated directories under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can permanently remove copies after the next successful run. Automatic cleanup keeps the newest healthy copy and flagged damaged copies.
+**Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Automatic cleanup preserves the newest healthy copy and flagged damaged ones.
 
-Destination owners and admins can use **Backups** to manage copies. Check the route, ID and dates first.
+On the receiver, owners and admins should verify the route, ID and dates in **Backups**.
 
-- **Delete snapshot** removes one dated copy, even the newest or last. Other copies and source files stay intact.
-- **Unlink** keeps copies but ends restore through that pair. Pairing again creates a new directory.
-- **Clear retained backup** permanently removes the unlinked record, all copies and unfinished transfers, even with the source offline.
-- **Retry cleanup** resumes [interrupted deletion](src/services/backup-storage.service.ts) after you fix mount or permission issues. Use **Snapshots** for one copy or the retained card for the entire backup. Pending deletions stay unavailable for backup and restore.
+| Action                | Effect                                                                          |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Delete snapshot       | Removes one copy, even the last. Leaves the source intact.                      |
+| Unlink                | Keeps copies but ends paired restore. A new pair gets a new directory.          |
+| Clear retained backup | Deletes the unlinked record, all copies and unfinished transfers, even offline. |
+| Retry cleanup         | Resumes deletion of one snapshot or the entire retained backup.                 |
+
+[Pending deletions](src/services/backup-storage.service.ts) block backup and restore. Fix mount or permission issues before retrying.
 
 ### Restore
 
-[Restore](src/common/backup-restore.ts) verifies contents, skips existing files and missing shelves, and adds missing notes. **Replace** overwrites matching notes, including trashed ones.
+[Restore](src/common/backup-restore.ts) verifies contents, skips existing files and missing shelves, and adds missing notes. **Replace overwrites matching notes, including trashed ones.**
 
-An uncertain source date allows browsing only. A damaged manifest or invalid ID blocks both browsing and restore. For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`.
+Uncertain source dates allow browsing only. Damaged manifests or invalid IDs block both operations. For manual recovery, copy elsewhere and check SHA-256 against `manifest.ndjson`.
 
 ### Storage usage
 
-**Connections → server → Overview** refreshes Gallery and Notes for readable shelves. Note sizes include title and body bytes, with Trash separate.
-
-**Scan storage** measures Files and deleted files. Owners and admins also see [local backups](src/services/backup-storage.service.ts), including metadata and damaged or unlinked copies. Hard links count once. Temporary transfers, remote copies and filesystem overhead are excluded. **Rescan storage** refreshes both cached totals.
+**Connections → server → Overview** refreshes Gallery and Notes on readable shelves. **Scan storage** measures Files and Trash. Owners and admins also see local backups including damaged and unlinked copies. Hard links count once. Transfers, remote copies and filesystem overhead are excluded. **Rescan storage** refreshes cached totals.
 
 ### Test with two local servers
 
-Use the same Core build and `CORS_ORIGINS`, but separate migrated databases, `JWT_SECRET` values and data directories.
+Share the build and `CORS_ORIGINS`. Use separate migrated databases, `JWT_SECRET` values and data roots.
 
-| Variable         | First server       | Second server |
-| ---------------- | ------------------ | ------------- |
-| `DEV_HTTP_PORT`  | Leave unset (3100) | 3101          |
-| `DEV_HTTPS_PORT` | 3443               | 3444          |
+| Server | `DEV_HTTP_PORT` | `DEV_HTTPS_PORT` |
+| ------ | --------------- | ---------------- |
+| First  | 3100            | 3443             |
+| Second | 3101            | 3444             |
 
-Point both `DEV_HTTPS_DIR` values at one private directory with a self-signed `cert.pem` valid for `127.0.0.1` and its `key.pem`. Core trusts this certificate locally. The extra listeners bind to loopback in development only.
-
-Trust the certificate in your browser. Check `/api/health` on `https://127.0.0.1:3443` and `https://127.0.0.1:3444`, then add both origins in Expo Web and pair.
+Point both `DEV_HTTPS_DIR` values at one private directory with a self-signed `cert.pem` valid for `127.0.0.1` and its `key.pem`. Core trusts it locally. Trust it in the browser, check `/api/health` at `https://127.0.0.1:3443` and `https://127.0.0.1:3444`, then pair in Expo Web.

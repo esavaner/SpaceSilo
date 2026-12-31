@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./common": "./src/common.ts",
+    "./illustrations/*.png": "./src/assets/illustrations/*.png",
     "./native": "./src/components/index.ts",
     "./native/toast": {
       "types": "./src/components/toast.native.tsx",

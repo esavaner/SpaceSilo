@@ -146,7 +146,7 @@ function startPhoneUpload(token, assetId, png, albumId) {
 }
 
 async function stagePhoneUpload(token) {
-  const png = readFileSync('apps/shared/src/assets/perch.png');
+  const png = readFileSync('apps/shared/src/assets/brand/perch.png');
   const { session } = await startPhoneUpload(token, 'partial', png);
   const upload = uploadPath + '/' + session.id;
   const send = async (offset, bytes) => {
@@ -255,7 +255,7 @@ async function smoke() {
   const readFile = async (token) => (await request(download, { token })).text();
   assert.equal(await readFile(token), 'Stowfinch');
 
-  const png = readFileSync('apps/native/src/assets/images/icon.png');
+  const png = readFileSync('apps/native/src/assets/images/launcher/icon.png');
   const photo = new FormData();
   photo.set('file', new Blob([png], { type: 'image/png' }), 'smoke.png');
   const { id } = await post('/api/gallery/photo', token, photo);

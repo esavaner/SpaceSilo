@@ -1,6 +1,6 @@
 import { isTV } from '@/tv';
 import { WrappingRow, CompactStack, searchResultStyle, SecondaryText } from '../layout';
-import galleryIllustration from '@/assets/images/gallery.png';
+import galleryIllustration from '@repo/shared/illustrations/gallery.png';
 import { formatSelectionCount, type GallerySelectionActionResult } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { createGalleryItemResolver, galleryColumnCount } from './gallery-items';

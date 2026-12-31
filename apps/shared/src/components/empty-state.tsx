@@ -4,7 +4,7 @@ import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 import { ModalRegion } from './component-utils';
 import { Text } from './text';
-import EmptyImage from '../assets/empty.png';
+import EmptyImage from '../assets/illustrations/empty.png';
 
 const Container = styled.View<{ $compact: boolean }>`
   align-items: center;

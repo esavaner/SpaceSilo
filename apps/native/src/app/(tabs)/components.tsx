@@ -1,7 +1,7 @@
 // Test page: keep example text here; do not add translations for this file.
 import { Redirect, useRootNavigationState } from 'expo-router';
 import { BaseLayout } from '@/components/base-layout';
-import searchIllustration from '@/assets/images/search.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { ShelfBadge } from '@/components/ShelfBadge';
 import { WrappingGrid as Row } from '@/components/layout';
 import { Fragment, useEffect, useState, type PropsWithChildren } from 'react';

@@ -1,6 +1,6 @@
 import { notePreview, noteTitle } from '@/utils/common';
-import notesIllustration from '@/assets/images/notes.png';
-import searchIllustration from '@/assets/images/search.png';
+import notesIllustration from '@repo/shared/illustrations/notes.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { CardTarget, ItemDetails, Row, useCardGrid, WrappingGrid, WrappingRow } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';

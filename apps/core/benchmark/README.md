@@ -1,15 +1,15 @@
 # Core benchmarks
 
-Start Docker and run one command at a time from the repo root. Both use a local Core instance, temporary storage and disposable PostgreSQL.
+Run one at a time from the root with Docker running. Both use disposable PostgreSQL and temporary storage.
 
-- `pnpm.cmd benchmark:core` measures uploads, downloads, ZIPs and gallery queries. Append `-t Files`, `-t Photos` or `-t Gallery` to run one workload.
-- `pnpm.cmd benchmark:device-media` runs a device backup, repeats it unchanged and verifies the files. Add `drainMs` to `totalMs` to include thumbnail and preview generation.
+- `pnpm.cmd benchmark:core` measures uploads, downloads, ZIPs and Gallery queries. Filter with `-t Files`, `-t Photos` or `-t Gallery`.
+- `pnpm.cmd benchmark:device-media` backs up, repeats unchanged and verifies files. `totalMs + drainMs` includes preview and thumbnail generation.
 
-Photos and device backup use distinct JPEGs from `$HOME/Documents/sample_photos` by default. Files and Gallery generate their own data.
+Files and Gallery generate data. Photos and device backup default to distinct JPEGs in `$HOME/Documents/sample_photos`.
 
 ## Optional settings
 
-- `DEVICE_MEDIA_BENCHMARK_DIR` selects a different sample folder.
-- `DEVICE_MEDIA_BENCHMARK_LIMIT` limits the sample to the newest files.
-- `DEVICE_MEDIA_BENCHMARK_MODE` selects `photos`, `videos`, `all` (JPEG and MP4) or `heic` for device backup.
-- `GALLERY_UPLOAD_WORKERS` controls concurrent photo uploads (default 2).
+- `DEVICE_MEDIA_BENCHMARK_DIR` — Sample directory
+- `DEVICE_MEDIA_BENCHMARK_LIMIT` — Newest N files
+- `DEVICE_MEDIA_BENCHMARK_MODE` — Device backup format, `photos`, `videos`, `all` (JPEG and MP4) or `heic`
+- `GALLERY_UPLOAD_WORKERS` — Parallel photo uploads (default 2)

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import notificationsIllustration from '@/assets/images/notifications.png';
+import notificationsIllustration from '@repo/shared/illustrations/notifications.png';
 import styled from 'styled-components/native';
 import { Button, EmptyState, Icon, LoadingState, Text, theme, toastIcons, useThemeColors } from '@repo/shared/native';
 import { BaseLayout } from '@/components/base-layout';

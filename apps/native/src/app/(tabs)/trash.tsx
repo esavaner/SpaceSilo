@@ -1,7 +1,7 @@
 import { paginationLabels } from '@/i18n/control-labels';
 import { Button, EmptyState, Icon, LoadingState, Pagination, Text, theme, useModal } from '@repo/shared/native';
-import trashIllustration from '@/assets/images/trash.png';
-import searchIllustration from '@/assets/images/search.png';
+import trashIllustration from '@repo/shared/illustrations/trash.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';

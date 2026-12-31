@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { writeWidgetAssets } from '../../scripts/export-tv.mjs';
 
 const require = createRequire(import.meta.url);
 const loadConfig = require('../../app.config.js');
@@ -13,7 +16,24 @@ function expoConfig(tv = false) {
 
 const pluginOptions = (config, name) => config.plugins.find((plugin) => plugin[0] === name)?.[1];
 
+function expectPngSize(file, width, height) {
+  const png = readFileSync(file);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)], String(file)).toEqual([width, height]);
+}
+
 describe('Expo config', () => {
+  it('exports launcher icons at the sizes used by the TV widgets', async () => {
+    using tizen = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-tizen-'));
+    await writeWidgetAssets('tizen', tizen.path);
+    expectPngSize(join(tizen.path, 'icon.png'), 117, 117);
+
+    using webos = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-webos-'));
+    await writeWidgetAssets('webos', webos.path);
+    const manifest = JSON.parse(readFileSync(join(webos.path, 'appinfo.json'), 'utf8'));
+    expectPngSize(join(webos.path, manifest.icon), 80, 80);
+    expectPngSize(join(webos.path, manifest.largeIcon), 130, 130);
+  });
+
   it('keeps TV assets relative to index.html without changing hosted web exports', () => {
     for (const target of ['tizen', 'webos']) {
       vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', target);
@@ -40,8 +60,7 @@ describe('Expo config', () => {
       [art.topShelfWide2x, 4640, 1440],
     ]) {
       for (const file of typeof asset === 'string' ? [asset] : [asset.front, asset.back]) {
-        const png = readFileSync(new URL('../../' + file, import.meta.url));
-        expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([width, height]);
+        expectPngSize(new URL('../../' + file, import.meta.url), width, height);
       }
     }
     expect(config.plugins).toContain('./plugins/with-apple-tv');

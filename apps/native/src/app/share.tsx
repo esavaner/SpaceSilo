@@ -26,7 +26,7 @@ import {
   focusOutline,
   theme,
 } from '@repo/shared/native';
-import sharingIllustration from '@/assets/images/sharing.png';
+import sharingIllustration from '@repo/shared/illustrations/sharing.png';
 import { FormActions, ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
 import { galleryColumnCount } from '@/components/gallery/gallery-items';
 

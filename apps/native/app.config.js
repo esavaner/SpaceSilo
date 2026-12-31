@@ -3,6 +3,7 @@ const { darkColors, lightColors } = require('../shared/src/config/colors.ts');
 
 const appId = 'com.stowfinch.app';
 const slug = 'stowfinch';
+const launcher = './src/assets/images/launcher';
 const appleArt = './src/assets/images/apple-tv';
 const iconLayers = (scale) => ({ front: `${appleArt}/front${scale}.png`, back: `${appleArt}/back${scale}.png` });
 const appleTVImages = {
@@ -34,7 +35,7 @@ module.exports = () => {
       slug,
       version: '0.0.1',
       orientation: isTV ? 'landscape' : 'default',
-      icon: './src/assets/images/icon.png',
+      icon: `${launcher}/icon.png`,
       scheme: slug,
       userInterfaceStyle: 'automatic',
       ios: {
@@ -44,8 +45,8 @@ module.exports = () => {
       android: {
         adaptiveIcon: {
           backgroundColor: lightColors.surface.default,
-          foregroundImage: './src/assets/images/android-icon-foreground.png',
-          monochromeImage: './src/assets/images/android-icon-monochrome.png',
+          foregroundImage: `${launcher}/android-icon-foreground.png`,
+          monochromeImage: `${launcher}/android-icon-monochrome.png`,
         },
         predictiveBackGestureEnabled: false,
         blockedPermissions: isTV ? blockedTVPermissions : ['android.permission.READ_MEDIA_AUDIO'],
@@ -54,7 +55,7 @@ module.exports = () => {
       web: {
         bundler: 'metro',
         output: widget ? 'single' : 'static',
-        favicon: './src/assets/images/favicon.png',
+        favicon: `${launcher}/favicon.png`,
       },
       plugins: [
         ...(isTV ? ['./plugins/with-apple-tv'] : []),
@@ -74,7 +75,7 @@ module.exports = () => {
         [
           'expo-splash-screen',
           {
-            image: '../shared/src/assets/perch.png',
+            image: '../shared/src/assets/brand/perch.png',
             imageWidth: 144,
             resizeMode: 'contain',
             backgroundColor: lightColors.surface.default,
@@ -103,7 +104,7 @@ module.exports = () => {
         'expo-video',
         [
           '@react-native-tvos/config-tv',
-          { androidTVBanner: './src/assets/images/tv-banner.png', appleTVImages, tvosDeploymentTarget: '16.4' },
+          { androidTVBanner: `${launcher}/tv-banner.png`, appleTVImages, tvosDeploymentTarget: '16.4' },
         ],
       ],
       experiments: {

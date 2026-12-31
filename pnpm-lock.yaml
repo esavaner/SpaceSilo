@@ -477,6 +477,9 @@ importers:
       fflate:
         specifier: ^0.8.2
         version: 0.8.4
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@26.6.12)
       typescript-compiler:
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2

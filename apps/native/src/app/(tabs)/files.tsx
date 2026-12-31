@@ -1,5 +1,5 @@
 import { Row, TitleDetails } from '@/components/layout';
-import searchIllustration from '@/assets/images/search.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileItemDetails, FileList } from '@/components/FileList';
 import { ShelfBadge } from '@/components/ShelfBadge';

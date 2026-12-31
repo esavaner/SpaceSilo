@@ -1,6 +1,6 @@
 import styled from 'styled-components/native';
-import sharingIllustration from '@/assets/images/sharing.png';
-import searchIllustration from '@/assets/images/search.png';
+import sharingIllustration from '@repo/shared/illustrations/sharing.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { AddButton } from '@/components/page-header';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';

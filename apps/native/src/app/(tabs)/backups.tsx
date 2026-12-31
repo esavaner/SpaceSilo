@@ -7,7 +7,7 @@ import {
   selectedBackupCategories,
   type BackupResponse,
 } from '@repo/shared/common';
-import backupIllustration from '@/assets/images/backup.png';
+import backupIllustration from '@repo/shared/illustrations/backup.png';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';

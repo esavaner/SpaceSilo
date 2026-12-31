@@ -1,7 +1,7 @@
 import { Link, Redirect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState } from '@repo/shared/native';
-import searchIllustration from '@/assets/images/search.png';
+import searchIllustration from '@repo/shared/illustrations/search.png';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 
 export default function NotFoundScreen() {

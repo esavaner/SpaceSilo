@@ -1,5 +1,5 @@
 import { SyncSummary } from '@/components/SyncSummary';
-import backupIllustration from '@/assets/images/backup.png';
+import backupIllustration from '@repo/shared/illustrations/backup.png';
 import {
   ActionRow,
   CompactStack,

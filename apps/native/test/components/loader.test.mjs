@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Image, Modal } from 'react-native';
 import { expect, it, vi } from 'vitest';
-import perch from '../../../shared/src/assets/perch.png';
+import perch from '../../../shared/src/assets/brand/perch.png';
 import { Loader } from '../../../shared/src/components/loader';
 import { BrandMark } from '../../../shared/src/components/brand-mark';
 import { darkColors, lightColors } from '../../../shared/src/config/colors';

@@ -1,18 +1,16 @@
-// Run with Node from the repository root. Reuse Core's installed Sharp.
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import en from '../src/i18n/locales/en.json' with { type: 'json' };
 import { lightColors, darkColors } from '../../shared/src/config/colors.ts';
 
-const sharp = createRequire(join(import.meta.dirname, '../../core/package.json'))('sharp');
 const asset = (path) => join(import.meta.dirname, '../src/assets', path);
-const output = (name) => asset('images/' + name + '.png');
-const shared = (name) => join(import.meta.dirname, '../../shared/src/assets', name);
-const logo = readFileSync(shared('perch.svg'));
+const output = (name) => asset(`images/launcher/${name}.png`);
+const brand = (name) => join(import.meta.dirname, '../../shared/src/assets/brand', name);
+const logo = readFileSync(brand('perch.svg'));
 
 // React Native and the splash screen share the same transparent image.
-await sharp(logo).resize(576).toFile(shared('perch.png'));
+await sharp(logo).resize(576).toFile(brand('perch.png'));
 
 // The beak and tail already span the tile. Use more of its height for browser shortcuts.
 await sharp(logo)
