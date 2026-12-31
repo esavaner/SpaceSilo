@@ -4,6 +4,7 @@ Reuse and export controls in [`@repo/shared/native`](../../apps/shared/src/compo
 
 ## Layout and focus
 
+- [SideDrawer](../../apps/shared/src/components/side-drawer.tsx) supports desktop push, modal overlay and persistent TV rail modes. All three use the same [navigation menu](../../apps/native/src/components/navigation.tsx). The rail expands over content so the focused Gallery row stays in place.
 - [Theme](../../apps/shared/src/config/theme.ts) dimensions include units. Use rem for explicit line heights. Styled templates and shared `Text` resolve theme colors. Use `useThemeColors()` for raw colors.
 - Use one `SettingsPanel` per save action. Group with headings, spacing and fills. Reserve outlines for focus, errors and selection.
 - Keep keyboard and D-pad focus visible with `${focusOutline()}` or `${outlineOffset('2px')}`. Raw `outline-offset` can crash Android TV.

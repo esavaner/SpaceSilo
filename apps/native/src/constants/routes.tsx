@@ -36,6 +36,5 @@ export function activeRoute(pathname: string) {
 }
 
 export function isTvRoute(pathname: string) {
-  const route = activeRoute(pathname);
-  return !!route && tvRoutes.includes(route);
+  return tvRoutes.some((route) => pathname === routeHref(route));
 }

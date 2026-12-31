@@ -4,13 +4,14 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
-import { theme } from '../config/theme';
+import { theme, useThemeColors } from '../config/theme';
 import { FullScreenModal } from './full-screen-modal';
 import { ModalBackdrop } from './modal-backdrop';
 
@@ -49,7 +50,9 @@ type DrawerPanelProps = {
 
 export type SideDrawerProps = Pick<DrawerPanelProps, 'open' | 'panel'> &
   Partial<Pick<DrawerPanelProps, 'side' | 'width'>> & { children?: ReactNode; accessibilityLabel?: string } & (
-    { mode?: 'push'; onClose?: () => void } | { mode: 'overlay'; onClose: () => void }
+    | { mode?: 'push'; onClose?: () => void }
+    | { mode: 'overlay'; onClose: () => void }
+    | { mode: 'rail'; collapsedWidth: number }
   );
 
 const useDrawerProgress = (open: boolean, ready: boolean, initial: number, setPresent: (present: boolean) => void) => {
@@ -95,6 +98,47 @@ const PushPanel = ({ open, side, width, panel }: DrawerPanelProps) => {
     </Animated.View>
   ) : null;
 };
+
+// Reserve only the icon strip. Expanding the same panel over the page keeps the
+// focused control mounted and avoids reflowing lists under the drawer.
+function RailPanel({
+  open,
+  side,
+  width,
+  panel,
+  collapsedWidth,
+  frameWidth,
+}: DrawerPanelProps & {
+  collapsedWidth: number;
+  frameWidth: number;
+}) {
+  const reducedMotion = useReducedMotion();
+  const colors = useThemeColors();
+  return (
+    <View style={{ width: collapsedWidth, zIndex: theme.zIndex.raised }}>
+      {open && (
+        <View
+          pointerEvents="none"
+          style={[styles.panel, { [side]: 0, width: frameWidth, backgroundColor: colors.overlay, opacity: 0.42 }]}
+        />
+      )}
+      <Animated.View
+        style={[
+          styles.panel,
+          {
+            [side]: 0,
+            width: open ? width : collapsedWidth,
+            overflow: 'hidden',
+            transitionProperty: 'width',
+            transitionDuration: reducedMotion ? 0 : 180,
+          },
+        ]}
+      >
+        <Panel>{panel}</Panel>
+      </Animated.View>
+    </View>
+  );
+}
 
 const OverlayPanel = ({
   open,
@@ -149,13 +193,17 @@ const OverlayPanel = ({
 export const SideDrawer = (props: SideDrawerProps) => {
   const { open, side = 'left', width = 260, panel, children } = props;
   const [frameWidth, setFrameWidth] = useState<number>();
-  const push = props.mode !== 'overlay';
-  const drawer = push ? (
-    <PushPanel open={open} side={side} width={Math.min(width, frameWidth ?? width)} panel={panel} />
-  ) : null;
+  const inline = props.mode !== 'overlay';
+  const panelProps = { open, side, width: Math.min(width, frameWidth ?? width), panel };
+  const drawer =
+    props.mode === 'rail' ? (
+      <RailPanel {...panelProps} collapsedWidth={props.collapsedWidth} frameWidth={frameWidth ?? width} />
+    ) : inline ? (
+      <PushPanel {...panelProps} />
+    ) : null;
   return (
     <>
-      {(push || children != null) && (
+      {(inline || children != null) && (
         <Frame onLayout={(event) => setFrameWidth(event.nativeEvent.layout.width)}>
           {side === 'left' ? drawer : null}
           <Content>{children}</Content>

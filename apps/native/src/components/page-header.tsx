@@ -3,15 +3,15 @@ import { Button, Icon, IconButton, SearchInput, Text, theme, useModal } from '@r
 import { useIsFocused } from 'expo-router';
 import { Fragment, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Platform, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { NavigationToggleContext, TvNavigation } from './navigation';
+import { NavigationToggleContext } from './navigation';
 
 const Bar = styled.View`
   flex-direction: row;
   align-items: center;
   min-height: ${isTV() ? '72px' : '60px'};
-  padding: ${theme.spacing[150]} ${isTV() ? theme.spacing[800] : theme.spacing[400]};
+  padding: ${theme.spacing[150]} ${theme.spacing[400]};
   gap: ${isTV() ? theme.spacing[200] : theme.spacing[100]};
 `;
 
@@ -40,16 +40,18 @@ export type PageHeaderProps = {
   active?: boolean;
 };
 
-export function AddButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  const compact = useWindowDimensions().width < theme.breakpointNumbers.sm;
+type AddButtonProps = { label: string; onPress: () => void; disabled?: boolean; nativeID?: string; stretch?: boolean };
+
+export function AddButton({ label, stretch, ...props }: AddButtonProps) {
+  const compact = useWindowDimensions().width < theme.breakpointNumbers.sm && !stretch;
   return (
     <Button
+      {...props}
       size="large"
       isIcon={compact}
       accessibilityLabel={label}
       title={label}
-      disabled={disabled}
-      onPress={onPress}
+      style={stretch && { alignSelf: 'stretch' }}
     >
       <Icon.Plus size={21} aria-hidden />
       {!compact && label}
@@ -113,9 +115,7 @@ export function PageHeader({
   return (
     <>
       <Bar>
-        {tv ? (
-          <TvNavigation />
-        ) : navigation && !expanded && !selection && split !== 'second' ? (
+        {navigation && !expanded && !selection && split !== 'second' ? (
           <IconButton
             icon={Icon.PanelLeft}
             size="large"
@@ -148,7 +148,7 @@ export function PageHeader({
                 accessibilityLabel={leading.label}
               />
             )}
-            {!expanded && !tv && (
+            {!expanded && (
               <Text.L
                 role="heading"
                 aria-level={1}
@@ -160,7 +160,6 @@ export function PageHeader({
                 {title}
               </Text.L>
             )}
-            {tv && !search && <View style={{ flex: 1 }} />}
             {search &&
               (compact && !expanded ? (
                 <IconButton

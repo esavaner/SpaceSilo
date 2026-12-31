@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { credentials, newPage, openServerTab, signInExisting } from '../test/fixtures/web';
+import { createAccount, credentials, newPage, openServerTab, signIn, signInExisting } from '../test/fixtures/web';
 
 it.concurrent('detects a TV browser and navigates sign-in and Settings with the remote', async (ctx) => {
   const page = await newPage(ctx);
@@ -9,7 +9,9 @@ it.concurrent('detects a TV browser and navigates sign-in and Settings with the 
     for (const method of ['findLast', 'findLastIndex', 'toSpliced']) Reflect.deleteProperty(Array.prototype, method);
   });
   await page.goto('/login');
-  const { email, password } = credentials('owner');
+  expect(await page.getByRole('navigation').count()).toBe(0);
+  await createAccount('tv-settings');
+  const { email, password } = credentials('tv-settings');
   const focus = page.locator(':focus');
   const press = (key: string) => page.keyboard.press(key);
   await page.getByLabel('Email', { exact: true }).and(focus).waitFor();
@@ -21,34 +23,47 @@ it.concurrent('detects a TV browser and navigates sign-in and Settings with the 
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Gallery').and(focus).waitFor();
   expect(await button('Add').count()).toBe(0);
-  await press('ArrowRight');
+  await press('ArrowDown');
   await button('Connections').and(focus).waitFor();
-  await press('ArrowRight');
+  await press('ArrowDown');
   await press('Enter');
   await page.waitForURL('**/settings');
   await button('Settings').and(focus).waitFor();
+  const section = (name: string) => page.getByRole('tab', { name, selected: true }).and(focus).waitFor();
+  await page.getByRole('tab', { name: 'Appearance' }).waitFor();
+  await press('ArrowRight');
+  await section('Appearance');
+  await press('ArrowRight');
+  await page.getByRole('combobox', { name: /Theme/ }).and(focus).waitFor();
+  await press('ArrowLeft');
   await press('ArrowDown');
-  await page.getByRole('tab', { selected: true }).and(focus).waitFor();
-  await press('ArrowDown');
+  await section('Language');
+  await press('ArrowRight');
   const language = page.getByRole('combobox', { name: /App language/ });
   await language.and(focus).waitFor();
   await press('Enter');
   await page.getByRole('option').and(focus).waitFor();
   await press('Escape');
   await language.and(focus).waitFor();
+  await press('ArrowLeft');
+  await press('ArrowDown');
+  await section('Viewer');
   await press('ArrowRight');
-  await page
-    .getByRole('combobox', { name: /Slideshow duration/ })
-    .and(focus)
-    .waitFor();
-  await press('ArrowUp');
   await page
     .getByRole('switch', { name: /Show original photos/ })
     .and(focus)
     .waitFor();
+  await press('ArrowDown');
+  await page
+    .getByRole('combobox', { name: /Slideshow duration/ })
+    .and(focus)
+    .waitFor();
   await press('ArrowLeft');
-  await page.getByRole('tab', { selected: true }).and(focus).waitFor();
-  await press('ArrowUp');
+  await section('Viewer');
+  await press('ArrowDown');
+  await section('About');
+  await page.getByText(/^Version /).waitFor();
+  await press('ArrowLeft');
   await button('Settings').and(focus).waitFor();
   await press('Escape');
   await button('Gallery').and(focus).waitFor();
@@ -72,7 +87,8 @@ it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', 
   const focused = (name: string) =>
     page.getByRole('button', { name, exact: true }).and(page.locator(':focus')).waitFor();
   await page.goto('/login');
-  const { email, password } = credentials('owner');
+  await createAccount('tv-vidaa');
+  const { email, password } = credentials('tv-vidaa');
   const input = page.getByLabel('Email', { exact: true });
   await input.fill(email + 'x');
   await page.keyboard.press('Backspace');
@@ -82,21 +98,28 @@ it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', 
   await focused('Gallery');
   await page.reload();
   await focused('Gallery');
-  expect(await remote(39)).toBe(true);
+  expect(await remote(40)).toBe(true);
   await focused('Connections');
-  await remote(39);
+  await remote(40);
   await remote(13);
   await page.waitForURL('**/settings');
   await focused('Settings');
   const connections = page.getByRole('button', { name: 'Connections', exact: true });
   const background = () => connections.evaluate((el) => getComputedStyle(el).backgroundColor);
   const normal = await background();
+  await page.getByRole('tab', { name: 'Appearance' }).waitFor();
   await connections.hover();
   expect(await background()).toBe(normal);
+  await remote(39);
+  await remote(40);
+  await remote(40);
+  await page.getByRole('tab', { name: 'Viewer', selected: true }).waitFor();
   const settings = page
     .locator('[data-tv-scroll]')
     .filter({ has: page.getByRole('combobox', { name: /Slideshow duration/ }) });
   expect(await settings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await remote(37);
+  await focused('Settings');
   await page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     (document.activeElement as HTMLElement).blur();
@@ -111,6 +134,83 @@ it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', 
   await focused('Gallery');
   expect(await remote(8)).toBe(true);
   expect(await page.locator('body').getAttribute('data-exited')).toBe('true');
+});
+
+it.concurrent('returns from the TV rail to the same tile deep in Gallery', async (ctx) => {
+  const { page, prisma, userId } = await signIn(ctx, 'tv-rail');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await prisma.album.createMany({
+    data: Array.from({ length: 36 }, (_, i) => ({ shelfId: 'tv-rail', ownerId: userId, name: `row-${i}` })),
+  });
+  await page.goto('/gallery?tv=1');
+  const tiles = page.getByRole('button', { name: /^row-/ });
+  const focus = page.locator(':focus');
+  await tiles.first().and(focus).waitFor();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+  const selected = await tiles.and(focus).getAttribute('aria-label');
+  const scroll = page.locator('[data-tv-scroll]').filter({ has: tiles.first() });
+  const offset = await scroll.evaluate((el) => el.scrollTop);
+  expect(offset).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  const gallery = page.getByRole('button', { name: 'Gallery', exact: true });
+  await gallery.and(focus).waitFor();
+  expect(await gallery.innerText()).toContain('Gallery');
+  await page.keyboard.press('ArrowRight');
+  expect(await tiles.and(focus).getAttribute('aria-label')).toBe(selected);
+  expect(Math.abs((await scroll.evaluate((el) => el.scrollTop)) - offset)).toBeLessThanOrEqual(1);
+  expect(await gallery.innerText()).toBe('');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Add a connection' }).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await tiles.first().waitFor();
+  await page.keyboard.press('ArrowRight');
+  expect(await tiles.and(focus).getAttribute('aria-label')).toBe(selected);
+});
+
+it.concurrent('manages TV connections without entering a server details page', async (ctx) => {
+  const { page } = await signIn(ctx, 'tv-connections');
+  await page.goto('/connections/saved?tv=1');
+  await page.waitForURL('**/connections');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const focus = page.locator(':focus');
+  const press = (key: string) => page.keyboard.press(key);
+  await button('Connections').and(focus).waitFor();
+  await button('Add a connection').waitFor();
+  await page.getByText('Online servers', { exact: true }).waitFor();
+  expect(await page.getByRole('link').count()).toBe(0);
+  await press('ArrowRight');
+  await button('Add a connection').and(focus).waitFor();
+  await press('Enter');
+  const address = page.getByLabel('Server address', { exact: true });
+  await address.and(focus).waitFor();
+  expect(await address.inputValue()).toBe('');
+  await press('Escape');
+  await button('Add a connection').and(focus).waitFor();
+  await press('ArrowDown');
+  await button('Sign out').and(focus).waitFor();
+  await press('ArrowRight');
+  await page
+    .getByRole('button', { name: /^Remove / })
+    .and(focus)
+    .waitFor();
+  await press('ArrowLeft');
+  await press('Enter');
+  await button('Sign in again').and(focus).waitFor();
+  await page.getByText('Other servers', { exact: true }).waitFor();
+  expect(await page.getByText('Online servers', { exact: true }).count()).toBe(0);
+  await press('Enter');
+  await address.waitFor();
+  expect(await address.inputValue()).toContain(new URL(page.url()).host);
+  const { email, password } = credentials('tv-connections');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await press('Enter');
+  await page.waitForURL('**/gallery');
 });
 
 it.concurrent('moves focus to Notes and back to its drawer entry without opening Files', async (ctx) => {

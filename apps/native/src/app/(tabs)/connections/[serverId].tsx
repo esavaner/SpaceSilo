@@ -1,4 +1,3 @@
-import { isTV } from '@/tv';
 import { invalidateServerQueries } from '@/utils/list-state';
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
@@ -15,6 +14,7 @@ import { GalleryTrashRetentionModal } from '@/components/modals/GalleryTrashRete
 import { CredentialFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
+import { ServerSessionButton } from '@/components/ServerSessionButton';
 import { ServerSettings } from '@/components/server-settings';
 import { ServerSummary } from '@/components/server-default';
 import { useValidators } from '@/hooks/useValidators';
@@ -26,7 +26,6 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Fragment, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
-import { useReconnectServer } from '@/hooks/useReconnectServer';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { ServerUsers } from '@/components/server-users';
 
@@ -74,8 +73,8 @@ export default function ConnectionDetailsPage() {
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
-  const canManageUsers = !isTV() && canQuery && hasServerWideAccess(server.client.account?.role);
-  const canManageServerSettings = !isTV() && canQuery && isOwner;
+  const canManageUsers = canQuery && hasServerWideAccess(server.client.account?.role);
+  const canManageServerSettings = canQuery && isOwner;
   const tabItems = [
     { label: t('connections.overview'), value: 'overview' },
     ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
@@ -155,14 +154,6 @@ export default function ConnectionDetailsPage() {
     },
   });
 
-  const { mutate: logout, isPending: isLoggingOut } = useMutation({
-    mutationFn: () => server!.client.logout(),
-    onSuccess: () => toast.success('signedOut', t('connections.loggedOut')),
-    onError: (error) => toast.error('signOutFailed', tApiErr(t, error, 'connections.logoutFailed')),
-  });
-
-  const { mutate: retryConnection, isPending: isReconnecting } = useReconnectServer(server);
-
   const { mutate: login, isPending: isLoggingIn } = useMutation({
     mutationFn: (values: LoginRequest) => loginAndSaveServer({ ...values, baseUrl: server!.baseUrl }),
     onSuccess: (_, values) => {
@@ -225,9 +216,7 @@ export default function ConnectionDetailsPage() {
         <>
           <SecondaryText>{server.client.account?.email}</SecondaryText>
           <FormActions>
-            <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
-              {t('connections.logout')}
-            </Button>
+            <ServerSessionButton server={server} />
           </FormActions>
         </>
       ) : (
@@ -242,9 +231,7 @@ export default function ConnectionDetailsPage() {
                 {t('connections.login')}
               </Button>
             ) : (
-              <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
-                {t('connections.retry')}
-              </Button>
+              <ServerSessionButton server={server} />
             )}
           </FormActions>
         </Fragment>
@@ -285,8 +272,8 @@ export default function ConnectionDetailsPage() {
 
         {contentTab === 'account' && (
           <>
-            {!isTV() && <ServerProfile server={server} />}
-            {!isTV() && <ServerSessions server={server} />}
+            <ServerProfile server={server} />
+            <ServerSessions server={server} />
             {accountPanel}
           </>
         )}

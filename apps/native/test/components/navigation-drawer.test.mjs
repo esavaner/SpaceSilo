@@ -14,7 +14,8 @@ it('maps detail pages to their parent and limits platform-specific destinations'
   expect(managementRoutes(false)).not.toContain('sync');
   expect(managementRoutes(true)).toContain('sync');
   expect(isTvRoute('/notifications')).toBe(false);
-  expect(isTvRoute('/connections/abc')).toBe(true);
+  expect(isTvRoute('/connections')).toBe(true);
+  expect(isTvRoute('/connections/abc')).toBe(false);
   expect(isTvRoute('/files')).toBe(false);
   vi.resetModules();
 });

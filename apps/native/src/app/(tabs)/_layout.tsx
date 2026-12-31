@@ -1,8 +1,14 @@
-import { isTV } from '@/tv';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { activeTVRouteButton, isTV } from '@/tv';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BottomNavigation, Navigation, NavigationToggleContext, useNavigationSize } from '@/components/navigation';
-import { Platform, View, type ViewInstance } from 'react-native';
+import {
+  BottomNavigation,
+  Navigation,
+  NavigationToggleContext,
+  TvNavigation,
+  useNavigationSize,
+} from '@/components/navigation';
+import { Platform, TVFocusGuideView, View, type ViewInstance } from 'react-native';
 import { Redirect, Tabs, useIsFocused, usePathname } from 'expo-router';
 import { SideDrawer } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -17,25 +23,20 @@ const tabScreens = [...routes, 'index', 'shelf/[shelfId]', 'connections/[serverI
   <Tabs.Screen key={name} name={name} />
 ));
 
-function WebTabScreen({
-  children,
-  contentRef,
-  drawerRef,
-  open,
-}: {
-  children: ReactNode;
+type DrawerFocus = {
   contentRef?: RefObject<ViewInstance | null>;
   drawerRef?: RefObject<ViewInstance | null>;
   open?: boolean;
-}) {
+};
+
+function WebTabScreen({ children, contentRef, drawerRef, open }: DrawerFocus & { children: ReactNode }) {
   const focused = useIsFocused();
   const starting = useStartupLoader(false);
   const tvRef = useRef<ViewInstance>(null);
   useEffect(() => {
     const screen = tvRef.current as unknown as HTMLElement | null;
     if (!starting && focused && screen && !screen.contains(document.activeElement)) {
-      const preferred = screen.querySelector<HTMLElement>('[data-tv-preferred]');
-      (preferred ?? screen.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+      (screen.querySelector<HTMLElement>('[data-tv-preferred]') ?? activeTVRouteButton())?.focus();
     }
   }, [focused, starting]);
   // The router keeps visited tabs mounted. aria-hidden alone still allows Tab into them.
@@ -43,6 +44,7 @@ function WebTabScreen({
     <View
       style={{ flex: 1 }}
       ref={focused ? (contentRef ?? tvRef) : undefined}
+      {...(focused && isTV() && { dataSet: { tvContent: 'true' } })}
       {...(!focused
         ? { inert: true, 'aria-hidden': true }
         : drawerRef && webDrawerNavigation('content', !!open, drawerRef))}
@@ -51,6 +53,29 @@ function WebTabScreen({
     </View>
   );
 }
+
+const AppTabs = memo(function AppTabs(drawer: DrawerFocus) {
+  return (
+    <Tabs
+      backBehavior="initialRoute"
+      screenOptions={{ headerShown: false }}
+      tabBar={() => null}
+      screenLayout={
+        Platform.OS === 'web'
+          ? ({ children }) => <WebTabScreen {...drawer}>{children}</WebTabScreen>
+          : isTV()
+            ? ({ children }) => (
+                <TVFocusGuideView autoFocus style={{ flex: 1 }}>
+                  {children}
+                </TVFocusGuideView>
+              )
+            : undefined
+      }
+    >
+      {tabScreens}
+    </Tabs>
+  );
+});
 
 function RegularTabLayout() {
   const { t } = useTranslation();
@@ -67,35 +92,13 @@ function RegularTabLayout() {
   }, [wide, closeNarrowDrawer]);
   // Only the web push drawer changes keyboard navigation inside the tabs.
   const webPushOpen = Platform.OS === 'web' && wide && open;
-  const tabs = useMemo(
-    () => (
-      <Tabs
-        backBehavior="initialRoute"
-        screenOptions={{ headerShown: false }}
-        screenLayout={
-          Platform.OS === 'web'
-            ? ({ children }) => (
-                <WebTabScreen contentRef={contentRef} drawerRef={drawerRef} open={webPushOpen}>
-                  {children}
-                </WebTabScreen>
-              )
-            : undefined
-        }
-        tabBar={() => null}
-      >
-        {tabScreens}
-      </Tabs>
-    ),
-    [webPushOpen]
-  );
-
   return (
     <SideDrawer
       accessibilityLabel={t('nav.title')}
       open={open}
       mode={wide ? 'push' : 'overlay'}
       side={wide ? 'left' : 'right'}
-      width={wide ? 260 : 320}
+      width={wide ? undefined : 320}
       onClose={closeNarrowDrawer}
       panel={
         <View
@@ -108,7 +111,7 @@ function RegularTabLayout() {
       }
     >
       <NavigationToggleContext.Provider value={wide ? { open, toggle: () => setWideOpen(!wideOpen) } : null}>
-        {tabs}
+        <AppTabs contentRef={contentRef} drawerRef={drawerRef} open={webPushOpen} />
       </NavigationToggleContext.Provider>
       {!wide && <BottomNavigation open={open} onOpen={() => setNarrowOpen(true)} />}
     </SideDrawer>
@@ -120,11 +123,11 @@ function TvTabLayout() {
   const { allServers, servers } = useServerContext();
   const galleryHref = routeHref('gallery');
   const connectionsHref = routeHref('connections');
-  const needsConnection = allServers.length > 0 && servers.length === 0 && !pathname.startsWith(connectionsHref);
+  const needsConnection = !servers.length && pathname !== connectionsHref && pathname !== routeHref('settings');
   const destination =
     allServers.length === 0
       ? '/login'
-      : needsConnection
+      : needsConnection || pathname.startsWith(`${connectionsHref}/`)
         ? connectionsHref
         : !isTvRoute(pathname)
           ? galleryHref
@@ -133,14 +136,9 @@ function TvTabLayout() {
   if (destination) return <Redirect href={destination} />;
 
   return (
-    <Tabs
-      backBehavior="initialRoute"
-      screenOptions={{ headerShown: false }}
-      tabBar={() => null}
-      screenLayout={Platform.OS === 'web' ? ({ children }) => <WebTabScreen>{children}</WebTabScreen> : undefined}
-    >
-      {tabScreens}
-    </Tabs>
+    <TvNavigation>
+      <AppTabs />
+    </TvNavigation>
   );
 }
 

@@ -71,6 +71,10 @@ function Section({ title, children }: PropsWithChildren<{ title: string }>) {
   );
 }
 
+const RailExample = styled.View`
+  height: 72px;
+`;
+
 const SwatchGrid = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -136,6 +140,7 @@ export default function ComponentsPage() {
   const [lastAction, setLastAction] = useState('');
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const colorOptions = [
     { label: 'Blue', value: 'blue' },
@@ -476,16 +481,20 @@ export default function ComponentsPage() {
           </Row>
         </Section>
         <Section title="Tabs">
-          <Tabs
-            accessibilityLabel="Example sections"
-            items={[
-              { label: 'Overview', value: 'overview' },
-              { label: 'Activity', value: 'activity' },
-              { label: 'Archived', value: 'archived', disabled: true },
-            ]}
-            value={activeTab}
-            onValueChange={setActiveTab}
-          />
+          {(['horizontal', 'vertical'] as const).map((orientation) => (
+            <Tabs
+              key={orientation}
+              accessibilityLabel={orientation === 'vertical' ? 'Vertical sections' : 'Example sections'}
+              orientation={orientation}
+              items={[
+                { label: 'Overview', value: 'overview' },
+                { label: 'Activity', value: 'activity' },
+                { label: 'Archived', value: 'archived', disabled: true },
+              ]}
+              value={activeTab}
+              onValueChange={setActiveTab}
+            />
+          ))}
           <Text.S>Active tab: {activeTab}</Text.S>
         </Section>
         <Section title="Switch">
@@ -548,6 +557,27 @@ export default function ComponentsPage() {
           </OverflowFade>
         </Section>
         <Section title="Side drawers">
+          <RailExample>
+            <SideDrawer
+              mode="rail"
+              collapsedWidth={60}
+              width={200}
+              open={railOpen}
+              panel={
+                <Button
+                  variant="tertiary"
+                  accessibilityLabel="Toggle navigation"
+                  accessibilityState={{ expanded: railOpen }}
+                  onPress={() => setRailOpen(!railOpen)}
+                >
+                  <Icon.PanelLeft size={20} aria-hidden />
+                  {railOpen && 'Navigation'}
+                </Button>
+              }
+            >
+              <Text.M>Page content stays in place as the rail expands.</Text.M>
+            </SideDrawer>
+          </RailExample>
           <Button accessibilityState={{ expanded: rightDrawerOpen }} onPress={() => setRightDrawerOpen(true)}>
             Open full-screen right overlay
           </Button>

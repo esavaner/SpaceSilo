@@ -1441,30 +1441,29 @@ function MediaViewerShell({
               {title}
             </Text.S>
           </NavigationLabel>
-          {tv && Platform.OS === 'web' && (
-            <IconButton
-              icon={Icon.X}
-              size="large"
-              focusable={false}
-              onPress={closeViewer}
-              accessibilityLabel={t('viewer.close')}
-            />
-          )}
-          {!tv ? (
+          {(!tv || Platform.OS === 'web') && (
             <ControlButtons>
-              {media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
+              {!tv && media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
+              {!tv && (
+                <IconButton
+                  icon={Icon.Info}
+                  onPress={() => {
+                    stopSlideshow();
+                    setInfoOpen(true);
+                  }}
+                  accessibilityLabel={t('viewer.info')}
+                  accessibilityState={{ expanded: infoOpen }}
+                />
+              )}
               <IconButton
-                icon={Icon.Info}
-                onPress={() => {
-                  stopSlideshow();
-                  setInfoOpen(true);
-                }}
-                accessibilityLabel={t('viewer.info')}
-                accessibilityState={{ expanded: infoOpen }}
+                icon={Icon.X}
+                size={tv ? 'large' : undefined}
+                focusable={tv ? false : undefined}
+                onPress={closeViewer}
+                accessibilityLabel={t('viewer.close')}
               />
-              <IconButton icon={Icon.X} onPress={closeViewer} accessibilityLabel={t('viewer.close')} />
             </ControlButtons>
-          ) : null}
+          )}
         </TopControls>
       ) : null}
 

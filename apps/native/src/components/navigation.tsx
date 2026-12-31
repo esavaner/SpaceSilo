@@ -1,8 +1,9 @@
 import { isTV } from '@/tv';
 import { router, usePathname } from 'expo-router';
-import { Platform, ScrollView, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import {
+  SideDrawer,
   TVFocusGroup,
   preferredTVFocus,
   Badge,
@@ -27,7 +28,7 @@ import {
 import { useServerContext } from '@/providers/ServerProvider';
 import { sortServers } from '@/utils/common';
 import { useTranslation } from 'react-i18next';
-import { createContext, useState } from 'react';
+import { createContext, useState, type ReactNode } from 'react';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { toast } from '@/lib/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
@@ -57,33 +58,25 @@ const SectionLabel = styled(Text.Label)`
   color: ${theme.colors.text.secondary};
 `;
 
-const RouteItem = styled.Pressable<{ $active: boolean }>`
+const MenuItem = styled.Pressable<{ $active: boolean; $focused?: boolean }>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
   min-height: ${theme.spacing[1200]};
   border-radius: ${theme.radius[300]};
   cursor: pointer;
-`;
-
-const MenuItem = styled(RouteItem)`
   margin: 0 ${theme.spacing[300]} ${theme.spacing[100]};
   padding: 0 ${theme.spacing[300]};
   background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
-  &:hover {
-    background-color: ${({ $active }) => ($active ? theme.colors.primary.hover : theme.colors.tertiary.hover)};
-  }
+  ${({ $active }) =>
+    !isTV() &&
+    `
+    &:hover {
+      background-color: ${$active ? theme.colors.primary.hover : theme.colors.tertiary.hover};
+    }
+  `}
   ${focusOutline()}
-`;
-
-const TvItem = styled(RouteItem)<{ $focused: boolean }>`
-  padding: 0 ${theme.spacing[200]};
-  border: 2px solid ${({ $focused }) => ($focused ? theme.colors.text.default : 'transparent')};
-  background-color: ${({ $focused, $active }) =>
-    $focused ? theme.colors.text.default : $active ? theme.colors.primary.default : 'transparent'};
-  &:focus-visible {
-    outline: none;
-  }
+  ${({ $focused }) => $focused && Platform.isTV && `box-shadow: 0 0 0 2px ${theme.colors.neutral.active};`}
 `;
 
 const BottomBar = styled.View`
@@ -166,62 +159,92 @@ function SyncBadge({ active }: { active: boolean }) {
   return <NavigationBadge active={active}>{t(`sync.nav.${status}`)}</NavigationBadge>;
 }
 
-type NavigationRouteProps = { route: AppRoute; active: boolean; onClose?: () => void; unread?: number };
+type RailState = { expanded: boolean; onFocusChange: (focused: boolean) => void };
+type DrawerMenuProps = {
+  onClose?: () => void;
+  unread?: number;
+  rail?: RailState;
+};
+type NavigationRouteProps = DrawerMenuProps & { route: AppRoute; active: boolean };
 
-function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProps) {
+function NavigationRoute({ route, active, onClose, unread, rail }: NavigationRouteProps) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const [focused, setFocused] = useState(false);
   const RouteIcon = routeIcons[route];
-  const tv = isTV();
-  const Item = tv ? TvItem : MenuItem;
-  const Label = tv ? Text.L : Text;
-  const color = tv && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
+  const color = active ? colors.text.light : colors.text.default;
   const label = t(`nav.${route}`);
   return (
-    <Item
+    <MenuItem
       onPress={() => {
         router.navigate(routeHref(route));
         onClose?.();
       }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      $active={active}
+      onFocus={() => {
+        setFocused(true);
+        rail?.onFocusChange(true);
+      }}
+      onBlur={() => {
+        setFocused(false);
+        rail?.onFocusChange(false);
+      }}
       $focused={focused}
+      {...(rail && preferredTVFocus(active))}
+      $active={active}
       accessibilityRole="button"
       accessibilityLabel={unread ? `${label}, ${unread} ${t('notifications.unread')}` : label}
       accessibilityState={{ selected: active }}
       aria-selected={active}
       focusable
-      {...preferredTVFocus(tv && active)}
     >
-      <RouteIcon color={color} size={tv ? 22 : 20} aria-hidden />
-      <Label weight={active || focused ? 700 : 500} color={color}>
-        {label}
-      </Label>
+      <RouteIcon color={color} size={20} aria-hidden />
+      {(!rail || rail.expanded) && (
+        <Text numberOfLines={1} weight={active || focused ? 700 : 500} color={color}>
+          {label}
+        </Text>
+      )}
       {unread ? <NavigationBadge active={active}>{unread}</NavigationBadge> : null}
       {route === 'sync' && <SyncBadge active={active} />}
-    </Item>
+    </MenuItem>
   );
 }
 
-export function TvNavigation() {
-  const active = activeRoute(usePathname());
+export function TvNavigation({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { servers } = useServerContext();
-  // Offline TV sessions can only reach the saved connections until one reconnects.
-  if (!servers.length)
-    return (
-      <Text.L weight={700} role="heading">
-        {t('nav.connections')}
-      </Text.L>
-    );
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const expanded = focused || hovered;
   return (
-    <TVFocusGroup style={{ flexDirection: 'row', gap: 8 }}>
-      {tvRoutes.map((route) => (
-        <NavigationRoute key={route} route={route} active={route === active} />
-      ))}
-    </TVFocusGroup>
+    <SideDrawer
+      mode="rail"
+      collapsedWidth={70}
+      open={expanded}
+      panel={
+        <View
+          style={{ flex: 1 }}
+          role="navigation"
+          accessibilityLabel={t('nav.title')}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => {
+            setHovered(false);
+            // A pointer click leaves DOM focus on the route even after the pointer has left.
+            if (Platform.OS === 'web' && !document.activeElement?.matches(':focus-visible')) setFocused(false);
+          }}
+        >
+          <DrawerMenu
+            rail={{
+              expanded,
+              onFocusChange: (next) => {
+                setFocused(next);
+                if (!next) setHovered(false);
+              },
+            }}
+          />
+        </View>
+      }
+    >
+      {children}
+    </SideDrawer>
   );
 }
 
@@ -269,11 +292,13 @@ export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () =
 }
 
 export function Navigation({ onClose }: { onClose?: () => void }) {
-  const { t } = useTranslation();
   const { unread } = useNotifications();
-  const { allServers, defaultServer, setServerVisible } = useServerContext();
-  const sortedServers = sortServers(allServers, defaultServer?.id);
-  const colors = useThemeColors();
+  return <DrawerMenu unread={unread} onClose={onClose} />;
+}
+
+function DrawerMenu({ unread, onClose, rail }: DrawerMenuProps) {
+  const { t } = useTranslation();
+  const { servers } = useServerContext();
   const pathname = usePathname();
   const active = activeRoute(pathname);
   const activeServerId = active === 'connections' ? pathname.split('/')[2] : undefined;
@@ -282,6 +307,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
       key={route}
       route={route}
       active={active === route && !activeServerId}
+      rail={rail}
       onClose={onClose}
       unread={route === 'notifications' ? unread : undefined}
     />
@@ -305,85 +331,102 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
             />
           </>
         ) : (
-          <Row>
+          <Row style={rail && { marginLeft: 4 }}>
             <BrandMark size={28} />
-            <Text.L weight={700}>{t('nav.app')}</Text.L>
+            {(!rail || rail.expanded) && (
+              <Text.L numberOfLines={1} weight={700}>
+                {t('nav.app')}
+              </Text.L>
+            )}
           </Row>
         )}
       </DrawerHead>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
-        {!onClose && (
-          <>
-            <SectionLabel>{t('nav.library')}</SectionLabel>
-            {primaryRoutes.map(renderRoute)}
-          </>
-        )}
-        <SectionLabel>{t('nav.manage')}</SectionLabel>
-        {managementRoutes(Platform.OS !== 'web').map(renderRoute)}
-        <SectionLabel>{t('nav.servers')}</SectionLabel>
-        {renderRoute('connections')}
-        {sortedServers.map((server) => {
-          const selected = server.id === activeServerId;
-          const isDefault = defaultServer?.id === server.id;
-          const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
-          const statusColor = status === ConnectionStatus.SIGNED_OUT ? colors.text.warning : colors.error.default;
-          const label = isDefault ? t('nav.defaultServer', { server: server.label }) : server.label;
-          const StatusIcon = {
-            [ConnectionStatus.ONLINE]: null,
-            [ConnectionStatus.OFFLINE]: Icon.Unplug,
-            [ConnectionStatus.DISABLED]: Icon.Ban,
-            [ConnectionStatus.SIGNED_OUT]: Icon.LogIn,
-          }[status];
-          return (
-            <ServerItem key={server.id}>
-              <ServerTarget
-                $active={selected}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}, ${t(`connections.status.${status}`)}`}
-                accessibilityState={{ selected }}
-                aria-selected={selected}
-                onPress={() => {
-                  router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
-                  onClose?.();
-                }}
-              >
-                <Text
-                  style={{ flexShrink: 1 }}
-                  numberOfLines={1}
-                  weight={selected ? 700 : 500}
-                  color={selected ? colors.text.light : colors.text.default}
-                >
-                  {server.label}
-                </Text>
-                {isDefault && (
-                  <Icon.Star size={15} color={selected ? colors.text.light : colors.primary.inverted} aria-hidden />
-                )}
-                {StatusIcon && (
-                  <StatusIcon
-                    style={{ marginLeft: 'auto' }}
-                    size={20}
-                    color={selected ? colors.text.light : statusColor}
-                    aria-hidden
-                  />
-                )}
-              </ServerTarget>
-              {status === ConnectionStatus.ONLINE && (
-                <Switch
-                  label={t('nav.showServer', { server: server.label })}
-                  hideLabel
-                  hitSlop={8}
-                  checked={!server.hidden}
-                  onValueChange={(visible) => {
-                    void setServerVisible(server.id, visible).catch(() =>
-                      toast.error('visibilitySaveFailed', t('nav.saveFailed'))
-                    );
-                  }}
-                />
-              )}
-            </ServerItem>
-          );
-        })}
-      </ScrollView>
+      {rail ? (
+        <TVFocusGroup style={{ flex: 1, paddingTop: 16 }}>
+          {tvRoutes.filter((route) => route !== 'gallery' || servers.length).map(renderRoute)}
+        </TVFocusGroup>
+      ) : (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
+          {!onClose && (
+            <>
+              <SectionLabel>{t('nav.library')}</SectionLabel>
+              {primaryRoutes.map(renderRoute)}
+            </>
+          )}
+          <SectionLabel>{t('nav.manage')}</SectionLabel>
+          {managementRoutes(Platform.OS !== 'web').map(renderRoute)}
+          <SectionLabel>{t('nav.servers')}</SectionLabel>
+          {renderRoute('connections')}
+          <ServerRoutes activeServerId={activeServerId} onClose={onClose} />
+        </ScrollView>
+      )}
     </>
   );
+}
+
+function ServerRoutes({ activeServerId, onClose }: { activeServerId?: string; onClose?: () => void }) {
+  const { t } = useTranslation();
+  const { allServers, defaultServer, setServerVisible } = useServerContext();
+  const colors = useThemeColors();
+  return sortServers(allServers, defaultServer?.id).map((server) => {
+    const selected = server.id === activeServerId;
+    const isDefault = defaultServer?.id === server.id;
+    const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
+    const statusColor = status === ConnectionStatus.SIGNED_OUT ? colors.text.warning : colors.error.default;
+    const label = isDefault ? t('nav.defaultServer', { server: server.label }) : server.label;
+    const StatusIcon = {
+      [ConnectionStatus.ONLINE]: null,
+      [ConnectionStatus.OFFLINE]: Icon.Unplug,
+      [ConnectionStatus.DISABLED]: Icon.Ban,
+      [ConnectionStatus.SIGNED_OUT]: Icon.LogIn,
+    }[status];
+    return (
+      <ServerItem key={server.id}>
+        <ServerTarget
+          $active={selected}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, ${t(`connections.status.${status}`)}`}
+          accessibilityState={{ selected }}
+          aria-selected={selected}
+          onPress={() => {
+            router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
+            onClose?.();
+          }}
+        >
+          <Text
+            style={{ flexShrink: 1 }}
+            numberOfLines={1}
+            weight={selected ? 700 : 500}
+            color={selected ? colors.text.light : colors.text.default}
+          >
+            {server.label}
+          </Text>
+          {isDefault && (
+            <Icon.Star size={15} color={selected ? colors.text.light : colors.primary.inverted} aria-hidden />
+          )}
+          {StatusIcon && (
+            <StatusIcon
+              style={{ marginLeft: 'auto' }}
+              size={20}
+              color={selected ? colors.text.light : statusColor}
+              aria-hidden
+            />
+          )}
+        </ServerTarget>
+        {status === ConnectionStatus.ONLINE && (
+          <Switch
+            label={t('nav.showServer', { server: server.label })}
+            hideLabel
+            hitSlop={8}
+            checked={!server.hidden}
+            onValueChange={(visible) => {
+              void setServerVisible(server.id, visible).catch(() =>
+                toast.error('visibilitySaveFailed', t('nav.saveFailed'))
+              );
+            }}
+          />
+        )}
+      </ServerItem>
+    );
+  });
 }

@@ -1,4 +1,4 @@
-import { isTV } from '@/tv';
+import { isTV, useTVReturnFocus } from '@/tv';
 import { FormActions } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import { formSubmit } from '@/components/FormInput';
@@ -27,11 +27,8 @@ export default function ConnectionsPage() {
   const { loginAndSaveServer } = useServerContext();
   const [adding, setAdding] = useState(false);
   const scroller = useRef<ScrollViewInstance>(null);
-  const startAdding = () => {
-    scroller.current?.scrollTo({ y: 0, animated: false });
-    setAdding(true);
-  };
   const isTv = isTV();
+  const addFocus = useTVReturnFocus(adding);
 
   const {
     control,
@@ -43,6 +40,12 @@ export default function ConnectionsPage() {
     resolver: zodResolver(validators.credentials.extend({ serverUrl: validators.serverUrl })),
     defaultValues: { serverUrl: '', email: '', password: '' },
   });
+
+  const startAdding = (serverUrl = '') => {
+    if (isTv) reset({ serverUrl, email: '', password: '' });
+    scroller.current?.scrollTo({ y: 0, animated: false });
+    setAdding(true);
+  };
 
   const connect = async ({ serverUrl, ...credentials }: ConnectionForm) => {
     try {
@@ -57,6 +60,9 @@ export default function ConnectionsPage() {
   };
 
   const submit = formSubmit(handleSubmit, connect, isSubmitting);
+  const addButton = !adding && (
+    <AddButton {...addFocus} stretch={isTv} label={t('connections.add')} onPress={() => startAdding()} />
+  );
 
   return (
     <BaseLayout
@@ -66,7 +72,7 @@ export default function ConnectionsPage() {
         adding && !isSubmitting ? { label: t('nav.backToConnections'), onPress: () => setAdding(false) } : undefined
       }
       refresh={{ page: 'connections' }}
-      action={!isTv && !adding && <AddButton label={t('connections.add')} onPress={startAdding} />}
+      action={!isTv && addButton}
     >
       <SettingsContent>
         {adding ? (
@@ -88,14 +94,11 @@ export default function ConnectionsPage() {
               </Button>
             </FormActions>
           </SettingsPanel>
-        ) : isTv ? (
-          <Button size="large" style={{ alignSelf: 'stretch' }} onPress={startAdding}>
-            <Icon.Plus size={22} aria-hidden />
-            {t('connections.add')}
-          </Button>
-        ) : null}
+        ) : (
+          isTv && addButton
+        )}
 
-        <ConnectionList />
+        {(!isTv || !adding) && <ConnectionList onTvSignIn={isTv ? startAdding : undefined} />}
       </SettingsContent>
     </BaseLayout>
   );

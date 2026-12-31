@@ -5,11 +5,12 @@ import styled from 'styled-components/native';
 import { Button, Icon, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
-import { type ServerConnection, useServerContext } from '@/providers/ServerProvider';
+import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import { sortServers } from '@/utils/common';
 import { CardTarget, Panel, Row, Section } from './layout';
 import { SettingsHeading } from './settings-layout';
 import { ServerSummary, SetDefaultServerButton } from './server-default';
+import { ServerSessionButton } from './ServerSessionButton';
 import { ConfirmModal } from './modals/Confirm.modal';
 
 const CardLink = styled(CardTarget)`
@@ -39,7 +40,13 @@ const SummaryRow = styled(Row)`
   margin-bottom: ${theme.spacing[200]};
 `;
 
-function ConnectionCard({ server, status }: { server: ServerConnection; status: ConnectionStatus }) {
+type Props = { onTvSignIn?: (baseUrl: string) => void };
+
+function ConnectionCard({
+  server,
+  status,
+  onTvSignIn,
+}: Props & { server: ServerConnectionWithClient; status: ConnectionStatus }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { defaultServer, removeServer } = useServerContext();
@@ -70,18 +77,24 @@ function ConnectionCard({ server, status }: { server: ServerConnection; status: 
     );
   return (
     <CardSlot>
-      <Link asChild href={{ pathname: '/connections/[serverId]', params: { serverId: server.id } }}>
-        <CardLink
-          accessibilityRole="link"
-          accessibilityLabel={`${name}, ${t(`connections.status.${status}`)}, ${server.baseUrl}`}
-          android_ripple={{ color: colors.surface.stronger }}
-        />
-      </Link>
-      <SummaryRow pointerEvents="none" aria-hidden>
+      {!onTvSignIn && (
+        <Link asChild href={{ pathname: '/connections/[serverId]', params: { serverId: server.id } }}>
+          <CardLink
+            accessibilityRole="link"
+            accessibilityLabel={`${name}, ${t(`connections.status.${status}`)}, ${server.baseUrl}`}
+            android_ripple={{ color: colors.surface.stronger }}
+          />
+        </Link>
+      )}
+      <SummaryRow pointerEvents="none" aria-hidden={!onTvSignIn}>
         <ServerSummary server={server} status={status} />
-        <Icon.ChevronRight size={20} color={colors.text.secondary} aria-hidden />
+        {!onTvSignIn && <Icon.ChevronRight size={20} color={colors.text.secondary} aria-hidden />}
       </SummaryRow>
-      {!isDefault && <SetDefaultServerButton server={server} />}
+      {onTvSignIn ? (
+        <ServerSessionButton server={server} onTvSignIn={onTvSignIn} />
+      ) : (
+        !isDefault && <SetDefaultServerButton server={server} />
+      )}
       <Button
         variant="destructive"
         accessibilityLabel={removeLabel}
@@ -96,7 +109,7 @@ function ConnectionCard({ server, status }: { server: ServerConnection; status: 
   );
 }
 
-export function ConnectionList() {
+export function ConnectionList({ onTvSignIn }: Props) {
   const { t } = useTranslation();
   const { allServers, defaultServer } = useServerContext();
   const connections = sortServers(allServers, defaultServer?.id).map((server) => ({
@@ -104,19 +117,20 @@ export function ConnectionList() {
     status: getConnectionStatus(server.client.status, server.client.serverDisabled),
   }));
 
-  return [true, false].map((online) => {
+  // Keep cards under one parent so moving between groups preserves focus and pending actions.
+  const rows = [true, false].flatMap((online) => {
     const group = connections.filter(({ status }) => (status === ConnectionStatus.ONLINE) === online);
-    if (!group.length) return null;
-    return (
-      <Section key={String(online)}>
-        <SettingsHeading
-          icon={online ? Icon.DatabaseBackup : Icon.Unplug}
-          title={t(online ? 'connections.onlineServers' : 'connections.otherServers')}
-        />
-        {group.map(({ server, status }) => (
-          <ConnectionCard key={server.id} server={server} status={status} />
-        ))}
-      </Section>
-    );
+    if (!group.length) return [];
+    return [
+      <SettingsHeading
+        key={online ? 'online' : 'other'}
+        icon={online ? Icon.DatabaseBackup : Icon.Unplug}
+        title={t(online ? 'connections.onlineServers' : 'connections.otherServers')}
+      />,
+      ...group.map(({ server, status }) => (
+        <ConnectionCard key={server.id} server={server} status={status} onTvSignIn={onTvSignIn} />
+      )),
+    ];
   });
+  return rows.length ? <Section>{rows}</Section> : null;
 }

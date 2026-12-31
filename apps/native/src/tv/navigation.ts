@@ -4,6 +4,11 @@ type Direction = Extract<TVKey, 'left' | 'right' | 'up' | 'down'>;
 
 const controls = 'button, a[href], input, textarea, select, [role][tabindex="0"]';
 const excluded = '[inert], [aria-hidden="true"], [aria-disabled="true"], :disabled';
+const lastContentFocus = new WeakMap<Element, HTMLElement>();
+
+export function activeTVRouteButton() {
+  return document.querySelector<HTMLElement>('[role="navigation"] [aria-selected="true"]');
+}
 
 // Keep horizontal movement on one row. Vertically, prefer the next row in the same column,
 // but allow a shorter final row or a full-width control to take focus.
@@ -53,6 +58,20 @@ function moveFocus(scope: ParentNode, current: HTMLElement | null, direction: Di
   return document.activeElement === best;
 }
 
+// The router keeps one content tree per page. Remember each independently, like
+// the native TV focus guide, even if the user visits another page in between.
+function enterContent() {
+  const content = document.querySelector('[data-tv-content]');
+  if (!content) return;
+  const previous = lastContentFocus.get(content);
+  if (previous && content.contains(previous) && !previous.closest(excluded)) {
+    previous.focus({ preventScroll: true });
+    if (document.activeElement === previous) return;
+  }
+  const list = content.querySelector('[data-tv-scroll]');
+  if (!list || !moveFocus(list, null, 'right')) moveFocus(content, null, 'right');
+}
+
 export function installTVNavigation(backToGallery: () => boolean) {
   let suspendedFocus: HTMLElement | null = null;
   function suspend() {
@@ -88,14 +107,49 @@ export function installTVNavigation(backToGallery: () => boolean) {
     if (key !== 'left' && key !== 'right' && key !== 'up' && key !== 'down') return;
     const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (current?.isContentEditable || current instanceof HTMLTextAreaElement) return;
-    if (current instanceof HTMLInputElement && (key === 'left' || key === 'right') && current.value) return;
-    if (moveFocus(overlay ?? document, current, key)) event.preventDefault();
+    if (
+      current instanceof HTMLInputElement &&
+      current.value &&
+      (key === 'right' || (key === 'left' && current.selectionEnd !== 0))
+    )
+      return;
+    const rail = overlay ? null : current?.closest('[role="navigation"]');
+    if (rail) {
+      event.preventDefault();
+      if (key === 'up' || key === 'down') moveFocus(rail, current, key);
+      if (key === 'right') enterContent();
+      return;
+    }
+    const content = overlay ? null : current?.closest('[data-tv-content]');
+    if (moveFocus(overlay ?? content ?? document, current, key)) {
+      event.preventDefault();
+    } else if (content && current && key === 'left') {
+      const active = activeTVRouteButton();
+      if (active) {
+        lastContentFocus.set(content, current);
+        active.focus({ preventScroll: true });
+        event.preventDefault();
+      }
+    }
   }
 
   // TextInput stops bubbling. Also let Down leave a closed menu trigger without opening it.
   function capture(event: KeyboardEvent) {
     if (!(event.target instanceof HTMLElement)) return;
     const key = webTVKey(event);
+    // Let the shared tablist handle code-only remotes just like keyboard arrows.
+    if ((key === 'up' || key === 'down') && !event.key.startsWith('Arrow') && event.target.matches('[role="tab"]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.target.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: key === 'up' ? 'ArrowUp' : 'ArrowDown',
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      return;
+    }
     // Code-only OK events need a click when the viewer hasn't handled the key.
     if (
       key === 'select' &&

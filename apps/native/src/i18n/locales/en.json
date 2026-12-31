@@ -1046,6 +1046,7 @@
     "about": "About",
     "appearance": "Appearance",
     "appLanguage": "App language",
+    "language": "Language",
     "duration": "Slideshow duration",
     "manage": "Manage connections",
     "saveFailed": "Couldn't save the viewer setting.",

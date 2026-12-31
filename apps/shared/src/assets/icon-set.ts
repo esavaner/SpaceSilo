@@ -37,6 +37,7 @@ export {
   FolderInput,
   Image,
   Info,
+  Languages,
   LogIn,
   Music,
   OctagonExclamationPoint,

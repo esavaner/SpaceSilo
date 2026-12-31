@@ -118,6 +118,27 @@ describe('drawer keyboard navigation', () => {
 });
 
 describe('shared control navigation', () => {
+  it.each([
+    ['horizontal', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'],
+    ['vertical', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'],
+  ])('moves and selects %s tabs only along their own axis', (orientation, next, previous, exit, back) => {
+    const choices = [item(), item(), item()];
+    const currentTarget = { querySelectorAll: () => choices };
+    const { onKeyDownCapture } = webGroupNavigation('tab', orientation);
+    const preventDefault = vi.fn();
+    const navigate = (key) => onKeyDownCapture({ key, target: choices[0], currentTarget, preventDefault });
+    navigate(exit);
+    navigate(back);
+    expect(preventDefault).not.toHaveBeenCalled();
+    navigate(next);
+    navigate(previous);
+    expect(preventDefault).toHaveBeenCalledTimes(2);
+    for (const choice of choices.slice(1)) {
+      expect(choice.focus).toHaveBeenCalledOnce();
+      expect(choice.click).toHaveBeenCalledOnce();
+    }
+  });
+
   it('moves from a search field into the menu without selecting or hijacking text editing', () => {
     vi.stubGlobal('HTMLInputElement', class {});
     const search = new HTMLInputElement();
