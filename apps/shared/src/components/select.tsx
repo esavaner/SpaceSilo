@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, typ
 import styled, { css } from 'styled-components/native';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
+import { preferredTVFocus } from './tv-focus';
 import { getFieldA11y, Input, SearchInput, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
@@ -273,7 +274,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                     destructive={option.destructive}
                     selected={isSelected}
                     tabIndex={isMobile ? undefined : -1}
-                    hasTVPreferredFocus={Platform.isTV && option === preferred}
+                    {...preferredTVFocus(Platform.isTV && option === preferred)}
                     onPress={() => {
                       selectOption(option);
                       if (!multiple) close();

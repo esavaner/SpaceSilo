@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { WrappingRow, CompactStack, searchResultStyle, SecondaryText } from '../layout';
 import galleryIllustration from '@/assets/images/gallery.png';
 import { formatSelectionCount, type GallerySelectionActionResult } from '@/utils/gallery-actions';
@@ -198,9 +199,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     setPreferredItemKey(undefined);
   }, []);
   const [actionPending, setActionPending] = useState(false);
-  const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
+  const isTv = isTV();
+  const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !isTv);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
-  const isTv = Platform.isTV;
   const shelfList = useShelfList({ enabled: isFocused, serverScope: galleryServers });
   const { shelves, shelvesByKey, loadedShelfServers, shelfErrors, isShelvesFetching, isShelfIncluded } = shelfList;
 

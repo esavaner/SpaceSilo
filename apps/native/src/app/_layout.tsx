@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -96,7 +97,7 @@ function AppOverlays() {
 function AppLayout() {
   const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
-  const Activity = Platform.isTV ? Fragment : NotificationsProvider;
+  const Activity = isTV() ? Fragment : NotificationsProvider;
   const guest = usePathname() === '/share' && Platform.OS === 'web';
   useStartupLoader(guest);
 

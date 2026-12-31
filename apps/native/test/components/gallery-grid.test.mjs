@@ -26,13 +26,16 @@ const pair = (id) => ({
   badgeStatus: 'on-server',
 });
 
-async function mountGrid(os = 'android') {
+async function mountGrid(os = 'android', isTV = false) {
   vi.resetModules();
   const root = createTestRoot();
   if (os === 'web') {
     const events = { addEventListener() {}, removeEventListener() {} };
     vi.stubGlobal('document', events);
-    Object.assign(window, events, { matchMedia: vi.fn(() => ({ ...events, matches: false })) });
+    Object.assign(window, events, {
+      location: { search: isTV ? '?tv=1' : '' },
+      matchMedia: vi.fn(() => ({ ...events, matches: false })),
+    });
   }
 
   const images = new Map();
@@ -105,6 +108,7 @@ async function mountGrid(os = 'android') {
   vi.doMock('react-native-gesture-handler', () => ({ Gesture: { Pan }, GestureDetector: Container }));
   vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('../../../shared/src/components/tv-focus.tsx')),
     ...(await import('../fixtures/theme.mjs')),
     Text: counter('headings'),
     Button: retry,
@@ -187,6 +191,20 @@ async function mountGrid(os = 'android') {
     },
   };
 }
+
+it('returns web TV focus to the requested tile and leaves subsequent navigation alone', async () => {
+  const { render, props, tiles } = await mountGrid('web', true);
+  const items = ['first', 'second'].map((name) => ({ ...remote(name), name }));
+  render(items);
+  const focus = vi.fn();
+  tiles.get('second').ref({ focus });
+  props.preferredItemKey = 'server:second';
+  render(items);
+  expect(focus).toHaveBeenCalledOnce();
+  props.preferredItemKey = undefined;
+  render(items);
+  expect(focus).toHaveBeenCalledOnce();
+});
 
 it('reserves green for verified pairs and flags stale, failed and incomplete backups', async () => {
   const { render, badges } = await mountGrid();

@@ -52,6 +52,7 @@ it('preserves the current tab and keeps the drawer open while photos and sync pr
   }));
   vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('../../../shared/src/components/tv-focus.tsx')),
     useModal: () => ({}),
     ...(await import('../fixtures/theme.mjs')),
     Text: Object.assign(() => null, { Caption: () => null, L: () => null, Label: () => null }),

@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { isTV } from '@/tv';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileDownload, useDownload } from '../../hooks/useDownload';
 import { useState } from 'react';
@@ -38,7 +38,7 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       onPress: () => setInfoOpen(true),
     },
   ];
-  if (server && !Platform.isTV) {
+  if (server && !isTV()) {
     items.push({
       label: file.isDirectory ? download.zipLabel : download.fileLabel,
       icon: download.DownloadIcon,

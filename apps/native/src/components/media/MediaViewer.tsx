@@ -1,3 +1,4 @@
+import { isTV, TVRemote, type TVKey } from '@/tv';
 import { ActionRow, CompactStack, Row } from '../layout';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { resolveDeviceMediaItemDetails, type DeviceMediaItem } from '@/lib/device-media-library';
@@ -17,6 +18,8 @@ import {
 import {
   Button,
   FullScreenModal,
+  TVFocusGroup,
+  preferredTVFocus,
   Icon,
   IconButton,
   Loader,
@@ -44,7 +47,7 @@ import {
   type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -112,7 +115,7 @@ const TopControls = styled.View`
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: ${theme.spacing[200]} ${Platform.isTV ? theme.spacing[800] : theme.spacing[400]};
+  padding: ${theme.spacing[200]} ${isTV() ? theme.spacing[800] : theme.spacing[400]};
 `;
 
 const NavigationLabel = styled.View`
@@ -1049,13 +1052,6 @@ function ViewerPager({
   );
 }
 
-type TvRemoteEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
-
-function TvEventBridge({ onEvent }: { onEvent: (event: TvRemoteEvent) => void }) {
-  useTVEventHandler(onEvent);
-  return null;
-}
-
 function MediaViewerShell({
   items: originals,
   index,
@@ -1087,7 +1083,8 @@ function MediaViewerShell({
   const tvPlayer = useRef<VideoPlayer | null>(null);
   const [videoState, setVideoState] = useState<'paused' | 'playing' | 'failed'>('paused');
   const videoPlaying = videoState === 'playing';
-  const tvContent = Platform.isTV && videoState !== 'failed' ? media?.kind : undefined;
+  const tv = isTV();
+  const tvContent = tv && videoState !== 'failed' ? media?.kind : undefined;
   const tvVideo = tvContent === 'video';
   const playing = slideshowActive || videoPlaying;
   const [waitingForNext, setWaitingForNext] = useState<string | null>(null);
@@ -1095,7 +1092,7 @@ function MediaViewerShell({
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
   const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
-  const slideshowAvailable = presentation === 'modal' && (Platform.isTV || (Platform.OS === 'web' && !mobile));
+  const slideshowAvailable = presentation === 'modal' && (tv || (Platform.OS === 'web' && !mobile));
   const navigationVisible = items.length > 1 || !!onLoadMore;
   const canWrap = slideshowActive && !onLoadMore && items.length > 1;
   const canPrevious = hasPrevious || canWrap;
@@ -1121,7 +1118,7 @@ function MediaViewerShell({
     setSlideshowActive(true);
     setControlsVisible(false);
     setControlsFocused(false);
-    if (Platform.OS === 'web' && !document.fullscreenElement) {
+    if (Platform.OS === 'web' && !document.fullscreenElement && document.documentElement.requestFullscreen) {
       void document.documentElement
         .requestFullscreen()
         .catch((error) => console.error('Failed to enter viewer fullscreen', error));
@@ -1176,25 +1173,26 @@ function MediaViewerShell({
   const handleEscapeOrBack = useCallback(() => {
     if (infoOpen) {
       setInfoOpen(false);
-    } else if (Platform.isTV && controlsVisible) {
+    } else if (tv && controlsVisible) {
       setControlsVisible(false);
       setControlsFocused(false);
-    } else if (Platform.isTV && playing) {
+    } else if (tv && playing) {
       setTvPlayback(false);
-    } else if (Platform.OS === 'web' && (!controlsVisible || slideshowActive)) {
+    } else if (!tv && Platform.OS === 'web' && (!controlsVisible || slideshowActive)) {
       setControlsVisible(true);
       setControlsFocused(false);
       stopSlideshow();
     } else closeViewer();
     return true;
-  }, [closeViewer, controlsVisible, infoOpen, playing, setTvPlayback, slideshowActive, stopSlideshow]);
+  }, [closeViewer, controlsVisible, infoOpen, playing, setTvPlayback, slideshowActive, stopSlideshow, tv]);
 
   const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
 
   const handleTvEvent = useCallback(
-    (event: TvRemoteEvent) => {
-      const action = getTvViewerAction(event, controlsFocused, Platform.OS, tvContent);
-      if (!action) return;
+    (key: TVKey) => {
+      const action = getTvViewerAction(key, controlsFocused, tvContent);
+      if (!action) return false;
+      if (action === 'back') return handleEscapeOrBack();
       if (action === 'playPause') {
         setTvPlayback(!playing);
         setControlsVisible(playing);
@@ -1215,8 +1213,21 @@ function MediaViewerShell({
       } else if (action === 'next' && canNext) {
         navigate(1);
       }
+      return true;
     },
-    [canNext, canPrevious, controlsFocused, tvContent, navigate, playing, seek, setTvPlayback, toggleControls, tvVideo]
+    [
+      handleEscapeOrBack,
+      canNext,
+      canPrevious,
+      controlsFocused,
+      tvContent,
+      navigate,
+      playing,
+      seek,
+      setTvPlayback,
+      toggleControls,
+      tvVideo,
+    ]
   );
 
   useEffect(() => {
@@ -1255,7 +1266,7 @@ function MediaViewerShell({
   }, []);
 
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
+    if (Platform.OS !== 'web' || tv) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -1276,7 +1287,7 @@ function MediaViewerShell({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canNext, canPrevious, controlsVisible, handleEscapeOrBack, infoOpen, navigate]);
+  }, [canNext, canPrevious, controlsVisible, handleEscapeOrBack, infoOpen, navigate, tv]);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -1296,8 +1307,8 @@ function MediaViewerShell({
         key={controlsFocused ? 'controls-focused' : 'controls-display'}
         pointerEvents="box-none"
         style={{
-          paddingBottom: insets.bottom + Number.parseFloat(Platform.isTV ? theme.spacing[600] : theme.spacing[400]),
-          paddingRight: insets.right + Number.parseFloat(Platform.isTV ? theme.spacing[800] : theme.spacing[400]),
+          paddingBottom: insets.bottom + Number.parseFloat(tv ? theme.spacing[600] : theme.spacing[400]),
+          paddingRight: insets.right + Number.parseFloat(tv ? theme.spacing[800] : theme.spacing[400]),
         }}
       >
         {navigationVisible ? (
@@ -1305,10 +1316,10 @@ function MediaViewerShell({
             icon={Icon.ChevronLeft}
             iconSize={24}
             disabled={!canPrevious}
-            focusable={Platform.isTV ? controlsFocused : undefined}
+            focusable={tv ? controlsFocused : undefined}
             onPress={() => navigate(-1)}
             accessibilityLabel={t('viewer.previous')}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && canPrevious}
+            {...preferredTVFocus(tv && controlsFocused && !tvVideo && canPrevious)}
           />
         ) : null}
         {navigationVisible ? (
@@ -1316,10 +1327,10 @@ function MediaViewerShell({
             icon={Icon.ChevronRight}
             iconSize={24}
             disabled={!canNext}
-            focusable={Platform.isTV ? controlsFocused : undefined}
+            focusable={tv ? controlsFocused : undefined}
             onPress={() => navigate(1)}
             accessibilityLabel={t('viewer.next')}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && !canPrevious && canNext}
+            {...preferredTVFocus(tv && controlsFocused && !tvVideo && !canPrevious && canNext)}
           />
         ) : null}
         {tvVideo && (
@@ -1336,7 +1347,7 @@ function MediaViewerShell({
               icon={playing ? Icon.Pause : Icon.Play}
               iconSize={22}
               focusable={controlsFocused}
-              hasTVPreferredFocus={controlsFocused}
+              {...preferredTVFocus(controlsFocused)}
               accessibilityLabel={t(playing ? 'viewer.pauseVideo' : 'viewer.playVideo')}
               onPress={() => setTvPlayback(!playing)}
             />
@@ -1351,12 +1362,12 @@ function MediaViewerShell({
           </>
         )}
         {slideshowAvailable &&
-          (Platform.isTV ? (
+          (tv ? (
             <Button
               {...slideshowAction}
               variant="tertiary"
               focusable={controlsFocused}
-              hasTVPreferredFocus={controlsFocused && !tvVideo && !canPrevious && !canNext}
+              {...preferredTVFocus(controlsFocused && !tvVideo && !canPrevious && !canNext)}
             >
               <SlideshowIcon size={22} aria-hidden />
               {slideshowAction.accessibilityLabel}
@@ -1369,12 +1380,12 @@ function MediaViewerShell({
 
   const content = (
     <Root>
-      {Platform.isTV ? <TvEventBridge onEvent={handleTvEvent} /> : null}
+      {tv ? <TVRemote modal={presentation === 'modal'} onKey={handleTvEvent} /> : null}
       {controlsVisible ? (
         <TopControls
           style={
             presentation === 'modal'
-              ? { paddingTop: insets.top + Number.parseFloat(Platform.isTV ? theme.spacing[600] : theme.spacing[200]) }
+              ? { paddingTop: insets.top + Number.parseFloat(tv ? theme.spacing[600] : theme.spacing[200]) }
               : undefined
           }
         >
@@ -1383,7 +1394,7 @@ function MediaViewerShell({
               {title}
             </Text.S>
           </NavigationLabel>
-          {!Platform.isTV ? (
+          {!tv ? (
             <ControlButtons>
               {media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
               <IconButton
@@ -1402,7 +1413,7 @@ function MediaViewerShell({
       ) : null}
 
       <ViewerStage>
-        {Platform.isTV ? (
+        {tv ? (
           // A neighboring native video can steal D-pad focus and a decoder from the current item.
           <ViewerContent
             key={currentKey}
@@ -1438,22 +1449,24 @@ function MediaViewerShell({
         )}
       </ViewerStage>
 
-      {Platform.isTV ? (
-        <TVFocusGuideView
+      {tv ? (
+        <TVFocusGroup
           key={controlsFocused ? 'tv-controls' : 'tv-content'}
-          autoFocus
-          trapFocusUp
-          trapFocusDown
-          trapFocusLeft
-          trapFocusRight
+          trap
           pointerEvents="box-none"
           style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
         >
           {!controlsFocused ? (
-            <TvContentFocusTarget focusable hasTVPreferredFocus accessible={false} pointerEvents="none" aria-hidden />
+            <TvContentFocusTarget
+              focusable
+              {...preferredTVFocus(true)}
+              accessible={false}
+              pointerEvents="none"
+              aria-hidden
+            />
           ) : null}
           {bottomControls}
-        </TVFocusGuideView>
+        </TVFocusGroup>
       ) : (
         bottomControls
       )}

@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { ItemDetails, Row, SectionHeader } from '../layout';
 import { CaptureDateEditor, type CaptureDateChange } from '../gallery/CaptureDateEditor';
 import { galleryLists, invalidateServerQueries } from '@/utils/list-state';
@@ -30,7 +31,7 @@ import {
 } from '@repo/shared/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode, useState } from 'react';
-import { Platform, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { fileLookup, mediaViewerServer, type MediaViewerSource } from './MediaViewer.types';
@@ -283,7 +284,7 @@ export function MediaViewerInfo({
   const access = file?.shelf.access ?? media?.access;
   const path = selectedFile?.path ?? file?.uri;
   const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile ?? {};
-  const editable = media && !media.deletedAt && !Platform.isTV && hasShelfAccess(media.access, 'edit');
+  const editable = media && !media.deletedAt && !isTV() && hasShelfAccess(media.access, 'edit');
   const updateDate = useMutation({
     mutationFn: (change: CaptureDateChange) =>
       server!.client.photo.changeCaptureDate({ photoIds: [media!.id], ...change }),
@@ -325,7 +326,7 @@ export function MediaViewerInfo({
                 {selectedFile && !selectedFile.available && (
                   <Text.S color={theme.colors.text.secondary}>{t('gallery.info.unavailable')}</Text.S>
                 )}
-                {download && !Platform.isTV && (
+                {download && !isTV() && (
                   <FileFooter>
                     <ViewerFileActions
                       key={selectedFile?.id}

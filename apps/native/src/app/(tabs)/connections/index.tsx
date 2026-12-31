@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { FormActions } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import { formSubmit } from '@/components/FormInput';
@@ -16,7 +17,7 @@ import { tApiErr } from '@/i18n/translate';
 import { useForm } from 'react-hook-form';
 import type { LoginRequest } from '@repo/shared/common';
 import { Button, Icon } from '@repo/shared/native';
-import { Platform, type ScrollViewInstance } from 'react-native';
+import { type ScrollViewInstance } from 'react-native';
 
 type ConnectionForm = LoginRequest & { serverUrl: string };
 
@@ -30,7 +31,7 @@ export default function ConnectionsPage() {
     scroller.current?.scrollTo({ y: 0, animated: false });
     setAdding(true);
   };
-  const isTv = Platform.isTV;
+  const isTv = isTV();
 
   const {
     control,

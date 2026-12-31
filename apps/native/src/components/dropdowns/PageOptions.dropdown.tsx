@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { getShelfKey, type useShelfList } from '@/hooks/useShelfList';
 import { useRequiredContext } from '@/hooks/useRequiredContext';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -5,7 +6,7 @@ import { groupBy } from '@repo/shared/common';
 import { shelfLabel } from '@/utils/shelf-transfers';
 import { shelfOption } from '../ShelfBadge';
 import { createContext, Fragment, type ReactNode } from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import {
@@ -161,7 +162,7 @@ export const PageOptionsDropdown = ({
 }: Props) => {
   const { t } = useTranslation();
   const small = useWindowDimensions().width < theme.breakpointNumbers.sm || compact;
-  const showLabel = kind === 'actions' || !small || Platform.isTV;
+  const showLabel = kind === 'actions' || !small || isTV();
   const filtered = active || shelfFilter?.shelves.some((shelf) => !shelfFilter.isShelfIncluded(shelf));
   const TriggerIcon = kind === 'add' ? Icon.Plus : kind === 'filter' ? Icon.Filter : Icon.Ellipsis;
 

@@ -124,7 +124,7 @@ async function mountViewer({
 } = {}) {
   const root = createTestRoot(() => vi.resetModules());
   if (os === 'web') {
-    vi.stubGlobal('window', Object.assign(new EventTarget(), window));
+    vi.stubGlobal('window', Object.assign(new EventTarget(), window, { location: { search: isTV ? '?tv=1' : '' } }));
     vi.stubGlobal('document', Object.assign(new EventTarget(), { body: { style: { overflow: 'auto' } } }));
     vi.stubGlobal('HTMLImageElement', class {});
   }
@@ -149,6 +149,7 @@ async function mountViewer({
   const enabledQueries = vi.fn();
   const smallText = trackComponent();
   vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('../../../shared/src/components/tv-focus.tsx')),
     ...(await import('../../../shared/src/components/full-screen-modal')),
     Loader: loader,
     theme: { ...theme, colors: darkColors },
@@ -162,8 +163,9 @@ async function mountViewer({
   }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));
   vi.doMock('react-native', () => ({
-    Platform: { OS: os, Version: version, isTV },
+    Platform: { OS: os, Version: version, isTV: os !== 'web' && isTV },
     Modal: modal,
+    View: Container,
     TVFocusGuideView: Container,
     useTVEventHandler: (handler) => {
       remote = handler;
@@ -614,6 +616,58 @@ it('waits for more photos in a slideshow and only loops at the actual end', asyn
 
 const clip = { ...photos[1], gallery: { ...gallery, id: 'two', name: 'clip.mp4' } };
 const playlist = [photos[0], clip, photos[2]];
+
+function keyDown(key, options = {}) {
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { key, ...options });
+  act(() => window.dispatchEvent(event));
+  return event.defaultPrevented;
+}
+
+it('gives web TV controls ownership of arrows and Select and handles Back once per press', async () => {
+  const viewer = await mountViewer({ os: 'web', isTV: true });
+  window.location.search = '';
+  viewer.render(photos, 1);
+  expect(keyDown('ArrowRight')).toBe(true);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  expect(keyDown('ArrowDown')).toBe(true);
+  expect(viewer.button('viewer.previous').focusable).toBe(true);
+  expect(keyDown('ArrowRight')).toBe(false);
+  expect(keyDown('Enter')).toBe(false);
+  expect(viewer.onIndexChange).toHaveBeenCalledOnce();
+  expect(keyDown('BrowserBack')).toBe(true);
+  expect(viewer.controls()).toHaveLength(0);
+  // React Native Web sends Escape to the modal on keyup.
+  expect(keyDown('Escape')).toBe(false);
+  expect(viewer.onClose).not.toHaveBeenCalled();
+  viewer.back();
+  expect(viewer.onClose).toHaveBeenCalledOnce();
+});
+
+it('routes web media keys once and leaves browser shortcuts alone', async () => {
+  const viewer = await mountViewer({ os: 'web', isTV: true });
+  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
+  viewer.render(playlist, 1);
+  expect(keyDown('ArrowLeft', { altKey: true })).toBe(false);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  expect(keyDown('MediaPlayPause')).toBe(true);
+  expect(viewer.player.play).toHaveBeenCalledOnce();
+  viewer.player.pause.mockClear();
+  keyDown('MediaPlayPause', { repeat: true });
+  expect(viewer.player.pause).not.toHaveBeenCalled();
+  keyDown('MediaFastForward');
+  expect(viewer.player.seekBy).toHaveBeenCalledExactlyOnceWith(10);
+  keyDown('MediaPause');
+  expect(viewer.player.pause).toHaveBeenCalledOnce();
+});
+
+it('keeps desktop keyboard navigation independent of TV controls', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  viewer.render(photos, 1);
+  expect(keyDown('ArrowDown')).toBe(false);
+  expect(keyDown('ArrowLeft')).toBe(true);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(0);
+  expect(keyDown('BrowserBack')).toBe(false);
+});
 
 it.each(['android', 'web'])('keeps native controls and honors player error events on %s outside TV', async (os) => {
   const viewer = await mountViewer({ os, isTV: false });

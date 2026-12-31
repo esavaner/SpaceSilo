@@ -26,6 +26,7 @@ export * from './switch';
 export * from './tabs';
 export * from './text';
 export * from './textarea';
+export * from './tv-focus';
 export * from '../assets/icons';
 export * from '../config/colors';
 export * from '../config/theme';

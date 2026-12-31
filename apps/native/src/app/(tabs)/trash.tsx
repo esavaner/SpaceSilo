@@ -7,7 +7,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
+import { type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
+import { isTV } from '@/tv';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import { MenuAction, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
@@ -82,7 +83,7 @@ function TrashContent({ enabled, shelfList }: { enabled: boolean; shelfList: Ret
   const canAct = (entry: TrashCount | TrashEntry, action: TrashAction = 'restore') => {
     const shelf = findShelf(entry);
     return (
-      !Platform.isTV &&
+      !isTV() &&
       !!shelf &&
       isShelfIncluded(shelf) &&
       hasShelfAccess(shelf.access, requiredTrashAccess(entry.kind, action))

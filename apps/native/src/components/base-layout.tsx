@@ -1,5 +1,6 @@
+import { isTV } from '@/tv';
 import { type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { Platform, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
+import { ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '@repo/shared/native';
 import { PageHeader, type PageHeaderProps } from './page-header';
@@ -13,7 +14,7 @@ const Layout = styled.View`
   position: relative;
   flex: 1;
   background-color: ${BG_COLOR};
-  padding: ${Platform.isTV ? `${theme.spacing[400]} ${theme.spacing[600]} ${theme.spacing[600]}` : '0px'};
+  padding: ${isTV() ? `${theme.spacing[400]} ${theme.spacing[600]} ${theme.spacing[600]}` : '0px'};
 `;
 
 const Content = styled.View<{ $noMaxWidth?: boolean; $wide: boolean; $list?: boolean }>`

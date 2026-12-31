@@ -1,3 +1,4 @@
+import { isTV, webTVKey } from '@/tv';
 import { Button, Icon, IconButton, SearchInput, Text, theme, useModal } from '@repo/shared/native';
 import { useIsFocused } from 'expo-router';
 import { Fragment, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
@@ -9,15 +10,15 @@ import { NavigationToggleContext, TvNavigation } from './navigation';
 const Bar = styled.View`
   flex-direction: row;
   align-items: center;
-  min-height: ${Platform.isTV ? '72px' : '60px'};
-  padding: ${theme.spacing[150]} ${Platform.isTV ? theme.spacing[800] : theme.spacing[400]};
-  gap: ${Platform.isTV ? theme.spacing[200] : theme.spacing[100]};
+  min-height: ${isTV() ? '72px' : '60px'};
+  padding: ${theme.spacing[150]} ${isTV() ? theme.spacing[800] : theme.spacing[400]};
+  gap: ${isTV() ? theme.spacing[200] : theme.spacing[100]};
 `;
 
 const Field = styled.View`
   flex: 1;
   min-width: 0;
-  max-width: ${Platform.isTV ? 'none' : '480px'};
+  max-width: ${isTV() ? 'none' : '480px'};
 `;
 
 type HeaderSearch = {
@@ -90,24 +91,29 @@ export function PageHeader({
     });
     return () => subscription.remove();
   }, [canGoBack]);
-  const canCancel = canGoBack && !!cancel;
+  const tv = isTV();
+  const canCancel = canGoBack && (tv || !!cancel);
   useEffect(() => {
     if (Platform.OS !== 'web' || !canCancel) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (tv ? webTVKey(event) !== 'back' : event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[aria-modal="true"], [aria-expanded="true"][aria-haspopup]')) return;
+      if (tv) {
+        event.preventDefault();
+        if (event.repeat) return;
+      }
       handleBack();
     };
     // React Native Web inputs stop propagation of keydown events.
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [canCancel]);
+  }, [canCancel, tv]);
 
   const leading = expanded ? { label: t('nav.closeSearch'), onPress: closeSearch } : back;
   return (
     <>
       <Bar>
-        {Platform.isTV ? (
+        {tv ? (
           <TvNavigation />
         ) : navigation && !expanded && !selection && split !== 'second' ? (
           <IconButton
@@ -142,7 +148,7 @@ export function PageHeader({
                 accessibilityLabel={leading.label}
               />
             )}
-            {!expanded && !Platform.isTV && (
+            {!expanded && !tv && (
               <Text.L
                 role="heading"
                 aria-level={1}
@@ -154,7 +160,7 @@ export function PageHeader({
                 {title}
               </Text.L>
             )}
-            {Platform.isTV && !search && <View style={{ flex: 1 }} />}
+            {tv && !search && <View style={{ flex: 1 }} />}
             {search &&
               (compact && !expanded ? (
                 <IconButton

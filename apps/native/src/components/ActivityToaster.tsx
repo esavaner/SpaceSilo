@@ -1,8 +1,8 @@
+import { isTV } from '@/tv';
 import { useModal } from '@repo/shared/native';
 import { Toaster } from '@repo/shared/native/toast';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
 import { useServerContext } from '@/providers/ServerProvider';
 
 export function ActivityToaster({ offset }: { offset?: number }) {
@@ -18,7 +18,7 @@ export function ActivityToaster({ offset }: { offset?: number }) {
   return (
     <Toaster
       offset={offset}
-      onPress={!Platform.isTV && allServers.length ? openActivity : undefined}
+      onPress={!isTV() && allServers.length ? openActivity : undefined}
       pressLabel={t('notifications.open')}
     />
   );

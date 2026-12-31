@@ -1,7 +1,10 @@
+import { isTV } from '@/tv';
 import { router, usePathname } from 'expo-router';
-import { Platform, ScrollView, TVFocusGuideView, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import {
+  TVFocusGroup,
+  preferredTVFocus,
   Badge,
   BrandMark,
   Icon,
@@ -38,7 +41,7 @@ export function useNavigationSize() {
   const { width, height } = useWindowDimensions();
   const wide = width > theme.breakpointNumbers.md;
   const landscape = height < 450 && width >= 600;
-  return { wide, landscape, barHeight: wide || Platform.isTV ? 0 : landscape ? 48 : 68 };
+  return { wide, landscape, barHeight: wide || isTV() ? 0 : landscape ? 48 : 68 };
 }
 
 const DrawerHead = styled.View`
@@ -59,7 +62,7 @@ const MenuItem = styled.Pressable<{ $active: boolean }>`
   align-items: center;
   gap: ${theme.spacing[300]};
   min-height: ${theme.spacing[1200]};
-  margin: ${Platform.isTV ? '0px' : `0 ${theme.spacing[300]} ${theme.spacing[100]}`};
+  margin: ${isTV() ? '0px' : `0 ${theme.spacing[300]} ${theme.spacing[100]}`};
   padding: 0 ${theme.spacing[300]};
   background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
   border-radius: ${theme.radius[300]};
@@ -164,9 +167,10 @@ function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProp
   const colors = useThemeColors();
   const [focused, setFocused] = useState(false);
   const RouteIcon = routeIcons[route];
-  const Item = Platform.isTV ? TvItem : MenuItem;
-  const Label = Platform.isTV ? Text.L : Text;
-  const color = Platform.isTV && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
+  const tv = isTV();
+  const Item = tv ? TvItem : MenuItem;
+  const Label = tv ? Text.L : Text;
+  const color = tv && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
   const label = t(`nav.${route}`);
   return (
     <Item
@@ -183,9 +187,9 @@ function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProp
       accessibilityState={{ selected: active }}
       aria-selected={active}
       focusable
-      hasTVPreferredFocus={Platform.isTV && active}
+      {...preferredTVFocus(tv && active)}
     >
-      <RouteIcon color={color} size={Platform.isTV ? 22 : 20} aria-hidden />
+      <RouteIcon color={color} size={tv ? 22 : 20} aria-hidden />
       <Label weight={active || focused ? 700 : 500} color={color}>
         {label}
       </Label>
@@ -207,11 +211,11 @@ export function TvNavigation() {
       </Text.L>
     );
   return (
-    <TVFocusGuideView autoFocus style={{ flexDirection: 'row', gap: 8 }}>
+    <TVFocusGroup style={{ flexDirection: 'row', gap: 8 }}>
       {tvRoutes.map((route) => (
         <NavigationRoute key={route} route={route} active={route === active} />
       ))}
-    </TVFocusGuideView>
+    </TVFocusGroup>
   );
 }
 

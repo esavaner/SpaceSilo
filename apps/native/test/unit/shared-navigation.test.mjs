@@ -1,9 +1,23 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement, useImperativeHandle } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 import { pressableFocus, webGroupNavigation, webSpaceActivation } from '../../../shared/src/components/component-utils';
+import { preferredTVFocus, TVFocusGroup } from '../../../shared/src/components/tv-focus.tsx';
+import { createTestRoot } from '../fixtures/react-root.mjs';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
 
 vi.mock('react-native', () => ({
+  View({ ref, children }) {
+    useImperativeHandle(
+      ref,
+      () => ({
+        querySelector: (selector) =>
+          children.find((item) => item.dataSet?.tvPreferred && selector.includes('[data-tv-preferred]')),
+      }),
+      [children]
+    );
+    return null;
+  },
   Platform: {
     get OS() {
       return 'web';
@@ -11,9 +25,11 @@ vi.mock('react-native', () => ({
   },
 }));
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+beforeEach(({ onTestFinished }) => {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 });
 
 const item = () => ({ focus: vi.fn(), click: vi.fn() });
@@ -94,8 +110,38 @@ describe('shared control navigation', () => {
     expect(pressableFocus(true, { tabIndex: -1 })).toEqual({ focusable: true, tabIndex: -1 });
   });
 
+  it('focuses a preferred web TV control on entry without stealing focus on re-render', () => {
+    const root = createTestRoot();
+    const previous = item();
+    const play = { ...item(), ...preferredTVFocus(true) };
+    const render = (key) => root.render(createElement(TVFocusGroup, { key }, [previous, play]));
+    render('controls');
+    render('controls');
+    expect(previous.focus).not.toHaveBeenCalled();
+    expect(play.focus).toHaveBeenCalledOnce();
+    render('new-controls');
+    expect(play.focus).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers focus when the viewer loses a control at the end of the gallery', () => {
+    const root = createTestRoot();
+    const body = {};
+    vi.stubGlobal('document', { body, activeElement: body });
+    const previous = { ...item(), ...preferredTVFocus(true) };
+    const next = { ...item(), ...preferredTVFocus(true) };
+    const render = (control) => root.render(createElement(TVFocusGroup, { trap: true }, [control]));
+    render(previous);
+    document.activeElement = previous;
+    render(next);
+    expect(next.focus).not.toHaveBeenCalled();
+    document.activeElement = body;
+    render(next);
+    expect(next.focus).toHaveBeenCalledOnce();
+  });
+
   it('keeps directional navigation native on Android TV', () => {
     vi.spyOn(Platform, 'OS', 'get').mockReturnValue('android');
+    expect(preferredTVFocus(true)).toEqual({ hasTVPreferredFocus: true });
     expect(webDrawerNavigation('drawer', true, { current: null })).toEqual({});
     expect(webGroupNavigation('tab')).toEqual({});
     expect(webGroupNavigation('menu')).toEqual({});

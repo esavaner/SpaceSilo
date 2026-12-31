@@ -1,5 +1,6 @@
+import { isTV } from '@/tv';
 import { GALLERY_PAGE_SIZE, type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
-import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Icon, preferredTVFocus, Text, theme, useThemeColors } from '@repo/shared/native';
 import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from './GalleryImage';
 import {
   createContext,
@@ -477,7 +478,7 @@ function GalleryTileContent({
   const expiryLabel = item.type === 'photo' ? item.expiryLabel : undefined;
   const [isSelected, showSelection] = useOptimistic(selected);
   const { image, retry } = useGalleryThumbnail(item);
-  const isSelectable = !Platform.isTV && (isDevicePhoto || item.selectable !== false);
+  const isSelectable = !isTV() && (isDevicePhoto || item.selectable !== false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const backupStatus = item.type === 'album' ? undefined : item.badgeStatus;
@@ -486,7 +487,7 @@ function GalleryTileContent({
   const colors = useThemeColors();
   const photoLabel = isDevicePhoto ? item.deviceItem.filename : item.name;
   const origin = isDevicePhoto ? item.label : (sourceLabel ?? [item.label, item.shelfName].join(' / '));
-  const showOrigin = sourceMark && (hovered || (focused && (Platform.isTV || supportsHoverSelection)));
+  const showOrigin = sourceMark && (hovered || (focused && (isTV() || supportsHoverSelection)));
   const mark = sourceMark && <SourceMark mark={sourceMark} color={sourceColor} />;
   const badgeLabel =
     backupStatus === 'stale' && isDevicePhoto && item.previous
@@ -599,10 +600,10 @@ function GalleryTileContent({
           accessibilityLabel={[photoLabel, origin, badgeLabel, expiryLabel].filter(Boolean).join(', ')}
           accessibilityState={{ selected: isSelected }}
           focusable
-          hasTVPreferredFocus={Platform.isTV && preferred}
+          {...preferredTVFocus(preferred)}
           onFocus={() => {
-            setFocused(Platform.OS !== 'web' || !!document.activeElement?.matches(':focus-visible'));
-            if (Platform.isTV) onItemFocus(itemKey);
+            setFocused(isTV() || Platform.OS !== 'web' || !!document.activeElement?.matches(':focus-visible'));
+            if (isTV()) onItemFocus(itemKey);
           }}
           onBlur={() => setFocused(false)}
           onKeyDown={
@@ -805,7 +806,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     [galleryGroups, width, columnCount, headings]
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
-  const windowed = virtualize && !Platform.isTV;
+  const windowed = virtualize && !isTV();
   const flingBuffer = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
   const placeholders = seeking ? null : flingBuffer;
   const viewportStep = width / columnCount || 1;
@@ -1186,11 +1187,15 @@ export const GalleryGrid = memo(function GalleryGrid({
   }, [columnCount, width, originY, viewport.viewportHeight, isSelectionMode, measureSelectionDrag]);
 
   const itemKeys =
-    Platform.isTV && preferredItemKey !== undefined
-      ? loadedGroups.flatMap((group) => group.items.map(galleryTileKey))
-      : [];
+    isTV() && preferredItemKey !== undefined ? loadedGroups.flatMap((group) => group.items.map(galleryTileKey)) : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && effectivePreferredItemKey) {
+      webTiles.current.get(effectivePreferredItemKey)?.focus();
+    }
+  }, [effectivePreferredItemKey]);
+
   const endTouch = () => {
     if (!dragStateRef.current) onTouchEnd?.();
   };

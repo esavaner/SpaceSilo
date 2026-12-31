@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { viewerPage, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -6,7 +7,6 @@ import { Button, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect } from 'react';
-import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
@@ -70,7 +70,7 @@ export default function ViewPage() {
   const { items, activeIndex } = viewerPage(source, siblings.data);
   const handleBack = useCallback(() => {
     if (router.canGoBack()) router.back();
-    else router.replace(Platform.isTV || !fileUri ? '/gallery' : '/files');
+    else router.replace(isTV() || !fileUri ? '/gallery' : '/files');
   }, [fileUri]);
   const handleIndexChange = (index: number) => {
     const next = items[index];

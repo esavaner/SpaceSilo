@@ -1,6 +1,6 @@
+import { isTV } from '@/tv';
 import { Button, Icon, IconButton } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
 import { useDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ActionRow } from '../layout';
 
@@ -16,7 +16,7 @@ type Props = {
 export function ViewerFileActions({ media, onSelect, iconOnly, onDownload }: Props) {
   const { t } = useTranslation();
   const download = useDownload();
-  if (Platform.isTV) return null;
+  if (isTV()) return null;
   const { DownloadIcon } = download;
   const label = media.archive ? download.zipLabel : download.fileLabel;
   const action = {

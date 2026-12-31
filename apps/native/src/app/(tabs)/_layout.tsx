@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BottomNavigation, Navigation, NavigationToggleContext, useNavigationSize } from '@/components/navigation';
@@ -127,5 +128,5 @@ function TvTabLayout() {
 }
 
 export default function TabLayout() {
-  return Platform.isTV ? <TvTabLayout /> : <RegularTabLayout />;
+  return isTV() ? <TvTabLayout /> : <RegularTabLayout />;
 }

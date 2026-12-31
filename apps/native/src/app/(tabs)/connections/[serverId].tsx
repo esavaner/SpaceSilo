@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import { invalidateServerQueries } from '@/utils/list-state';
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
@@ -22,7 +23,6 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Platform } from 'react-native';
 import { Fragment, useDeferredValue, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
@@ -74,8 +74,8 @@ export default function ConnectionDetailsPage() {
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
-  const canManageUsers = !Platform.isTV && canQuery && hasServerWideAccess(server.client.account?.role);
-  const canManageServerSettings = !Platform.isTV && canQuery && isOwner;
+  const canManageUsers = !isTV() && canQuery && hasServerWideAccess(server.client.account?.role);
+  const canManageServerSettings = !isTV() && canQuery && isOwner;
   const tabItems = [
     { label: t('connections.overview'), value: 'overview' },
     ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
@@ -285,8 +285,8 @@ export default function ConnectionDetailsPage() {
 
         {contentTab === 'account' && (
           <>
-            {!Platform.isTV && <ServerProfile server={server} />}
-            {!Platform.isTV && <ServerSessions server={server} />}
+            {!isTV() && <ServerProfile server={server} />}
+            {!isTV() && <ServerSessions server={server} />}
             {accountPanel}
           </>
         )}

@@ -1,3 +1,4 @@
+import { isTV } from '@/tv';
 import {
   Button,
   Disclosure,
@@ -11,7 +12,7 @@ import {
   type LucideIcon,
 } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Platform, ScrollView } from 'react-native';
+import { FlatList, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
 import { canEditShelf } from '@/hooks/useShelfList';
 import { formatSelectionCount } from '@/utils/gallery-actions';
@@ -110,7 +111,7 @@ export function GallerySourceBar({
       <ScrollView
         key={selecting ? 'selection' : 'browse'}
         horizontal
-        focusable={Platform.isTV ? false : undefined}
+        focusable={isTV() ? false : undefined}
         style={{ flex: 1 }}
       >
         {entries.map((source) => (

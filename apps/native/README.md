@@ -34,6 +34,12 @@ pnpm.cmd --filter @repo/native android
 
 For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and use `pnpm.cmd --filter @repo/native tv`.
 
+## Web TV preview
+
+Open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the Stowfinch home URL. The preview keeps the TV layout through sign-in and in-app navigation. Open the URL without the flag in a fresh page to return to the desktop layout.
+
+Use Tab or a pointer to reach controls outside the viewer. Full directional navigation and automatic TV detection are still pending. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
+
 ## Localization and errors
 
 - In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes. Use "you", straight quotes and straight apostrophes.

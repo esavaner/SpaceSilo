@@ -2,6 +2,7 @@ import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
 import { formatMediaLocation } from '@/utils/common';
 import { getTvViewerAction, resolveSlideshowDurationSeconds } from '@/utils/viewer-slideshow';
+import { nativeTVKey, type TVKey } from '@/tv/input';
 import { mediaViewerSourceKey, viewerPage } from '@/components/media/MediaViewer.types';
 
 describe('media info', () => {
@@ -44,28 +45,38 @@ describe('viewer slideshow', () => {
     ['ios', 0, 1],
   ] as const)('handles each remote press once on %s', (platform, accepted, ignored) => {
     const press = (eventKeyAction: number | string) =>
-      getTvViewerAction({ eventType: 'playPause', eventKeyAction }, true, platform, 'video');
+      nativeTVKey({ eventType: 'playPause', eventKeyAction }, platform);
     expect(press(accepted)).toBe('playPause');
     expect(press(String(accepted))).toBe('playPause');
-    expect(press(ignored)).toBeNull();
-    expect(press(String(ignored))).toBeNull();
+    expect(press(ignored)).toBeUndefined();
+    expect(press(String(ignored))).toBeUndefined();
   });
 
   it('keeps transport controls active and routes navigation according to focus', () => {
-    const press = (eventType: string, focused: boolean, content?: 'image' | 'video') =>
-      getTvViewerAction({ eventType }, focused, 'android', content);
-    for (const key of ['playPause', 'play', 'pause', 'stop', 'rewind', 'fastForward', 'previous', 'next']) {
+    const press = (key: TVKey, focused: boolean, content?: 'image' | 'video') =>
+      getTvViewerAction(key, focused, content);
+    for (const key of [
+      'playPause',
+      'play',
+      'pause',
+      'stop',
+      'rewind',
+      'fastForward',
+      'previous',
+      'next',
+      'back',
+    ] as const) {
       expect(press(key, true, 'video')).toBe(key);
     }
     for (const [key, action] of [
       ['left', 'previous'],
       ['right', 'next'],
       ['select', 'toggle-controls'],
-    ]) {
+    ] as const) {
       expect(press(key, false, 'image')).toBe(action);
       expect(press(key, true, 'image')).toBeNull();
     }
-    for (const key of ['up', 'down']) {
+    for (const key of ['up', 'down'] as const) {
       expect(press(key, false, 'image')).toBe('focus-controls');
       expect(press(key, true, 'image')).toBe('focus-content');
     }
@@ -76,8 +87,7 @@ describe('viewer slideshow', () => {
 
   it('does not change focus mode for non-navigation notifications', () => {
     for (const eventType of ['focus', 'blur', 'back', 'menu']) {
-      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android', 'image'), eventType).toBeNull();
-      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android', 'image'), eventType).toBeNull();
+      expect(nativeTVKey({ eventType, eventKeyAction: -1 }, 'android'), eventType).toBeUndefined();
     }
   });
 });

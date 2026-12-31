@@ -1,7 +1,7 @@
-# Android TV and Google TV checks
+# TV checks
 
 ```powershell
-pnpm.cmd --filter @repo/native test test/integration/tv-config.test.mjs test/unit/viewer.test.ts
+pnpm.cmd --filter @repo/native test test/integration/tv-config.test.mjs test/unit/viewer.test.ts test/unit/shared-navigation.test.mjs test/components/media-viewer.test.mjs test/components/gallery-account.test.mjs test/components/gallery-grid.test.mjs
 ```
 
 ## Remote-only checks
@@ -13,4 +13,8 @@ Use a [TV build](../../apps/native/README.md#android-tv) on an emulator and a ph
 3. Change the slideshow interval and restart. Photos and unsupported items advance on schedule. Videos play to completion.
 4. In the [viewer](../../apps/native/src/components/media/MediaViewer.tsx), Left/Right switches items, Select toggles playback and Up/Down focuses controls. Test seeking ±10 seconds. Back hides controls, stops playback, closes the viewer and exits one album at a time.
 
-For shared UI changes, check phone rotation and visible web keyboard focus.
+## Browser preview
+
+Open the [web TV preview](../../apps/native/README.md#web-tv-preview) in a fresh page. Use Tab or a pointer to sign in and open a photo. Verify only the three TV destinations appear. In the viewer, Right advances once, Down focuses a control, Enter activates the focused control, and Escape dismisses one layer per press. Check focus returns to the last viewed item. Repeat without the flag to check the desktop layout and keyboard controls.
+
+For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.
