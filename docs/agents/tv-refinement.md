@@ -22,6 +22,15 @@ Check video seeking, unsupported media and slideshow playback with and without f
 
 For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.
 
+## Samsung Tizen
+
+Record separate results for Samsung Internet and the [installed widget](../../apps/native/README.md#install-on-a-samsung-tv). Include the model year, firmware, Tizen version, reported browser engine and viewport. Omit device IDs, credentials and tokens.
+
+1. In the browser, open the hosted URL without a flag, then try `?tv=tizen` if needed. Run the remote-only checks. Record any keys reserved by the browser. At the Gallery root, Return stays under browser control.
+2. Launch the signed widget from Apps. Sign in, verify Backspace in text fields, then cold-start again to check session persistence. Test Return in a dropdown, the viewer, a nested album and Settings. Each press dismisses one layer. At the root, cancel the exit confirmation with Return, then reopen it and confirm Exit with the remote.
+3. Test the available Play/Pause, Stop, seek and track keys. Compare playback of representative H.264 and WebM files and an unsupported file. Record codecs, time to first frame, stutter and Gallery scroll responsiveness. Check that Home during playback pauses the video or slideshow. On resume, check focus, position and explicit Play. Record if the OS relaunched the app.
+4. If connection fails, use Web Inspector to check DNS, TLS, the request origin and the response. Keep Core's origin policy intact. Check the [widget network permissions](https://developer.samsung.com/smarttv/develop/faq/networking-and-connectivity.html) and record actual device behavior.
+
 ## Hisense VIDAA
 
 Use the production web export served by Core on a [dedicated HTTPS origin](../../SECURITY.md#https-proxy). The TV needs a reachable hostname and a trusted certificate. A computer's localhost URL points to the TV itself when typed on the TV.

@@ -14,6 +14,16 @@ function expoConfig(tv = false) {
 const pluginOptions = (config, name) => config.plugins.find((plugin) => plugin[0] === name)?.[1];
 
 describe('Expo config', () => {
+  it('bundles widget assets relative to index.html without changing hosted web exports', () => {
+    vi.stubEnv('EXPO_PUBLIC_TIZEN', '1');
+    const widget = expoConfig();
+    expect(widget.web.output).toBe('single');
+    expect(widget.experiments.baseUrl).toBe('.');
+    vi.stubEnv('EXPO_PUBLIC_TIZEN', undefined);
+    expect(expoConfig().web.output).toBe('static');
+    expect(expoConfig().experiments.baseUrl).toBeUndefined();
+  });
+
   it('uses the installed app identity for Android backup links to Sync', () => {
     const config = expoConfig();
     expect(config).toMatchObject({

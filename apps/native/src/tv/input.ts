@@ -44,44 +44,52 @@ const browserKeys = new Map<string, TVKey>([
 ]);
 
 // Capture the entry URL before login and Gallery redirects replace its query string.
-// Only an explicit launcher URL should take ownership of closing the TV window.
 export function webTVMode(userAgent: string, search: string) {
   const tv = new URLSearchParams(search).get('tv');
   if (tv === 'vidaa-app') return 'vidaa-app';
   if (tv === 'vidaa' || /\bVIDAA\b/i.test(userAgent)) return 'vidaa';
+  if (tv === 'tizen' || (/\bTizen\b/i.test(userAgent) && /\bSmart[- ]?TV\b/i.test(userAgent))) return 'tizen';
   if (tv === '1' || /\b(?:Smart[- ]?TV|Web0S|WebOS[ .-]?TV)\b/i.test(userAgent)) return 'browser';
 }
 
 export const webTV =
   typeof window !== 'undefined' && window.location
-    ? webTVMode(window.navigator?.userAgent ?? '', window.location.search)
+    ? process.env.EXPO_PUBLIC_TIZEN === '1'
+      ? 'tizen'
+      : webTVMode(window.navigator?.userAgent ?? '', window.location.search)
     : undefined;
 
-// VIDAA Web App Development Technical Guide, section 5.2. Some remotes only supply keyCode.
-const vidaaKeys = new Map<number, TVKey>([
+// Some remotes only supply keyCode. VIDAA and Samsung share the basic codes.
+const numericKeys = new Map<number, TVKey>([
   [37, 'left'],
   [38, 'up'],
   [39, 'right'],
   [40, 'down'],
   [13, 'select'],
-  [8, 'back'],
   [415, 'play'],
   [19, 'pause'],
-  [463, 'playPause'],
   [413, 'stop'],
   [417, 'fastForward'],
   [412, 'rewind'],
+]);
+const tizenKeys = new Map<number, TVKey>([
+  [10009, 'back'],
+  [10252, 'playPause'],
+  [10232, 'previous'],
+  [10233, 'next'],
 ]);
 
 export function webTVKey(event: KeyboardEvent, mode = webTV) {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
     return;
   const key = browserKeys.get(event.key);
-  if (key || (mode !== 'vidaa' && mode !== 'vidaa-app')) return key;
-  const remote = event.key === 'Backspace' ? 'back' : vidaaKeys.get(event.keyCode);
-  if (remote === 'back') {
+  if (key) return key;
+  if (mode === 'tizen') return tizenKeys.get(event.keyCode) ?? numericKeys.get(event.keyCode);
+  if (mode !== 'vidaa' && mode !== 'vidaa-app') return;
+  if (event.key === 'Backspace' || event.keyCode === 8) {
     const target = event.target as HTMLElement | null;
     if (target?.isContentEditable || target?.matches?.('input,textarea')) return;
+    return 'back';
   }
-  return remote;
+  return event.keyCode === 463 ? 'playPause' : numericKeys.get(event.keyCode);
 }

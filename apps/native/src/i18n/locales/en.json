@@ -804,6 +804,8 @@
     "connection": "Connection",
     "connections": "Connections",
     "defaultServer": "{{server}}, default server",
+    "exit": "Exit",
+    "exitTitle": "Exit Stowfinch?",
     "files": "Files",
     "filters": "Filters",
     "gallery": "Gallery",

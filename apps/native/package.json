@@ -20,6 +20,7 @@
     "ios": "node scripts/ios-pods.mjs && expo run:ios --no-install",
     "ios:lock": "node scripts/ios-pods.mjs --update",
     "export:web": "expo export --platform web --output-dir dist",
+    "export:tizen": "node scripts/export-tizen.mjs",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit --incremental false -p tsconfig.json",
     "check": "pnpm lint && pnpm typecheck"

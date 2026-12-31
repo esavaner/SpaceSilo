@@ -55,6 +55,25 @@ describe('web TV input', () => {
     }
   });
 
+  it('recognizes Samsung TVs and handles Return independently of Backspace and VIDAA', () => {
+    expect(webTVMode('Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0)', '')).toBe('tizen');
+    expect(webTVMode('', '?tv=tizen')).toBe('tizen');
+    for (const [keyCode, action] of [
+      [10009, 'back'],
+      [10252, 'playPause'],
+      [10232, 'previous'],
+      [10233, 'next'],
+    ]) {
+      expect(webTVKey({ keyCode }, 'tizen')).toBe(action);
+      expect(webTVKey({ keyCode }, 'vidaa')).toBeUndefined();
+      expect(webTVKey({ keyCode }, 'browser')).toBeUndefined();
+    }
+    expect(webTVKey({ keyCode: 8, key: 'Backspace' }, 'tizen')).toBeUndefined();
+    expect(webTVKey({ keyCode: 463 }, 'tizen')).toBeUndefined();
+    expect(webTVKey({ keyCode: 415 }, 'tizen')).toBe('play');
+    expect(webTVKey({ keyCode: 37 }, 'tizen')).toBe('left');
+  });
+
   it('limits numeric remote keys and launcher exit to the intended VIDAA entry', () => {
     expect(webTVMode('VIDAA/8.0', '?tv=1')).toBe('vidaa');
     expect(webTVMode('', '?tv=vidaa')).toBe('vidaa');

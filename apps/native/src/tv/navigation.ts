@@ -1,4 +1,5 @@
 import { webTV, webTVKey, type TVKey } from './input';
+import { exitTizen, registerTizenKeys } from './tizen';
 
 type Direction = Extract<TVKey, 'left' | 'right' | 'up' | 'down'>;
 
@@ -72,7 +73,8 @@ function enterContent() {
   if (!list || !moveFocus(list, null, 'right')) moveFocus(content, null, 'right');
 }
 
-export function installTVNavigation(backToGallery: () => boolean) {
+export function installTVNavigation(onBack: (exit?: () => void) => boolean) {
+  const releaseKeys = webTV === 'tizen' ? registerTizenKeys() : undefined;
   let suspendedFocus: HTMLElement | null = null;
   function suspend() {
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
@@ -97,9 +99,9 @@ export function installTVNavigation(backToGallery: () => boolean) {
         if (event.key === 'Escape') return;
         if (!event.repeat) document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }));
         event.preventDefault();
-      } else if (!event.repeat && backToGallery()) event.preventDefault();
+      } else if (event.repeat || onBack(webTV === 'tizen' ? exitTizen : undefined)) event.preventDefault();
       else if (webTV === 'vidaa-app') {
-        if (!event.repeat) window.close();
+        window.close();
         event.preventDefault();
       }
       return;
@@ -137,6 +139,10 @@ export function installTVNavigation(backToGallery: () => boolean) {
   function capture(event: KeyboardEvent) {
     if (!(event.target instanceof HTMLElement)) return;
     const key = webTVKey(event);
+    if (webTV === 'tizen' && key === 'back' && event.target.matches('input, textarea')) {
+      navigate(event);
+      return;
+    }
     // Let the shared tablist handle code-only remotes just like keyboard arrows.
     if ((key === 'up' || key === 'down') && !event.key.startsWith('Arrow') && event.target.matches('[role="tab"]')) {
       event.preventDefault();
@@ -168,13 +174,16 @@ export function installTVNavigation(backToGallery: () => boolean) {
     if (event.defaultPrevented) event.stopPropagation();
   }
 
-  document.addEventListener('keydown', capture, true);
+  // PageHeader handles search and album Back on document capture. Run next,
+  // before React Native Web inputs stop propagation at the React root.
+  document.body.addEventListener('keydown', capture, true);
   document.addEventListener('keydown', navigate);
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', resume);
   document.addEventListener('visibilitychange', visibilityChanged);
   return () => {
-    document.removeEventListener('keydown', capture, true);
+    releaseKeys?.();
+    document.body.removeEventListener('keydown', capture, true);
     document.removeEventListener('keydown', navigate);
     window.removeEventListener('pagehide', suspend);
     window.removeEventListener('pageshow', resume);

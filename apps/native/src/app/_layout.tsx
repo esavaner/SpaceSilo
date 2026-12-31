@@ -1,8 +1,9 @@
 import { installTVNavigation, isTV } from '@/tv';
+import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StatusBar } from 'react-native';
 import 'react-native-reanimated';
@@ -16,6 +17,7 @@ import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
 import {
   Loader,
   ModalProvider,
+  useModal,
   ModalSurface,
   ThemeModeProvider,
   useThemeMode,
@@ -41,21 +43,31 @@ const THEME_MODE_KEY = 'themeMode';
 const savedThemeMode = storage.getSync(THEME_MODE_KEY);
 const initialThemeMode: ThemeMode = savedThemeMode === 'light' || savedThemeMode === 'dark' ? savedThemeMode : 'system';
 
+function WebTVNavigation() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const route = usePathname();
+  const { servers } = useServerContext();
+  const { openModal } = useModal();
+  const onBack = useEffectEvent((exit?: () => void) => {
+    if (servers.length && (route === '/settings' || route === '/connections')) {
+      router.replace('/gallery');
+      return true;
+    }
+    if (!exit) return false;
+    openModal(<ConfirmModal title={t('nav.exitTitle')} confirmLabel={t('nav.exit')} onConfirm={exit} />);
+    return true;
+  });
+  useEffect(() => installTVNavigation(onBack), []);
+  return null;
+}
+
 function BundledHomeGate({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const router = useRouter();
   const route = usePathname();
   const home = useBundledHome();
-  const { isLoading, allServers, servers } = useServerContext();
-  const canReturnToGallery = servers.length > 0 && (route === '/settings' || route === '/connections');
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !isTV()) return;
-    return installTVNavigation(() => {
-      if (!canReturnToGallery) return false;
-      router.replace('/gallery');
-      return true;
-    });
-  }, [canReturnToGallery, router]);
+  const { isLoading, allServers } = useServerContext();
 
   let destination: '/setup' | '/login' | undefined;
 
@@ -135,6 +147,7 @@ function AppLayout() {
                       <DeviceMediaSyncProvider>
                         <TransferProvider>
                           <ModalProvider>
+                            {Platform.OS === 'web' && isTV() && <WebTVNavigation />}
                             <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
                               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                               <Stack.Screen name="setup" options={{ headerShown: false }} />

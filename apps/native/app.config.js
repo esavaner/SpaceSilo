@@ -15,6 +15,7 @@ const blockedTVPermissions = [
 
 module.exports = () => {
   const isTV = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
+  const tizen = process.env.EXPO_PUBLIC_TIZEN === '1';
 
   return {
     expo: {
@@ -41,12 +42,12 @@ module.exports = () => {
       },
       web: {
         bundler: 'metro',
-        output: 'static',
+        output: tizen ? 'single' : 'static',
         favicon: './src/assets/images/favicon.png',
       },
       plugins: [
         './plugins/with-build-integrity',
-        ['expo-router', { asyncRoutes: { web: 'production' } }],
+        ['expo-router', { asyncRoutes: { web: tizen ? false : 'production' } }],
         [
           'expo-build-properties',
           {
@@ -90,6 +91,7 @@ module.exports = () => {
         ['@react-native-tvos/config-tv', { androidTVBanner: './src/assets/images/tv-banner.png' }],
       ],
       experiments: {
+        ...(tizen && { baseUrl: '.' }),
         typedRoutes: true,
         reactCompiler: true,
         onDemandFilesystem: false,

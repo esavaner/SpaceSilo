@@ -69,6 +69,77 @@ it.concurrent('detects a TV browser and navigates sign-in and Settings with the 
   await button('Gallery').and(focus).waitFor();
 });
 
+it.concurrent('registers supported Samsung playback keys and confirms exit only at the app root', async (ctx) => {
+  const { page } = await signIn(ctx, 'tv-tizen');
+  await page.addInitScript(() => {
+    const keys: string[] = [];
+    Object.assign(window, {
+      tizen: {
+        tvinputdevice: {
+          registerKey(name: string) {
+            if (name === 'MediaRewind') throw new Error('Unsupported key');
+            keys.push(name);
+            document.body.dataset.keys = keys.join(',');
+          },
+          unregisterKey(name: string) {
+            keys.splice(keys.indexOf(name), 1);
+          },
+        },
+        application: { getCurrentApplication: () => ({ exit: () => (document.body.dataset.exited = 'yes') }) },
+      },
+    });
+  });
+  await page.goto('/settings?tv=tizen');
+  const remote = (keyCode: number, repeat = false) =>
+    page.evaluate(
+      ({ keyCode, repeat }) =>
+        !document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Unidentified',
+            keyCode,
+            bubbles: true,
+            cancelable: true,
+            repeat,
+          })
+        ),
+      { keyCode, repeat }
+    );
+  const focus = page.locator(':focus');
+  const focused = (name: string) => page.getByRole('button', { name, exact: true }).and(focus).waitFor();
+  await focused('Settings');
+  const body = page.locator('body');
+  expect((await body.getAttribute('data-keys'))?.split(',').sort()).toEqual([
+    'MediaFastForward',
+    'MediaPause',
+    'MediaPlay',
+    'MediaPlayPause',
+    'MediaStop',
+    'MediaTrackNext',
+    'MediaTrackPrevious',
+  ]);
+  expect(await remote(10009)).toBe(true);
+  await focused('Gallery');
+  await remote(10009, true);
+  const title = page.getByText('Exit Stowfinch?');
+  expect(await title.count()).toBe(0);
+  const search = page.getByPlaceholder('Search albums');
+  await search.fill('missing');
+  await remote(10009);
+  expect(await search.inputValue()).toBe('');
+  expect(await title.count()).toBe(0);
+  await remote(10009);
+  await title.waitFor();
+  await remote(10009);
+  await title.waitFor({ state: 'detached' });
+  expect(await body.getAttribute('data-exited')).toBeNull();
+  await remote(10009);
+  await focused('Close');
+  await remote(40);
+  await focused('Exit');
+  await remote(13);
+  expect(await body.getAttribute('data-exited')).toBe('yes');
+});
+
 it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', async (ctx) => {
   const page = await newPage(ctx);
   await page.setViewportSize({ width: 1280, height: 720 });

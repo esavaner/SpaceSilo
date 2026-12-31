@@ -40,6 +40,10 @@ Browsers that identify themselves as Smart TV, VIDAA or LG webOS TV open the TV 
 
 Use the arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens the controls. A pointer also works. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
 
+### Samsung Tizen
+
+Open the hosted Stowfinch URL in Samsung Internet. Append `?tv=tizen` to try Samsung remote codes when the TV reports a generic user agent. At the root, Return belongs to the browser. The [installed widget](#install-on-a-samsung-tv) adds [playback key registration](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html) and an [exit confirmation](https://developer.samsung.com/smarttv/develop/guides/fundamentals/terminating-applications.html). Browser and widget sessions are separate.
+
 ### Hisense VIDAA
 
 Open the hosted Stowfinch home URL in the TV browser. If the TV reports a generic browser identity, append `?tv=vidaa` to enable the VIDAA remote codes. Save the original URL as a bookmark so a fresh launch uses the same entry point.
@@ -47,6 +51,29 @@ Open the hosted Stowfinch home URL in the TV browser. If the TV reports a generi
 Back steps out of the viewer, albums and Settings. At the top level, the browser controls Back. Playback pauses when the browser signals that the page is hidden. Press Play to continue. See the [device checklist](../../docs/agents/tv-refinement.md#hisense-vidaa) for testing and the separate partner launcher workflow.
 
 If the arrows move a pointer, use OK to click. Click a video to play or pause it, or a photo to show or hide the controls. Click the X in the top right to return to Gallery.
+
+## Install on a Samsung TV
+
+Target Tizen 7.0 or later. Samsung lists [Chromium 94 for 2023 models](https://developer.samsung.com/smarttv/develop/specifications/web-engine-specifications.html). The widget bundles the same Expo app locally because [hosted applications lack Tizen APIs](https://developer.samsung.com/smarttv/develop/faq/hosted-applications.html). The [manifest](src/tv/tizen.config.xml) allows network access to user-entered servers. Use a configured Core server with a trusted HTTPS URL reachable from the TV.
+
+1. Install Tizen Studio with the TV Extension and Samsung Certificate Extension. Put the SDK's `tools` and `tools/ide/bin` on PATH. Connect the computer and TV to the same trusted network.
+2. Follow [Samsung's Developer Mode guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html). Open Apps or Apps Settings, enter `12345`, enable Developer Mode, enter the **computer's** LAN IP and restart the TV. In Device Manager, add and connect to the **TV's** IP.
+3. In Certificate Manager, [create a Samsung TV certificate profile](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html) named `StowfinchTV`. Sign in with a Samsung account, keep the author certificate for updates and include the connected TV's DUID in the public distributor certificate. Keep profiles and credentials outside the repo. In Device Manager, right-click the connected device's file system and select **Permit to install applications**.
+4. Run these [CLI commands](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html) from the repo root. Substitute the serial shown by `sdb devices`. The default SDK emulator signature won't authorize a physical TV.
+
+```powershell
+pnpm.cmd --filter @repo/native export:tizen
+sdb devices
+$serial = '<connected TV serial>'
+$widget = Join-Path $PWD 'apps/native/build/tizen'
+$out = Join-Path $PWD 'apps/native/build/tizen-device'
+New-Item -ItemType Directory -Force $out | Out-Null
+tizen package -t wgt -s StowfinchTV -o "$out" -- "$widget"
+tizen install -s $serial -n Stowfinch.wgt -- "$out"
+tizen run -s $serial -p Stowfinch1.Stowfinch
+```
+
+Sign in with the Core URL and run the [Samsung checks](../../docs/agents/tv-refinement.md#samsung-tizen). For debugging, import the exported widget directory as an existing TV web project in Tizen Studio. Select the connected TV and the same certificate profile, then choose **Debug As → Tizen Web Application** to open [Web Inspector](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/web-inspector.html). Inspect console errors, network requests and media events. Keep project files outside the export directory because Expo replaces it on rebuild.
 
 ## Localization and errors
 
