@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { type GestureResponderEvent, type PressableProps, type ViewProps } from 'react-native';
-import { getFieldA11y } from './input';
+import { isValidElement, useState, type ReactNode } from 'react';
+import { View, type GestureResponderEvent, type PressableProps, type ViewProps } from 'react-native';
+import { FieldLabel, getFieldA11y } from './input';
 import { useControlId, usePressableInteraction, webSpaceActivation } from './component-utils';
 
 export type ToggleProps = Omit<PressableProps, 'children' | 'disabled' | 'style'> & {
@@ -72,12 +72,18 @@ export const useToggleField = (
     },
   };
 
+  const content = children || label;
   return {
     controlProps,
     visualProps: { $active, $checked: isChecked, $disabled: disabled, $error: hasError },
-    labelId,
     style,
-    label: children || label,
+    label: hideLabel ? null : role === 'switch' && isValidElement(content) ? (
+      <View nativeID={labelId} style={{ flex: 1, alignItems: 'flex-start' }}>
+        {content}
+      </View>
+    ) : (
+      <FieldLabel toggle id={labelId} label={content} required={required} disabled={disabled} />
+    ),
     messages,
   };
 };

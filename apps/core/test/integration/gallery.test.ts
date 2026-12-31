@@ -5,6 +5,11 @@ import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startCore, sha256 } from '../fixtures/core';
+import {
+  getThumbnailOutputPath,
+  previewForThumbnail,
+  getStoredThumbnailPathForMedia,
+} from '#build/common/media-assets';
 import { MediaService } from '#build/services/media.service';
 import { GalleryService } from '#build/services/gallery.service';
 
@@ -21,11 +26,8 @@ let mediaCounter = 0;
 
 async function createMedia({
   albumId,
-  capturedAt,
-  createdAt,
-  deletedAt,
-  id,
   thumbnail = true,
+  ...fields
 }: {
   albumId: string;
   capturedAt: string;
@@ -39,14 +41,11 @@ async function createMedia({
 
   return prisma.media.create({
     data: {
-      id,
+      ...fields,
       path: `${name}.jpg`,
       thumbnailPath: thumbnail ? `thumbnails/${name}.jpg` : null,
       hash: `hash-${name}`,
       stemKey: name,
-      capturedAt,
-      createdAt,
-      deletedAt,
       ownerId: user.sub,
       shelfId,
       albums: { connect: { id: albumId } },
@@ -80,7 +79,7 @@ async function indexFile(originalName: string, content: Buffer) {
   const filePath = join(tempDir, 'storage', shelfId, originalName);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, content);
-  const indexed = await mediaService.indexScannedFile({
+  const input = {
     ownerId: user.sub,
     shelfId,
     filePath,
@@ -89,26 +88,18 @@ async function indexFile(originalName: string, content: Buffer) {
     hash: sha256(content),
     size: content.length,
     modifiedAt: new Date(),
-  });
+  };
+  const indexed = await mediaService.indexScannedFile(input);
   expect(indexed).toHaveProperty('duplicate', false);
   const media = await prisma.media.findUniqueOrThrow({
     where: { shelfId_stemKey: { shelfId, stemKey } },
     include: { files: true },
   });
-  return { media, filePath };
+  return { media, input };
 }
 
-function derivativePath(kind: 'thumbnails' | 'previews', capturedAt: Date, hash: string) {
-  return join(
-    tempDir,
-    'appdata',
-    kind,
-    shelfId,
-    String(capturedAt.getUTCFullYear()),
-    String(capturedAt.getUTCMonth() + 1).padStart(2, '0'),
-    `${hash.slice(0, 16)}.${kind === 'previews' ? 'preview' : 'jpg'}`
-  );
-}
+const previewPath = (media: Parameters<typeof getStoredThumbnailPathForMedia>[0]) =>
+  join(tempDir, 'appdata', previewForThumbnail(getStoredThumbnailPathForMedia(media)));
 
 beforeAll(async () => {
   const fixture = await startCore();
@@ -209,23 +200,13 @@ it('retains a manual date across incremental EXIF reads and checks component acc
     .withExif({ IFD2: { DateTimeOriginal: '2022:03:04 15:00:00' } })
     .jpeg()
     .toBuffer();
-  const { media, filePath } = await indexFile('manual-date.jpg', bytes);
+  const { media, input } = await indexFile('manual-date.jpg', bytes);
   const file = media.files[0];
   const capturedAt = '2019-06-07T08:09:10.000Z';
   await mediaService.changeCaptureDate({ photoIds: [media.id], capturedAt }, user);
-  await mediaService.indexScannedFile({
-    existingFileId: file.id,
-    ownerId: user.sub,
-    shelfId,
-    filePath,
-    originalName: file.originalName,
-    stemKey: media.stemKey,
-    hash: file.hash,
-    size: bytes.length,
-    modifiedAt: new Date(),
-  });
+  await mediaService.indexScannedFile({ ...input, existingFileId: file.id, modifiedAt: new Date() });
   expect((await mediaService.findInfo(media.id, user)).capturedAt).toEqual(new Date(capturedAt));
-  expect(await readFile(filePath)).toEqual(bytes);
+  expect(await readFile(input.filePath)).toEqual(bytes);
 
   const reader = await createReader('component-reader@example.test');
   await expect(mediaService.createViewerToken(media.id, reader, file.id)).resolves.toHaveProperty('token');
@@ -339,17 +320,13 @@ describe('automatic album covers', () => {
     expect((await findCovers(parent.id)).get(child.id)).toBe(coverThumbnailPath(newest.id));
   });
 
-  it('breaks capture-date ties deterministically across requests', async () => {
+  it('breaks capture-date and creation-date ties by highest ID', async () => {
     const album = await createAlbum({ name: 'ties' });
     const sharedDates = { capturedAt: '2024-04-01T00:00:00Z', createdAt: '2024-04-02T00:00:00Z' };
     await createMedia({ albumId: album.id, id: 'tie-a', ...sharedDates });
     await createMedia({ albumId: album.id, id: 'tie-b', ...sharedDates });
 
-    const first = await findCovers(null);
-    const second = await findCovers(null);
-    // capturedAt and createdAt are equal, so the highest ID wins, stable across requests.
-    expect(first.get(album.id)).toBe(coverThumbnailPath('tie-b'));
-    expect(second.get(album.id)).toBe(coverThumbnailPath('tie-b'));
+    expect((await findCovers(null)).get(album.id)).toBe(coverThumbnailPath('tie-b'));
   });
 });
 
@@ -381,7 +358,7 @@ describe('media derivative indexing', () => {
     expect(media.metadata).toMatchObject({ mediaType: 'video' });
     expect(media.files[0]).toMatchObject({ displayable: true });
     expect((await mediaService.findOne(media.id, user)).displayable).toBe(true);
-    await expect(access(derivativePath('previews', media.capturedAt, media.hash))).rejects.toMatchObject({
+    await expect(access(previewPath(media))).rejects.toMatchObject({
       code: 'ENOENT',
     });
     await prisma.media.update({
@@ -397,14 +374,16 @@ describe('media derivative indexing', () => {
     })
       .avif({ quality: 70 })
       .toBuffer();
-    const { media, filePath } = await indexFile('phone-photo.heic', content);
+    const { media, input } = await indexFile('phone-photo.heic', content);
     expect(media.thumbnailPath).not.toBeNull();
     expect(media.files[0]).toMatchObject({ displayable: true });
-    expect(await readFile(filePath)).toEqual(content);
+    expect(await readFile(input.filePath)).toEqual(content);
 
-    const metadata = (kind: 'thumbnails' | 'previews') =>
-      sharp(derivativePath(kind, media.capturedAt, media.hash)).metadata();
-    expect(await metadata('thumbnails')).toMatchObject({ format: 'jpeg', width: 300, height: 225 });
-    expect(await metadata('previews')).toMatchObject({ format: 'jpeg', width: 640, height: 480 });
+    expect(await sharp(getThumbnailOutputPath(media)).metadata()).toMatchObject({
+      format: 'jpeg',
+      width: 300,
+      height: 225,
+    });
+    expect(await sharp(previewPath(media)).metadata()).toMatchObject({ format: 'jpeg', width: 640, height: 480 });
   });
 });

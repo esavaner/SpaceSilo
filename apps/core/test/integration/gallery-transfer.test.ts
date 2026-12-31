@@ -7,6 +7,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
   changePhotos,
+  commitLocalGalleryTransfer,
   startCore,
   expectJson,
   expectStatus,
@@ -318,18 +319,8 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
     mediaId: item.id,
     manifest: asset.components,
   });
-  const transfer = async (destinationShelfId: string, action: string) => {
-    const { id, publicKey } = await post('start', { shelfId: destinationShelfId, action });
-    const { ticket, ...manifest } = await post('snapshot', {
-      id,
-      publicKey,
-      action,
-      mediaId: item.id,
-      shelfId: personal,
-      destinationShelfId,
-      version: item.updatedAt.toISOString(),
-    });
-    const { signature } = await post('commit', { id, ...manifest, localShelfId: personal });
+  const transfer = async (destinationShelfId: string, action: 'move' | 'copy') => {
+    const { id, ticket, signature } = await commitLocalGalleryTransfer(post, item, destinationShelfId, action);
     if (ticket) await post('complete', { ticket, signature });
     return id;
   };

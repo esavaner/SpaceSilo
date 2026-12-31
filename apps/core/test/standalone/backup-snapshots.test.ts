@@ -16,7 +16,7 @@ import {
   snapshotDirectory,
   snapshotEntries,
 } from '../../src/common/backup-snapshot-store';
-import { storageFixture } from '../fixtures/storage';
+import { seedFiles, storageFixture } from '../fixtures/storage';
 
 let root: string;
 let shelf: string;
@@ -43,12 +43,8 @@ beforeEach(async ({ onTestFinished }) => {
 
 it('retains older content, links unchanged entries, and prunes only expired generations', async () => {
   await fs.mkdir(join(shelf, 'empty'));
-  await fs.writeFile(join(shelf, 'empty.txt'), '');
-  await fs.writeFile(join(shelf, 'kept'), 'ok');
-  await fs.writeFile(join(shelf, 'deleted'), 'old');
-  await fs.writeFile(join(shelf, 'modified'), 'before');
-  await fs.mkdir(join(root, 'files', '_trash'));
-  await fs.writeFile(join(root, 'files', '_trash', 'private'), 'private');
+  await seedFiles(shelf, { 'empty.txt': '', kept: 'ok', deleted: 'old', modified: 'before' });
+  await seedFiles(root, { 'files/_trash/private': 'private' });
   const stats = await run();
   expect(stats.totalCount).toBe(4);
   expect(stats.totalSizeBytes).toBe(11);
@@ -225,14 +221,13 @@ it('resumes interrupted chunks and never publishes bytes that fail verification'
 it('skips reserved roots, pages large manifests and reuses exported notes by content', async () => {
   backup.copyPhotos = true;
   backup.copyNotes = true;
-  await fs.mkdir(join(root, 'notes', 'data'), { recursive: true });
-  await fs.writeFile(join(root, 'notes', 'manifest.json'), '{}');
-  await fs.writeFile(join(root, 'notes', 'data', 'one.json'), '{}');
-  await fs.mkdir(join(root, 'storage', '_uploads'), { recursive: true });
-  await fs.writeFile(join(root, 'storage', '_uploads', 'private'), 'private');
-  await fs.mkdir(join(root, 'storage', 'gallery'));
-  await fs.writeFile(join(root, 'storage', '.DS_Store'), 'ignored');
-  await fs.writeFile(join(root, 'storage', 'gallery', 'photo'), 'jpg');
+  await seedFiles(root, {
+    'notes/manifest.json': '{}',
+    'notes/data/one.json': '{}',
+    'storage/_uploads/private': 'private',
+    'storage/.DS_Store': 'ignored',
+    'storage/gallery/photo': 'jpg',
+  });
   await Promise.all(Array.from({ length: 130 }, (_, i) => fs.writeFile(join(shelf, 'ż-' + i), 'a')));
   const stats = await run(async <T>(op: string, data: unknown, bytes?: Buffer) => {
     if (op === 'snapshot.plan') await fs.mkdir(join(root, 'files', '_uploads'), { recursive: true });

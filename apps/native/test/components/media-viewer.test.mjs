@@ -668,10 +668,16 @@ it('gives web TV controls ownership of arrows and Select and handles Back once p
   expect(viewer.onClose).toHaveBeenCalledOnce();
 });
 
-it('lets a pointer play, pause and close a web TV clip without remote keys', async () => {
+async function mountWebTVClip(status = 'readyToPlay') {
   const viewer = await mountViewer({ os: 'web', isTV: true });
   viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
+  viewer.player.status = status;
   viewer.render(playlist, 1);
+  return viewer;
+}
+
+it('lets a pointer play, pause and close a web TV clip without remote keys', async () => {
+  const viewer = await mountWebTVClip();
   expect(viewer.button('viewer.close')).toBeDefined();
   act(() => viewer.pointer.current().onPress());
   expect(viewer.player.play).toHaveBeenCalledOnce();
@@ -683,10 +689,7 @@ it('lets a pointer play, pause and close a web TV clip without remote keys', asy
 });
 
 it('starts a web TV video during the button press even if the browser defers loading', async () => {
-  const viewer = await mountViewer({ os: 'web', isTV: true });
-  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
-  viewer.player.status = 'loading';
-  viewer.render(playlist, 1);
+  const viewer = await mountWebTVClip('loading');
   const play = vi.fn().mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'));
   viewer.video.current().ref.current = { nativeRef: { current: { play, paused: true } } };
   await act(async () => {
@@ -698,9 +701,7 @@ it('starts a web TV video during the button press even if the browser defers loa
 });
 
 it('routes web media keys once and leaves browser shortcuts alone', async () => {
-  const viewer = await mountViewer({ os: 'web', isTV: true });
-  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
-  viewer.render(playlist, 1);
+  const viewer = await mountWebTVClip();
   expect(keyDown('ArrowLeft', { altKey: true })).toBe(false);
   expect(viewer.onIndexChange).not.toHaveBeenCalled();
   expect(keyDown('MediaPlayPause')).toBe(true);
@@ -715,9 +716,7 @@ it('routes web media keys once and leaves browser shortcuts alone', async () => 
 });
 
 it('pauses web TV playback on suspend and waits for Play after resume', async () => {
-  const viewer = await mountViewer({ os: 'web', isTV: true });
-  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
-  viewer.render(playlist, 1);
+  const viewer = await mountWebTVClip();
   keyDown('MediaPlay');
   viewer.player.pause.mockClear();
   act(() => window.dispatchEvent(new Event('pagehide')));
@@ -727,10 +726,7 @@ it('pauses web TV playback on suspend and waits for Play after resume', async ()
 });
 
 it('waits for a playable web TV clip before requesting slideshow playback', async () => {
-  const viewer = await mountViewer({ os: 'web', isTV: true });
-  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
-  viewer.player.status = 'loading';
-  viewer.render(playlist, 1);
+  const viewer = await mountWebTVClip('loading');
   keyDown('MediaPlay');
   expect(viewer.player.play).not.toHaveBeenCalled();
   viewer.failVideo();

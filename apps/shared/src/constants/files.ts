@@ -1,5 +1,9 @@
 import { compareText, isNonNegativeSafeInteger } from './common';
 import { extensionIndex } from './mime';
+import type { TransferAction } from '../dto/transfer.dto';
+
+// Local transfers require edit access on both shelves. Remote copies only read the source.
+export const remoteFileSourceAccess = (action: TransferAction) => (action === 'copy' ? 'read' : 'edit');
 
 export const transferChunkSize = 2 * 1024 * 1024;
 export const transferChunkLength = (size: number, offset: number) => Math.min(transferChunkSize, size - offset);

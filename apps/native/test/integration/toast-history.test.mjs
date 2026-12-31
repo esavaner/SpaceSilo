@@ -9,22 +9,13 @@ vi.mock('@repo/shared/native/toast', () => ({
   toast: { info: show, success: show, warning: show, error: show },
 }));
 
-it('shows routine feedback without creating device history, even for errors', () => {
+it('shows live feedback but records only the transfer result, excluding routine and server events', () => {
   const listener = vi.fn();
   const stop = subscribeToasts(listener);
-  toast.info('transferStarted', 'Starting', { id: 'batch' });
   toast.success('linkCopied', 'Copied');
   toast.error('readStatusFailed', 'Failed');
-  stop();
-  expect(show).toHaveBeenCalledWith('Starting', { id: 'batch' });
   expect(show).toHaveBeenCalledWith('Copied');
   expect(show).toHaveBeenCalledWith('Failed');
-  expect(listener).not.toHaveBeenCalled();
-});
-
-it('records only the result of a transfer, preserving the live ID and keeping server results separate', () => {
-  const listener = vi.fn();
-  const stop = subscribeToasts(listener);
   const options = { id: 'batch', description: '3 files' };
   expect(toast.info('transferStarted', 'Starting', options)).toBe('batch');
   expect(toast.success('transferFinished', 'Done', options)).toBe('batch');

@@ -56,25 +56,15 @@ To switch back to iPhone, save native changes, stop Metro, run `unset EXPO_TV`, 
 
 ## Web TV preview
 
-Browsers that identify themselves as Smart TV, VIDAA or LG webOS TV open the TV layout automatically. To test on a desktop, open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the Stowfinch home URL. TV mode lasts through sign-in and in-app navigation. Load the URL without the flag in a fresh desktop page to leave it.
+Open the hosted Stowfinch URL on the TV. [Recognized TV browsers](src/tv/input.ts) switch layouts automatically. On desktop, open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the home URL. The layout persists through sign-in and navigation. Open a fresh desktop page without the flag to leave it. The preview shares web sessions and permissions. Sign out on shared devices.
 
-Use the arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens the controls. A pointer also works. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
+Use arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens controls. Back dismisses one layer at a time. At the root, the browser controls Back. Installed LG and Samsung apps ask before closing.
 
-### LG webOS
+To test a specific remote or use an unrecognized browser, append the matching flag to the home URL.
 
-Open the hosted URL on the TV or use `?tv=webos` to preview LG key codes. In the browser, Back at the root belongs to the browser. The installed app [handles Back itself](https://webostv.developer.lge.com/develop/guides/back-button) and asks before closing. The [Magic Remote](https://webostv.developer.lge.com/develop/guides/magic-remote) supports pointing, clicking and directional navigation.
-
-### Samsung Tizen
-
-Open the hosted Stowfinch URL in Samsung Internet. Append `?tv=tizen` to try Samsung remote codes when the TV reports a generic user agent. At the root, Return belongs to the browser. The [installed widget](#install-on-a-samsung-tv) adds [playback key registration](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html) and an [exit confirmation](https://developer.samsung.com/smarttv/develop/guides/fundamentals/terminating-applications.html). Browser and widget sessions are separate.
-
-### Hisense VIDAA
-
-Open the hosted Stowfinch home URL in the TV browser. If the TV reports a generic browser identity, append `?tv=vidaa` to enable the VIDAA remote codes. Save the original URL as a bookmark so a fresh launch uses the same entry point.
-
-Back steps out of the viewer, albums and Settings. At the top level, the browser controls Back. Playback pauses when the browser signals that the page is hidden. Press Play to continue. See the [device checklist](../../docs/agents/tv-refinement.md#hisense-vidaa) for testing and the separate partner launcher workflow.
-
-If the arrows move a pointer, use OK to click. Click a video to play or pause it, or a photo to show or hide the controls. Click the X in the top right to return to Gallery.
+- **LG webOS** uses `?tv=webos`. The [Magic Remote](https://webostv.developer.lge.com/develop/guides/magic-remote) supports pointing, clicking and directional navigation. The [installed app handles Back](https://webostv.developer.lge.com/develop/guides/back-button).
+- **Samsung Tizen** uses `?tv=tizen` in Samsung Internet. The [installed widget](#install-on-a-samsung-tv) has its own session, [playback key registration](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html) and [exit confirmation](https://developer.samsung.com/smarttv/develop/guides/fundamentals/terminating-applications.html).
+- **Hisense VIDAA** uses `?tv=vidaa`. Bookmark the entry URL. Press Play to resume after leaving the page. If the arrows move a pointer, click with OK. Click a video to toggle playback, a photo to toggle controls or X to return to Gallery. See the [device checks and partner launcher guide](../../docs/agents/tv-refinement.md#hisense-vidaa).
 
 ## Install on an LG TV
 

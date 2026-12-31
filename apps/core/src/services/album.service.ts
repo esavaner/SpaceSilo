@@ -22,6 +22,11 @@ import { albumDescendants } from '@/common/gallery-page';
 import { Err } from '@/common/api-message';
 import { ShelfAccessService } from './shelf-access.service';
 
+const albumOrder = [
+  { capturedAt: 'desc' },
+  { createdAt: 'desc' },
+  { name: 'asc' },
+] satisfies Prisma.AlbumOrderByWithRelationInput[];
 const connectIds = (ids: string[]) => ids.map((id) => ({ id }));
 
 type GalleryAlbumRecord = AlbumSummary & {
@@ -263,7 +268,7 @@ export class AlbumService {
         parentId: query.parentId,
         deletedAt: null,
       },
-      orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
+      orderBy: albumOrder,
       select: {
         ...ALBUM_SELECT,
         capturedAt: true,
@@ -283,9 +288,7 @@ export class AlbumService {
 
   async search(query: SearchAlbumsRequest, user: TokenPayload): Promise<AlbumSearchResponse[]> {
     const searchQuery = query.query.trim();
-    if (!searchQuery) {
-      return [];
-    }
+    if (!searchQuery) return [];
 
     const shelf = this.shelfAccess.accessibleShelfFilter(user);
     const matchingAlbums = await this.prisma.album.findMany({
@@ -295,7 +298,7 @@ export class AlbumService {
         deletedAt: null,
         name: { contains: searchQuery, mode: 'insensitive' },
       },
-      orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
+      orderBy: albumOrder,
       take: query.limit ?? 50,
       select: ALBUM_SELECT,
     });
@@ -307,17 +310,9 @@ export class AlbumService {
 
     while (parentIds.length > 0) {
       const parentAlbums = await this.prisma.album.findMany({
-        where: {
-          id: { in: parentIds },
-          shelf,
-          deletedAt: null,
-        },
+        where: { id: { in: parentIds }, shelf, deletedAt: null },
         select: ALBUM_SELECT,
       });
-
-      if (!parentAlbums.length) {
-        break;
-      }
 
       parentAlbums.forEach((album) => albumsById.set(album.id, album));
       parentIds = unseenParentIds(parentAlbums);

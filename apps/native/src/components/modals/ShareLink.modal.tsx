@@ -1,7 +1,6 @@
-import { sharePasswordError } from '@/hooks/useValidators';
 import { formInputActions } from '../FormInput';
 import { passwordLabels } from '@/i18n/control-labels';
-import { DAY_MS, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
+import { DAY_MS, sharePasswordError, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
 import { Checkbox, Input, InputInfo, PasswordInput, Select, Text, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';

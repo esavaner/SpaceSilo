@@ -1,37 +1,21 @@
 import type { DeviceMediaAssetCheckRequest, DeviceMediaHashCheckResult } from '@repo/shared/server';
 import { readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeAll, expect, it } from 'vitest';
-import { expectJson, expectStatus } from '../fixtures/core';
-import { type DeviceMediaFixture, startDeviceMedia, manifestFor } from '../fixtures/device-media';
+import { expect, it } from 'vitest';
+import { commitLocalGalleryTransfer, expectJson, expectStatus } from '../fixtures/core';
+import { device, useDeviceMedia, manifestFor } from '../fixtures/device-media';
 
-let device: DeviceMediaFixture;
-
-beforeAll(async () => {
-  device = await startDeviceMedia();
-}, 180_000);
+useDeviceMedia();
 
 const transferStep = (step: string, body: object, status = 201) =>
   expectJson(status, device.galleryRequest('/transfer/' + step, 'POST', body));
 
 async function prepareMove(mediaId: string, destinationShelfId: string) {
-  const { shelfId, updatedAt } = await device.prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
-  const action = 'move';
-  const { id, publicKey } = await transferStep('start', { shelfId: destinationShelfId, action });
-  const { ticket, ...manifest } = await transferStep('snapshot', {
-    id,
-    publicKey,
-    action,
-    shelfId,
-    destinationShelfId,
-    mediaId,
-    version: updatedAt.toISOString(),
-  });
-  const { signature } = await transferStep('commit', { id, ...manifest, localShelfId: shelfId });
-  return { id, ticket, signature };
+  const media = await device.prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+  return commitLocalGalleryTransfer(transferStep, media, destinationShelfId, 'move');
 }
 
-function recreateIndex(media: Awaited<ReturnType<DeviceMediaFixture['createMedia']>>, available: boolean) {
+function recreateIndex(media: Awaited<ReturnType<typeof device.createMedia>>, available: boolean) {
   const { prisma, userId, personalShelfId } = device;
   const { path, hash, stemKey } = media;
   return prisma.media.create({

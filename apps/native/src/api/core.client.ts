@@ -1,6 +1,7 @@
-import { ApiClient, ApiError, ClientStatus, buildQuery, parseApiResponse, type UploadRequestOptions } from './_client';
+import { ApiClient, ApiError, ClientStatus, parseApiResponse, type UploadRequestOptions } from './_client';
 import {
   ALBUM_PATH,
+  buildQuery,
   DEVICE_MEDIA_PATH,
   FILE_TRANSFER_PATH,
   GALLERY_TRANSFER_PATH,

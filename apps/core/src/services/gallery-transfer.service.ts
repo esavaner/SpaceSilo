@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma } from '@repo/shared/server';
 import type {
   CommitGalleryTransferRequest,
   CompleteTransferRequest,
@@ -15,11 +14,10 @@ import path from 'node:path';
 import { locks } from 'node:worker_threads';
 import { Err, invalidCopy, sourceChanged } from '@/common/api-message';
 import { purge } from '@/common/file-operations';
-import { childPath, FileScope } from '@/common/file-scope';
-import { environment } from '@/common/env.validation';
+import { childPath } from '@/common/file-scope';
 import { describeMedia, galleryDigest, publishMedia, verifyMedia } from '@/common/gallery-transfer';
 import { PrismaService } from '@/common/prisma.service';
-import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
+import { readGalleryChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
 import { startStaging, withStaging, type TransferStaging } from '@/common/transfer-staging';
 import { AlbumService } from './album.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
@@ -77,10 +75,7 @@ export class GalleryTransferService {
       },
     });
     if (!file) throw sourceChanged();
-    using scope = new FileScope(environment.storagePath);
-    const entry = scope.storedFile(dto.shelfId, file.path);
-    if (BigInt(entry.stats.size) !== file.size) throw sourceChanged();
-    return await readTransferChunk(entry.path, entry.stats.size, dto.offset);
+    return readGalleryChunk(dto.shelfId, file, dto.offset, 'transfer');
   }
 
   private async checkTarget(user: TokenPayload, shelfId: string, dto: CommitGalleryTransferRequest) {
@@ -192,10 +187,7 @@ export class GalleryTransferService {
     // Hash outside the transaction. Recheck the exact rows and filesystem identities
     // under lock so a concurrent edit or a newly attached sidecar cannot be trashed.
     await this.prisma.$transaction(async (tx) => {
-      await this.deviceMedia.lockReceiptOwners([id], tx);
-      const ids = destinationShelfId ? [id, ticket.id] : [id];
-      await tx.$queryRaw`SELECT id FROM "Media" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+      const ids = await this.deviceMedia.lockForRemoval(tx, id, destinationShelfId ? ticket.id : undefined);
       const rows = await tx.media.findMany({
         where: { id: { in: ids }, deletedAt: null, shelf: this.access.accessibleShelfFilter(user, 'edit') },
         include,

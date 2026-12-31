@@ -1,8 +1,7 @@
-import { forwardRef, isValidElement } from 'react';
+import { forwardRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import styled from 'styled-components/native';
-import { FieldLabel } from './input';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
 
@@ -48,9 +47,8 @@ const styles = StyleSheet.create({
 type Props = ToggleProps & { reverse?: boolean };
 
 export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, ref) => {
-  const { disabled, hideLabel } = props;
   const { text } = useThemeColors();
-  const { controlProps, visualProps, labelId, style, label, messages } = useToggleField('switch', props);
+  const { controlProps, visualProps, style, label, messages } = useToggleField('switch', props);
   const checked = visualProps.$checked;
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: withTiming(checked ? 20 : 0, { duration: 150 }) }],
@@ -59,15 +57,11 @@ export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, re
     <View style={style}>
       <Control {...controlProps} ref={ref} $reverse={reverse}>
         <Track {...visualProps}>
-          <Animated.View style={[styles.thumb, { backgroundColor: disabled ? text.disabled : text.light }, slide]} />
+          <Animated.View
+            style={[styles.thumb, { backgroundColor: props.disabled ? text.disabled : text.light }, slide]}
+          />
         </Track>
-        {hideLabel ? null : isValidElement(label) ? (
-          <View nativeID={labelId} style={{ flex: 1, alignItems: 'flex-start' }}>
-            {label}
-          </View>
-        ) : (
-          <FieldLabel toggle id={labelId} label={label} required={props.required} disabled={disabled} />
-        )}
+        {label}
       </Control>
       {messages}
     </View>

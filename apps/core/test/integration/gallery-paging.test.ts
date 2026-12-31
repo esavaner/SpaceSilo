@@ -35,12 +35,8 @@ const photo = (id: string, shelf = shelfId, capturedAt = date) =>
       files: { create: { originalName: id, path: id, hash: id, size: 1, displayable: true } },
     },
   });
-const page = async (params: Record<string, string>) => {
-  return (await expectJson(
-    200,
-    httpRequest(api + '/gallery?' + new URLSearchParams(params), { token })
-  )) as GalleryImagePageResponse;
-};
+const page = (params: Record<string, string>): Promise<GalleryImagePageResponse> =>
+  expectJson(200, httpRequest(api + '/gallery?' + new URLSearchParams(params), { token }));
 const shelf = async (name: string) => (await prisma.shelf.create({ data: { name, ownerId: owner.sub } })).id;
 
 it('seeks through tied mixed pages including empty albums and identical IDs, independent of creation order', async () => {
@@ -271,16 +267,11 @@ it('seeks to deep mixed pages without walking the earlier rows in a crowded date
     expect(warmup.items[0].photoCount).toBe(1);
     expect(warmup.items[0].thumbnailPath).toContain('cover-');
     const before = await reads();
-    const times: number[] = [];
-    for (let i = 0; i < 7; i++) {
-      const start = performance.now();
-      const page = await gallery.findAll(request, owner);
-      times.push(performance.now() - start);
-      expect(page.items).toHaveLength(60);
+    const samples = 7;
+    for (let i = 0; i < samples; i++) {
+      expect((await gallery.findAll(request, owner)).items).toHaveLength(60);
     }
-    const rows = ((await reads()) - before) / times.length;
-    const medianMs = times.sort((a, b) => a - b)[3];
-    console.log({ page: cursor ? 351 : 1, rows, medianMs });
+    const rows = ((await reads()) - before) / samples;
     // Allow planner variation but catch a scan of even one of the 12,000-row tables.
     expect(rows).toBeGreaterThan(0);
     expect(rows).toBeLessThan(1500);

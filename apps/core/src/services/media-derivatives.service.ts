@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
 import { API_PREFIX_PATH, getFileMimeType, isSupportedImage, mediaDerivativePath } from '@repo/shared/common';
-import type { MediaSettings, Prisma } from '@repo/shared/server';
+import type { Media, MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';
@@ -142,6 +142,12 @@ export class MediaDerivativesService {
     }
   }
 
+  async stream(directory: 'previews' | 'thumbnails', path: string, type: string) {
+    using scope = new FileScope(environment.appDataPath);
+    const file = await open(scope.storedFile(directory, path).path);
+    return new StreamableFile(file.createReadStream(), { type });
+  }
+
   async preview(mediaPath: string, mediaName: string, thumbnailPath: string) {
     if (!this.settings.previewsEnabled || !isSupportedImage(mediaName)) return null;
     const path = previewForThumbnail(thumbnailPath);
@@ -154,9 +160,7 @@ export class MediaDerivativesService {
         if (!record || (record.mimeType !== 'image/jpeg' && record.mimeType !== getFileMimeType(mediaName)))
           return null;
         try {
-          using scope = new FileScope(environment.appDataPath);
-          const file = await open(scope.storedFile('previews', path).path);
-          return new StreamableFile(file.createReadStream(), { type: record.mimeType });
+          return await this.stream('previews', path, record.mimeType);
         } catch (error) {
           if (!(error instanceof NotFoundException) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
           return null;
@@ -174,15 +178,7 @@ export class MediaDerivativesService {
   }
 
   // Permanent removal must also discard full-resolution copies kept as previews.
-  async removeUnused({
-    shelfId,
-    hash,
-    thumbnailPath,
-  }: {
-    shelfId: string;
-    hash: string;
-    thumbnailPath: string | null;
-  }) {
+  async removeUnused({ shelfId, hash, thumbnailPath }: Pick<Media, 'shelfId' | 'hash' | 'thumbnailPath'>) {
     if (!thumbnailPath?.startsWith('thumbnails/' + shelfId + '/')) return;
     const previewPath = previewForThumbnail(thumbnailPath);
     try {

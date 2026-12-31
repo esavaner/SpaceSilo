@@ -2,7 +2,7 @@ import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
 import { formatMediaLocation } from '@/utils/common';
 import { getTvViewerAction, resolveSlideshowDurationSeconds } from '@/utils/viewer-slideshow';
-import { nativeTVKey, type TVKey } from '@/tv/input';
+import { nativeTVKey, playbackKeys, type TVKey } from '@/tv/input';
 import { mediaViewerSourceKey, viewerPage } from '@/components/media/MediaViewer.types';
 
 describe('media info', () => {
@@ -40,16 +40,13 @@ describe('viewer slideshow', () => {
     expect(resolveSlideshowDurationSeconds(null)).toBe(5);
   });
 
-  it.each([
-    ['android', 1, 0],
-    ['ios', 1, 0],
-  ] as const)('handles each remote press once on %s', (platform, accepted, ignored) => {
+  it.each(['android', 'ios'])('handles each remote press once on %s', (platform) => {
     const press = (eventKeyAction: number | string) =>
       nativeTVKey({ eventType: 'playPause', eventKeyAction }, platform);
-    expect(press(accepted)).toBe('playPause');
-    expect(press(String(accepted))).toBe('playPause');
-    expect(press(ignored)).toBeUndefined();
-    expect(press(String(ignored))).toBeUndefined();
+    expect(press(1)).toBe('playPause');
+    expect(press('1')).toBe('playPause');
+    expect(press(0)).toBeUndefined();
+    expect(press('0')).toBeUndefined();
   });
 
   it('maps completed Siri Remote taps and swipes while leaving Menu to native Back handling', () => {
@@ -63,17 +60,7 @@ describe('viewer slideshow', () => {
   it('keeps transport controls active and routes navigation according to focus', () => {
     const press = (key: TVKey, focused: boolean, content?: 'image' | 'video') =>
       getTvViewerAction(key, focused, content);
-    for (const key of [
-      'playPause',
-      'play',
-      'pause',
-      'stop',
-      'rewind',
-      'fastForward',
-      'previous',
-      'next',
-      'back',
-    ] as const) {
+    for (const key of [...Object.values(playbackKeys), 'back'] as const) {
       expect(press(key, true, 'video')).toBe(key);
     }
     for (const [key, action] of [

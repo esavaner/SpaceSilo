@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { fitsPasswordLimit, MAX_PASSWORD_BYTES } from '../constants/common';
 
+// Empty means no password when sharing. The guest form requires a value before unlocking.
+export const sharePasswordError = (value?: string | null) =>
+  value && (!value.trim() || !fitsPasswordLimit(value)) ? 'api.share.password' : undefined;
+
 export const requiredString = (message: string) => z.string(message).min(1, message);
 export const nonBlankString = (message: string) => z.string(message).regex(/\S/, message);
 export const requiredTrimmedString = (message: string) => z.string(message).trim().min(1, message);

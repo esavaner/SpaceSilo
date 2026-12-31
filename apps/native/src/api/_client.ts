@@ -11,20 +11,7 @@ import {
 
 const JSON_TIMEOUT_MS = 15_000;
 
-type QueryValue = string | number | boolean | null | undefined;
 type WriteMethod = 'POST' | 'PATCH' | 'DELETE';
-
-export function buildQuery<K extends string>(path: string, query?: Partial<Record<K, QueryValue | QueryValue[]>>) {
-  if (!query) return path;
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      if (item != null) params.append(key, String(item));
-    }
-  }
-  const suffix = params.toString();
-  return suffix ? path + (path.includes('?') ? '&' : '?') + suffix : path;
-}
 
 export const ClientStatus = {
   LOGGED_OUT: 'logged_out',

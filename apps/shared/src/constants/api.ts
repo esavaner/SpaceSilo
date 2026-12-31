@@ -22,6 +22,19 @@ export const mediaDerivativePath = (id: string, kind: 'thumbnail' | 'preview', r
   mediaPath(id) + '/' + kind + (revision === undefined ? '' : '?v=' + revision);
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';
 
+type QueryValue = string | number | boolean | null | undefined;
+export function buildQuery<K extends string>(path: string, query?: Partial<Record<K, QueryValue | QueryValue[]>>) {
+  if (!query) return path;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item != null) params.append(key, String(item));
+    }
+  }
+  const suffix = params.toString();
+  return suffix ? path + (path.includes('?') ? '&' : '?') + suffix : path;
+}
+
 // Older wire identifiers remain valid alongside their locale keys.
 const aliases = {
   'api.albumsCycle': 'api.album.cycle',

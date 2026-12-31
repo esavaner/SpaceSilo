@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   fileComparator,
   fileExtensionLabel,
@@ -50,8 +50,7 @@ import {
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
 import { hashFile } from '@/common/media-assets';
-import { environment } from '@/common/env.validation';
-import { readTransferChunk } from '@/common/transfer-proof';
+import { readGalleryChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { BackupStorageService } from './backup-storage.service';
 import { ShelvesService } from './shelves.service';
@@ -165,11 +164,7 @@ export class FilesService {
     await this.assertShelfAccess(shelfId, user);
     const [file] = await this.galleryOriginals(shelfId, [mediaId]);
     if (!file || file.id !== fileId) throw sourceChanged();
-    using scope = new FileScope(environment.storagePath);
-    const { path: location, stats } = scope.storedFile(shelfId, file.path);
-    if (BigInt(stats.size) !== file.size) throw sourceChanged();
-    if (!stats.size && !offset) return new StreamableFile(Buffer.alloc(0));
-    return await readTransferChunk(location, stats.size, offset);
+    return readGalleryChunk(shelfId, file, offset, 'archive');
   }
 
   private async readTarget(scope: FileScope, { shelfId, fileUri: requested, trashId }: FileLookupRequest) {

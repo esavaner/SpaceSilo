@@ -1,3 +1,5 @@
+import { playbackKeys } from './input';
+
 type Tizen = {
   application?: { getCurrentApplication(): { exit(): void } };
   tvinputdevice?: { registerKey(name: string): void; unregisterKey(name: string): void };
@@ -13,16 +15,7 @@ export function registerTizenKeys() {
   if (!input) return;
   const registered: string[] = [];
   // Arrows, Select and Return are mandatory. Optional keys vary by remote.
-  for (const name of [
-    'MediaPlayPause',
-    'MediaPlay',
-    'MediaPause',
-    'MediaStop',
-    'MediaFastForward',
-    'MediaRewind',
-    'MediaTrackPrevious',
-    'MediaTrackNext',
-  ]) {
+  for (const name of Object.keys(playbackKeys)) {
     try {
       input.registerKey(name);
       registered.push(name);

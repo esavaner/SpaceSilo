@@ -1,7 +1,16 @@
 import { mkdtempDisposableSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { validateEnvironment } from '../../src/common/env.validation';
+
+export async function seedFiles(root: string, files: Record<string, string | Uint8Array>) {
+  for (const [name, content] of Object.entries(files)) {
+    const path = join(root, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content);
+  }
+}
 
 export function storageFixture() {
   const { path: root, remove } = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-storage-'));

@@ -168,9 +168,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
       });
       try {
         const removed = await this.prisma.$transaction(async (tx) => {
-          await this.deviceMedia.lockReceiptOwners([id], tx);
-          await tx.$queryRaw`SELECT id FROM "Media" WHERE id = ${id} FOR UPDATE`;
-          await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" = ${id} ORDER BY id FOR UPDATE`;
+          await this.deviceMedia.lockForRemoval(tx, id);
           const [lockedShelf] = await tx.$queryRaw<{ personal: boolean }[]>`
             SELECT personal FROM "Shelf" WHERE id = ${shelfId} FOR SHARE`;
           if (!lockedShelf) return;

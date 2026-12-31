@@ -1,5 +1,3 @@
-import type { TransferAction } from '@repo/shared/common';
-
 export type ShelfLocation = { serverId: string; shelfId: string };
 
 export function sameShelf(a: ShelfLocation, b: ShelfLocation) {
@@ -12,10 +10,6 @@ export function crossesShelves(items: ShelfLocation[], destination: ShelfLocatio
 
 export function crossesServers(items: ShelfLocation[], destination: ShelfLocation) {
   return items.some((item) => item.serverId !== destination.serverId);
-}
-
-export function needsSourceEdit(item: ShelfLocation, destination: ShelfLocation, action: TransferAction) {
-  return action === 'move' || item.serverId === destination.serverId;
 }
 
 type NamedShelf = { serverId: string; id: string; name: string };

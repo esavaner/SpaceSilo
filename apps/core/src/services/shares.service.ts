@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import {
   appendToGroup,
   fitsPasswordLimit,
+  sharePasswordError,
   getGuestPreview,
   createArchiveNamer,
   PREVIEW_TRUNCATED_HEADER,
@@ -101,7 +102,8 @@ function sharedIdentity({ stats }: FileEntry, expected?: string | null) {
 async function linkSettings({ expiresAt, password }: ShareSettingsRequest) {
   const expiry = expiresAt == null ? expiresAt : new Date(expiresAt);
   if (expiry && !(expiry.getTime() > Date.now())) throw Err.BadRequest('api.share.expiry');
-  if (password && (!password.trim() || !fitsPasswordLimit(password))) throw Err.BadRequest('api.share.password');
+  const error = sharePasswordError(password);
+  if (error) throw Err.BadRequest(error);
   return { expiresAt: expiry, passwordHash: password ? await hash(password, 10) : password };
 }
 

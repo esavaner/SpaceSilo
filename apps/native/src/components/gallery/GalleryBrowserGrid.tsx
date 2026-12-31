@@ -800,10 +800,10 @@ export const GalleryGrid = memo(function GalleryGrid({
   const pendingFocus = useRef<string | null>(null);
   const [originY, setOriginY] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
-  const [headings, setHeadings] = useState<Record<string, number>>({});
+  const [headingHeight, setHeadingHeight] = useState(0);
   const { layouts: groupLayouts, height } = useMemo(
-    () => layoutGalleryGroups(galleryGroups, width, columnCount, headings, parseFloat(theme.spacing[400])),
-    [galleryGroups, width, columnCount, headings]
+    () => layoutGalleryGroups(galleryGroups, width, columnCount, headingHeight, parseFloat(theme.spacing[400])),
+    [galleryGroups, width, columnCount, headingHeight]
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !isTV();
@@ -1277,11 +1277,8 @@ export const GalleryGrid = memo(function GalleryGrid({
             ) : null}
             <Grid
               onLayout={
-                group.label && !Object.keys(headings).length
-                  ? ({ nativeEvent: { layout } }) =>
-                      setHeadings((current) =>
-                        Object.keys(current).length || !layout.y ? current : { [group.key]: layout.y }
-                      )
+                group.label && !headingHeight
+                  ? ({ nativeEvent: { layout } }) => setHeadingHeight((current) => current || layout.y)
                   : undefined
               }
               style={window ? { height: window.height + extraHeight, alignContent: 'flex-start' } : undefined}

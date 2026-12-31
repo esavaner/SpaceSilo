@@ -1,7 +1,7 @@
 import type { AuthResponse } from '@repo/shared/common';
 import type { InstanceSettings } from '@repo/shared/server';
 import { spawnSync } from 'node:child_process';
-import { mkdir, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
+import { readdir, rename, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsService } from '#build/services/settings.service';
@@ -14,6 +14,7 @@ import {
   httpRequest,
   type RequestOptions,
 } from '../fixtures/core';
+import { seedFiles } from '../fixtures/storage';
 import { prismaCli } from '../fixtures/postgres';
 
 let prisma: import('../../src/common/prisma.service').PrismaService;
@@ -36,24 +37,20 @@ const setup = (name: string, serverName: string, origin = baseUrl) =>
 
 async function prepareWeb(dir: string) {
   const webDist = join(dir, 'web');
-  for (const folder of ['_expo/static', 'connections', 'shelf']) {
-    await mkdir(join(webDist, folder), { recursive: true });
-  }
-  const page = (route: string, body: string) =>
-    writeFile(join(webDist, route + '.html'), `<html><head></head><body>${body}</body></html>`);
-  await Promise.all([
-    page('index', 'home'),
-    page('setup', 'setup<script id="_R_">abc</script>'),
-    page('connections/index', 'connections'),
-    page('connections/[serverId]', 'server'),
-    page('shelf/[shelfId]', 'shelf'),
-    page('+not-found', 'missing'),
-    writeFile(join(webDist, '_expo/static/app.js'), 'console.log("asset")'),
-    writeFile(join(webDist, '_expo/static/app.js.map'), '{}'),
-    writeFile(join(webDist, '.settings.json'), '{}'),
-    writeFile(join(webDist, 'font.ttf'), 'font'),
-    writeFile(join(webDist, 'favicon.ico'), 'icon'),
-  ]);
+  const page = (body: string) => `<html><head></head><body>${body}</body></html>`;
+  await seedFiles(webDist, {
+    'index.html': page('home'),
+    'setup.html': page('setup<script id="_R_">abc</script>'),
+    'connections/index.html': page('connections'),
+    'connections/[serverId].html': page('server'),
+    'shelf/[shelfId].html': page('shelf'),
+    '+not-found.html': page('missing'),
+    '_expo/static/app.js': 'console.log("asset")',
+    '_expo/static/app.js.map': '{}',
+    '.settings.json': '{}',
+    'font.ttf': 'font',
+    'favicon.ico': 'icon',
+  });
   vi.stubEnv('WEB_DIST_PATH', webDist);
   vi.stubEnv('TRUSTED_PROXY_IP', '127.0.0.1');
 }

@@ -4,15 +4,11 @@ import fs from 'node:fs';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
-import { assert, beforeAll, expect, it, onTestFinished, vi } from 'vitest';
+import { assert, expect, it, onTestFinished, vi } from 'vitest';
 import { expectJson, expectStatus, sha256 } from '../fixtures/core';
-import { type DeviceMediaFixture, startDeviceMedia, uploadParts, type UploadInput } from '../fixtures/device-media';
+import { device, useDeviceMedia, uploadParts, type UploadInput } from '../fixtures/device-media';
 
-let device: DeviceMediaFixture;
-
-beforeAll(async () => {
-  device = await startDeviceMedia();
-}, 180_000);
+useDeviceMedia();
 
 function runReplacementProcess(phase: string, sessionId = '', version = '') {
   const script = join(import.meta.dirname, '../fixtures/device-media-replacement-process.mjs');

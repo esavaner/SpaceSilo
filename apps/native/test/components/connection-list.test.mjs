@@ -45,9 +45,9 @@ it('sorts each group with its default first and keeps controls outside the card 
   ];
   context.defaultServer = context.allServers[0];
   const render = () => renderToStaticMarkup(createElement(ConnectionList));
-  const online = '<h3>connections.onlineServers</h3>';
-  const others = '<h3>connections.otherServers</h3>';
-  const card = (id, status) => {
+  const statuses = { home: 'offline', archive: 'disabled', family: 'signedOut' };
+  const card = (id) => {
+    const status = statuses[id] ?? 'online';
     const isDefault = id === context.defaultServer?.id;
     const label = isDefault ? 'nav.defaultServer' : id;
     return (
@@ -57,31 +57,19 @@ it('sorts each group with its default first and keeps controls outside the card 
       'remove'
     );
   };
-  expect(render()).toBe(
-    online +
-      card('backup', 'online') +
-      card('studio', 'online') +
-      card('work', 'online') +
-      others +
-      card('home', 'offline') +
-      card('archive', 'disabled') +
-      card('family', 'signedOut')
-  );
+  const expectGroups = (online, others = []) =>
+    expect(render()).toBe(
+      '<h3>connections.onlineServers</h3>' +
+        online.map(card).join('') +
+        (others.length ? '<h3>connections.otherServers</h3>' + others.map(card).join('') : '')
+    );
+  expectGroups(['backup', 'studio', 'work'], ['home', 'archive', 'family']);
 
   context.defaultServer = context.allServers[1];
-  expect(render()).toBe(
-    online +
-      card('work', 'online') +
-      card('backup', 'online') +
-      card('studio', 'online') +
-      others +
-      card('archive', 'disabled') +
-      card('family', 'signedOut') +
-      card('home', 'offline')
-  );
+  expectGroups(['work', 'backup', 'studio'], ['archive', 'family', 'home']);
 
   context.allServers = [context.defaultServer];
-  expect(render()).toBe(online + card('work', 'online'));
+  expectGroups(['work']);
 });
 
 it('groups static TV cards by availability and offers the appropriate session action before Remove', () => {
@@ -98,8 +86,6 @@ it('groups static TV cards by availability and offers the appropriate session ac
       createElement(ConnectionList, { onTvSignIn: vi.fn() })
     )
   );
-  expect(cards).not.toContain('href');
-  expect(cards).not.toContain('connections.setDefault');
   expect(cards).toBe(
     '<h3>connections.onlineServers</h3>' +
       'home<span>connections.status.online</span>https://homeconnections.logoutremove' +

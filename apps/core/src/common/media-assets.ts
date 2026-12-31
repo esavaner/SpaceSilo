@@ -17,6 +17,7 @@ import {
   isSupportedVideo,
   type MediaSettings,
 } from '@repo/shared/common';
+import type { Media } from '@repo/shared/server';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidShelfId, resolveStorageShelfPath } from './shelf-path';
@@ -197,11 +198,7 @@ export function getUploadDirectory(shelfId: string, capturedAt: Date) {
   return resolveStorageShelfPath(shelfId, '_media', ...mediaDateParts(capturedAt));
 }
 
-type DerivativeAssetPath = {
-  shelfId: string;
-  capturedAt: Date;
-  hash: string;
-};
+type DerivativeAssetPath = Pick<Media, 'shelfId' | 'capturedAt' | 'hash'>;
 
 export const getThumbnailOutputPath = (asset: DerivativeAssetPath) => {
   assertValidShelfId(asset.shelfId);

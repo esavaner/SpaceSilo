@@ -12,6 +12,7 @@ import {
   sha256,
   startCore,
 } from '../fixtures/core';
+import { seedFiles } from '../fixtures/storage';
 
 let prisma: CoreFixture['prisma'];
 let tempDir: string;
@@ -25,6 +26,13 @@ beforeAll(async () => {
   team = await setupTransferShelves(fixture, ['shared-shelf']);
 }, 120_000);
 
+const indexedFile = (path: string) => prisma.mediaFile.findFirstOrThrow({ where: { path } });
+const withMedia = (path: string) =>
+  prisma.mediaFile.findFirstOrThrow({
+    where: { path },
+    include: { media: { include: { files: true } } },
+  });
+
 async function createAlbum(mediaId: string) {
   const album = await prisma.album.create({
     data: { name: 'Scanned', ownerId: team.userId, shelfId: 'shared-shelf', media: { connect: { id: mediaId } } },
@@ -35,7 +43,7 @@ async function createAlbum(mediaId: string) {
 async function scanGallery(body?: GalleryScanRequest) {
   const start = httpRequest(scanUrl, { token: team.owner, method: 'POST', body });
   expect(await expectJson(201, start)).toMatchObject({ status: 'running' });
-  return vi.waitUntil(
+  const report = await vi.waitUntil(
     async () => {
       const status: GalleryScanResponse = await expectJson(
         200,
@@ -45,32 +53,27 @@ async function scanGallery(body?: GalleryScanRequest) {
     },
     { interval: 25, timeout: 15_000 }
   );
+  expect(report).toMatchObject({ status: 'completed', mode: body?.mode ?? 'index', reset: body?.reset ?? false });
+  return report;
 }
 
 it('scans only known shelf roots and reports reserved or unknown roots', async () => {
   const shelfRoot = join(tempDir, 'storage', 'shared-shelf', 'collection', 'nested');
-  const backupRoot = join(tempDir, 'storage', '_backups', 'source', 'photos');
-  const unknownRoot = join(tempDir, 'storage', 'unknown-root');
-  await Promise.all([
-    mkdir(shelfRoot, { recursive: true }),
-    mkdir(backupRoot, { recursive: true }),
-    mkdir(unknownRoot, { recursive: true }),
-  ]);
-  await Promise.all([
-    writeFile(join(shelfRoot, 'scan-photo.bin'), 'scanned shelf data'),
-    writeFile(join(shelfRoot, 'first-copy.bin'), 'new duplicate in one scan'),
-    writeFile(join(shelfRoot, 'second-copy.bin'), 'new duplicate in one scan'),
-    writeFile(join(shelfRoot, 'sidecar-photo.jpg'), 'image data'),
-    writeFile(join(shelfRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
-    writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
-    writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
-  ]);
-  await link(join(backupRoot, 'private-backup.bin'), join(shelfRoot, 'linked-backup.bin'));
+  await seedFiles(shelfRoot, {
+    'scan-photo.bin': 'scanned shelf data',
+    'first-copy.bin': 'new duplicate in one scan',
+    'second-copy.bin': 'new duplicate in one scan',
+    'sidecar-photo.jpg': 'image data',
+    'sidecar-photo.jpg.xmp': 'sidecar data',
+  });
+  const backup = '_backups/source/photos/private-backup.bin';
+  const storage = join(tempDir, 'storage');
+  await seedFiles(storage, { [backup]: 'reserved backup data', 'unknown-root/unknown.bin': 'unknown data' });
+  await link(join(storage, backup), join(shelfRoot, 'linked-backup.bin'));
 
   await expectStatus(403, httpRequest(scanUrl, { token: team.token, method: 'POST' }));
   await expectStatus(403, httpRequest(scanUrl + '/status', { token: team.token }));
   const report = await scanGallery();
-  expect(report.status).toBe('completed');
   expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
   expect(report.unknownRoots).toContain('unknown-root');
   expect(report.failures.length).toBe(0);
@@ -83,29 +86,19 @@ it('scans only known shelf roots and reports reserved or unknown roots', async (
     })
   ).toBe(1);
 
-  const indexed = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/collection/nested/scan-photo.bin' },
-    include: { media: true },
-  });
+  const indexed = await withMedia('shared-shelf/collection/nested/scan-photo.bin');
   const scannedMediaId = indexed.media.id;
   expect(indexed.media.shelfId).toBe('shared-shelf');
   expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
-  expect(
-    await prisma.mediaFile.findFirst({
-      where: { path: { startsWith: '_backups' } },
-    })
-  ).toBeNull();
+  expect(await prisma.mediaFile.findFirst({ where: { path: { startsWith: '_backups' } } })).toBeNull();
 
   const albumId = await createAlbum(scannedMediaId);
-  const movedPath = join(tempDir, 'storage', 'shared-shelf', 'collection', 'scan-photo.bin');
+  const moved = 'shared-shelf/collection/scan-photo.bin';
+  const movedPath = join(storage, moved);
   await rename(join(shelfRoot, 'scan-photo.bin'), movedPath);
 
-  const movedReport = await scanGallery();
-  expect(movedReport.movedFiles).toBeGreaterThan(0);
-  const moved = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/collection/scan-photo.bin' },
-  });
-  expect(moved.mediaId).toBe(scannedMediaId);
+  expect((await scanGallery()).movedFiles).toBeGreaterThan(0);
+  expect((await indexedFile(moved)).mediaId).toBe(scannedMediaId);
   const preservedAlbum = await prisma.album.findUniqueOrThrow({
     where: { id: albumId },
     include: { media: { where: { id: scannedMediaId }, select: { id: true } } },
@@ -113,24 +106,15 @@ it('scans only known shelf roots and reports reserved or unknown roots', async (
   expect(preservedAlbum.media).toEqual([{ id: scannedMediaId }]);
 
   await prisma.mediaFile.deleteMany({ where: { mediaId: scannedMediaId } });
-  const rebuiltReport = await scanGallery();
-  expect(rebuiltReport.movedFiles).toBeGreaterThan(0);
-  const rebuilt = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/collection/scan-photo.bin' },
-  });
-  expect(rebuilt.mediaId).toBe(scannedMediaId);
+  expect((await scanGallery()).movedFiles).toBeGreaterThan(0);
+  expect((await indexedFile(moved)).mediaId).toBe(scannedMediaId);
 
-  const incrementalReport = await scanGallery();
-  expect(incrementalReport.skippedFiles).toBeGreaterThan(0);
-
-  await writeFile(movedPath, 'changed scanned shelf data with a different size');
-  const changedReport = await scanGallery();
-  expect(changedReport.indexedFiles).toBeGreaterThan(0);
-  const changed = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/collection/scan-photo.bin' },
-  });
-  expect(changed.mediaId).toBe(scannedMediaId);
-  expect(changed.hash).toBe(sha256('changed scanned shelf data with a different size'));
+  expect((await scanGallery()).skippedFiles).toBeGreaterThan(0);
+  const updated = 'changed scanned shelf data with a different size';
+  await writeFile(movedPath, updated);
+  expect((await scanGallery()).indexedFiles).toBeGreaterThan(0);
+  const changed = await indexedFile(moved);
+  expect(changed).toMatchObject({ mediaId: scannedMediaId, hash: sha256(updated) });
 
   await rm(movedPath, { force: true });
   await scanGallery();
@@ -141,45 +125,22 @@ it('scans only known shelf roots and reports reserved or unknown roots', async (
 
 it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
   const shelfRoot = join(tempDir, 'storage', 'shared-shelf');
-  const indexSource = join(shelfRoot, 'index');
-  const collisionOneSource = join(shelfRoot, 'collision-a');
-  const collisionTwoSource = join(shelfRoot, 'collision-b');
-  const failureSource = join(shelfRoot, 'failure');
-  const partialSource = join(shelfRoot, 'partial');
-  await Promise.all([
-    mkdir(indexSource, { recursive: true }),
-    mkdir(collisionOneSource, { recursive: true }),
-    mkdir(collisionTwoSource, { recursive: true }),
-    mkdir(failureSource, { recursive: true }),
-    mkdir(partialSource, { recursive: true }),
-  ]);
+  const sources = {
+    'index/sidecar.jpg': 'sidecar main',
+    'index/sidecar.jpg.xmp': 'sidecar metadata',
+    'collision-a/collision.bin': 'collision one',
+    'collision-b/collision.bin': 'collision two',
+    'failure/failure.jpg': 'failure main',
+    'failure/failure.jpg.xmp': 'failure sidecar',
+    'partial/partial.bin': 'partial physical move',
+  };
+  await seedFiles(shelfRoot, sources);
+  expect(await scanGallery()).toMatchObject({ movedItems: 0, collisionRenamedItems: 0 });
+  for (const [name, content] of Object.entries(sources)) {
+    expect(await readFile(join(shelfRoot, name), 'utf8')).toBe(content);
+  }
 
-  await Promise.all([
-    writeFile(join(indexSource, 'sidecar.jpg'), 'sidecar main'),
-    writeFile(join(indexSource, 'sidecar.jpg.xmp'), 'sidecar metadata'),
-    writeFile(join(collisionOneSource, 'collision.bin'), 'collision one'),
-    writeFile(join(collisionTwoSource, 'collision.bin'), 'collision two'),
-    writeFile(join(failureSource, 'failure.jpg'), 'failure main'),
-    writeFile(join(failureSource, 'failure.jpg.xmp'), 'failure sidecar'),
-    writeFile(join(partialSource, 'partial.bin'), 'partial physical move'),
-  ]);
-
-  const indexReport = await scanGallery();
-  expect(indexReport.status).toBe('completed');
-  expect(indexReport.mode).toBe('index');
-  expect(indexReport.reset).toBe(false);
-  expect(indexReport.movedItems).toBe(0);
-  expect(indexReport.collisionRenamedItems).toBe(0);
-
-  expect(await readFile(join(indexSource, 'sidecar.jpg'), 'utf8')).toBe('sidecar main');
-  expect(await readFile(join(indexSource, 'sidecar.jpg.xmp'), 'utf8')).toBe('sidecar metadata');
-  expect(await readFile(join(collisionOneSource, 'collision.bin'), 'utf8')).toBe('collision one');
-  expect(await readFile(join(failureSource, 'failure.jpg'), 'utf8')).toBe('failure main');
-
-  const sidecarMain = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/index/sidecar.jpg' },
-    include: { media: { include: { files: true } } },
-  });
+  const sidecarMain = await withMedia('shared-shelf/index/sidecar.jpg');
   const sidecarMediaId = sidecarMain.media.id;
   const sidecarFileIds = sidecarMain.media.files.map((file) => file.id).sort();
 
@@ -195,10 +156,7 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
   });
   expect(collisionFiles).toHaveLength(2);
 
-  const failureMain = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/failure/failure.jpg' },
-    include: { media: { include: { files: true } } },
-  });
+  const failureMain = await withMedia('shared-shelf/failure/failure.jpg');
   const failureMediaId = failureMain.media.id;
   const failureSidecar = failureMain.media.files.find((file) => file.path.endsWith('.jpg.xmp'));
   expect(failureSidecar).toBeDefined();
@@ -210,9 +168,7 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
     data: { originalName: '../broken.xmp' },
   });
 
-  const partialMain = await prisma.mediaFile.findFirstOrThrow({
-    where: { path: 'shared-shelf/partial/partial.bin' },
-  });
+  const partialMain = await indexedFile('shared-shelf/partial/partial.bin');
   const partialMediaId = partialMain.mediaId;
   const partialFileId = partialMain.id;
 
@@ -226,14 +182,9 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
   const partialTargetStored = 'shared-shelf/_media/2023/04/partial.bin';
   const partialTarget = join(shelfRoot, '_media', '2023', '04', 'partial.bin');
   await mkdir(dirname(partialTarget), { recursive: true });
-  await rename(join(partialSource, 'partial.bin'), partialTarget);
+  await rename(join(shelfRoot, 'partial', 'partial.bin'), partialTarget);
 
-  const organizedReport = await scanGallery({
-    mode: 'index-and-organize',
-  });
-  expect(organizedReport.status).toBe('completed');
-  expect(organizedReport.mode).toBe('index-and-organize');
-  expect(organizedReport.reset).toBe(false);
+  const organizedReport = await scanGallery({ mode: 'index-and-organize' });
   expect(organizedReport.movedItems).toBeGreaterThan(0);
   expect(organizedReport.collisionRenamedItems).toBeGreaterThan(0);
   expect(organizedReport.skippedItems).toBeGreaterThan(0);
@@ -266,14 +217,10 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
       prisma.media.findUniqueOrThrow({ where: { id: item.mediaId }, include: { files: true } })
     )
   );
-  const collisionPaths = organizedCollisions.map((media) => media.path);
-  expect(collisionPaths).toHaveLength(2);
-  expect(collisionPaths).toEqual(
-    expect.arrayContaining([
-      'shared-shelf/_media/2023/04/collision.bin',
-      'shared-shelf/_media/2023/04/collision (1).bin',
-    ])
-  );
+  expect(organizedCollisions.map((media) => media.path).sort()).toEqual([
+    'shared-shelf/_media/2023/04/collision (1).bin',
+    'shared-shelf/_media/2023/04/collision.bin',
+  ]);
   expect(organizedCollisions.flatMap((media) => media.files.map((file) => file.id)).sort()).toEqual(
     collisionFiles.map((item) => item.id).sort()
   );
@@ -299,12 +246,7 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
     where: { id: failureSidecarFileId },
     data: { originalName: 'failure.jpg.xmp' },
   });
-  const retryReport = await scanGallery({
-    mode: 'index-and-organize',
-  });
-  expect(retryReport.status).toBe('completed');
-  expect(retryReport.mode).toBe('index-and-organize');
-  expect(retryReport.reset).toBe(false);
+  const retryReport = await scanGallery({ mode: 'index-and-organize' });
   expect(retryReport.failedItems).toBe(0);
   expect(retryReport.failures.length).toBe(0);
   expect(retryReport.movedItems).toBeGreaterThan(0);
@@ -312,43 +254,19 @@ it('supports index, organization, reset, and reset-and-organize scans safely', a
   await expectPair(failureMediaId, failureFileIds, 'shared-shelf/_media/2023/04/failure.jpg');
 
   const resetSource = join(shelfRoot, 'reset');
-  await mkdir(resetSource, { recursive: true });
-  await Promise.all([
-    writeFile(join(resetSource, 'reset.jpg'), 'reset main'),
-    writeFile(join(resetSource, 'reset.jpg.xmp'), 'reset metadata'),
-  ]);
-
-  const resetIndexReport = await scanGallery({
-    mode: 'index',
-    reset: true,
-  });
-  expect(resetIndexReport).toMatchObject({
-    status: 'completed',
-    mode: 'index',
-    reset: true,
-    movedItems: 0,
-  });
+  const resetFiles = { 'reset.jpg': 'reset main', 'reset.jpg.xmp': 'reset metadata' };
+  await seedFiles(resetSource, resetFiles);
+  const resetIndexReport = await scanGallery({ mode: 'index', reset: true });
+  expect(resetIndexReport.movedItems).toBe(0);
   expect(resetIndexReport.indexedFiles).toBeGreaterThan(0);
   expect(await prisma.album.count()).toBe(0);
-  expect(
-    await prisma.mediaFile.findFirst({
-      where: { path: 'shared-shelf/reset/reset.jpg' },
-    })
-  ).not.toBeNull();
-  expect((await lstat(join(resetSource, 'reset.jpg'))).isFile()).toBe(true);
-  expect((await lstat(join(resetSource, 'reset.jpg.xmp'))).isFile()).toBe(true);
+  for (const name of Object.keys(resetFiles)) {
+    await indexedFile('shared-shelf/reset/' + name);
+    expect((await lstat(join(resetSource, name))).isFile()).toBe(true);
+  }
 
-  const resetOrganizeReport = await scanGallery({
-    mode: 'index-and-organize',
-    reset: true,
-  });
-  expect(resetOrganizeReport).toMatchObject({
-    status: 'completed',
-    mode: 'index-and-organize',
-    reset: true,
-  });
+  const resetOrganizeReport = await scanGallery({ mode: 'index-and-organize', reset: true });
   expect(resetOrganizeReport.movedItems).toBeGreaterThan(0);
-
   const resetOrganizedMain = await prisma.mediaFile.findFirstOrThrow({
     where: {
       originalName: 'reset.jpg',

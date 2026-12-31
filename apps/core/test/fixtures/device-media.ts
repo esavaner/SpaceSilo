@@ -6,8 +6,10 @@ import type {
 } from '@repo/shared/server';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { assert, expect } from 'vitest';
+import { assert, beforeAll, expect } from 'vitest';
 import { changePhotos, startCore, expectJson, expectStatus, httpRequest, setupDevice, sha256 } from './core';
+import { GalleryPurgeService } from '#build/services/gallery-purge.service';
+import { DeviceMediaDerivativesService } from '#build/services/device-media-derivatives.service';
 import { DeviceMediaService } from '#build/services/device-media.service';
 import { DeviceMediaUploadService } from '#build/services/device-media-upload.service';
 
@@ -37,9 +39,15 @@ export function uploadParts(input: UploadInput) {
   return input.companion ? [main, input.companion] : [main];
 }
 
-export type DeviceMediaFixture = Awaited<ReturnType<typeof startDeviceMedia>>;
+export let device: Awaited<ReturnType<typeof startDeviceMedia>>;
 
-export async function startDeviceMedia(prepare?: (dir: string) => Promise<void>) {
+export function useDeviceMedia(prepare?: (dir: string) => Promise<void>) {
+  beforeAll(async () => {
+    device = await startDeviceMedia(prepare);
+  }, 180_000);
+}
+
+async function startDeviceMedia(prepare?: (dir: string) => Promise<void>) {
   const fixture = await startCore(prepare);
   const { app, prisma, tempDir, apiUrl } = fixture;
   const { userId, personalShelfId, token } = await setupDevice(fixture);
@@ -227,6 +235,8 @@ export async function startDeviceMedia(prepare?: (dir: string) => Promise<void>)
     personalShelfId,
     deviceMedia,
     deviceMediaUpload,
+    derivatives: app.get(DeviceMediaDerivativesService),
+    purges: app.get(GalleryPurgeService),
     galleryRequest,
     createAlbum,
     createOtherShelf,

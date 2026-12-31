@@ -1,4 +1,4 @@
-import { paginationLabels } from '@/i18n/control-labels';
+import { simplePagination } from '@/i18n/control-labels';
 import { CompactStack, FormActions, ItemDetails, Row } from './layout';
 import {
   Button,
@@ -209,8 +209,8 @@ export function UploadQueue({ title, empty, header, groups, actions }: UploadQue
   const sources = groups.filter((group) => group.items.length);
   // One pager across all sources. Prioritize before slicing so active work stays on the first page.
   const ordered = prioritizeUploadQueue(sources.flatMap((group) => group.items));
-  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(ordered, pageSize);
-  const paginated = totalCount > itemsPerPage;
+  const page = usePagination(ordered, pageSize);
+  const paginated = page.totalCount > page.itemsPerPage;
 
   return (
     <Modal
@@ -218,11 +218,11 @@ export function UploadQueue({ title, empty, header, groups, actions }: UploadQue
       closeLabel={t('close')}
       size="wide"
       pinnedHeader={header}
-      page={paginated ? currentPage : undefined}
+      page={paginated ? page.currentPage : undefined}
     >
-      {!totalCount && <EmptyState description={empty} />}
+      {!page.totalCount && <EmptyState description={empty} />}
       {sources.map(({ source, label, after, onCancel, onRetry, uploading }) => {
-        const visible = currentItems.filter((item) => queueSource(item) === source);
+        const visible = page.currentItems.filter((item) => queueSource(item) === source);
         if (!visible.length) return null;
         return (
           <CompactStack key={source}>
@@ -237,17 +237,7 @@ export function UploadQueue({ title, empty, header, groups, actions }: UploadQue
         );
       })}
       <ModalButtons style={{ alignItems: 'center' }}>
-        {paginated && (
-          <Pagination
-            variant="simple"
-            style={{ flexGrow: 1, justifyContent: 'center' }}
-            currentPage={currentPage}
-            totalCount={totalCount}
-            perPage={itemsPerPage}
-            paginate={paginate}
-            labels={paginationLabels(t)}
-          />
-        )}
+        {paginated && <Pagination {...simplePagination(t, page)} style={{ flexGrow: 1, justifyContent: 'center' }} />}
         <FormActions style={{ maxWidth: '100%' }}>
           {actions}
           <Button onPress={closeModal}>{t('close')}</Button>

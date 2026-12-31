@@ -1,4 +1,4 @@
-import { paginationLabels } from '@/i18n/control-labels';
+import { simplePagination } from '@/i18n/control-labels';
 import { Pagination, Text, usePagination } from '@repo/shared/native';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,22 +12,14 @@ type Props<T> = {
 
 export function FileSelection<T>({ files, title, children }: Props<T>) {
   const { t } = useTranslation();
-  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(files, 5);
-  if (!totalCount) return null;
+  const page = usePagination(files, 5);
+  if (!page.totalCount) return null;
 
   return (
     <InsetPanel style={{ gap: 8 }}>
       {title && <Text.Label>{title}</Text.Label>}
-      {currentItems.map(children)}
-      <Pagination
-        variant="simple"
-        style={{ alignSelf: 'center' }}
-        currentPage={currentPage}
-        totalCount={totalCount}
-        perPage={itemsPerPage}
-        paginate={paginate}
-        labels={paginationLabels(t)}
-      />
+      {page.currentItems.map(children)}
+      <Pagination {...simplePagination(t, page)} style={{ alignSelf: 'center' }} />
     </InsetPanel>
   );
 }

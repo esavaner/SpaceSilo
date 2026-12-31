@@ -10,12 +10,28 @@ import type {
 import { createPublicKey, randomUUID, sign, verify } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { invalidCopy, sourceChanged } from './api-message';
+import { environment } from './env.validation';
+import { FileScope, type FileEntry } from './file-scope';
 
-export async function readTransferChunk(location: string, size: number, offset: number) {
-  if (offset >= size) throw sourceChanged();
-  const handle = await fs.open(location, 'r');
+export async function readTransferChunk({ path, stats }: FileEntry, offset: number) {
+  const { size } = stats;
+  if (!stats.isFile() || offset >= size) throw sourceChanged();
+  const handle = await fs.open(path, 'r');
   const length = transferChunkLength(size, offset);
   return new StreamableFile(handle.createReadStream({ start: offset, end: offset + length - 1 }), { length });
+}
+
+export async function readGalleryChunk(
+  shelfId: string,
+  file: { path: string; size: bigint },
+  offset: number,
+  mode: 'archive' | 'transfer'
+) {
+  using scope = new FileScope(environment.storagePath);
+  const entry = scope.storedFile(shelfId, file.path);
+  if (BigInt(entry.stats.size) !== file.size) throw sourceChanged();
+  if (mode === 'archive' && !file.size && !offset) return new StreamableFile(Buffer.alloc(0));
+  return await readTransferChunk(entry, offset);
 }
 
 type Proof = { id: string; digest: string; challenge: string };

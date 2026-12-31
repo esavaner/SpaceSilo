@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { createAccount, newPage, openServerTab, selectionAction, signIn, signInExisting } from '../test/fixtures/web';
+import { seedFiles } from '../test/fixtures/storage';
 
 // Gallery rebuilds affect all shelves on this server.
 it('distinguishes a Gallery rebuild from a repeat scan and explains skipped files in Details', async (ctx) => {
@@ -31,8 +32,7 @@ it('distinguishes a Gallery rebuild from a repeat scan and explains skipped file
 
 it.concurrent('lets a guest unlock and download the selected file through a password-protected link', async (ctx) => {
   const { page, folder } = await signIn(ctx, 'sender');
-  await writeFile(join(folder, 'trip.txt'), 'Train at noon');
-  await writeFile(join(folder, 'private.txt'), 'private');
+  await seedFiles(folder, { 'trip.txt': 'Train at noon', 'private.txt': 'private' });
   await page.goto('/files');
   await page.getByRole('button', { name: /^trip\.txt,/ }).click({ modifiers: ['Control'] });
   await selectionAction(page, 'Create link');
@@ -61,8 +61,7 @@ it.concurrent('shows notes immediately and measures files across shelves only on
   const archive = await createShelf('Archive');
   const file = join(folder, 'draft.txt');
   await writeFile(file, Buffer.alloc(1024));
-  await writeFile(join(archive, 'first.txt'), Buffer.alloc(2048));
-  await writeFile(join(archive, 'second.txt'), Buffer.alloc(3072));
+  await seedFiles(archive, { 'first.txt': Buffer.alloc(2048), 'second.txt': Buffer.alloc(3072) });
 
   await openServerTab(page, 'Overview');
   await page.getByText('Scan storage to include Files and deleted files.').waitFor();
@@ -166,9 +165,7 @@ it.concurrent('accepts a read-only invitation and downloads a folder ZIP or its 
       invites: { create: { inviteeId: userId, inviterId: serverOwnerId, access: 'read' } },
     },
   });
-  const dir = join(dirname(folder), id, 'Reports');
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'summary.txt'), 'report');
+  await seedFiles(join(dirname(folder), id), { 'Reports/summary.txt': 'report' });
   await page.goto('/sharing');
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await page.getByRole('link', { name: /Shared.*Read only/ }).waitFor();

@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import {
-  Prisma,
   USER_RESPONSE_SELECT,
   type SetupRequest,
   type AuthResponse,
@@ -11,7 +10,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { Err, requireText } from '@/common/api-message';
 import { createFileShelf, purgeFileShelf } from '@/common/file-operations';
 import { resolveStorageShelfPath } from '@/common/shelf-path';
-import { PrismaService } from '@/common/prisma.service';
+import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
 import { UsersService } from './users.service';
@@ -72,9 +71,7 @@ export class SetupService {
       await Promise.all([purgeFileShelf(shelfId), rm(storageShelfPath, { recursive: true, force: true })]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
       if (persisted) this.settingsService.setupState = persisted.state;
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw Err.Conflict('api.authUserAlreadyExists');
-      }
+      if (isUniqueConflict(error)) throw Err.Conflict('api.authUserAlreadyExists');
       throw error;
     }
   }

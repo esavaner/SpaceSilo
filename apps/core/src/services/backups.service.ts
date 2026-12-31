@@ -5,7 +5,6 @@ import {
   type BrowseBackupRequest,
   type CreateBackupRequest,
   type DeleteBackupDataRequest,
-  Prisma,
   type RestoreBackupRequest,
   type TokenPayload,
   type UpdateBackupRequest,
@@ -18,7 +17,7 @@ import { approval, createBackupKeys, pairKey, peerCall, receivePeer, type Backup
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
 import { receiveSnapshot, receivingSnapshot } from '@/common/backup-snapshot-receiver';
 import { listSnapshots, publicSnapshot, snapshotRevision } from '@/common/backup-snapshot-store';
-import { PrismaService } from '@/common/prisma.service';
+import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
 import { BackupStorageService } from './backup-storage.service';
 import { FileStorageService } from './file-storage.service';
@@ -96,8 +95,7 @@ export class BackupsService {
     try {
       return backupResponse(await this.prisma.backup.create({ data }));
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
-        throw Err.Conflict('api.backupsDuplicatePair');
+      if (isUniqueConflict(error)) throw Err.Conflict('api.backupsDuplicatePair');
       throw error;
     }
   }

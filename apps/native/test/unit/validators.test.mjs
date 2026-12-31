@@ -1,8 +1,8 @@
-import { emailSchema, nonBlankString, requiredTrimmedString } from '@repo/shared/common';
+import { emailSchema, nonBlankString, requiredTrimmedString, sharePasswordError } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { sharePasswordError, useValidators } from '@/hooks/useValidators';
+import { useValidators } from '@/hooks/useValidators';
 
 vi.mock('react-i18next');
 

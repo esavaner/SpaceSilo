@@ -24,40 +24,36 @@ Use the [tvOS build guide](../../apps/native/README.md#apple-tv). Record Xcode a
 
 ## Browser preview
 
-Run the remote-only checks on the production web export. Open the [web TV preview](../../apps/native/README.md#web-tv-preview) in a fresh desktop page, then try the TV browser without the flag. Use arrows, Enter and Escape through sign-in, Settings, menus and dialogs. Scroll several rows down and back up before opening a photo. Verify that focus stays visible, including after switching between pointer and remote.
+Serve the production web export from Core on a [dedicated HTTPS origin](../../SECURITY.md#https-proxy) the TV can reach and trust. On a TV, `localhost` points to the TV itself.
 
-Check video seeking, unsupported media and slideshow playback with and without fullscreen. Escape should dismiss one layer per press. Repeat without the flag on desktop and mobile to check the ordinary layouts and keyboard controls.
+On desktop, open the [TV preview](../../apps/native/README.md#web-tv-preview) in a fresh page. Use arrows, Enter and Escape through sign-in, Settings, menus and dialogs. Scroll down several rows and back before opening a photo. Switch between pointer and remote and check visible focus. Test seeking, unsupported media and slideshows with and without fullscreen. Reload without the flag on desktop and mobile to check ordinary layouts and keyboard controls. For shared UI changes, check phone rotation.
 
-For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.
+## Web TV checklist
+
+Run the remote-only checks and these steps for each browser and installed app. Record results separately with model year, firmware, OS version, browser engine and viewport. Omit credentials, tokens and device IDs.
+
+1. Open the hosted URL without a flag. Record automatic TV detection and any keys the browser reserves. Try the [platform flag](../../apps/native/README.md#web-tv-preview) if necessary.
+2. Sign in with a test account. Check Backspace in a text field and OK on a button. Back or Return should dismiss one layer in a dropdown, the viewer, nested albums and Settings. At the root, the browser controls Back. In installed LG and Samsung apps, cancel the exit prompt with Back, reopen it and confirm Exit.
+3. Check supported codecs, seeking and available media keys. Go Home during a video and a slideshow. On return, check the current item, focus and position. Playback should wait for Play. Record if the OS restarted the app.
+4. Cold-start the app or reopen the same URL. Verify the saved session and slideshow interval, then sign out.
 
 ## LG webOS
 
-Record model, firmware, webOS version, viewport and [browser engine](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine). Test the hosted page and [installed IPK](../../apps/native/README.md#install-on-an-lg-tv) separately.
-
-1. Run the remote-only checks. Point at a different tile, switch to directional input and verify the cursor hands off focus without opening it. Click an album, press Back and confirm focus returns to that album. Repeat in Settings and with a modal open.
-2. Use Back in the viewer, a nested album and Settings. At the installed app root, cancel the exit prompt, then confirm exit. Reopen and verify session and preferences. In the browser, check that root Back stays with the browser.
-3. Switch to Home while a slideshow or video is playing. Return to the app and check the item, focus and paused state. Test seeking on screen and any available media keys. Record codec failures and whether the TV resumed or restarted the app.
+Run the [checklist](#web-tv-checklist) in the browser and [installed IPK](../../apps/native/README.md#install-on-an-lg-tv). Record the [browser engine](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine). Point at another tile and switch to directional input. Focus should move there without opening it. Click an album, press Back and confirm focus returns to that album. Repeat in Settings and with a modal open.
 
 ## Samsung Tizen
 
-Record separate results for Samsung Internet and the [installed widget](../../apps/native/README.md#install-on-a-samsung-tv). Include the model year, firmware, Tizen version, reported browser engine and viewport. Omit device IDs, credentials and tokens.
+Run the [checklist](#web-tv-checklist) in Samsung Internet and the [signed widget](../../apps/native/README.md#install-on-a-samsung-tv) launched from Apps. Test Play/Pause, Stop, seek and track keys. Compare H.264, WebM and an unsupported file. Record time to first frame, stutter and Gallery scroll responsiveness.
 
-1. In the browser, open the hosted URL without a flag, then try `?tv=tizen` if needed. Run the remote-only checks. Record any keys reserved by the browser. At the Gallery root, Return stays under browser control.
-2. Launch the signed widget from Apps. Sign in, verify Backspace in text fields, then cold-start again to check session persistence. Test Return in a dropdown, the viewer, a nested album and Settings. Each press dismisses one layer. At the root, cancel the exit confirmation with Return, then reopen it and confirm Exit with the remote.
-3. Test the available Play/Pause, Stop, seek and track keys. Compare playback of representative H.264 and WebM files and an unsupported file. Record codecs, time to first frame, stutter and Gallery scroll responsiveness. Check that Home during playback pauses the video or slideshow. On resume, check focus, position and explicit Play. Record if the OS relaunched the app.
-4. If connection fails, use Web Inspector to check DNS, TLS, the request origin and the response. Keep Core's origin policy intact. Check the [widget network permissions](https://developer.samsung.com/smarttv/develop/faq/networking-and-connectivity.html) and record actual device behavior.
+If connection fails, use Web Inspector to check DNS, TLS, the request origin and the response. Keep Core's origin policy intact. Check [widget network permissions](https://developer.samsung.com/smarttv/develop/faq/networking-and-connectivity.html) and record actual device behavior.
 
 ## Hisense VIDAA
 
-Use the production web export served by Core on a [dedicated HTTPS origin](../../SECURITY.md#https-proxy). The TV needs a reachable hostname and a trusted certificate. A computer's localhost URL points to the TV itself when typed on the TV.
-
 ### Browser
 
-1. Record the TV model, firmware, VIDAA version and browser engine if reported. Open the home URL without a flag. Record whether it opens the TV layout automatically, then try `?tv=vidaa` if necessary.
-2. Sign in with a test account. Check Backspace in a text field, OK on a button, and Back in a dropdown, a nested album and the viewer. At the Gallery root, Back belongs to the browser. The [VIDAA key table](https://www.vidaa.com/wp-content/uploads/2020/12/WebApp_Development_Guide_for_VIDAA.pdf#page=19) lists the numeric codes used by the adapter.
-3. Run the remote-only checks above. Record the file formats tested and any keys the browser reserves. Leave during video and slideshow playback, then return. Check focus, the current item and that playback waits for Play. Record if the TV reloads the page instead.
-4. If the arrows move a pointer, repeat without keyboard input. Check that Settings fits at 1280 × 720 without scrolling. Open a photo, advance to another item and use browser Back once. Check that Gallery restores focus to that item. Click the center of a video to start and pause it, then use the on-screen Close button. Compare playback of the same file directly in the browser and in Gallery. Record whether the time advances and whether frames appear.
-5. Close and reopen the same URL. Verify the saved session and slideshow interval, then sign out. Record whether storage survived the restart. Never include tokens, passwords or device identifiers in the issue.
+Run the [checklist](#web-tv-checklist). See the [VIDAA key table](https://www.vidaa.com/wp-content/uploads/2020/12/WebApp_Development_Guide_for_VIDAA.pdf#page=19) for remote codes.
+
+If the arrows move a pointer, repeat without keyboard input. Check that Settings fits at 1280 × 720 without scrolling. Open a photo, advance to another item and use browser Back once. Gallery should restore focus to that item. Click the center of a video to start and pause it, then use the on-screen Close button. Play the same file directly in the browser and in Gallery. Record whether the time advances and frames appear.
 
 ### Partner launcher
 

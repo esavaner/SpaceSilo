@@ -27,7 +27,7 @@ vi.mock('@/components/ServerErrors', () => ({ ServerErrors: () => null }));
 vi.mock('@/components/modals/BackupSnapshots.modal', () => ({ BackupSnapshotsModal: () => null }));
 vi.mock('@/components/base-layout', () => ({ BaseLayout: ({ children }) => children }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: ({ children }) => children }));
-vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}) }));
+vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}), FieldLabel: () => null }));
 vi.mock('styled-components/native', async () => {
   const { default: styled } = await import('../../__mocks__/styled-components/native.mjs');
   styled.View = styled(StyledView);

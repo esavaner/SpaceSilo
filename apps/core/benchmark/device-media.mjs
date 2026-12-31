@@ -2,8 +2,10 @@ import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_MIME_TYPE, DEVICE_MEDIA_PATH, totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import { startCore, httpRequest, setupDevice } from '../test/fixtures/core';
+import { httpRequest } from '../test/fixtures/core';
+import { device as core, useDeviceMedia } from '../test/fixtures/device-media';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
+import { now, percentiles, report, trackTime } from './metrics.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';
 import {
@@ -21,41 +23,26 @@ import {
   resolveStoredThumbnailPath,
 } from '#build/common/media-assets';
 import { MediaService } from '#build/services/media.service';
-import { DeviceMediaUploadService } from '#build/services/device-media-upload.service';
 import { DeviceMediaDerivativesService } from '#build/services/device-media-derivatives.service';
 
-const now = () => performance.now();
-const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringify(data) + '\n');
 const emptyCounts = { check: 0, start: 0, chunk: 0, finalize: 0 };
+useDeviceMedia();
 
-async function createTarget(fixture) {
-  const { userId, personalShelfId, token } = await setupDevice(fixture);
-  const url = fixture.apiUrl + DEVICE_MEDIA_PATH;
-  const target = { serverId: 'local', accountId: userId, personalShelfId };
-
-  async function post(route, body) {
-    const response = await httpRequest(url + route, { token, method: 'POST', body, redirect: 'error' });
-    if (!response.ok)
-      throw Object.assign(new Error('Local request failed with HTTP ' + response.status), { status: response.status });
-    return response.json();
-  }
-  return { target, post };
-}
-
-function measure(object, method, totals, key, include = () => true) {
-  const original = object[method].bind(object);
-  vi.spyOn(object, method).mockImplementation(async (...args) => {
-    if (!include(...args)) return original(...args);
-    const start = now();
-    try {
-      return await original(...args);
-    } finally {
-      totals[key] += now() - start;
-    }
+async function post(route, body) {
+  const { apiUrl, token } = core;
+  const response = await httpRequest(apiUrl + DEVICE_MEDIA_PATH + route, {
+    token,
+    method: 'POST',
+    body,
+    redirect: 'error',
   });
+  if (!response.ok)
+    throw Object.assign(new Error('Local request failed with HTTP ' + response.status), { status: response.status });
+  return response.json();
 }
 
-async function replay({ target, post }, manifests, totals, runId) {
+async function replay(manifests, totals, runId) {
+  const target = { serverId: 'local', accountId: core.userId, personalShelfId: core.personalShelfId };
   const counts = { ...emptyCounts };
   const started = now();
   const baseline = startDeviceMediaBaseline();
@@ -174,7 +161,8 @@ async function replay({ target, post }, manifests, totals, runId) {
   };
 }
 
-async function verify({ post }, prisma, tempDir, files, manifests) {
+async function verify(files, manifests) {
+  const { prisma, tempDir } = core;
   const media = await prisma.media.findMany({
     select: {
       id: true,
@@ -234,13 +222,11 @@ it('backs up local originals and repeats unchanged', async () => {
   const videos = files.filter(({ asset }) => asset.mediaType === 'video').length;
   const bytes = totalFileSize(files);
   report('Fixture', { photos: files.length - videos, videos, bytes });
-  const fixture = await startCore();
-  const { app, prisma, tempDir } = fixture;
+  const { app, prisma, tempDir, deviceMediaUpload: service } = core;
   mountDevice(
     tempDir,
     files.map((file) => file.asset)
   );
-  const client = await createTarget(fixture);
   const totals = {
     hash: 0,
     ...emptyCounts,
@@ -249,7 +235,6 @@ it('backs up local originals and repeats unchanged', async () => {
     prepareManifest: 0,
     conflicts: 0,
   };
-  const service = app.get(DeviceMediaUploadService);
   // Successful serializable retries never reach the outer finalize catch.
   let commitRetries = 0;
   const commitUpload = service.commitUpload.bind(service);
@@ -261,7 +246,7 @@ it('backs up local originals and repeats unchanged', async () => {
       return operation(tx);
     });
   };
-  measure(service, 'verifyComponents', totals, 'verifyComponents');
+  trackTime(service, 'verifyComponents', totals);
   const finalize = service.finalize.bind(service);
   const finalizeMs = [];
   const worker = app.get(DeviceMediaDerivativesService);
@@ -293,22 +278,22 @@ it('backs up local originals and repeats unchanged', async () => {
       totals.serverFinalize += duration;
     }
   };
-  measure(library, 'hashDeviceMediaItems', totals, 'hash');
-  measure(library, 'hashDeviceMediaItem', totals, 'hash');
+  trackTime(library, 'hashDeviceMediaItems', totals, 'hash');
+  trackTime(library, 'hashDeviceMediaItem', totals, 'hash');
   // Count transfer source checks, excluding routine status-cache metadata reads as before.
-  measure(
+  trackTime(
     library,
     'resolveDeviceMediaItemVersionDetails',
     totals,
     'hash',
     (_item, requireTimestamp) => requireTimestamp
   );
-  measure(app.get(MediaService), 'prepareMediaManifest', totals, 'prepareManifest');
+  trackTime(app.get(MediaService), 'prepareMediaManifest', totals, 'prepareManifest');
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const manifests = [];
   async function run(label) {
     for (const key of Object.keys(totals)) totals[key] = 0;
-    const result = await replay(client, manifests, totals, label);
+    const result = await replay(manifests, totals, label);
     report(label, result);
     return result;
   }
@@ -339,15 +324,15 @@ it('backs up local originals and repeats unchanged', async () => {
     await prisma.media.count({ where: { OR: [{ thumbnailPath: null }, { derivativeDueAt: { not: null } }] } })
   ).toBe(0);
   const readyMs = sessions.map(({ mediaId, completedAt }) => readyAt.get(mediaId) - completedAt.getTime());
-  for (const timings of [finalizeMs, readyMs]) timings.sort((a, b) => a - b);
-  const percentile = (values, p) => Math.round(values[Math.ceil(values.length * p) - 1]);
+  const finalizeTimes = percentiles(finalizeMs);
+  const readyTimes = percentiles(readyMs);
   report('Processing', {
     peakDerivatives,
     commitRetries,
-    finalizeP50: percentile(finalizeMs, 0.5),
-    finalizeP95: percentile(finalizeMs, 0.95),
-    readyP50: percentile(readyMs, 0.5),
-    readyP95: percentile(readyMs, 0.95),
+    finalizeP50: finalizeTimes.p50,
+    finalizeP95: finalizeTimes.p95,
+    readyP50: readyTimes.p50,
+    readyP95: readyTimes.p95,
     backlog,
     drainMs: Math.max(0, Math.max(...readyAt.values()) - coldEnd),
     cpuMs: Math.round((cpu.user + cpu.system) / 1000),
@@ -362,7 +347,7 @@ it('backs up local originals and repeats unchanged', async () => {
     sentBytes: 0,
     counts: emptyCounts,
   });
-  const integrity = await verify(client, prisma, tempDir, files, manifests);
+  const integrity = await verify(files, manifests);
   report('Complete', {
     totalMs,
     MiBperSecond: Number(((bytes * 1000) / (1024 ** 2 * totalMs)).toFixed(2)),

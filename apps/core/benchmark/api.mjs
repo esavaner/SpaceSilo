@@ -2,6 +2,8 @@ import { openAsBlob } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  buildQuery,
+  FILE_DOWNLOAD_PATH,
   GALLERY_PAGE_SIZE,
   PHOTO_PATH,
   mediaDerivativePath,
@@ -10,22 +12,19 @@ import {
   transferChunkSize,
   transferChunkLength,
 } from '@repo/shared/common';
-import { beforeAll, expect, it } from 'vitest';
-import { expectJson, expectStatus, httpRequest, setupDevice, startCore } from '../test/fixtures/core';
+import { expect, it } from 'vitest';
+import { expectJson, expectStatus, httpRequest, uploadForm } from '../test/fixtures/core';
+import { device as core, useDeviceMedia } from '../test/fixtures/device-media';
 import { File, readFixture } from './node-device.mjs';
+import { now, percentiles, report, trackTime } from './metrics.mjs';
 import { MediaDerivativesService } from '#build/services/media-derivatives.service';
 import { AlbumService } from '#build/services/album.service';
 
 const MiB = 1024 ** 2;
-const now = () => performance.now();
-let core, account;
-beforeAll(async () => {
-  core = await startCore();
-  account = await setupDevice(core);
-}, 60_000);
+useDeviceMedia();
 
 function request(path, body, headers) {
-  return httpRequest(core.apiUrl + path, { token: account.token, method: body ? 'POST' : 'GET', body, headers });
+  return httpRequest(core.apiUrl + path, { token: core.token, method: body ? 'POST' : 'GET', body, headers });
 }
 const json = (path, body) => expectJson(body ? 201 : 200, request(path, body));
 
@@ -45,11 +44,6 @@ async function download(path, { body, headers, size, archiveBytes } = {}) {
   return { bytes, firstByteMs };
 }
 
-function percentile(values, p) {
-  const sorted = values.toSorted((a, b) => a - b);
-  return Number(sorted[Math.ceil(sorted.length * p) - 1].toFixed(1));
-}
-
 async function measure(label, count, run, workers = 1) {
   let index = 0;
   let bytes = 0;
@@ -67,34 +61,27 @@ async function measure(label, count, run, workers = 1) {
   }
   await Promise.all(Array.from({ length: workers }, worker));
   const elapsed = now() - start;
-  const report = {
+  const { p50, p95 } = percentiles(times, 1);
+  report(label, {
     count,
     workers,
     totalMs: Math.round(elapsed),
-    p50: percentile(times, 0.5),
-    p95: count >= 20 ? percentile(times, 0.95) : undefined,
-    firstByteP50: first.length ? percentile(first, 0.5) : undefined,
+    p50,
+    p95: count >= 20 ? p95 : undefined,
+    firstByteP50: first.length ? percentiles(first, 1).p50 : undefined,
     bytes: bytes || undefined,
     MiBperSecond: bytes ? Number(((bytes * 1000) / MiB / elapsed).toFixed(1)) : undefined,
-  };
-  process.stdout.write(label + ' ' + JSON.stringify(report) + '\n');
-}
-
-function multipart(fields, file) {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) form.append(key, value);
-  form.append('file', file, fields.name);
-  return form;
+  });
 }
 
 it('Files uploads, downloads and archives', async () => {
-  const shelfId = account.personalShelfId;
+  const shelfId = core.personalShelfId;
   const tiny = new Blob([Buffer.alloc(4096, 42)]);
   const large = new Blob([Buffer.alloc(32 * MiB, 42)]);
   async function upload(name, file, check) {
     const fields = { shelfId, name, newPath: '' };
     if (check) expect((await json('/files/upload-check', fields)).collision).toBe(false);
-    const saved = await json('/files', multipart(fields, file));
+    const saved = await json('/files', uploadForm(name, file, fields));
     expect(saved.filePath).toBe(name);
     expect(saved.file.size).toBe(file.size);
     return { bytes: file.size };
@@ -105,7 +92,7 @@ it('Files uploads, downloads and archives', async () => {
   await measure('Files 4 KiB checked parallel', 100, (i) => upload('parallel-' + i, tiny, true), 4);
   await measure('Files 32 MiB checked', 5, (i) => upload('large-' + i, large, true));
 
-  const path = '/files/download?' + new URLSearchParams({ shelfId, fileUri: 'large-0' });
+  const path = buildQuery(FILE_DOWNLOAD_PATH, { shelfId, fileUri: 'large-0' });
   const archive = (item, archiveBytes) =>
     download('/files/archive', { body: { source: 'files', shelfId, items: [item] }, archiveBytes });
   await measure('Files 32 MiB download', 7, () => download(path, { size: large.size }));
@@ -137,45 +124,35 @@ it('Files uploads, downloads and archives', async () => {
 });
 
 it('Photos manual upload and grid loading', async () => {
-  const shelfId = account.personalShelfId;
+  const shelfId = core.personalShelfId;
   const files = readFixture('photos').slice(0, GALLERY_PAGE_SIZE);
   const workers = Number(process.env.GALLERY_UPLOAD_WORKERS ?? 2);
   if (!Number.isSafeInteger(workers) || workers < 1 || workers > GALLERY_PAGE_SIZE) {
     throw new Error('GALLERY_UPLOAD_WORKERS must be between 1 and ' + GALLERY_PAGE_SIZE);
   }
   const photos = [];
-  const service = core.app.get(MediaDerivativesService);
-  const generate = service.generate;
-  let generateMs = 0;
-  service.generate = async function (options) {
-    const start = now();
-    const result = await generate.call(this, options);
-    generateMs += now() - start;
-    return result;
-  };
-  try {
+  const totals = { generate: 0 };
+  {
+    using generate = trackTime(core.app.get(MediaDerivativesService), 'generate', totals);
     await measure(
       'Photos upload',
       files.length,
       async (i) => {
         const { asset, size } = files[i];
         const file = await openAsBlob(new File(asset.uri).path, { type: 'image/jpeg' });
-        const photo = await json(PHOTO_PATH, multipart({ shelfId, name: asset.filename }, file));
+        const photo = await json(PHOTO_PATH, uploadForm(asset.filename, file, { shelfId, name: asset.filename }));
         expect(photo.thumbnailPath).toBeTruthy();
         photos[i] = { id: photo.id, size };
         return { bytes: size };
       },
       Math.min(workers, files.length)
     );
-  } finally {
-    service.generate = generate;
   }
-  process.stdout.write('Photos derivative ms during uploads ' + Math.round(generateMs) + '\n');
+  report('Photos derivative ms during uploads', Math.round(totals.generate));
   expect(new Set(photos.map(({ id }) => id)).size).toBe(files.length);
+  const path = buildQuery('/gallery', { viewMode: 'photos-and-albums', take: GALLERY_PAGE_SIZE, shelfIds: shelfId });
   const page = async () => {
-    const { items } = await json(
-      '/gallery?viewMode=photos-and-albums&take=' + GALLERY_PAGE_SIZE + '&shelfIds=' + shelfId
-    );
+    const { items } = await json(path);
     expect(items).toHaveLength(files.length);
   };
   await page();
@@ -208,8 +185,7 @@ it('Photos manual upload and grid loading', async () => {
 });
 
 it('Gallery queries with 50,000 indexed photos', async () => {
-  const { prisma, app } = core;
-  const ownerId = account.userId;
+  const { prisma, app, userId: ownerId } = core;
   const { id: shelfId } = await prisma.shelf.create({ data: { name: 'Indexed', ownerId } });
   // This shelf only serves metadata. Keep identifier lengths comparable to real media IDs.
   await prisma.$executeRaw`
@@ -231,9 +207,9 @@ it('Gallery queries with 50,000 indexed photos', async () => {
   const page =
     (params, count, ids = []) =>
     async () => {
-      const search = new URLSearchParams({ ...query, take: GALLERY_PAGE_SIZE, ...params });
-      for (const id of ids) search.append('itemIds', id);
-      const { items } = await json('/gallery?' + search);
+      const { items } = await json(
+        buildQuery('/gallery', { ...query, take: GALLERY_PAGE_SIZE, ...params, itemIds: ids })
+      );
       expect(items).toHaveLength(count);
       for (const album of items.filter((item) => item.type === 'album')) {
         expect(album.thumbnailPath).toBeTruthy();
@@ -244,9 +220,9 @@ it('Gallery queries with 50,000 indexed photos', async () => {
   const oldest = Array.from({ length: GALLERY_PAGE_SIZE }, (_, i) => 'p' + String(i + 1).padStart(24, '0'));
   await repeat('Gallery deep jump', page({ take: oldest.length * 2 }, oldest.length, oldest));
   for (const includeMainSizes of [false, true]) {
-    const params = new URLSearchParams({ ...query, includeMainSizes });
+    const path = buildQuery('/gallery/timeline', { ...query, includeMainSizes });
     await repeat('Gallery timeline sizes=' + includeMainSizes, async () => {
-      const response = await expectStatus(200, request('/gallery/timeline?' + params));
+      const response = await expectStatus(200, request(path));
       const [group] = await response.json();
       expect(group.ids).toHaveLength(50000);
       expect(group.dates).toHaveLength(50000);

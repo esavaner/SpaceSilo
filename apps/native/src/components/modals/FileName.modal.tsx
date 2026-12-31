@@ -47,14 +47,21 @@ function useFileNameForm(name: string, requiredMessage: string) {
     resolver: zodResolver(z.object({ name: nonBlankString(requiredMessage) })),
     defaultValues: { name },
   });
-  return { form, save, isPending };
+  const nameField = (submit: () => void) => ({
+    control: form.control,
+    name: 'name' as const,
+    required: true,
+    disabled: isPending,
+    ...formInputActions(submit),
+  });
+  return { form, save, isPending, nameField };
 }
 
 export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
   const { t } = useTranslation();
   const destination = useShelfDestination({ folder });
   const { targetShelf, isShelvesLoading } = destination;
-  const { form, save, isPending } = useFileNameForm(t('files.newFolder'), t('files.folderRequired'));
+  const { form, save, isPending, nameField } = useFileNameForm(t('files.newFolder'), t('files.folderRequired'));
   const submit = formSubmit(
     form.handleSubmit,
     ({ name }) => {
@@ -83,14 +90,7 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
         submitted={form.formState.isSubmitted}
         shelfRequired={t('shelves.noWritable')}
       />
-      <FormInput
-        disabled={isPending}
-        control={form.control}
-        name="name"
-        required
-        label={t('files.folderName')}
-        {...formInputActions(submit)}
-      />
+      <FormInput label={t('files.folderName')} {...nameField(submit)} />
     </FormModal>
   );
 }
@@ -99,7 +99,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
   const { t } = useTranslation();
   const { findShelf } = useShelfList({ serverId: file.serverId });
   const canRename = canEditShelf(findShelf(file));
-  const { form, save, isPending } = useFileNameForm(file.name, t('files.nameRequired'));
+  const { form, save, isPending, nameField } = useFileNameForm(file.name, t('files.nameRequired'));
   const submit = formSubmit(
     form.handleSubmit,
     ({ name }) => {
@@ -120,14 +120,7 @@ export function FileRenameModal({ file }: { file: FileListItem }) {
 
   return (
     <FormModal title={t('files.rename')} confirmLabel={t('rename')} loading={isPending} onConfirm={submit}>
-      <FormInput
-        disabled={isPending}
-        control={form.control}
-        name="name"
-        required
-        label={t('files.newName')}
-        {...formInputActions(submit)}
-      />
+      <FormInput label={t('files.newName')} {...nameField(submit)} />
     </FormModal>
   );
 }

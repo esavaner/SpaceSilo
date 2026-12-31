@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { transferChunkSize } from '@repo/shared/common';
+import { remoteFileSourceAccess, transferChunkSize } from '@repo/shared/common';
 import type {
   CommitTransferRequest,
   CompleteTransferRequest,
@@ -9,7 +9,6 @@ import type {
   ReadTransferChunkRequest,
   StartFileTransferRequest,
   TokenPayload,
-  TransferAction,
   TransferManifestRequest,
   TransferReceipt,
   TransferSnapshot,
@@ -61,12 +60,8 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  private check(user: TokenPayload, shelfId: string, action: TransferAction = 'move') {
-    return this.files.assertShelfAccess(shelfId, user, action === 'copy' ? 'read' : 'edit');
-  }
-
   async start(dto: StartFileTransferRequest, user: TokenPayload) {
-    await this.check(user, dto.shelfId);
+    await this.files.assertShelfAccess(dto.shelfId, user, 'edit');
     const dir = checkedPath(dto.shelfId, dto.newPath);
     assertFileName(dto.name);
     fileUri(dto.shelfId, dir, dto.name);
@@ -78,26 +73,25 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
 
   async snapshot(dto: TransferManifestRequest, user: TokenPayload, signal: AbortSignal): Promise<TransferSnapshot> {
     const { shelfId, fileUri: uri, action } = dto;
-    await this.check(user, shelfId, action);
+    await this.files.assertShelfAccess(shelfId, user, remoteFileSourceAccess(action));
     using scope = new FileScope();
     const entry = scope.entry(shelfId, checkedPath(shelfId, uri));
     if (dto.version && listingVersion(entry.stats) !== dto.version) throw sourceChanged();
     const manifest = await fileManifest(entry, signal);
-    await this.check(user, shelfId, action);
+    await this.files.assertShelfAccess(shelfId, user, remoteFileSourceAccess(action));
     return { ...manifest, ...transferChallenge(this.jwt, audience, dto, user, manifest) };
   }
 
   async read(dto: ReadTransferChunkRequest, user: TokenPayload) {
-    await this.check(user, dto.shelfId, dto.action);
+    await this.files.assertShelfAccess(dto.shelfId, user, remoteFileSourceAccess(dto.action));
     using scope = new FileScope();
     const file = scope.entry(dto.shelfId, checkedPath(dto.shelfId, dto.fileUri));
-    if (!file.stats.isFile()) throw sourceChanged();
-    return await readTransferChunk(file.path, file.stats.size, dto.offset);
+    return await readTransferChunk(file, dto.offset);
   }
 
   private receive<T>(id: string, user: TokenPayload, work: (session: TransferStaging) => Promise<T>) {
     return withStaging(id, user.sub, async (session) => {
-      await this.check(user, session.target.shelfId);
+      await this.files.assertShelfAccess(session.target.shelfId, user, 'edit');
       return work(session);
     });
   }
@@ -164,7 +158,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
           if (previous.entry.stats.isDirectory()) reserveDirectoryForMove(previous.entry);
           const current = await fileManifest(previous.entry, signal);
           if (current.digest !== dto.digest) throw invalidCopy();
-          await this.check(user, shelfId);
+          await this.files.assertShelfAccess(shelfId, user, 'edit');
           verified = { filePath: previous.filePath, version: fileVersion(previous.entry.stats) };
         }
       }
@@ -181,7 +175,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
           directory = item.stats.isDirectory();
           const manifest = await fileManifest(item, signal);
           if (manifest.digest !== dto.digest) throw invalidCopy();
-          await this.check(user, shelfId);
+          await this.files.assertShelfAccess(shelfId, user, 'edit');
           for (const entry of manifest.entries) {
             if (entry.sha256 === null) continue;
             this.settings.assertUploadSize(entry.size);
@@ -211,7 +205,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     return this.receive(dto.id, user, async (session) => {
       const { shelfId: destinationShelfId, action, name, newPath } = session.fileTarget;
       const { shelfId, fileUri } = dto;
-      await this.check(user, shelfId);
+      await this.files.assertShelfAccess(shelfId, user, 'edit');
       using scope = new FileScope();
       const operation = JSON.stringify(['local', shelfId, fileUri]);
       const previous = session.published(scope, operation);

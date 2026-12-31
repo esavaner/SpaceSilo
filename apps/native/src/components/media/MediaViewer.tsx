@@ -24,7 +24,6 @@ import {
   Icon,
   IconButton,
   Loader,
-  SideDrawer,
   Text,
   theme,
   useThemeColors,
@@ -61,7 +60,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
-import { MediaViewerInfo } from './MediaViewerInfo';
+import { FileInfoDrawer } from '../drawers/FileInfo.drawer';
 import { ShowOriginalsSwitch, useShowOriginals } from './ShowOriginalsSwitch';
 import { fileLookup, mediaViewerServer, mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
 import { PhotoZoomContext, requireSingleTouch, usePhotoPreview, usePhotoZoom } from './usePhotoZoom';
@@ -502,6 +501,13 @@ const viewerImageLabel = (name: string) =>
     ? { role: 'img' as const, 'aria-label': name, accessibilityLabel: '' }
     : { accessibilityLabel: name };
 
+const previewImageProps = {
+  contentFit: 'contain',
+  loading: 'eager',
+  transition: 0,
+  style: { position: 'absolute', width: '100%', height: '100%' },
+} as const;
+
 function ViewerPlaceholder({ cacheKey, thumbHash }: { cacheKey?: string; thumbHash?: string }) {
   const [tile, setTile] = useState<ImageRef>();
   useEffect(() => {
@@ -518,15 +524,7 @@ function ViewerPlaceholder({ cacheKey, thumbHash }: { cacheKey?: string; thumbHa
     };
   }, [cacheKey]);
   if (!tile && !thumbHash) return null;
-  return (
-    <Image
-      source={tile ?? { thumbhash: thumbHash }}
-      contentFit="contain"
-      loading="eager"
-      transition={0}
-      style={{ position: 'absolute', width: '100%', height: '100%' }}
-    />
-  );
+  return <Image {...previewImageProps} source={tile ?? { thumbhash: thumbHash }} />;
 }
 
 // The server converts formats such as RAW that the viewer cannot open directly.
@@ -609,14 +607,11 @@ function GalleryImageRenderer({
             ref={preview}
             source={source}
             cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
-            contentFit="contain"
+            {...previewImageProps}
             allowDownscaling={!original}
             enforceEarlyResizing={!original}
             priority="high"
-            loading="eager"
-            transition={0}
             {...viewerImageLabel(media.name)}
-            style={{ position: 'absolute', width: '100%', height: '100%' }}
             onLoad={photo.onLoad}
             onDisplay={onDisplay}
             onError={() => setFailed(uri)}
@@ -1543,32 +1538,23 @@ function MediaViewerShell({
         bottomControls
       )}
 
-      <SideDrawer
-        accessibilityLabel={t('files.info.title')}
+      <FileInfoDrawer
+        infoKey={currentKey}
         open={infoOpen}
-        side="right"
-        mode="overlay"
-        width={Math.min(width, 480)}
+        source={source}
         onClose={() => setInfoOpen(false)}
-        panel={
-          <MediaViewerInfo
-            key={currentKey}
-            source={source}
-            onClose={() => setInfoOpen(false)}
-            currentFile={media}
-            imageSettings={
-              media?.kind === 'image' && (
-                <ShowOriginalsSwitch
-                  info={!media.device && needsConvertedPreview(media) ? t('viewer.convertedPreview') : undefined}
-                />
-              )
-            }
-            onSelectComponent={(fileId) => {
-              setComponent(fileId ? { key: originalKey, fileId } : undefined);
-              setInfoOpen(false);
-            }}
-          />
+        currentFile={media}
+        imageSettings={
+          media?.kind === 'image' && (
+            <ShowOriginalsSwitch
+              info={!media.device && needsConvertedPreview(media) ? t('viewer.convertedPreview') : undefined}
+            />
+          )
         }
+        onSelectComponent={(fileId) => {
+          setComponent(fileId ? { key: originalKey, fileId } : undefined);
+          setInfoOpen(false);
+        }}
       />
     </Root>
   );

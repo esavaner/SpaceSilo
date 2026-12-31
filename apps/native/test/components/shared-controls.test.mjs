@@ -7,6 +7,7 @@ import { Disclosure } from '../../../shared/src/components/info-note';
 import { ListRow } from '../../../shared/src/components/list-row';
 import { ErrorMessage } from '../../../shared/src/components/text';
 import { Input, SearchInput } from '../../../shared/src/components/input';
+import { useToggleField } from '../../../shared/src/components/use-toggle-field';
 import { Checkbox } from '../../../shared/src/components/checkbox';
 import { Switch } from '../../../shared/src/components/switch';
 import { Dropzone } from '../../../shared/src/components/dropzone';
@@ -74,6 +75,27 @@ it.each([
   expect(html).toContain('Locked');
   expect(html).not.toContain('aria-invalid="true"');
   expect(html).not.toContain('role="alert"');
+});
+
+it('preserves controlled and uncontrolled toggle presses and labeling', async () => {
+  const onValueChange = vi.fn();
+  const onPress = vi.fn();
+  let control;
+  const render = createTestRoot().renderHook((props) => {
+    const field = { id: 'field', label: 'Label', onValueChange, onPress, ...props };
+    control = useToggleField('checkbox', field).controlProps;
+  });
+  await render({ defaultChecked: true });
+  expect(control['aria-labelledby']).toBe('field-label');
+  await act(async () => control.onPress('press'));
+  expect(control['aria-checked']).toBe(false);
+  expect(onValueChange).toHaveBeenCalledWith(false);
+  expect(onPress).toHaveBeenCalledWith('press');
+  await render({ checked: true, hideLabel: true });
+  await act(async () => control.onPress('press'));
+  expect(control['aria-checked']).toBe(true);
+  expect(control['aria-labelledby']).toBeUndefined();
+  expect(control.accessibilityLabel).toBe('Label');
 });
 
 it('offers a clear action only for editable, nonempty searches', () => {

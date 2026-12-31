@@ -93,14 +93,13 @@ export function layoutGalleryGroups(
   groups: { key: string; label: string; items: AnchorTile[] }[],
   width: number,
   columns: number,
-  headings: Record<string, number>,
+  headingHeight: number,
   gap: number
 ) {
   const layouts: GalleryLayout['layouts'] = {};
-  const defaultHeading = Object.values(headings)[0] ?? 0;
   let y = 0;
   for (const { key, label, items } of groups) {
-    const gridY = label ? (headings[key] ?? defaultHeading) : 0;
+    const gridY = label ? headingHeight : 0;
     layouts[key] = { y, gridY, width };
     y += gridY + Math.ceil(items.length / columns) * (width / columns) + gap;
   }

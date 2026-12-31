@@ -102,6 +102,12 @@ export function BackupFormModal({ servers, pair }: Props) {
   }
 
   const input = useInputSequence(save, 1 + backupPeriods.length);
+  const serverField = {
+    required: true,
+    containerStyle: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
+    closeLabel: t('close'),
+    disabled: Boolean(pair) || saving,
+  };
   return (
     <FormModal
       size="wide"
@@ -113,12 +119,9 @@ export function BackupFormModal({ servers, pair }: Props) {
     >
       <WrappingGrid>
         <Select
-          required
+          {...serverField}
           label={t('backups.source')}
-          containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
           options={options}
-          closeLabel={t('close')}
-          disabled={Boolean(pair) || saving}
           error={submitted ? sourceError : undefined}
           value={sourceId}
           onValueChange={(id) => {
@@ -127,12 +130,9 @@ export function BackupFormModal({ servers, pair }: Props) {
           }}
         />
         <Select
-          required
+          {...serverField}
           label={t('backups.destination')}
-          containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
           options={options.filter(({ value }) => value !== sourceId)}
-          closeLabel={t('close')}
-          disabled={Boolean(pair) || saving}
           error={submitted ? destinationError : undefined}
           value={destinationId}
           onValueChange={setDestinationId}

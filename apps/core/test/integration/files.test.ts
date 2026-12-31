@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { unzipSync, strFromU8 } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, uploadForm } from '../fixtures/core';
+import { seedFiles } from '../fixtures/storage';
 import { team, fileTransfers } from '../fixtures/shared-shelf';
 
 const previewOrigin = 'https://viewer.example';
@@ -228,8 +229,7 @@ it('keeps files and folders private in Trash and restores collisions without ove
   expect(await readFile(join(root, fileUri), 'utf8')).toBe('replacement');
   expect(await readFile(join(root, 'recover-me (1).txt'), 'utf8')).toBe('original');
 
-  await mkdir(join(root, 'folder-trash'));
-  await writeFile(join(root, 'folder-trash', 'nested.txt'), 'nested');
+  await seedFiles(root, { 'folder-trash/nested.txt': 'nested' });
   await expectRequest(200, '/files', editor, 'DELETE', { shelfId, fileUri: 'folder-trash' });
   const folder = await prisma.trashedFile.findFirstOrThrow({ where: { shelfId, originalPath: 'folder-trash' } });
   const stored = join(tempDir, 'files', '_trash', shelfId, folder.id);
@@ -483,13 +483,11 @@ it('pages folders first across shelves with deterministic ties and metadata-only
   const items = ['shared-shelf', 'personal-owner'].map((shelfId) => ({ shelfId, path: 'paged' }));
   for (const { shelfId } of items) {
     const directory = join(tempDir, 'files', shelfId, 'paged');
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'same.txt'), 'abc');
+    await seedFiles(directory, { 'same.txt': 'abc' });
   }
   const directory = join(tempDir, 'files', 'shared-shelf', 'paged');
   await mkdir(join(directory, 'z-folder'));
-  await writeFile(join(directory, 'first.zip'), 'longest');
-  await writeFile(join(directory, 'last.csv'), 'x');
+  await seedFiles(directory, { 'first.zip': 'longest', 'last.csv': 'x' });
   await utimes(join(directory, 'last.csv'), 100, 100);
 
   const list = (options: object): Promise<FileEntryResponse[]> =>
@@ -610,10 +608,8 @@ it('skips all symlinks in listings and search, and rejects reading or writing th
   const outside = join(tempDir, 'outside');
   const inside = join(shelfRoot, 'inside-target');
   await writeFile(join(shelfRoot, 'symlink-source.txt'), 'shelf data');
-  await mkdir(outside);
-  await mkdir(inside);
-  await writeFile(join(outside, 'outside-secret.txt'), 'outside data');
-  await writeFile(join(inside, 'inside.txt'), 'inside data');
+  await seedFiles(outside, { 'outside-secret.txt': 'outside data' });
+  await seedFiles(inside, { 'inside.txt': 'inside data' });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   await symlink(outside, join(shelfRoot, 'outside-link'), linkType);
   await symlink(inside, join(shelfRoot, 'inside-link'), linkType);

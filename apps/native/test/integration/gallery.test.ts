@@ -420,7 +420,7 @@ describe('native gallery row window', () => {
       groups,
       columns,
       origin: 50,
-      layouts: layoutGalleryGroups(groups, 300, columns, { today: 24, yesterday: 20 }, 16).layouts,
+      layouts: layoutGalleryGroups(groups, 300, columns, 24, 16).layouts,
     });
     const today = day('today', [remote('A'), remote('B'), remote('C'), remote('D')]);
     const yesterday = day('yesterday', [
@@ -436,7 +436,7 @@ describe('native gallery row window', () => {
     const before = layout([today, yesterday]);
     // The local anchor starts 15 px above the viewport. One row disappears
     // above this date and another inside it, moving the anchor to column 3.
-    const offset = 50 + 24 + 200 + 16 + 20 + 100 + 15;
+    const offset = 50 + 24 + 200 + 16 + 24 + 100 + 15;
     const anchor = getGalleryAnchor(before, offset);
     const merged = mergeGalleryPairs(
       [...today.items, ...yesterday.items],
@@ -464,7 +464,7 @@ describe('native gallery row window', () => {
     const rotated = layout(refreshed.groups, 4);
     expect(getAnchoredGalleryOffset(refreshed, rotated, adjusted, anchor)).toBe(adjusted - 150);
     const collapsed = layout([refreshed.groups[2]]);
-    expect(getAnchoredGalleryOffset(refreshed, collapsed, adjusted, anchor)).toBe(50 + 20 + 100 + 15);
+    expect(getAnchoredGalleryOffset(refreshed, collapsed, adjusted, anchor)).toBe(50 + 24 + 100 + 15);
   });
 
   it('anchors by device or server identity after merges, pagination and date group remeasurement', () => {

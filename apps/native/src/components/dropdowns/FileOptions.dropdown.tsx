@@ -83,7 +83,11 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
   return (
     <>
       <OptionsMenu label={t('actionsFor', { name: file.name })} items={items} onOpenChange={onOpenChange} />
-      <FileInfoDrawer open={infoOpen} file={file} onClose={() => setInfoOpen(false)} />
+      <FileInfoDrawer
+        open={infoOpen}
+        source={{ kind: 'file', serverId: file.serverId, shelfId: file.shelfId, fileUri: file.uri }}
+        onClose={() => setInfoOpen(false)}
+      />
     </>
   );
 };

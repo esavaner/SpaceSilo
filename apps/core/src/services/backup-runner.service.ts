@@ -18,6 +18,7 @@ const pollInterval = 30_000;
 @Injectable()
 export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BackupRunner.name);
+  private readonly exportsRoot = join(environment.appDataPath, 'backup-exports');
   private readonly jobs = new Map<string, { abort: AbortController; done: Promise<void> }>();
   private timer?: NodeJS.Timeout;
   private polling = false;
@@ -37,12 +38,11 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async cleanupNoteExports() {
-    const root = join(environment.appDataPath, 'backup-exports');
-    const directory = await opendir(root).catch(ignoreMissing);
+    const directory = await opendir(this.exportsRoot).catch(ignoreMissing);
     if (!directory) return;
     for await (const entry of directory) {
       if (entry.isDirectory() && /^notes-[a-zA-Z0-9]{6}$/.test(entry.name))
-        await rm(join(root, entry.name), { recursive: true, force: true });
+        await rm(join(this.exportsRoot, entry.name), { recursive: true, force: true });
     }
   }
 
@@ -138,9 +138,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     await call('ready', {});
     if (!backup.copyNotes) return runSnapshot(backup, undefined, call, signal);
 
-    const root = join(environment.appDataPath, 'backup-exports');
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    await using notes = await mkdtempDisposable(join(root, 'notes-'));
+    await mkdir(this.exportsRoot, { recursive: true, mode: 0o700 });
+    await using notes = await mkdtempDisposable(join(this.exportsRoot, 'notes-'));
     const data = join(notes.path, 'data');
     await mkdir(data);
     let cursor: string | undefined;

@@ -36,15 +36,7 @@ beforeEach(({ onTestFinished }) => {
 const item = () => ({ focus: vi.fn(), click: vi.fn() });
 
 describe('web TV input', () => {
-  it('recognizes TV browser markers without switching ordinary browsers or Tizen phones', () => {
-    for (const agent of [
-      'SMART-TV; Linux; Tizen 7.0',
-      'Linux; HisenseTV; VIDAA/8.0',
-      'Web0S; Linux/SmartTV',
-      'webOS.TV',
-    ]) {
-      expect(webTVMode(`Mozilla/5.0 (${agent})`, '')).toBeDefined();
-    }
+  it('keeps ordinary browsers and Tizen phones out of TV mode', () => {
     for (const agent of [
       'Windows NT 10.0',
       'Linux; Android 15; Pixel',
@@ -86,6 +78,7 @@ describe('web TV input', () => {
   });
 
   it('limits numeric remote keys and launcher exit to the intended VIDAA entry', () => {
+    expect(webTVMode('Mozilla/5.0 (Linux; HisenseTV; VIDAA/8.0)', '')).toBe('vidaa');
     expect(webTVMode('VIDAA/8.0', '?tv=1')).toBe('vidaa');
     expect(webTVMode('', '?tv=vidaa')).toBe('vidaa');
     expect(webTVMode('', '?tv=vidaa-app')).toBe('vidaa-app');

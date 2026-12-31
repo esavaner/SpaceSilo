@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
-import { PrismaService } from '@/common/prisma.service';
+import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
 import {
   API_PREFIX_PATH,
@@ -123,15 +123,10 @@ type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
 type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
 
 const withAssetMetadata = (metadata: unknown, assetMetadata?: AssetMetadata): Prisma.InputJsonObject | undefined => {
-  const next = { ...asStoredMetadata(metadata) } as Record<string, unknown>;
-  if (assetMetadata) {
-    delete next.mediaType;
-    delete next.duration;
-    delete next.width;
-    delete next.height;
-    Object.assign(next, assetMetadata);
-  }
-  return Object.keys(next).length ? (next as Prisma.InputJsonObject) : undefined;
+  const stored = asStoredMetadata(metadata);
+  if (!assetMetadata) return Object.keys(stored).length ? stored : undefined;
+  const { duration: _duration, width: _width, height: _height, ...rest } = stored;
+  return { ...rest, ...assetMetadata };
 };
 
 @Injectable()
@@ -600,11 +595,7 @@ export class MediaService {
         return { media, finalized: assets?.thumbnailPath !== null, promoted: false };
       } catch (error) {
         // A concurrent upload with the same stem created the media first; retry as an attach.
-        if (attempt === 0 && (error as { code?: string }).code === 'P2002') {
-          continue;
-        }
-
-        throw error;
+        if (attempt > 0 || !isUniqueConflict(error)) throw error;
       }
     }
   }
@@ -826,9 +817,13 @@ export class MediaService {
       await this.prisma.media.findUnique({
         where: { id },
         select: {
-          ...MEDIA_SUMMARY_SELECT,
           shelfId: true,
+          shelf: { select: { name: true } },
+          path: true,
+          createdAt: true,
+          capturedAt: true,
           deletedAt: true,
+          metadata: true,
           files: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         },
       }),
@@ -932,9 +927,6 @@ export class MediaService {
   async findThumbnail(id: string, user: TokenPayload) {
     const { thumbnailPath } = await this.resolveComponent(id, user);
     if (!thumbnailPath) throw Err.NotFound('api.photosThumbnailErrorNotFound');
-    using scope = new FileScope(environment.appDataPath);
-    const entry = scope.storedFile('thumbnails', thumbnailPath);
-    const handle = await fs.promises.open(entry.path);
-    return new StreamableFile(handle.createReadStream(), { type: 'image/jpeg' });
+    return this.assets.stream('thumbnails', thumbnailPath, 'image/jpeg');
   }
 }

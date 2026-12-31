@@ -204,6 +204,15 @@ export class DeviceMediaService {
       ) ORDER BY id FOR UPDATE`;
   }
 
+  // Purges and transfers must acquire receipt, media and component locks in the same order.
+  async lockForRemoval(tx: Prisma.TransactionClient, sourceId: string, copyId?: string) {
+    await this.lockReceiptOwners([sourceId], tx);
+    const ids = copyId ? [sourceId, copyId] : [sourceId];
+    await tx.$queryRaw`SELECT id FROM "Media" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+    return ids;
+  }
+
   private async lockUser(userId: string, tx: Prisma.TransactionClient) {
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   }

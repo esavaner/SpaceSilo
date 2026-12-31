@@ -55,7 +55,7 @@ describe('full Gallery timeline', () => {
   it('maps every pixel in both directions across uneven dates, headings and partial rows', () => {
     const remote = Array.from({ length: 10 }, (_, i) => server(String(i), i < 7 ? newer : older));
     const { groups } = galleryTimeline(remote, [], '', new Map(), day);
-    const { layouts, height } = layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16);
+    const { layouts, height } = layoutGalleryGroups(groups, 300, 3, 24, 16);
     expect(height).toBe(3 * 100 + 100 + 2 * 24 + 16);
     const layout = { groups, layouts, origin: 20, columns: 3 };
     expect(galleryPositionAt(layout, 19)).toMatchObject({ index: 0, sticky: false });
@@ -85,7 +85,7 @@ describe('full Gallery timeline', () => {
     const roll = Array.from({ length: 600 }, (_, i) => device(String(i), older - i));
     const layout = (remote: ServerPosition[]) => {
       const { groups } = galleryTimeline(remote, roll, 'home', new Map([['300', 'copy']]), day);
-      return { groups, origin: 0, columns: 3, ...layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16) };
+      return { groups, origin: 0, columns: 3, ...layoutGalleryGroups(groups, 300, 3, 24, 16) };
     };
     const before = layout([]);
     const after = layout([server('copy', newer), server('new', newer)]);
@@ -103,7 +103,7 @@ describe('full Gallery timeline', () => {
       groups,
       origin: 0,
       columns: 3,
-      ...layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16),
+      ...layoutGalleryGroups(groups, 300, 3, 24, 16),
     };
     expect(getGalleryTilePosition(layout, photo)).toEqual({ top: 164, height: 100 });
     expect(getGalleryTilePosition(layout, server('missing', newer))).toBeUndefined();

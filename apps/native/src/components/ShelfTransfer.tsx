@@ -1,4 +1,4 @@
-import type { TransferAction } from '@repo/shared/common';
+import { hasShelfAccess, remoteFileSourceAccess, type TransferAction } from '@repo/shared/common';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   Button,
@@ -16,14 +16,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { canEditShelf, compareShelves, getShelfKey, type useShelfList } from '@/hooks/useShelfList';
 import { useServerContext } from '@/providers/ServerProvider';
-import {
-  crossesShelves,
-  crossesServers,
-  shelfLabel,
-  needsSourceEdit,
-  serverLabel,
-  type ShelfLocation,
-} from '@/utils/shelf-transfers';
+import { crossesShelves, crossesServers, shelfLabel, serverLabel, type ShelfLocation } from '@/utils/shelf-transfers';
 import { ShelfBadge, shelfOption } from './ShelfBadge';
 import { CompactStack, InsetPanel, Row, SecondaryText, Section, WrappingGrid, WrappingRow } from './layout';
 import { ServerErrors } from './ServerErrors';
@@ -98,7 +91,8 @@ export function ShelfTransferModal({ items, shelfList, target, onSelect, onSubmi
       const shelf = byKey.get(key);
       if (!shelf || shelfErrors.some((error) => error.serverId === item.serverId))
         return { source: t('transfers.unavailable') };
-      if (!canEditShelf(shelf) && (!files || needsSourceEdit(item, target, action)))
+      const required = files && item.serverId !== target.serverId ? remoteFileSourceAccess(action) : 'edit';
+      if (!hasShelfAccess(shelf.access, required))
         return { source: t(files ? 'transfers.readOnly' : 'gallery.transfer.edit') };
     }
     const folder = files?.problem(action);

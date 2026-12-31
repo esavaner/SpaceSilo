@@ -15,7 +15,6 @@ import styled from 'styled-components/native';
 import { CompactStack, InsetPanel, ItemDetails, Panel, Row, SecondaryText, Section, WrappingGrid } from './layout';
 
 const Card = styled(Panel)`
-  background-color: ${theme.colors.surface.default};
   border-radius: ${theme.radius[300]};
   gap: ${theme.spacing[300]};
 `;

@@ -1,18 +1,15 @@
-const remoteKeys = [
-  'left',
-  'right',
-  'up',
-  'down',
-  'select',
-  'playPause',
-  'play',
-  'pause',
-  'stop',
-  'fastForward',
-  'rewind',
-  'previous',
-  'next',
-] as const;
+export const playbackKeys = {
+  MediaPlayPause: 'playPause',
+  MediaPlay: 'play',
+  MediaPause: 'pause',
+  MediaStop: 'stop',
+  MediaFastForward: 'fastForward',
+  MediaRewind: 'rewind',
+  MediaTrackPrevious: 'previous',
+  MediaTrackNext: 'next',
+} as const;
+
+const remoteKeys = ['left', 'right', 'up', 'down', 'select', ...Object.values(playbackKeys)] as const;
 
 export type TVKey = (typeof remoteKeys)[number] | 'back';
 
@@ -40,14 +37,7 @@ const browserKeys = new Map<string, TVKey>([
   ['Enter', 'select'],
   ['BrowserBack', 'back'],
   ['Escape', 'back'],
-  ['MediaPlayPause', 'playPause'],
-  ['MediaPlay', 'play'],
-  ['MediaPause', 'pause'],
-  ['MediaStop', 'stop'],
-  ['MediaFastForward', 'fastForward'],
-  ['MediaRewind', 'rewind'],
-  ['MediaTrackPrevious', 'previous'],
-  ['MediaTrackNext', 'next'],
+  ...Object.entries(playbackKeys),
 ]);
 
 // Capture the entry URL before login and Gallery redirects replace its query string.

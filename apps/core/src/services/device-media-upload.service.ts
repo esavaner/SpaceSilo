@@ -44,7 +44,7 @@ import { getStemKey, getUploadDirectory, hashFile, mediaContentVersion } from '@
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageShelfPath } from '@/common/shelf-path';
 import { childPath } from '@/common/file-scope';
-import { PrismaService } from '@/common/prisma.service';
+import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { ShelfAccessService } from './shelf-access.service';
 import { SettingsService } from './settings.service';
 import { deletionMarker, DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
@@ -718,9 +718,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       try {
         journal = await this.prisma.deviceMediaUploadSession.update({ where: { id: session.id }, data: plan });
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
-        }
+        if (isUniqueConflict(error)) throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
         throw error;
       }
     }

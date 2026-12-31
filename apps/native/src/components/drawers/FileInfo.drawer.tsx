@@ -1,16 +1,15 @@
 import { useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SideDrawer } from '@repo/shared/native';
-import { type FileListItem } from '@/hooks/useFileList';
+import type { ComponentProps } from 'react';
 import { MediaViewerInfo } from '../media/MediaViewerInfo';
 
-type FileInfoDrawerProps = {
-  file: FileListItem;
+type FileInfoDrawerProps = ComponentProps<typeof MediaViewerInfo> & {
+  infoKey?: string;
   open: boolean;
-  onClose: () => void;
 };
 
-export const FileInfoDrawer = ({ file, open, onClose }: FileInfoDrawerProps) => {
+export const FileInfoDrawer = ({ infoKey, open, ...info }: FileInfoDrawerProps) => {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
 
@@ -21,18 +20,8 @@ export const FileInfoDrawer = ({ file, open, onClose }: FileInfoDrawerProps) => 
       side="right"
       mode="overlay"
       width={Math.min(width, 480)}
-      onClose={onClose}
-      panel={
-        <MediaViewerInfo
-          source={{
-            kind: 'file',
-            serverId: file.serverId,
-            shelfId: file.shelfId,
-            fileUri: file.uri,
-          }}
-          onClose={onClose}
-        />
-      }
+      onClose={info.onClose}
+      panel={<MediaViewerInfo key={infoKey} {...info} />}
     />
   );
 };

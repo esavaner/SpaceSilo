@@ -1,4 +1,3 @@
-import { sharePasswordError } from '@/hooks/useValidators';
 import { formInputActions } from '@/components/FormInput';
 import { passwordLabels } from '@/i18n/control-labels';
 import { Redirect } from 'expo-router';
@@ -6,7 +5,13 @@ import { useEffect, useState } from 'react';
 import { Image, Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
+import {
+  buildQuery,
+  PREVIEW_TRUNCATED_HEADER,
+  sharePasswordError,
+  type GuestItem,
+  type GuestPage,
+} from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
 import {
   BrandMark,
@@ -70,7 +75,7 @@ const Overlay = styled.View`
 `;
 
 const downloadUrl = (base: string, item: string, archive: boolean) =>
-  base + (archive ? '/archive' : '/download') + '?item=' + encodeURIComponent(item);
+  buildQuery(base + (archive ? '/archive' : '/download'), { item });
 
 function DownloadIcon({ base, entry }: { base: string; entry: GuestItem }) {
   const { t } = useTranslation();
@@ -114,7 +119,7 @@ function GalleryTile({
             alt={entry.name}
             title={entry.name}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            src={base + '/thumbnail?item=' + encodeURIComponent(entry.item)}
+            src={buildQuery(base + '/thumbnail', { item: entry.item })}
             onError={() => setFailed(true)}
           />
         )}
@@ -146,7 +151,7 @@ const PlayBadge = styled.View`
 
 function Preview({ item, base }: { item: GuestItem; base: string }) {
   const { t } = useTranslation();
-  const url = base + '/preview?item=' + encodeURIComponent(item.item);
+  const url = buildQuery(base + '/preview', { item: item.item });
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState<string>();
   const [truncated, setTruncated] = useState(false);
@@ -218,7 +223,7 @@ function SharedContent({ fragment }: { fragment: string }) {
               body: JSON.stringify({ secret, password: unlock || undefined }),
               signal,
             })
-          : await fetch(base + '?item=' + encodeURIComponent(item) + '&skip=' + (more ? page?.items.length : 0), {
+          : await fetch(buildQuery(base, { item, skip: more ? page?.items.length : 0 }), {
               credentials: 'include',
               signal,
             });

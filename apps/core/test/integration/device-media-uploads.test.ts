@@ -4,18 +4,14 @@ import { appendFile, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:f
 import { request } from 'node:http';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { assert, beforeAll, expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { expectJson, expectStatus, sha256 } from '../fixtures/core';
-import { type DeviceMediaFixture, startDeviceMedia, manifestFor } from '../fixtures/device-media';
+import { device, useDeviceMedia, manifestFor } from '../fixtures/device-media';
 import { phoneCompanions, phoneManifest } from '../../../shared/test/phone-companions';
 
-let device: DeviceMediaFixture;
-
-beforeAll(async () => {
-  device = await startDeviceMedia(async (dir) => {
-    await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
-  });
-}, 180_000);
+useDeviceMedia(async (dir) => {
+  await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
+});
 
 it('resumes a split phone set and verifies every stored byte, role and receipt on replay', async () => {
   const { prisma, tempDir, galleryRequest, checkAssets, sendUploadChunk, finalizeUpload } = device;

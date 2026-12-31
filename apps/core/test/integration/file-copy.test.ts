@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { expectJson, expectStatus } from '../fixtures/core';
+import { seedFiles } from '../fixtures/storage';
 import { team, fileTransfers } from '../fixtures/shared-shelf';
 
 it('copies and moves between shelves without merging or replacing, updating both cached totals', async () => {
@@ -119,8 +120,7 @@ it('requires a collision choice and only replaces distinct regular files', async
   const root = join(tempDir, 'files', shelfId, 'choices');
   await mkdir(join(root, 'folder.ext'), { recursive: true });
   await mkdir(join(root, 'folder.ext (1)'));
-  await writeFile(join(root, 'original.txt'), 'original');
-  await writeFile(join(root, 'incoming.txt'), 'incoming');
+  await seedFiles(root, { 'original.txt': 'original', 'incoming.txt': 'incoming' });
   const dto = { shelfId, fileUri: 'choices/incoming.txt', newPath: 'choices', name: 'original.txt' };
   for (const [endpoint, method] of fileTransfers) {
     expect(await requestJson(409, endpoint, editor, method, dto)).toMatchObject({
@@ -164,8 +164,7 @@ it('serves browsing and uploads while a folder copy is in progress and keeps a l
   const { tempDir, owner, editor, reader, request, requestJson, uploadFile } = team;
   const shelfId = 'shared-shelf';
   const root = join(tempDir, 'files', shelfId, 'slow-copy');
-  await mkdir(join(root, 'source', 'nested'), { recursive: true });
-  await writeFile(join(root, 'source', 'nested', 'file'), 'original');
+  await seedFiles(root, { 'source/nested/file': 'original' });
   const dto = { shelfId, fileUri: 'slow-copy/source', newPath: 'slow-copy', name: 'result', conflict: 'rename' };
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -198,10 +197,7 @@ it('discards a partially staged folder after a copy error without changing eithe
   const { tempDir, editor, expectRequest } = team;
   const shelfId = 'shared-shelf';
   const root = join(tempDir, 'files', shelfId, 'failed-copy');
-  await mkdir(join(root, 'source'), { recursive: true });
-  await writeFile(join(root, 'source', 'a'), 'first');
-  await writeFile(join(root, 'source', 'b'), 'second');
-  await writeFile(join(root, 'result'), 'existing');
+  await seedFiles(root, { 'source/a': 'first', 'source/b': 'second', result: 'existing' });
   const copyFile = fs.promises.copyFile;
   using copy = vi.spyOn(fs.promises, 'copyFile');
   copy.mockImplementationOnce(copyFile).mockRejectedValueOnce(new Error('Interrupted copy'));
@@ -225,9 +221,7 @@ it('refuses to replace a different file that arrived while copying', async () =>
   const shelfId = 'shared-shelf';
   const newPath = 'replace-race';
   const root = join(tempDir, 'files', shelfId, newPath);
-  await mkdir(root);
-  await writeFile(join(root, 'source'), 'incoming');
-  await writeFile(join(root, 'target'), 'original');
+  await seedFiles(root, { source: 'incoming', target: 'original' });
   const destination = { shelfId, newPath, name: 'target', conflict: 'replace' };
   const copyFile = fs.promises.copyFile;
   using copy = vi.spyOn(fs.promises, 'copyFile');
@@ -247,8 +241,7 @@ it('protects the moving folder and rechecks edit access after scanning it', asyn
   const destinationShelfId = 'personal-editor';
   const fileUri = 'move-race';
   const root = join(tempDir, 'files', shelfId, fileUri);
-  await mkdir(root);
-  await writeFile(join(root, 'source'), 'original');
+  await seedFiles(root, { source: 'original' });
   const where = { shelfId_userId: { shelfId, userId: editor.user.id } };
   const opendir = fs.promises.opendir;
   using scan = vi.spyOn(fs.promises, 'opendir');

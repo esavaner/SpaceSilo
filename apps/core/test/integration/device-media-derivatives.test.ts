@@ -3,9 +3,9 @@ import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { beforeAll, expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { sha256 } from '../fixtures/core';
-import { type DeviceMediaFixture, startDeviceMedia, manifestFor } from '../fixtures/device-media';
+import { device, useDeviceMedia, manifestFor } from '../fixtures/device-media';
 import { MediaService } from '#build/services/media.service';
 import { DeviceMediaDerivativesService } from '#build/services/device-media-derivatives.service';
 import {
@@ -16,15 +16,7 @@ import {
 import { MediaDerivativesService } from '#build/services/media-derivatives.service';
 import { SettingsService } from '#build/services/settings.service';
 
-let device: DeviceMediaFixture;
-let mediaService: MediaService;
-let derivatives: DeviceMediaDerivativesService;
-
-beforeAll(async () => {
-  device = await startDeviceMedia();
-  mediaService = device.app.get(MediaService);
-  derivatives = device.app.get(DeviceMediaDerivativesService);
-}, 180_000);
+useDeviceMedia();
 
 const capturedAt = '2024-08-12T12:00:00.000Z';
 const image = async (color: string, width = 2100, format: 'jpeg' | 'png' = 'jpeg') =>
@@ -38,6 +30,7 @@ const read = (path: string) => device.galleryRequest(path, 'GET');
 
 function stall(suffix: string) {
   // Hold a real, already-selected version without blocking the commit or other fixture jobs.
+  const { derivatives } = device;
   const worker = derivatives as unknown as { process: (typeof derivatives)['process'] };
   const processJob = worker.process.bind(worker);
   const started = Promise.withResolvers<void>();
@@ -156,7 +149,7 @@ it('commits and verifies the whole pair while blocked, then publishes one tile a
 
 it('recovers interrupted small stills on bootstrap and copies the original preview', async () => {
   const { prisma, tempDir, commitUpload } = device;
-  using _wake = vi.spyOn(derivatives, 'wake').mockImplementation(() => {});
+  using _wake = vi.spyOn(device.derivatives, 'wake').mockImplementation(() => {});
   const content = await image('green', 640);
   const { mediaId } = await commitUpload({ id: 'restart', filename: 'restart.jpg', capturedAt, content });
   const row = await getMedia(mediaId);
@@ -215,7 +208,7 @@ it.each([
       const content = await image('navy', 600 + i * 10 + cpus + freeMiB / 256, format);
       const { mediaId } = await commitUpload({ id, filename: id + '.' + format, content, capturedAt });
       ids.push(mediaId);
-      derivatives.wake();
+      device.derivatives.wake();
     }
     await blocked.started;
     const where = { id: { in: ids }, derivativeDueAt: { not: null } };
@@ -262,7 +255,7 @@ it('bounds codec failures without changing the receipt, original or timestamps',
         where: { id: mediaId },
         data: { derivativeDueAt: new Date(), updatedAt: original.updatedAt },
       });
-      derivatives.wake();
+      device.derivatives.wake();
     }
     await vi.waitFor(async () => expect((await getMedia(mediaId)).derivativeAttempts).toBe(attempt), {
       timeout: 5000,
@@ -314,7 +307,7 @@ it.each(['restore', 'permanent', 'replace', 'scan'] as const)(
       const filePath = join(tempDir, 'storage', row.path);
       const changed = await image('brown');
       await writeFile(filePath, changed);
-      await mediaService.indexScannedFile({
+      await device.app.get(MediaService).indexScannedFile({
         existingFileId: row.files[0].id,
         shelfId: row.shelfId,
         ownerId: row.ownerId,

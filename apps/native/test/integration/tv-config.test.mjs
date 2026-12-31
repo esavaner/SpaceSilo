@@ -14,18 +14,18 @@ function expoConfig(tv = false) {
 const pluginOptions = (config, name) => config.plugins.find((plugin) => plugin[0] === name)?.[1];
 
 describe('Expo config', () => {
-  it.each(['tizen', 'webos'])(
-    'bundles %s assets relative to index.html without changing hosted web exports',
-    (target) => {
+  it('keeps TV assets relative to index.html without changing hosted web exports', () => {
+    for (const target of ['tizen', 'webos']) {
       vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', target);
       const widget = expoConfig();
       expect(widget.web.output).toBe('single');
       expect(widget.experiments.baseUrl).toBe('.');
-      vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', undefined);
-      expect(expoConfig().web.output).toBe('static');
-      expect(expoConfig().experiments.baseUrl).toBeUndefined();
     }
-  );
+    vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', undefined);
+    const hosted = expoConfig();
+    expect(hosted.web.output).toBe('static');
+    expect(hosted.experiments.baseUrl).toBeUndefined();
+  });
 
   it('configures Apple TV artwork and leaves phone-only plugins out of the tvOS build', () => {
     const config = expoConfig(true);

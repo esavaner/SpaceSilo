@@ -3,13 +3,14 @@ import { execFileSync, fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { expect, onTestFinished, vi } from 'vitest';
 import { type CoreFixture, createDatabase, startCore, expectJson, httpRequest, setupAccounts } from './core';
+import { seedFiles } from './storage';
 
 const endpoints = {
   sourceServerLabel: 'Home',
@@ -243,10 +244,8 @@ export async function pairedBackup() {
   await source.send(target, confirm, 'PATCH');
   const folder = join(tempDir, 'files', 'personal-admin', 'folder');
   const photo = join(tempDir, 'storage', 'personal-admin', 'example.jpg');
-  await mkdir(folder, { recursive: true });
   const content = Buffer.alloc(5 * 1024 * 1024, 17);
-  await writeFile(join(folder, 'large.bin'), content);
-  await writeFile(join(folder, 'small.txt'), 'original');
+  await seedFiles(folder, { 'large.bin': content, 'small.txt': 'original' });
   await writeFile(photo, 'original photo');
   await writeFile(photo + '.xmp', 'sidecar');
   const note = await prisma.note.create({

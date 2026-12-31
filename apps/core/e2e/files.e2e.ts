@@ -4,6 +4,7 @@ import type { Locator, Page } from 'playwright';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
 import { add, selectionAction, signIn } from '../test/fixtures/web';
+import { seedFiles } from '../test/fixtures/storage';
 
 const textFile = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('new') });
 const readText = (...path: string[]) => readFile(join(...path), 'utf8');
@@ -104,8 +105,7 @@ it.concurrent('uploads dropped files to the second pane and shows them in the qu
 it.concurrent('keeps both files when an upload collides with an existing name', async (ctx) => {
   const { page, folder } = await signIn(ctx, 'collision');
   const inbox = join(folder, 'Inbox');
-  await mkdir(inbox);
-  await writeFile(join(inbox, 'list.txt'), 'original');
+  await seedFiles(inbox, { 'list.txt': 'original' });
   await page.goto('/files');
   await page.getByRole('button', { name: /^Inbox,/ }).click();
   await add(page, 'Upload files');
@@ -150,9 +150,7 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
   const archive = join(folder, 'Archive');
   await mkdir(join(archive, 'Drafts'), { recursive: true });
   await writeFile(join(archive, 'existing.txt'), 'existing');
-  await writeFile(join(folder, 'list.txt'), 'original');
-  await writeFile(join(folder, 'todo.txt'), 'draft');
-  await writeFile(join(folder, 'plan.txt'), 'plan');
+  await seedFiles(folder, { 'list.txt': 'original', 'todo.txt': 'draft', 'plan.txt': 'plan' });
   await page.goto('/files');
   const row = (name: RegExp) => page.getByRole('button', { name });
   await openSplitFolder(page, /^Archive,/, 1);
@@ -182,9 +180,7 @@ it.concurrent('moves across panes into the open folder or directly into a subfol
 it.concurrent('moves to a breadcrumb and asks for a shelf at Home until the other pane is filtered', async (ctx) => {
   const { page, folder, createShelf } = await signIn(ctx, 'filtered');
   await createShelf('Archive');
-  const drafts = join(folder, 'Work', 'Drafts');
-  await mkdir(drafts, { recursive: true });
-  await writeFile(join(drafts, 'todo.txt'), 'draft');
+  await seedFiles(folder, { 'Work/Drafts/todo.txt': 'draft' });
   await page.goto('/files');
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
   await openSplitFolder(page, /^Work,/, 0);

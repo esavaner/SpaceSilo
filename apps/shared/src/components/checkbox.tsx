@@ -1,7 +1,6 @@
 import { forwardRef } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { FieldLabel } from './input';
 import { Icon } from '../assets/icons';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
 import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
@@ -48,8 +47,8 @@ type Props = ToggleProps & { name?: string };
 
 export const Checkbox = forwardRef<ViewInstance, Props>(({ name, ...props }, ref) => {
   const colors = useThemeColors();
-  const { disabled, hideLabel } = props;
-  const { controlProps, visualProps, labelId, style, label, messages } = useToggleField('checkbox', props, name);
+  const { disabled } = props;
+  const { controlProps, visualProps, style, label, messages } = useToggleField('checkbox', props, name);
   return (
     <View style={style}>
       <Label {...controlProps} ref={ref} $disabled={disabled}>
@@ -58,7 +57,7 @@ export const Checkbox = forwardRef<ViewInstance, Props>(({ name, ...props }, ref
             <Icon.Check size={16} color={disabled ? colors.text.disabled : colors.text.light} aria-hidden />
           )}
         </CheckboxVisual>
-        {!hideLabel && <FieldLabel toggle id={labelId} label={label} required={props.required} disabled={disabled} />}
+        {label}
       </Label>
       {messages}
     </View>

@@ -2,8 +2,14 @@ import 'reflect-metadata';
 import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { transferChunkSize, type AuthResponse, type TransferEntry } from '@repo/shared/common';
-import { PrismaClient } from '@repo/shared/server';
+import {
+  buildQuery,
+  transferChunkSize,
+  type AuthResponse,
+  type TransferAction,
+  type TransferEntry,
+} from '@repo/shared/common';
+import { type Media, PrismaClient } from '@repo/shared/server';
 import { hash, randomUUID } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -72,7 +78,7 @@ export function changePhotos(
 
 export function uploadForm(
   name: string,
-  contents: string | Uint8Array,
+  contents: string | Uint8Array | Blob,
   fields: Record<string, string | undefined> = {},
   type = 'application/octet-stream'
 ) {
@@ -80,8 +86,8 @@ export function uploadForm(
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) form.append(key, value);
   }
-  const data = typeof contents === 'string' ? contents : new Uint8Array(contents);
-  form.append('file', new Blob([data], { type }), name);
+  const data = contents instanceof Uint8Array ? new Uint8Array(contents) : contents;
+  form.append('file', data instanceof Blob ? data : new Blob([data], { type }), name);
   return form;
 }
 
@@ -154,10 +160,9 @@ export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'g
   const post = async (...args: Parameters<typeof request>) => (await request(...args)).json();
 
   function write(id: string, path: string, offset: number, body: BodyInit, status = 201) {
-    const params = new URLSearchParams({ id, path, offset: String(offset) });
     return expectStatus(
       status,
-      fetch(url + '/files/transfer/write?' + params, {
+      fetch(buildQuery(url + '/files/transfer/write', { id, path, offset }), {
         method: 'POST',
         body,
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
@@ -181,6 +186,26 @@ export async function setupTransfer(fixture: CoreFixture, resource: 'files' | 'g
 }
 
 export type TransferFixture = Awaited<ReturnType<typeof setupTransfer>>;
+
+export async function commitLocalGalleryTransfer(
+  post: TransferFixture['post'],
+  { id: mediaId, shelfId, updatedAt }: Pick<Media, 'id' | 'shelfId' | 'updatedAt'>,
+  destinationShelfId: string,
+  action: TransferAction
+) {
+  const { id, publicKey } = await post('start', { shelfId: destinationShelfId, action });
+  const { ticket, ...manifest } = await post('snapshot', {
+    id,
+    publicKey,
+    action,
+    shelfId,
+    destinationShelfId,
+    mediaId,
+    version: updatedAt.toISOString(),
+  });
+  const { signature } = await post('commit', { id, ...manifest, localShelfId: shelfId });
+  return { id, ticket, signature };
+}
 
 const cleanup = new AsyncDisposableStack();
 afterAll(() => cleanup.disposeAsync(), 60_000);

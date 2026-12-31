@@ -50,18 +50,8 @@ function recoverInstance() {
   const db = [...composeArgs, 'exec', '-T', 'db'];
   const dump = runDocker([...db, 'pg_dump', '-U', 'stowfinch', '-Fc', 'db']);
   const source = ['run', '--rm', '--network', 'none', '--read-only', '--volumes-from', container + ':ro'];
-  const data = runDocker([
-    ...source,
-    '--entrypoint',
-    'tar',
-    imageId,
-    '-C',
-    '/data',
-    '--format=posix',
-    '-cf',
-    '-',
-    ...dataDirs,
-  ]);
+  const tarImage = [...source, '--entrypoint', 'tar', imageId, '-C', '/data'];
+  const data = runDocker([...tarImage, '--format=posix', '-cf', '-', ...dataDirs]);
 
   console.log('Restoring into a fresh database and volumes with the same image and signing key');
   compose('down', '--volumes');
@@ -104,6 +94,8 @@ async function request(path, { status = 200, body, token } = {}) {
 async function json(path, options) {
   return (await request(path, options)).json();
 }
+
+const post = (path, token, body) => json(path, { status: 201, token, body });
 
 async function checkReadiness() {
   const container = compose('ps', '-q', 'app');
@@ -148,12 +140,9 @@ async function checkOriginal(token, mediaId, digest) {
 }
 
 function startPhoneUpload(token, assetId, png, albumId) {
-  const component = { role: 'main', filename: assetId + '.png', sha256: sha256(png), size: png.length };
-  return json(uploadPath, {
-    token,
-    status: 201,
-    body: { installationId, sourceId, assetId, albumId, clientUploadId: assetId + '-upload', components: [component] },
-  });
+  const components = [{ role: 'main', filename: assetId + '.png', sha256: sha256(png), size: png.length }];
+  const clientUploadId = assetId + '-upload';
+  return post(uploadPath, token, { installationId, sourceId, assetId, albumId, clientUploadId, components });
 }
 
 async function stagePhoneUpload(token) {
@@ -164,33 +153,32 @@ async function stagePhoneUpload(token) {
     const body = new FormData();
     body.set('offset', String(offset));
     body.set('chunk', new Blob([bytes]), 'chunk.bin');
-    const result = await json(upload + '/chunks/' + session.components[0].id, { token, status: 201, body });
+    const result = await post(upload + '/chunks/' + session.components[0].id, token, body);
     assert.equal(result.bytesReceived, offset + bytes.length);
   };
   const split = Math.floor(png.length / 2);
   await send(0, png.subarray(0, split));
   return async () => {
     await send(split, png.subarray(split));
-    const result = await json(upload + '/finalize', { token, status: 201, body: {} });
+    const result = await post(upload + '/finalize', token, {});
     assert.equal(result.outcome, 'committed');
     await checkOriginal(token, result.mediaId, sha256(png));
   };
 }
 
 async function prepareRecoveryChecks(token, shelfId, photoId, png) {
-  const post = (path, body) => json(path, { status: 201, token, body });
   const reader = { email: 'reader@example.test', password: 'Test-password2' };
-  const user = await post('/api/users', { ...reader, name: 'Reader', shelfId: 'personal-reader' });
+  const user = await post('/api/users', token, { ...reader, name: 'Reader', shelfId: 'personal-reader' });
   const shared = 'recovery';
-  await post('/api/shelves', { id: shared, name: 'Shared', members: [{ userId: user.id, access: 'read' }] });
+  await post('/api/shelves', token, { id: shared, name: 'Shared', members: [{ userId: user.id, access: 'read' }] });
   const member = await login(reader, 'user');
   const [invite] = await json('/api/shelves/invites', { token: member });
   await request('/api/shelves/invites/' + invite.id + '/accept', { token: member, body: {} });
   const note = { shelfId: shared, content: 'Preserve this note' };
-  const { id: noteId } = await post('/api/notes', note);
+  const { id: noteId } = await post('/api/notes', token, note);
 
   // A phone backing up an existing original gets a receipt without sending the bytes again.
-  const album = await post('/api/gallery/album', { name: 'Camera', shelfId });
+  const album = await post('/api/gallery/album', token, { name: 'Camera', shelfId });
   const assetId = 'smoke';
   const upload = await startPhoneUpload(token, assetId, png, album.id);
   assert.equal(upload.mediaId, photoId);
@@ -204,11 +192,8 @@ async function prepareRecoveryChecks(token, shelfId, photoId, png) {
     const page = await json('/api/gallery?parentAlbumId=' + album.id, { token: ownerToken });
     assert.equal(page.items[0]?.id, photoId);
     const component = { role: 'main', sha256: sha256(png) };
-    const { results } = await json('/api/gallery/device-media/check', {
-      status: 201,
-      token: ownerToken,
-      body: { installationId, assets: [{ sourceId, assetId, components: [component] }] },
-    });
+    const assets = [{ sourceId, assetId, components: [component] }];
+    const { results } = await post('/api/gallery/device-media/check', ownerToken, { installationId, assets });
     assert.equal(results[0].status, 'on-server');
     assert.equal(results[0].mediaId, photoId);
     assert.equal(results[0].receiptId, upload.receiptId);
@@ -273,7 +258,7 @@ async function smoke() {
   const png = readFileSync('apps/native/src/assets/images/icon.png');
   const photo = new FormData();
   photo.set('file', new Blob([png], { type: 'image/png' }), 'smoke.png');
-  const { id } = await json('/api/gallery/photo', { status: 201, body: photo, token });
+  const { id } = await post('/api/gallery/photo', token, photo);
   const thumbnail = await request('/api/gallery/photo/' + id + '/thumbnail', { token });
   assert.equal(thumbnail.headers.get('content-type'), 'image/jpeg');
   assert.equal(Buffer.from(await thumbnail.arrayBuffer()).readUInt16BE(), 0xffd8);
