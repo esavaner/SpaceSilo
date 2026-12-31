@@ -215,6 +215,46 @@ async function openAlbums(ctx: TestContext, shelfId: string) {
   return page;
 }
 
+it.concurrent('keeps TV focus through nested albums, the viewer and refresh', async (ctx) => {
+  const page = await openAlbums(ctx, 'tv-gallery');
+  await upload(page, jpeg('spring.jpg', 'red'), jpeg('sea.jpg', 'blue'));
+  await page.getByText('2 uploaded', { exact: true }).waitFor();
+  await page.goto('/gallery?tv=1');
+  const focus = page.locator(':focus');
+  const press = (key: string) => page.keyboard.press(key);
+  const family = page.getByRole('button', { name: /^Family/ });
+  const beach = page.getByRole('button', { name: /^Beach/ });
+  const photos = page.getByRole('button', { name: /^(spring|sea)\.jpg/ });
+  await photos.first().and(focus).waitFor();
+  await press('ArrowRight');
+  await press('ArrowRight');
+  await family.and(focus).waitFor();
+  await press('Enter');
+  await beach.and(focus).waitFor();
+  await press('Enter');
+  await beach.waitFor({ state: 'hidden' });
+  await press('Escape');
+  await beach.and(focus).waitFor();
+  await press('Escape');
+  await family.and(focus).waitFor();
+  await press('ArrowLeft');
+  await press('ArrowLeft');
+  await photos.first().and(focus).waitFor();
+  await press('Enter');
+  const viewer = page.getByRole('dialog');
+  await viewer.waitFor();
+  await press('ArrowRight');
+  await press('ArrowDown');
+  await viewer.getByRole('button', { name: 'Previous file' }).and(focus).waitFor();
+  await press('ArrowRight');
+  await viewer.getByRole('button', { name: 'Start slideshow' }).and(focus).waitFor();
+  await press('Escape');
+  await press('Escape');
+  await photos.last().and(focus).waitFor();
+  await page.getByRole('button', { name: 'Refresh page' }).click();
+  await photos.last().and(focus).waitFor();
+});
+
 it.concurrent('prevents album cycles and groups the selected branch under a new album', async (ctx) => {
   const page = await openAlbums(ctx, 'grouping');
   const family = page.getByRole('button', { name: /^Family/ });

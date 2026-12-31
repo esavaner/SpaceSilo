@@ -5,6 +5,7 @@ import { pressableFocus, webGroupNavigation, webSpaceActivation } from '../../..
 import { preferredTVFocus, TVFocusGroup } from '../../../shared/src/components/tv-focus.tsx';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
+import { isTVBrowser, webTVKey } from '@/tv/input';
 
 vi.mock('react-native', () => ({
   View({ ref, children }) {
@@ -33,6 +34,33 @@ beforeEach(({ onTestFinished }) => {
 });
 
 const item = () => ({ focus: vi.fn(), click: vi.fn() });
+
+describe('web TV input', () => {
+  it('recognizes TV browser markers without switching ordinary browsers or Tizen phones', () => {
+    for (const agent of [
+      'SMART-TV; Linux; Tizen 7.0',
+      'Linux; HisenseTV; VIDAA/8.0',
+      'Web0S; Linux/SmartTV',
+      'webOS.TV',
+    ]) {
+      expect(isTVBrowser(`Mozilla/5.0 (${agent})`)).toBe(true);
+    }
+    for (const agent of [
+      'Windows NT 10.0',
+      'Linux; Android 15; Pixel',
+      'Linux; Tizen 3.0; Mobile',
+      'iPhone; CPU iPhone OS',
+    ]) {
+      expect(isTVBrowser(`Mozilla/5.0 (${agent})`)).toBe(false);
+    }
+  });
+
+  it('leaves shortcuts, text selection, composition and consumed keys alone', () => {
+    for (const flag of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey', 'isComposing', 'defaultPrevented']) {
+      expect(webTVKey({ key: 'ArrowDown', [flag]: true })).toBeUndefined();
+    }
+  });
+});
 
 describe('drawer keyboard navigation', () => {
   it('keeps closing drawers out of the tab order and leaves closed-drawer arrows alone', () => {

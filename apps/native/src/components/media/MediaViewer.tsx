@@ -734,12 +734,15 @@ function PlaybackRenderer({ media, slideshowActive, onPlaybackEnd, tv }: Playbac
   }, [failed]);
   const playing = slideshowActive || tv?.playing;
   const tvVideo = !!tv;
+  // Expo Web calls HTMLMediaElement.play() without handling a rejection for unsupported sources.
+  const waitingForVideo = tvVideo && Platform.OS === 'web' && status !== 'readyToPlay';
   useEffect(() => {
     if (playing && !failed) {
+      if (waitingForVideo) return;
       if (tvVideo && player.duration > 0 && player.currentTime >= player.duration) player.replay();
       else player.play();
     } else player.pause();
-  }, [player, playing, failed, tvVideo]);
+  }, [player, playing, failed, tvVideo, waitingForVideo]);
 
   if (failed) return <FileFallback media={media} reason={t('viewer.playbackFailed')} />;
 
@@ -1259,11 +1262,11 @@ function MediaViewerShell({
       if (document.fullscreenElement) return;
       setSlideshowActive(false);
       setWaitingForNext(null);
-      setControlsVisible(true);
+      if (!tv) setControlsVisible(true);
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, []);
+  }, [tv]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || tv) return;

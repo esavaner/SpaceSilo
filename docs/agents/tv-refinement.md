@@ -15,6 +15,8 @@ Use a [TV build](../../apps/native/README.md#android-tv) on an emulator and a ph
 
 ## Browser preview
 
-Open the [web TV preview](../../apps/native/README.md#web-tv-preview) in a fresh page. Use Tab or a pointer to sign in and open a photo. Verify only the three TV destinations appear. In the viewer, Right advances once, Down focuses a control, Enter activates the focused control, and Escape dismisses one layer per press. Check focus returns to the last viewed item. Repeat without the flag to check the desktop layout and keyboard controls.
+Run the remote-only checks on the production web export. Open the [web TV preview](../../apps/native/README.md#web-tv-preview) in a fresh desktop page, then try the TV browser without the flag. Use arrows, Enter and Escape through sign-in, Settings, menus and dialogs. Scroll several rows down and back up before opening a photo. Verify that focus stays visible, including after switching between pointer and remote.
+
+Check video seeking, unsupported media and slideshow playback with and without fullscreen. Escape should dismiss one layer per press. Repeat without the flag on desktop and mobile to check the ordinary layouts and keyboard controls.
 
 For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.

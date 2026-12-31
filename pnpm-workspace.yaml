@@ -22,6 +22,8 @@ permissions:
     build: true
   'bcrypt@6.0.0':
     build: true
+  core-js:
+    build: false
   cpu-features:
     build: false
   expo-sqlite:

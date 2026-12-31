@@ -1,6 +1,6 @@
 import { isTV } from '@/tv';
 import { type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '@repo/shared/native';
 import { PageHeader, type PageHeaderProps } from './page-header';
@@ -79,6 +79,7 @@ export const BaseLayout = ({
   const scroller = !renderList && (
     <Scroller
       ref={scrollerRef}
+      {...(Platform.OS === 'web' && isTV() && { dataSet: { tvScroll: 'true' } })}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       refreshControl={refreshControl}

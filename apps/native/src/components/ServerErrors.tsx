@@ -22,14 +22,15 @@ const Message = styled(Text)`
   flex: 1;
 `;
 
-type DismissProps = { onDismiss?: () => void };
+type BannerActions = { onDismiss?: () => void; onRetryStart?: () => void };
 
 function RetryBanner({
   message,
   retry,
   pending,
   onDismiss,
-}: DismissProps & { message: string; retry: () => void; pending?: boolean }) {
+  onRetryStart,
+}: BannerActions & { message: string; retry: () => void; pending?: boolean }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
 
@@ -37,7 +38,15 @@ function RetryBanner({
     <Banner accessibilityRole="alert">
       <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
       <Message color={colors.text.light}>{message}</Message>
-      <Button variant="secondary" size="small" onPress={retry} loading={pending}>
+      <Button
+        variant="secondary"
+        size="small"
+        onPress={() => {
+          onRetryStart?.();
+          retry();
+        }}
+        loading={pending}
+      >
         {t('retry')}
       </Button>
       {onDismiss && (
@@ -54,17 +63,12 @@ function RetryBanner({
   );
 }
 
-function ConnectionError({ server, onDismiss }: DismissProps & { server: ServerConnectionWithClient }) {
+function ConnectionError({ server, ...actions }: BannerActions & { server: ServerConnectionWithClient }) {
   const { t } = useTranslation();
   const { mutate, isPending } = useReconnectServer(server);
   const key = server.client.serverDisabled ? 'connections.unavailable' : 'connections.offline';
   return (
-    <RetryBanner
-      message={t(key, { server: server.label })}
-      retry={() => mutate()}
-      pending={isPending}
-      onDismiss={onDismiss}
-    />
+    <RetryBanner message={t(key, { server: server.label })} retry={() => mutate()} pending={isPending} {...actions} />
   );
 }
 
@@ -73,9 +77,10 @@ type Props = {
   disconnected?: 'visible' | 'backups';
   serverId?: string;
   fallback?: ReactNode;
+  onRetryStart?: () => void;
 };
 
-export function ServerErrors({ errors, disconnected, serverId, fallback }: Props) {
+export function ServerErrors({ errors, disconnected, serverId, fallback, onRetryStart }: Props) {
   const { t } = useTranslation();
   const { allServers, filteredServers, dismissServerError } = useServerContext();
   // Offline sessions are absent from filteredServers, so there is no query to refetch.
@@ -108,6 +113,7 @@ export function ServerErrors({ errors, disconnected, serverId, fallback }: Props
         <ConnectionError
           key={server.id}
           server={server}
+          onRetryStart={onRetryStart}
           onDismiss={canDismiss ? () => dismissServerError(server.id) : undefined}
         />
       ))}
@@ -118,6 +124,7 @@ export function ServerErrors({ errors, disconnected, serverId, fallback }: Props
             key={serverId}
             message={t(key, { server: label })}
             retry={refetch}
+            onRetryStart={onRetryStart}
             onDismiss={canDismiss ? () => dismissServerError(serverId, resource) : undefined}
           />
         );

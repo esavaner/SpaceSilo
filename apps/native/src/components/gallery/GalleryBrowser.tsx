@@ -200,6 +200,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   }, []);
   const [actionPending, setActionPending] = useState(false);
   const isTv = isTV();
+  const restoreTileFocus = isTv ? () => setPreferredItemKey(lastFocusedItemKey.current) : undefined;
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !isTv);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const shelfList = useShelfList({ enabled: isFocused, serverScope: galleryServers });
@@ -1454,7 +1455,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       refresh={{
         page: 'gallery',
         refreshDeviceMedia: showDeviceItems ? deviceMedia.refresh : undefined,
-        onRefreshStart: isTv ? () => setPreferredItemKey(lastFocusedItemKey.current) : undefined,
+        onRefreshStart: restoreTileFocus,
       }}
       title={t('nav.gallery')}
       active={viewerKey === null}
@@ -1530,7 +1531,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      <ServerErrors key="errors" disconnected="visible" errors={serverErrors} />
+      <ServerErrors key="errors" disconnected="visible" errors={serverErrors} onRetryStart={restoreTileFocus} />
       {showCameraRoll && !devicePending ? (
         <Fragment key="camera-roll">
           {deviceMedia.capability === 'expo-go' ? (
@@ -1636,7 +1637,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         onSelectRange={handleSelectRange}
         onScrollToOffset={handleScrollToOffset}
         onItemFocus={rememberFocus}
-        preferredItemKey={selectedPhotoIndex === null ? preferredItemKey : undefined}
+        preferredItemKey={
+          selectedPhotoIndex === null && !(starting && Platform.OS === 'web') ? preferredItemKey : undefined
+        }
       />
 
       {!galleryPending && (mixedFeed.hasMore || deviceInterrupted) && !galleryLoadingMore ? (

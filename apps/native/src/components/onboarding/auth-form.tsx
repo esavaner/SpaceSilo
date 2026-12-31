@@ -6,7 +6,8 @@ import { BrandMark, Button, PasswordInput, SetPasswordInput, Text, theme } from 
 import { useForm, type Control, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSyncExternalStore } from 'react';
-import { Keyboard, useWindowDimensions, View } from 'react-native';
+import { Keyboard, Platform, useWindowDimensions, View } from 'react-native';
+import { isTV } from '@/tv';
 import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -50,6 +51,7 @@ export function CredentialFields<T extends CredentialValues>({
       )}
       <FormEmailInput
         control={control}
+        autoFocus={!includeServerUrl && !newPasswordProps && Platform.OS === 'web' && isTV()}
         name={'email' as Path<T>}
         disabled={disabled}
         {...formInputActions(submit, () => setFocus('password'))}

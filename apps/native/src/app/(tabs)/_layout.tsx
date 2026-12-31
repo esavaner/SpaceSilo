@@ -6,6 +6,7 @@ import { Platform, View, type ViewInstance } from 'react-native';
 import { Redirect, Tabs, useIsFocused, usePathname } from 'expo-router';
 import { SideDrawer } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useStartupLoader } from '@/providers/StartupProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
 
@@ -23,17 +24,28 @@ function WebTabScreen({
   open,
 }: {
   children: ReactNode;
-  contentRef: RefObject<ViewInstance | null>;
-  drawerRef: RefObject<ViewInstance | null>;
-  open: boolean;
+  contentRef?: RefObject<ViewInstance | null>;
+  drawerRef?: RefObject<ViewInstance | null>;
+  open?: boolean;
 }) {
   const focused = useIsFocused();
+  const starting = useStartupLoader(false);
+  const tvRef = useRef<ViewInstance>(null);
+  useEffect(() => {
+    const screen = tvRef.current as unknown as HTMLElement | null;
+    if (!starting && focused && screen && !screen.contains(document.activeElement)) {
+      const preferred = screen.querySelector<HTMLElement>('[data-tv-preferred]');
+      (preferred ?? screen.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+    }
+  }, [focused, starting]);
   // The router keeps visited tabs mounted. aria-hidden alone still allows Tab into them.
   return (
     <View
       style={{ flex: 1 }}
-      ref={focused ? contentRef : undefined}
-      {...(focused ? webDrawerNavigation('content', open, drawerRef) : { inert: true, 'aria-hidden': true })}
+      ref={focused ? (contentRef ?? tvRef) : undefined}
+      {...(!focused
+        ? { inert: true, 'aria-hidden': true }
+        : drawerRef && webDrawerNavigation('content', !!open, drawerRef))}
     >
       {children}
     </View>
@@ -121,7 +133,12 @@ function TvTabLayout() {
   if (destination) return <Redirect href={destination} />;
 
   return (
-    <Tabs backBehavior="initialRoute" screenOptions={{ headerShown: false }} tabBar={() => null}>
+    <Tabs
+      backBehavior="initialRoute"
+      screenOptions={{ headerShown: false }}
+      tabBar={() => null}
+      screenLayout={Platform.OS === 'web' ? ({ children }) => <WebTabScreen>{children}</WebTabScreen> : undefined}
+    >
       {tabScreens}
     </Tabs>
   );

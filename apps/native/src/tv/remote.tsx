@@ -29,8 +29,9 @@ function WebRemote({ onKey, modal }: Props) {
     if (onKey(key)) event.preventDefault();
   });
   useEffect(() => {
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    // Let the viewer claim paging and playback before general directional navigation.
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
   }, []);
   return null;
 }

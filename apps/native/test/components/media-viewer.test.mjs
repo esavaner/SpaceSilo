@@ -660,6 +660,33 @@ it('routes web media keys once and leaves browser shortcuts alone', async () => 
   expect(viewer.player.pause).toHaveBeenCalledOnce();
 });
 
+it('waits for a playable web TV clip before requesting slideshow playback', async () => {
+  const viewer = await mountViewer({ os: 'web', isTV: true });
+  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
+  viewer.player.status = 'loading';
+  viewer.render(playlist, 1);
+  keyDown('MediaPlay');
+  expect(viewer.player.play).not.toHaveBeenCalled();
+  viewer.failVideo();
+  expect(viewer.video.all()).toHaveLength(0);
+});
+
+it('does not reopen TV controls after Back stops a fullscreen slideshow', async () => {
+  const viewer = await mountViewer({ os: 'web', isTV: true });
+  document.documentElement = { requestFullscreen: async () => {} };
+  document.exitFullscreen = async () => {};
+  viewer.render(photos, 0);
+  await viewer.click('viewer.play');
+  document.fullscreenElement = document.documentElement;
+  keyDown('ArrowDown');
+  viewer.back();
+  viewer.back();
+  document.fullscreenElement = null;
+  act(() => document.dispatchEvent(new Event('fullscreenchange')));
+  viewer.back();
+  expect(viewer.onClose).toHaveBeenCalledOnce();
+});
+
 it('keeps desktop keyboard navigation independent of TV controls', async () => {
   const viewer = await mountViewer({ os: 'web' });
   viewer.render(photos, 1);

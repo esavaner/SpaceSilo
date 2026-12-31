@@ -1,5 +1,44 @@
 import { expect, it } from 'vitest';
-import { openServerTab, signInExisting } from '../test/fixtures/web';
+import { credentials, newPage, openServerTab, signInExisting } from '../test/fixtures/web';
+
+it.concurrent('detects a TV browser and navigates sign-in and Settings with the remote', async (ctx) => {
+  const page = await newPage(ctx);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0)' });
+    // Chromium 94 lacks these operations used by Expo Router when revisiting a tab.
+    for (const method of ['findLast', 'findLastIndex', 'toSpliced']) Reflect.deleteProperty(Array.prototype, method);
+  });
+  await page.goto('/login');
+  const { email, password } = credentials('owner');
+  const focus = page.locator(':focus');
+  const press = (key: string) => page.keyboard.press(key);
+  await page.getByLabel('Email', { exact: true }).and(focus).waitFor();
+  await page.keyboard.type(email);
+  await press('ArrowDown');
+  await page.getByLabel('Password', { exact: true }).and(focus).waitFor();
+  await page.keyboard.type(password);
+  await press('Enter');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Gallery').and(focus).waitFor();
+  expect(await button('Add').count()).toBe(0);
+  await press('ArrowRight');
+  await button('Connections').and(focus).waitFor();
+  await press('ArrowRight');
+  await press('Enter');
+  await page.waitForURL('**/settings');
+  await button('Settings').and(focus).waitFor();
+  await press('ArrowDown');
+  await page.getByRole('tab', { selected: true }).and(focus).waitFor();
+  await press('ArrowDown');
+  const language = page.getByRole('combobox', { name: /App language/ });
+  await language.and(focus).waitFor();
+  await press('Enter');
+  await page.getByRole('option').and(focus).waitFor();
+  await press('Escape');
+  await language.and(focus).waitFor();
+  await press('Escape');
+  await button('Gallery').and(focus).waitFor();
+});
 
 it.concurrent('moves focus to Notes and back to its drawer entry without opening Files', async (ctx) => {
   const page = await signInExisting(ctx, 'owner');

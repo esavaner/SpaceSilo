@@ -36,9 +36,9 @@ For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and us
 
 ## Web TV preview
 
-Open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the Stowfinch home URL. The preview keeps the TV layout through sign-in and in-app navigation. Open the URL without the flag in a fresh page to return to the desktop layout.
+Browsers that identify themselves as Smart TV, VIDAA or LG webOS TV open the TV layout automatically. To test on a desktop, open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the Stowfinch home URL. TV mode lasts through sign-in and in-app navigation. Load the URL without the flag in a fresh desktop page to leave it.
 
-Use Tab or a pointer to reach controls outside the viewer. Full directional navigation and automatic TV detection are still pending. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
+Use the arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens the controls. A pointer also works. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
 
 ## Localization and errors
 

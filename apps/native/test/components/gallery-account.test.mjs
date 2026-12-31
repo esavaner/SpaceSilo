@@ -61,8 +61,8 @@ async function setupGallery(platform = 'android') {
   return { ...page, device, feed, options, show, startup, startUploads, trail };
 }
 
-it('remembers TV focus for refresh without requesting focus on every delayed native event', async () => {
-  const { grid, layout, show } = await setupGallery('tv');
+it('remembers TV focus for refresh and server retry without refocusing on every native event', async () => {
+  const { grid, layout, serverErrors, show } = await setupGallery('tv');
   show();
   for (const key of ['s:copy', 'other:copy', 's:copy']) {
     act(() => grid().onItemFocus(key));
@@ -70,6 +70,9 @@ it('remembers TV focus for refresh without requesting focus on every delayed nat
   }
   act(() => layout().refresh.onRefreshStart());
   expect(grid().preferredItemKey).toBe('s:copy');
+  act(() => grid().onItemFocus('other:copy'));
+  act(() => serverErrors().onRetryStart());
+  expect(grid().preferredItemKey).toBe('other:copy');
 });
 
 it('returns TV focus to the viewed photo and each album on the way back to Gallery', async () => {

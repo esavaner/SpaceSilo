@@ -84,7 +84,8 @@ export function setupGalleryPage(platform) {
     PageOptionsDropdown: Container,
     MenuAction: menuAction,
   }));
-  vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: Container }));
+  const serverErrors = trackComponent();
+  vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: serverErrors }));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = trackComponent();
   const viewer = trackComponent();
@@ -121,6 +122,7 @@ export function setupGalleryPage(platform) {
       menuAction.all().find((item) => item.label === label) ??
       buttons.find(({ children }) => Children.toArray(children).includes(label)),
     grid: grid.current,
+    serverErrors: serverErrors.current,
     layout: layout.current,
     viewer,
     photo,

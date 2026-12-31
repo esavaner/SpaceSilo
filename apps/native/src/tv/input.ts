@@ -44,6 +44,10 @@ const browserKeys = new Map<string, TVKey>([
 ]);
 
 export function webTVKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
+    return;
   return browserKeys.get(event.key);
 }
+
+// VIDAA, Samsung and LG identify their TV browsers explicitly. Tizen also runs on phones and watches.
+export const isTVBrowser = (userAgent: string) => /\b(?:Smart[- ]?TV|VIDAA|Web0S|WebOS[ .-]?TV)\b/i.test(userAgent);

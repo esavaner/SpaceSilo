@@ -1,4 +1,4 @@
-import { isTV } from '@/tv';
+import { installTVNavigation, isTV } from '@/tv';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -95,10 +95,20 @@ function AppOverlays() {
 }
 
 function AppLayout() {
+  const router = useRouter();
+  const pathname = usePathname();
   const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
   const Activity = isTV() ? Fragment : NotificationsProvider;
-  const guest = usePathname() === '/share' && Platform.OS === 'web';
+  const guest = pathname === '/share' && Platform.OS === 'web';
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isTV() || guest) return;
+    return installTVNavigation(() => {
+      if (pathname !== '/settings' && pathname !== '/connections') return false;
+      router.replace('/gallery');
+      return true;
+    });
+  }, [guest, pathname, router]);
   useStartupLoader(guest);
 
   // A guest opens the bundled site without starting account sessions or background sync.
