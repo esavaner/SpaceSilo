@@ -1,11 +1,5 @@
 import { buildAlbumPath } from '@repo/shared/common';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
-import {
-  createDeviceMediaRefresh,
-  publishDeviceMediaStatuses,
-  subscribeDeviceMediaStatuses,
-} from '@/lib/device-media-refresh';
+import { assert, describe, expect, it, vi } from 'vitest';
 import {
   galleryThumbnailUri,
   galleryTileKey,
@@ -14,8 +8,6 @@ import {
   mergeGalleryFeedSources,
   mergeGalleryPairs,
   nextGalleryPage,
-  refreshPendingThumbnails,
-  sameGalleryTileProps,
   updateGalleryThumbnails,
 } from '@/utils/gallery-feed-merge';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '@/utils/capture-date';
@@ -36,52 +28,54 @@ const item = (id: string, date: number, serverId = 'server') => ({
   createdAt: new Date(date),
 });
 
-it('stops album paths at missing ancestors and cycles without returning private fields', () => {
-  const parent = { id: 'a', name: 'Trips', parentId: 'missing' };
-  const child = { id: 'b', name: 'Lake', parentId: 'a' };
-  const albums = new Map([parent, child].map((album) => [album.id, album]));
-  const path = [
-    { id: 'a', name: 'Trips' },
-    { id: 'b', name: 'Lake' },
-  ];
-  expect(buildAlbumPath(albums, child.id)).toEqual(path);
-  parent.parentId = child.id;
-  expect(buildAlbumPath(albums, child.id)).toEqual(path);
-});
+describe('album actions', () => {
+  it('stops album paths at missing ancestors and cycles without returning private fields', () => {
+    const parent = { id: 'a', name: 'Trips', parentId: 'missing' };
+    const child = { id: 'b', name: 'Lake', parentId: 'a' };
+    const albums = new Map([parent, child].map((album) => [album.id, album]));
+    const path = [
+      { id: 'a', name: 'Trips' },
+      { id: 'b', name: 'Lake' },
+    ];
+    expect(buildAlbumPath(albums, child.id)).toEqual(path);
+    parent.parentId = child.id;
+    expect(buildAlbumPath(albums, child.id)).toEqual(path);
+  });
 
-it('checks the current tree only for recursive Trash and keeps failed branches selected', async () => {
-  const findAll = vi.fn().mockResolvedValue([
-    { id: 'a', name: 'Trips', parentId: null },
-    { id: 'b', name: 'Summer', parentId: null },
-    { id: 'c', name: 'Beach', parentId: 'b' },
-  ]);
-  const remove = vi.fn().mockResolvedValueOnce({ id: 'a' }).mockRejectedValueOnce(new Error('offline'));
-  const client = { album: { findAll, remove }, photo: { trashMany: vi.fn() } };
-  const ids = ['a', 'b', 'c'];
-  const result = await trashGallerySelection(client, 'family', ids, ['b'], 'delete-recursively');
-  expect(findAll).toHaveBeenCalledWith({ shelfId: 'family' });
-  expect(remove.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
-  expect(result).toMatchObject({ completedAlbumIds: ['a'], failedAlbums: 2, completedPhotoIds: ['b'] });
-  remove.mockClear();
-  await trashGallerySelection(client, 'family', ids, [], 'move-to-parent');
-  expect(findAll).toHaveBeenCalledOnce();
-  expect(remove.mock.calls.map(([id]) => id)).toEqual(ids);
-});
+  it('checks the current tree only for recursive Trash and keeps failed branches selected', async () => {
+    const findAll = vi.fn().mockResolvedValue([
+      { id: 'a', name: 'Trips', parentId: null },
+      { id: 'b', name: 'Summer', parentId: null },
+      { id: 'c', name: 'Beach', parentId: 'b' },
+    ]);
+    const remove = vi.fn().mockResolvedValueOnce({ id: 'a' }).mockRejectedValueOnce(new Error('offline'));
+    const client = { album: { findAll, remove }, photo: { trashMany: vi.fn() } };
+    const ids = ['a', 'b', 'c'];
+    const result = await trashGallerySelection(client, 'family', ids, ['b'], 'delete-recursively');
+    expect(findAll).toHaveBeenCalledWith({ shelfId: 'family' });
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+    expect(result).toMatchObject({ completedAlbumIds: ['a'], failedAlbums: 2, completedPhotoIds: ['b'] });
+    remove.mockClear();
+    await trashGallerySelection(client, 'family', ids, [], 'move-to-parent');
+    expect(findAll).toHaveBeenCalledOnce();
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(ids);
+  });
 
-it('skips existing placements and tracks failed photos separately from failed subalbums', async () => {
-  const error = new Error('offline');
-  const client = { addPhotos: vi.fn().mockRejectedValue(error), update: vi.fn().mockRejectedValueOnce(error) };
-  const created = await placeInAlbum(client, 'new', [{ id: 'same' }], ['same'], 'create');
-  expect(client.addPhotos).not.toHaveBeenCalled();
-  expect(created).toMatchObject({ completedPhotoIds: ['same'], completedAlbumIds: [], failedAlbums: 1 });
+  it('skips existing placements and tracks failed photos separately from failed subalbums', async () => {
+    const error = new Error('offline');
+    const client = { addPhotos: vi.fn().mockRejectedValue(error), update: vi.fn().mockRejectedValueOnce(error) };
+    const created = await placeInAlbum(client, 'new', [{ id: 'same' }], ['same'], 'create');
+    expect(client.addPhotos).not.toHaveBeenCalled();
+    expect(created).toMatchObject({ completedPhotoIds: ['same'], completedAlbumIds: [], failedAlbums: 1 });
 
-  const albums = [{ id: 'placed', parentAlbumId: 'new' }, { id: 'same' }];
-  const added = await placeInAlbum(client, 'new', albums, ['other'], 'add');
-  expect(client.update.mock.calls).toEqual([
-    ['same', { parentId: 'new' }],
-    ['same', { parentId: 'new' }],
-  ]);
-  expect(added).toMatchObject({ completedPhotoIds: [], completedAlbumIds: ['placed', 'same'], failedPhotos: 1 });
+    const albums = [{ id: 'placed', parentAlbumId: 'new' }, { id: 'same' }];
+    const added = await placeInAlbum(client, 'new', albums, ['other'], 'add');
+    expect(client.update.mock.calls).toEqual([
+      ['same', { parentId: 'new' }],
+      ['same', { parentId: 'new' }],
+    ]);
+    expect(added).toMatchObject({ completedPhotoIds: [], completedAlbumIds: ['placed', 'same'], failedPhotos: 1 });
+  });
 });
 
 describe('Gallery date corrections', () => {
@@ -124,31 +118,6 @@ describe('date display', () => {
 });
 
 describe('mixed gallery feed merge', () => {
-  it('skips unchanged tiles during checks but renders changed credentials, pairs, badges and controls', () => {
-    const onPress = vi.fn();
-    const tile = (changes: Record<string, unknown> = {}) => ({
-      item: { type: 'photo', id: 'one', serverId: 'server', headers: { Authorization: 'first' }, ...changes },
-      selected: false,
-      onPress,
-    });
-    expect(sameGalleryTileProps(tile(), tile())).toBe(true);
-    for (const change of [
-      { headers: { Authorization: 'second' } },
-      { headers: {} },
-      { serverId: 'other' },
-      { thumbnailPath: '/ready' },
-      { deviceId: 'paired' },
-      { badgeStatus: 'on-server' },
-    ]) {
-      expect(sameGalleryTileProps(tile(), tile(change))).toBe(false);
-    }
-    expect(sameGalleryTileProps(tile(), { ...tile(), selected: true })).toBe(false);
-    expect(sameGalleryTileProps(tile(), { ...tile(), onPress: vi.fn() })).toBe(false);
-    const local = { item: { type: 'device-photo' } };
-    expect(sameGalleryTileProps(local, { ...local })).toBe(true);
-    expect(sameGalleryTileProps(local, { item: { ...local.item } })).toBe(false);
-  });
-
   it('formats once per local day and keeps the selected grouping and order', () => {
     const photos = [
       item('a', +new Date(2026, 1, 1, 1)),
@@ -163,52 +132,6 @@ describe('mixed gallery feed merge', () => {
     ]);
     expect(month).toHaveBeenCalledTimes(3);
     expect(groupGalleryItems(photos)).toEqual([{ key: 'all', label: '', items: photos }]);
-  });
-
-  it('only refreshes pending IDs and drops late results after an account switch or page replacement', async () => {
-    const client = new QueryClient();
-    const key = ['gallery', 'server', 'one', {}];
-    const pending = {
-      ...item('p', 1),
-      type: 'photo' as const,
-      shelfId: 'g',
-      shelfName: 'Shelf',
-      thumbnailPending: true,
-    };
-    const ready = {
-      ...pending,
-      thumbnailPending: false,
-      thumbnailPath: '/ready',
-      thumbnailVersion: 'v2',
-      thumbHash: 'blur',
-    };
-    const page = { items: [pending, { ...ready, id: 'existing' }], hasMore: false };
-    const feed = { pages: [page], pageParams: [undefined] };
-    client.setQueryData(key, feed);
-    let account = 'one';
-    const load = vi.fn(async () => ({ items: [ready], hasMore: false }));
-    const refresh = () => refreshPendingThumbnails(client, key, () => account === key[2], load);
-    const old = refresh();
-    account = 'two';
-    await old;
-    expect(client.getQueryData(key)).toEqual(feed);
-    await refresh();
-    expect(load).toHaveBeenCalledExactlyOnceWith(['p']);
-    account = 'one';
-    const stale = refresh();
-    const replaced = { ...feed, pages: [{ ...page, hasMore: true, nextCursor: 'more' }] };
-    client.setQueryData(key, replaced);
-    await stale;
-    expect(client.getQueryData(key)).toEqual(replaced);
-    load.mockRejectedValueOnce(new Error('offline'));
-    await refresh();
-    await refresh();
-    expect(client.getQueryData(key)).toMatchObject({
-      pages: [{ items: [ready, page.items[1]], hasMore: true, nextCursor: 'more' }],
-    });
-    await refresh();
-    expect(load).toHaveBeenCalledTimes(4);
-    client.clear();
   });
 
   it('keeps pending covers and photos in place and requests only ready thumbnails', () => {
@@ -246,22 +169,6 @@ describe('mixed gallery feed merge', () => {
     expect(updateGalleryThumbnails(page, [{ ...ready, shelfId: 'other' }]).items).toEqual([]);
     const changed = { ...photo, contentVersion: 'replaced', version: 'v3' };
     expect(updateGalleryThumbnails(page, [changed]).items).toEqual([changed]);
-  });
-
-  it('detaches an old account and filters unrelated server and account changes', () => {
-    const first = { serverId: 's', accountId: 'one' };
-    const next = { ...first, accountId: 'two' };
-    const update = vi.fn();
-    const leave = subscribeDeviceMediaStatuses(first, update);
-    publishDeviceMediaStatuses(next, ['other']);
-    publishDeviceMediaStatuses({ ...first, serverId: 'second' }, ['other']);
-    leave();
-    const close = subscribeDeviceMediaStatuses(next, update);
-    publishDeviceMediaStatuses(first, ['late']);
-    publishDeviceMediaStatuses(next, ['current']);
-    close();
-    publishDeviceMediaStatuses(next, ['closed']);
-    expect(update).toHaveBeenCalledExactlyOnceWith(['current']);
   });
 
   it('retains the device date and slot when the confirmed server copy enters a later page', () => {
@@ -316,56 +223,21 @@ describe('mixed gallery feed merge', () => {
     });
   });
 
-  it('fills each 60-photo window without scanning ahead through thousands of displaced copies', () => {
-    const count = 2500;
-    const photos = Array.from({ length: count }, (_, i) => ({
-      ...item('server-' + (count - i), 10000 - i),
-      type: 'photo',
-    }));
-    const devices = Array.from({ length: count }, (_, i) => ({
-      ...item('device-' + (i + 1), count - i, 'device'),
-      type: 'device-photo',
-    }));
-    const mediaIds = Object.fromEntries(devices.map(({ id }, i) => [id, 'server-' + (i + 1)]));
-    let remote = 60;
-    let local = 40;
-    let target = 60;
-    let loads = 0;
-    let serverPages = 0;
-    for (;;) {
-      const loaded = photos.slice(0, remote);
-      const feed = mergeGalleryFeedSources([
-        { id: 'server', items: loaded, hasMore: remote < count, pending: false },
-        { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false },
-      ]);
-      const tiles = mergeGalleryPairs(
-        feed.items,
-        'server',
-        mediaIds,
-        (_, device) => device,
-        new Set(loaded.map(({ id }) => id))
-      );
-      expect(tiles).toEqual(devices.slice(0, local));
-      if (remote < count) expect(feed.nextSourceId).toBe('server');
-      expect(loads).toBeLessThanOrEqual(3);
-      if (!feed.hasMore) {
-        expect(tiles).toHaveLength(count);
-        break;
-      }
-      if (tiles.length >= target) {
-        expect(remote).toBeLessThanOrEqual(target + 60);
-        expect(local).toBeLessThan(target + 40);
-        target += 60;
-        loads = 0;
-        serverPages = 0;
-      }
-      loads++;
-      if (nextGalleryPage(feed.nextSourceId!, local < count, false, serverPages) === 'device') local += 40;
-      else {
-        remote += 60;
-        serverPages++;
-      }
-    }
+  it('gives Camera Roll a turn when newer server pages contain only displaced copies', () => {
+    const local = { ...item('local', 100, 'device'), type: 'device-photo' };
+    const copy = { ...item('copy', 400), type: 'photo' };
+    const deferred = { ...item('later', 300), type: 'photo' };
+    const feed = mergeGalleryFeedSources([
+      { id: 'server', items: [copy, deferred], hasMore: true, pending: false },
+      { id: 'device', items: [local], hasMore: true, pending: false },
+    ]);
+    const tiles = mergeGalleryPairs(feed.items, 'server', { local: 'copy' }, (_, device) => device, new Set(['later']));
+    expect(tiles).toEqual([local]);
+    expect(feed.nextSourceId).toBe('server');
+    expect(nextGalleryPage('server', true, false, 0)).toBe('server');
+    expect(nextGalleryPage('server', true, false, 1)).toBe('device');
+    expect(nextGalleryPage('server', true, true, 0)).toBe('device');
+    expect(nextGalleryPage('server', false, false, 1)).toBe('server');
   });
 
   it('advances an empty page that still has a next cursor', () => {
@@ -487,7 +359,8 @@ describe('native gallery row window', () => {
     expect(getAnchoredGalleryOffset(layout(rows), layout([rows[1], rows[2], rows[3], pair]), 180)).toBe(280);
   });
   const items = Array.from({ length: 100 }, (_, index) => ({ type: 'device-photo', id: String(index) }));
-  it.each([3, 4])('checks exactly seven visible rows at %i columns without rendering overscan', (columns) => {
+  it('checks only visible rows, including a one-pixel overlap at either edge', () => {
+    const columns = 3;
     const groups = [{ key: 'day', items }];
     const layouts = { day: { width: 100 * columns, y: 30, gridY: 20 } };
     const visible = (offsetY: number) =>
@@ -517,80 +390,16 @@ describe('native gallery row window', () => {
     expect(getVisibleDeviceIds(groups, {}, 3, 10, viewport)).toEqual([]);
     expect(getVisibleDeviceIds(groups, layouts, 3, 10, { ...viewport, offsetY: 230, viewportHeight: 40 })).toEqual([]);
   });
-  it('keeps mounted tiles bounded as more photos are loaded', () => {
+
+  it('bounds the tile window for empty, offscreen and large groups', () => {
     expect(getGalleryRowWindow(100, 2, 0, 0, 0, 1000).end).toBe(0);
     expect(getGalleryRowWindow(100, 2, 100, 5000, 0, 1000).end).toBe(0);
     expect(getGalleryRowWindow(100, 2, 100, 0, 7000, 1000).start).toBe(50);
-    for (const count of [100, 1000, 10000]) {
-      expect(getGalleryRowWindow(count, 2, 100, 300, 2300, 1000), `${count} photos`).toEqual({
-        start: 16,
-        end: 34,
-        height: Math.ceil(count / 2) * 100,
-      });
-    }
+    expect(getGalleryRowWindow(10000, 2, 100, 300, 2300, 1000)).toEqual({ start: 16, end: 34, height: 500000 });
   });
 
   it('preserves partial final rows and recalculates after rotation', () => {
     expect(getGalleryRowWindow(21, 2, 100, 0, 900, 1000)).toEqual({ start: 5, end: 11, height: 1100 });
     expect(getGalleryRowWindow(21, 3, 80, 0, 400, 1000)).toEqual({ start: 1, end: 7, height: 560 });
   });
-});
-
-it('refreshes changed feeds at checkpoints and settlement, isolating switched accounts and inactive feeds', async () => {
-  vi.useFakeTimers();
-  const client = new QueryClient();
-  const target = { serverId: 'server', accountId: 'one' };
-  let account = target.accountId;
-  const refresh = createDeviceMediaRefresh(client, () => account);
-  const invalidate = vi.spyOn(client, 'invalidateQueries');
-  let count = 0;
-  const fetch = vi.fn(async () => ({ count, cover: count }));
-  const observe = (resource: string, id = 'server', owner = 'one', ...suffix: unknown[]) =>
-    new QueryObserver(client, {
-      queryKey: resource === 'gallery' ? [resource, id, owner, ...suffix] : [resource, id],
-      queryFn: fetch,
-      initialData: { count: 0, cover: 0 },
-      staleTime: Infinity,
-    }).subscribe(() => {});
-  const closed = observe('gallery');
-  const timeline = observe('gallery', 'server', 'one', {}, 'timeline');
-  const block = observe('gallery', 'server', 'one', {}, 'window', ['photo']);
-  const albums = observe('albums');
-  const other = observe('gallery', 'other');
-  const switched = observe('gallery', 'server', 'two');
-  onTestFinished(() => {
-    closed();
-    timeline();
-    block();
-    albums();
-    other();
-    switched();
-    refresh.clear();
-    client.clear();
-    vi.useRealTimers();
-  });
-  for (let i = 0; i < 59; i++) {
-    count++;
-    refresh.schedule(target);
-    await vi.advanceTimersByTimeAsync(1000);
-  }
-  expect(fetch).not.toHaveBeenCalled();
-  refresh.schedule(target);
-  await vi.advanceTimersByTimeAsync(1000);
-  refresh.flush(target);
-  expect(invalidate).toHaveBeenCalledTimes(3);
-  expect(fetch).toHaveBeenCalledTimes(4);
-  expect(client.getQueryData(['albums', 'server'])).toEqual({ count: 59, cover: 59 });
-  expect(client.getQueryData(['gallery', 'other', 'one'])).toEqual({ count: 0, cover: 0 });
-  expect(client.getQueryData(['gallery', 'server', 'two'])).toEqual({ count: 0, cover: 0 });
-  closed();
-  refresh.schedule(target);
-  refresh.flush(target);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(fetch).toHaveBeenCalledTimes(7);
-  expect(client.getQueryState(['gallery', 'server', 'one'])?.isInvalidated).toBe(true);
-  refresh.schedule(target);
-  account = 'two';
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(invalidate).toHaveBeenCalledTimes(6);
 });

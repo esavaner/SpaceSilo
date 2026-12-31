@@ -4,7 +4,7 @@
 
 ## Choose a suite
 
-Extend the feature's existing tests. For bugs, first reproduce the failure on the old code.
+Start with the feature name. For example, `pnpm.cmd --filter @repo/native test gallery` runs the Gallery tests across all three native suites. For bugs, reproduce the failure in the closest existing test first.
 
 | Behavior                                                   | Suite                                                    |
 | ---------------------------------------------------------- | -------------------------------------------------------- |
@@ -31,7 +31,11 @@ pnpm.cmd --filter @repo/core test test/integration/setup.test.ts -t "rate limits
 
 ## Decide what to cover
 
-Test each rule where enforced. Add layers or platforms only for independent failures. Check persisted changes, untouched data and retries, especially for permissions, interrupted writes and recovery. Use named table cases for variations. Count calls only when repetition itself matters.
+- Test each rule where the code enforces it. Before adding a case, identify the failure that would still pass the existing tests. Use another layer or platform when it can fail independently.
+- Keep independent outcomes separate. Use named table cases for branches that need fresh setup. For equivalent inputs to a pure function, use a short loop and label the failing input.
+- Check persisted changes, untouched data and retries, especially for permissions, interrupted writes and recovery. Count requests when duplication matters. Keep throughput measurements in the [benchmarks](../../apps/core/benchmark/README.md).
+
+For example, Gallery [unit tests](../../apps/native/test/unit/gallery.test.ts) cover merging and paging. The [cache tests](../../apps/native/test/integration/gallery-cache.test.ts) cover stale responses and account changes. The [GalleryBrowser tests](../../apps/native/test/components/gallery-browser.test.mjs) cover selection and viewer navigation.
 
 Native Vitest runs in Node. [Android module tests](../../apps/native/modules/media-sync/android/src/test) run separately under Gradle. Flag manual checks for permissions, background execution, layout and [TV navigation](tv-refinement.md).
 

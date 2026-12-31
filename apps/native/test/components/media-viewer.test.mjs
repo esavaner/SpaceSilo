@@ -293,8 +293,8 @@ it('does not request the next page when a second finger cancels a photo swipe', 
   expect(load).not.toHaveBeenCalled();
 });
 
-it.each(['android', 'ios'])('keeps zoom local to the same phone photo on %s', async (os) => {
-  const viewer = await mountViewer({ os, version: 35, isTV: false });
+it('keeps zoom local to the same phone photo', async () => {
+  const viewer = await mountViewer({ version: 35, isTV: false });
   const deviceItem = { id: 'local', platformAssetId: '23', uri: 'content://one', type: 'photo', filename: 'one.jpg' };
   const local = { kind: 'device-media', deviceItem };
   viewer.render([local], 0);
@@ -394,39 +394,36 @@ const preview = (id) => 'https://example.test/' + id + '/preview';
 const original = (id) => 'https://example.test/' + id + '/file';
 const displayPreview = (viewer, id) => act(() => viewer.imageAt(preview(id)).onDisplay());
 
-it.each(['android', 'web'])(
-  'loads just the selected Gallery preview and remembers switching to originals on %s',
-  async (os) => {
-    const viewer = await mountViewer({ os, isTV: false });
-    viewer.render([serverPhotos[1]], 0);
-    const { source } = viewer.imageAt(preview('two'));
-    expect(source.headers).toEqual(gallery.headers);
-    expect(source.cacheKey).toContain(gallery.contentVersion);
-    expect(source.cacheKey).not.toContain(gallery.version);
-    if (os === 'web') expect(viewer.image.readFromCacheAsync).not.toHaveBeenCalled();
-    expect(viewer.image.all()).toContainEqual(expect.objectContaining({ source: { thumbhash: gallery.thumbHash } }));
-    displayPreview(viewer, 'two');
-    expect(viewer.image.current().source).toEqual(source);
-    viewer.render(structuredClone(serverPhotos), 1);
-    expect(viewer.requests).toEqual([preview('two')]);
-    expect(viewer.enabledQueries).not.toHaveBeenCalled();
-    await viewer.click('viewer.info');
-    expect(viewer.toggle.current().checked).toBe(false);
-    await viewer.showOriginals(true);
-    expect(viewer.toggle.current().checked).toBe(true);
-    expect(viewer.requests).toEqual([preview('two'), original('two')]);
-    expect(viewer.onIndexChange).not.toHaveBeenCalled();
-    expect(viewer.onClose).not.toHaveBeenCalled();
-    expect(viewer.storage.set).toHaveBeenCalledExactlyOnceWith('viewer-show-originals', 'true');
-    viewer.render(serverPhotos, null);
-    viewer.render(serverPhotos, 2);
-    expect(viewer.requests.at(-1)).toBe(original('three'));
-    await viewer.click('viewer.info');
-    await viewer.showOriginals(false);
-    expect(viewer.requests.at(-1)).toBe(preview('three'));
-    expect(viewer.storage.set).toHaveBeenLastCalledWith('viewer-show-originals', 'false');
-  }
-);
+it('loads only the selected Gallery preview and remembers switching to originals', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  viewer.render([serverPhotos[1]], 0);
+  const { source } = viewer.imageAt(preview('two'));
+  expect(source.headers).toEqual(gallery.headers);
+  expect(source.cacheKey).toContain(gallery.contentVersion);
+  expect(source.cacheKey).not.toContain(gallery.version);
+  expect(viewer.image.readFromCacheAsync).not.toHaveBeenCalled();
+  expect(viewer.image.all()).toContainEqual(expect.objectContaining({ source: { thumbhash: gallery.thumbHash } }));
+  displayPreview(viewer, 'two');
+  expect(viewer.image.current().source).toEqual(source);
+  viewer.render(structuredClone(serverPhotos), 1);
+  expect(viewer.requests).toEqual([preview('two')]);
+  expect(viewer.enabledQueries).not.toHaveBeenCalled();
+  await viewer.click('viewer.info');
+  expect(viewer.toggle.current().checked).toBe(false);
+  await viewer.showOriginals(true);
+  expect(viewer.toggle.current().checked).toBe(true);
+  expect(viewer.requests).toEqual([preview('two'), original('two')]);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  expect(viewer.onClose).not.toHaveBeenCalled();
+  expect(viewer.storage.set).toHaveBeenCalledExactlyOnceWith('viewer-show-originals', 'true');
+  viewer.render(serverPhotos, null);
+  viewer.render(serverPhotos, 2);
+  expect(viewer.requests.at(-1)).toBe(original('three'));
+  await viewer.click('viewer.info');
+  await viewer.showOriginals(false);
+  expect(viewer.requests.at(-1)).toBe(preview('three'));
+  expect(viewer.storage.set).toHaveBeenLastCalledWith('viewer-show-originals', 'false');
+});
 
 it('restores the device preference across accounts and keeps converted camera previews usable', async () => {
   const saved = new Map([['viewer-show-originals', 'true']]);

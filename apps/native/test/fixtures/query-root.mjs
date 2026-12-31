@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { vi } from 'vitest';
+import { cachedClient } from './query-cache';
 import { createTestRoot } from './react-root.mjs';
 
 // Read the initial hook result without running effects or starting queries.
@@ -19,11 +20,7 @@ export function capture(client, useHook, Provider = Fragment) {
 
 export function createQueryRoot({ fakeTimers = false, staleTime = Infinity } = {}) {
   if (fakeTimers) vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
-  const cleanup = () => {
-    client.clear();
-    if (fakeTimers) vi.useRealTimers();
-  };
+  const client = cachedClient({ retry: false, staleTime });
   const wrap = (child) => createElement(QueryClientProvider, { client }, child);
-  return { client, ...createTestRoot(cleanup, wrap) };
+  return { client, ...createTestRoot(fakeTimers ? () => vi.useRealTimers() : undefined, wrap) };
 }

@@ -5,7 +5,7 @@
 Run commands from the repo root. On a TV, use a reachable [HTTPS server](../../SECURITY.md#https-proxy). `localhost` points to the TV.
 
 ```powershell
-pnpm.cmd --filter @repo/native test test/integration/tv-config.test.mjs test/unit/viewer.test.ts test/unit/shared-navigation.test.mjs test/components/media-viewer.test.mjs test/components/gallery-account.test.mjs test/components/gallery-grid.test.mjs
+pnpm.cmd --filter @repo/native test test/integration/app-config.test.mjs test/unit/viewer.test.ts test/unit/shared-navigation.test.mjs test/components/media-viewer.test.mjs test/components/gallery-browser.test.mjs test/components/gallery-grid.test.mjs
 ```
 
 ## Remote-only checks

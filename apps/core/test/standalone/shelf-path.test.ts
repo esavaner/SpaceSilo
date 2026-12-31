@@ -103,37 +103,41 @@ describe('fileUri', () => {
     expect(fileUri('shelf', 'safe/nested', 'photo.jpg')).toBe('safe/nested/photo.jpg');
   });
 
-  it.each([
-    '',
-    '.',
-    '..',
-    '../other',
-    '..\\other',
-    '/absolute',
-    'C:\\absolute',
-    '%2e%2e',
-    'shelf%2fother',
-    'shelf:other',
-    '_system',
-  ])('rejects an unsafe shelf ID: %s', (shelfId) => {
-    expect(() => fileUri(shelfId)).toThrow(BadRequestException);
+  it('rejects unsafe shelf IDs', () => {
+    for (const id of [
+      '',
+      '.',
+      '..',
+      '../other',
+      '..\\other',
+      '/absolute',
+      'C:\\absolute',
+      '%2e%2e',
+      'shelf%2fother',
+      'shelf:other',
+      '_system',
+    ]) {
+      expect.soft(() => fileUri(id), JSON.stringify(id)).toThrow(BadRequestException);
+    }
   });
 
-  it.each([
-    '../shelf-other/file',
-    'safe/../../shelf-other/file',
-    '..\\shelf-other\\file',
-    '/absolute/file',
-    '\\absolute\\file',
-    'C:\\absolute\\file',
-    'C:relative',
-    '\\\\server\\share\\file',
-    '%2e%2e%2fsecret',
-    '%252e%252e%255csecret',
-    '%25%32%65%25%32%65%25%32%66secret',
-    'safe/\0file',
-  ])('rejects unsafe path segments: %s', (segment) => {
-    expect(() => fileUri('shelf', segment)).toThrow('api.filesInvalidPath');
+  it('rejects traversal, absolute paths and invalid path segments', () => {
+    for (const segment of [
+      '../shelf-other/file',
+      'safe/../../shelf-other/file',
+      '..\\shelf-other\\file',
+      '/absolute/file',
+      '\\absolute\\file',
+      'C:\\absolute\\file',
+      'C:relative',
+      '\\\\server\\share\\file',
+      '%2e%2e%2fsecret',
+      '%252e%252e%255csecret',
+      '%25%32%65%25%32%65%25%32%66secret',
+      'safe/\0file',
+    ]) {
+      expect.soft(() => fileUri('shelf', segment), JSON.stringify(segment)).toThrow('api.filesInvalidPath');
+    }
   });
 
   it('rejects links at any depth including the shelf root', () => {
@@ -171,11 +175,12 @@ describe('storage shelf paths', () => {
     expect(resolveStorageNamespacePath('_backups', 'source-key')).toBe(path.join(tempDir, '_backups', 'source-key'));
   });
 
-  it.each(['backups', '_', ''])('rejects a non-reserved namespace: %s', (namespace) => {
-    expect(() => resolveStorageNamespacePath(namespace)).toThrow('api.filesInvalidPath');
-  });
-
-  it.each(['../outside', '/absolute', 'C:\\absolute'])('rejects an unsafe reserved path: %s', (segment) => {
-    expect(() => resolveStorageNamespacePath('_backups', segment)).toThrow('api.filesInvalidPath');
+  it('rejects non-reserved namespaces and paths outside a namespace', () => {
+    for (const name of ['backups', '_', '']) {
+      expect.soft(() => resolveStorageNamespacePath(name), JSON.stringify(name)).toThrow('api.filesInvalidPath');
+    }
+    for (const segment of ['../outside', '/absolute', 'C:\\absolute']) {
+      expect.soft(() => resolveStorageNamespacePath('_backups', segment), segment).toThrow('api.filesInvalidPath');
+    }
   });
 });

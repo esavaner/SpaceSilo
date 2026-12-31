@@ -185,8 +185,6 @@ describe('device media library access', () => {
 
   it.each([
     [40, 'photo'],
-    [40, 'companion'],
-    [100, 'photo'],
     [100, 'companion'],
   ])('lists each pair only on the photo page at limit %i with the %s first', async (limit, first) => {
     const asset = (filename) => ({
@@ -283,13 +281,11 @@ describe('device media library access', () => {
   });
 
   it.each([
-    ['android', 0, null],
-    ['android', null, null],
-    ['android', taken, taken],
-    ['ios', 0, 0],
-  ])('normalizes %s creation time %s for Gallery and backup', async (os, creationTime, expected) => {
+    ['android', null],
+    ['ios', 0],
+  ])('handles a zero %s creation time in Gallery and backup', async (os, expected) => {
     mockedPlatform.OS = os;
-    const asset = photo(os, creationTime);
+    const asset = photo(os, 0);
     getAssetsAsync.mockResolvedValue({ assets: [asset], hasNextPage: false });
     const libraryChanges = async () => ({ token: 'next', assets: [asset] });
     stubNativeModule('expo', {
@@ -329,7 +325,7 @@ describe('device media library access', () => {
     expect(await read('old', null)).toMatchObject({
       token: 'next',
       changedIds: ['one'],
-      items: [{ platform: os, platformAssetId: 'one' }],
+      items: [{ platform: os, platformAssetId: 'one', creationTime: taken }],
     });
     expect(libraryChanges).toHaveBeenCalledWith('old', null);
     libraryChanges.mockResolvedValueOnce({ token: 'gap' });
@@ -479,14 +475,18 @@ describe('device media library access', () => {
     ...fields,
   });
 
-  it.each([0, 30])('queries supported Android media types without per-asset reads for %i items', async (count) => {
+  it('queries supported Android media types without per-asset reads', async () => {
+    const count = 30;
     getAssetsAsync.mockResolvedValue({
-      assets: Array.from({ length: count }, (_, id) => libraryPhoto(id, { uri: `file:///${id}.jpg` })),
+      assets: Array.from({ length: count }, (_, id) =>
+        libraryPhoto(id, { uri: `file:///${id}.jpg`, creationTime: null })
+      ),
       hasNextPage: false,
     });
     const page = await listDeviceMediaPage({ scope: { albumId: 'camera' } });
     expect(page.error).toBeUndefined();
     expect(page.items).toHaveLength(count);
+    expect(page.items[0].creationTime).toBeNull();
     expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });

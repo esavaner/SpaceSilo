@@ -167,9 +167,9 @@ it('shares a streamed Files ZIP and blocks mixed shelves or servers', async () =
   }
 });
 
-function galleryDownload(os) {
+async function galleryDownload(os) {
   platform.OS = os;
-  createTestRoot().renderHook(() => {
+  await createTestRoot().renderHook(() => {
     view.download = useDownload();
   })();
   const abort = vi.fn();
@@ -213,7 +213,7 @@ function galleryDownload(os) {
 }
 
 it('preserves the single-source Gallery ZIP on mobile', async () => {
-  const { selected, save } = galleryDownload('android');
+  const { selected, save } = await galleryDownload('android');
   await save([selected[0]]);
   expect(files.archive).toHaveBeenCalledWith(
     { shelfId: 'g', source: 'gallery', items: ['same'] },
@@ -225,7 +225,7 @@ it('preserves the single-source Gallery ZIP on mobile', async () => {
 it.each(['android', 'web'])(
   'writes one verified %s ZIP across read-only sources with identical labels and IDs',
   async (os) => {
-    const { save, close, data, second } = galleryDownload(os);
+    const { save, close, data, second } = await galleryDownload(os);
     await save();
     expect(second.archiveOriginals).toHaveBeenCalledWith({ shelfId: 'g', items: ['same'] }, expect.any(AbortSignal));
     expect(second.readArchiveChunk.mock.calls.map(([dto]) => dto.offset)).toEqual([0, transferChunkSize]);
@@ -244,7 +244,7 @@ it.each(['android', 'web'])(
 it.each(['android', 'web'])(
   'aborts incomplete %s output on denied access, then retries the same selection',
   async (os) => {
-    const { save, abort, close, second } = galleryDownload(os);
+    const { save, abort, close, second } = await galleryDownload(os);
     second.readArchiveChunk.mockRejectedValueOnce(new Error('access revoked'));
     await save();
     expect(write).toHaveBeenCalled();
@@ -264,7 +264,7 @@ it.each(['android', 'web'])(
 );
 
 it.each(['android', 'web'])('cancels the in-flight source and discards the partial %s ZIP', async (os) => {
-  const { save, abort, close, second } = galleryDownload(os);
+  const { save, abort, close, second } = await galleryDownload(os);
   second.readArchiveChunk.mockImplementationOnce(
     (_dto, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('canceled'))))
   );
@@ -283,7 +283,7 @@ it.each(['android', 'web'])('cancels the in-flight source and discards the parti
 it.each(['changed account', 'missing ID', 'unsafe name', 'truncated chunk', 'wrong hash'])(
   'discards the ZIP on failure (%s)',
   async (problem) => {
-    const { save, second, servers, abort, close } = galleryDownload('web');
+    const { save, second, servers, abort, close } = await galleryDownload('web');
     if (problem === 'changed account') servers[1].client.account = { id: 'another' };
     if (problem === 'missing ID') second.archiveOriginals.mockResolvedValueOnce([]);
     if (problem === 'unsafe name')
@@ -310,7 +310,7 @@ it.each(['changed account', 'missing ID', 'unsafe name', 'truncated chunk', 'wro
 );
 
 it('cleans up a failed browser staging file without starting a download', async () => {
-  const { save, second } = galleryDownload('web');
+  const { save, second } = await galleryDownload('web');
   window.showSaveFilePicker = undefined;
   const removeEntry = vi.fn(async () => {});
   const getFile = vi.fn();

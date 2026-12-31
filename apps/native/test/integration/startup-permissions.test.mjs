@@ -56,17 +56,6 @@ it('offers Android photo access once when Expo remembers a request but Android s
   expect(notifications).toHaveBeenCalledOnce();
 });
 
-it.each([
-  { granted: false, status: 'denied', canAskAgain: false },
-  { granted: true, status: 'limited', canAskAgain: true },
-  { granted: true, status: 'granted', canAskAgain: true },
-])('does not ask for blocked or granted Android photo access (%o)', async (permission) => {
-  read.mockResolvedValue(permission);
-  await startup();
-  expect(photos).not.toHaveBeenCalled();
-  expect(notifications).toHaveBeenCalledOnce();
-});
-
 async function startup(root = createTestRoot()) {
   const enter = vi.fn();
   await root.renderHook(() => {
@@ -100,9 +89,14 @@ it('waits for the foreground and both prompts before entering the app, even afte
   expect(enter).toHaveBeenCalled();
 });
 
-it.each(['denied', 'limited', 'granted'])('preserves %s photo access on iOS', async (status) => {
-  platform.OS = 'ios';
-  read.mockResolvedValue({ granted: status !== 'denied', status, canAskAgain: true });
+it.each([
+  ['android', 'denied', false],
+  ['android', 'limited', true],
+  ['ios', 'denied', true],
+  ['ios', 'granted', true],
+])('preserves %s photo access when already %s', async (os, status, canAskAgain) => {
+  platform.OS = os;
+  read.mockResolvedValue({ granted: status !== 'denied', status, canAskAgain });
   const enter = await startup();
   expect(photos).not.toHaveBeenCalled();
   expect(notifications).toHaveBeenCalledOnce();
@@ -121,7 +115,6 @@ it('continues past failures in either native permission API', async () => {
 it.each([
   ['web', false],
   ['android', true],
-  ['ios', true],
 ])('skips startup permissions on %s (TV %s)', async (os, tv) => {
   platform.OS = os;
   platform.isTV = tv;

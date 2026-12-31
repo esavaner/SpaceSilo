@@ -1,3 +1,4 @@
+import '../fixtures/styled-web.mjs';
 import { act, createElement } from 'react';
 import { renderToStaticMarkup as markup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
@@ -22,18 +23,6 @@ vi.mock('react-native-reanimated', async () => ({
 }));
 vi.mock('../../../shared/node_modules/reanimated-color-picker', () => ({}));
 vi.mock('../../../shared/src/components/dropdown', () => ({ DropdownMenu: () => null }));
-// Render the controls against RN Web without a browser stylesheet.
-vi.mock('styled-components/native', async (importOriginal) => {
-  const { css, createTheme } = await importOriginal();
-  const { Pressable, Text, TextInput, View } = await import('react-native-web');
-  const styled = (component) => () => component;
-  styled.Pressable = styled(Pressable);
-  styled.Text = styled(Text);
-  styled.View = styled(View);
-  styled.View.attrs = () => styled.View;
-  styled.TextInput = styled(TextInput);
-  return { default: styled, css, createTheme };
-});
 vi.mock('../../../shared/src/assets/icons', async () => ({
   ...(await import('../fixtures/theme.mjs')),
   IconProvider: ({ children }) => children,
@@ -109,7 +98,8 @@ it('offers a clear action only for editable, nonempty searches', () => {
 
 it('connects web file selection to the dropzone with the same filter and disabled state', () => {
   const props = { accessibilityLabel: 'Upload', accept: 'image/*,video/*', onWebFiles: vi.fn() };
-  const render = (disabled) => markup(createElement(Dropzone, { ...props, disabled }, 'Pick files'));
+  const render = (disabled) =>
+    markup(createElement(Dropzone, { ...props, disabled }, createElement('span', null, 'Pick files')));
   const html = render(false);
   expect(html).toContain('role="button"');
   expect(html).toMatch(/<input[^>]*type="file"[^>]*accept="image\/\*,video\/\*"[^>]*multiple/);

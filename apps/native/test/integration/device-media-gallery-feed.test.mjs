@@ -144,7 +144,7 @@ it('drops the old Gallery match and digest when only the separately listed compa
   expect(readBytes).toHaveBeenCalledTimes(3);
 });
 
-it('publishes D + O in every indexed frame across cold checks, a date edit, a size collision and a warm reopen', async () => {
+it('keeps one tile per phone photo plus unmatched server photos throughout verification and reopening', async () => {
   const originals = galleryFixture(145).map((item, i) => (i === 143 ? item : photo({ id: String(i), size: 200 + i })));
   const displaced = originals[143];
   const local = originals.map(({ id, platformAssetId, size }, i) => ({

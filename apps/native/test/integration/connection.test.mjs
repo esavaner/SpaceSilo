@@ -1,4 +1,3 @@
-import { QueryClient } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { Platform } from 'react-native';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -6,6 +5,7 @@ import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_clie
 import { CoreApiClient } from '@/api/core.client';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { requestHomeSetup } from '@/lib/home';
+import { cachedClient } from '../fixtures/query-cache';
 import { capture, createQueryRoot } from '../fixtures/query-root.mjs';
 import { stubNativeModule } from '../fixtures/native-module.mjs';
 
@@ -37,7 +37,7 @@ const refreshTokenStorageKey = (serverId) => `stowfinch-server-${serverId}-refre
 const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
 const home = { disabled: false, serverName: 'Home' };
 
-const serverContext = () => capture(new QueryClient(), useServerContext, ServerProvider);
+const serverContext = () => capture(cachedClient(), useServerContext, ServerProvider);
 
 const input = {
   baseUrl: 'http://stowfinch.test',
@@ -82,13 +82,13 @@ function stubFetch(handler) {
   return fetchMock;
 }
 
-function stubServer(routes = {}, user = member) {
+function stubServer(routes = {}) {
   return stubFetch((url, options) => {
     const { pathname } = new URL(url);
     if (Object.hasOwn(routes, pathname)) return routes[pathname](options);
-    if (pathname === '/api/auth/login') return loginResponse(user, 'access-token', 'refresh-token');
+    if (pathname === '/api/auth/login') return loginResponse(member, 'access-token', 'refresh-token');
     if (pathname === '/api/server/state') return Response.json(home);
-    if (pathname === `/api/users/${user.id}`) return Response.json(user);
+    if (pathname === `/api/users/${member.id}`) return Response.json(member);
     throw new Error(`Unexpected request: ${url}`);
   });
 }
@@ -315,14 +315,7 @@ describe('device default server', () => {
   });
 });
 
-describe('server connections', () => {
-  it('submits only setup fields from the shared onboarding form', async () => {
-    const fetchMock = stubFetch(() => Response.json(setupAuth));
-    const owner = { email: setupAuth.user.email, password: input.password, name: 'Owner' };
-    await requestHomeSetup(input.baseUrl, { ...owner, serverName: ' Home ', serverUrl: '' });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...owner, serverName: 'Home' });
-  });
-
+describe('server availability', () => {
   it('marks a stable login error and does not persist disabled availability', async () => {
     stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
     const client = new CoreApiClient(refreshOptions());
@@ -412,6 +405,15 @@ describe('server connections', () => {
     await expect(client.serverState.get()).rejects.toThrow('Invalid server state response');
     expect(client.serverDisabled).toBe(false);
   });
+});
+
+describe('setup and sign-in', () => {
+  it('submits only setup fields from the shared onboarding form', async () => {
+    const fetchMock = stubFetch(() => Response.json(setupAuth));
+    const owner = { email: setupAuth.user.email, password: input.password, name: 'Owner' };
+    await requestHomeSetup(input.baseUrl, { ...owner, serverName: ' Home ', serverUrl: '' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...owner, serverName: 'Home' });
+  });
 
   it.each([false, true])(
     'adopts setup without logging in twice or duplicating the connection (existing %s)',
@@ -447,29 +449,25 @@ describe('server connections', () => {
     expect(savedRefreshToken(server.id)).toBe('private');
   });
 
-  it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
-    const user = { ...member, role };
-    const fetchMock = stubServer(
-      {
-        [`/api/users/${user.id}`]: (options) => {
-          expect(options?.headers).toMatchObject({ Authorization: 'Bearer access-token' });
-          expect(stored.has('servers')).toBe(false);
-          return Response.json(user);
-        },
-        '/api/auth/refresh': () =>
-          loginResponse(user, 'new-access-token', 'new-refresh-token', { ...home, serverName: 'Renamed Home' }),
+  it('signs in and reconnects a member without listing all users', async () => {
+    const fetchMock = stubServer({
+      [`/api/users/${member.id}`]: (options) => {
+        expect(options?.headers).toMatchObject({ Authorization: 'Bearer access-token' });
+        expect(stored.has('servers')).toBe(false);
+        return Response.json(member);
       },
-      user
-    );
+      '/api/auth/refresh': () =>
+        loginResponse(member, 'new-access-token', 'new-refresh-token', { ...home, serverName: 'Renamed Home' }),
+    });
 
     const connection = await serverContext().loginAndSaveServer({ ...input, label: 'Local alias' });
 
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
-    expect(connection.client.account).toMatchObject(user);
+    expect(connection.client.account).toMatchObject(member);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: input.email, password: input.password });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${input.baseUrl}/api/auth/login`,
-      `${input.baseUrl}/api/users/${user.id}`,
+      `${input.baseUrl}/api/users/${member.id}`,
     ]);
     expect(savedServers()).toEqual([{ ...savedHome, id: connection.id }]);
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
@@ -511,7 +509,9 @@ describe('server connections', () => {
     expect(savedServers()).toEqual([existing]);
     expect(savedRefreshToken(existing.id)).toBe('previous-token');
   });
+});
 
+describe('session refresh and revocation', () => {
   it('shares one rotation across concurrent requests and restores the account', async () => {
     let oldRequests = 0;
     const { promise: bothRequestsStarted, resolve: releaseRefresh } = Promise.withResolvers();
@@ -767,150 +767,152 @@ describe('server connections', () => {
     expect(received).toEqual(['refresh-0', 'refresh-1']);
     expect(await options.loadRefreshToken()).toBe('refresh-2');
   });
-});
 
-it('never replays a pending device upload under a different account after reconnect', async () => {
-  const start = vi.fn(() => apiError(401, 'expired'));
-  stubServer({
-    '/api/gallery/device-media/upload': start,
-    '/api/auth/refresh': () => loginResponse({ ...member, id: 'other' }, 'other-access', 'other-refresh'),
-  });
-  const client = await signedInClient();
-  await expect(client.gallery.startDeviceMediaUpload({})).rejects.toMatchObject({ status: 401 });
-  expect(client.account.id).toBe('other');
-  expect(start).toHaveBeenCalledOnce();
-});
-
-it('keeps IDs in one URL segment across resource and membership requests', async () => {
-  const id = 'Family#2';
-  const path = '/api/shelves/Family%232';
-  const respond = () => Response.json({ id });
-  stubServer({
-    [path]: respond,
-    [path + '/add_members']: respond,
-    [path + '/update_member']: respond,
-    [path + '/remove_member']: respond,
-    '/api/users/Family%232': respond,
-    '/api/notes/Family%232/trash': respond,
-    '/api/gallery/album/Family%232/photos': respond,
-  });
-  const client = await signedInClient();
-  const member = { userId: 'friend', access: 'read' };
-  await client.shelves.findOne(id);
-  await client.shelves.update(id, { name: 'Family' });
-  await client.shelves.addMembers(id, { members: [member] });
-  await client.shelves.updateMember(id, { ...member, access: 'edit' });
-  await client.shelves.removeMember(id, { userId: member.userId });
-  await client.shelves.remove(id);
-  await client.users.findOne(id);
-  await client.notes.findTrashed(id);
-  await client.album.addPhotos(id, { photoIds: ['photo'] });
-  expect(client.photo.fileUrl(id, undefined, 'a/b')).toBe(
-    'http://stowfinch.test/api/gallery/photo/Family%232/components/a%2Fb/file'
-  );
-  expect(client.photo.previewUrl(id, 0, 'a+b')).toBe(
-    'http://stowfinch.test/api/gallery/photo/Family%232/preview?v=0&viewerToken=a%2Bb'
-  );
-});
-
-it('streams the authenticated original photo through native fetch', async () => {
-  Platform.OS = 'android';
-  const response = new Response('original');
-  const fetch = vi.fn(async () => response);
-  stubNativeModule('expo/fetch', { fetch });
-  stubServer();
-  const client = await signedInClient();
-  expect(await client.photo.download('photo')).toBe(response);
-  expect(response.bodyUsed).toBe(false);
-  expect(fetch).toHaveBeenCalledWith('http://stowfinch.test/api/gallery/photo/photo/file', {
-    headers: { Authorization: 'Bearer access-token' },
-  });
-});
-
-it('sends the renamed RAW filename alongside the original Expo file on native', async () => {
-  Platform.OS = 'android';
-  stubServer();
-  const client = await signedInClient();
-  const { File } = await import('expo-file-system');
-  const file = new File();
-  file.name = 'A.RAF';
-  file.createUploadTask = vi.fn(() => ({
-    uploadAsync: async () => ({ status: 201, body: '{"id":"photo"}' }),
-    release: vi.fn(),
-  }));
-  await client.photo.uploadFile('shelf', file, 'A (2).RAF');
-  expect(file.createUploadTask.mock.lastCall[1].parameters).toEqual({ shelfId: 'shelf', name: 'A (2).RAF' });
-});
-
-it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
-  stubServer();
-  const client = await signedInClient();
-  const release = vi.fn();
-  const file = {
-    createUploadTask: vi.fn(() => ({
-      uploadAsync: async () => ({ status: 200, body: JSON.stringify({ bytesReceived: 6 }) }),
-      release,
-    })),
-  };
-  for (const automatic of [true, false]) {
-    const signal = new AbortController().signal;
-    await expect(
-      client.gallery.uploadDeviceMediaChunk('session', 'main', 3, file, { automatic, signal })
-    ).resolves.toEqual({ bytesReceived: 6 });
-    expect(file.createUploadTask.mock.calls.at(-1)[1]).toMatchObject({
-      signal,
-      sessionType: automatic ? 'foreground' : 'background',
-      parameters: { offset: '3' },
+  it('never replays a pending device upload under a different account after reconnect', async () => {
+    const start = vi.fn(() => apiError(401, 'expired'));
+    stubServer({
+      '/api/gallery/device-media/upload': start,
+      '/api/auth/refresh': () => loginResponse({ ...member, id: 'other' }, 'other-access', 'other-refresh'),
     });
-    await client.gallery.uploadDeviceMediaChunk('session', 'main', 0, file, { automatic, signal, direct: true });
-    const [url, options] = file.createUploadTask.mock.calls.at(-1);
-    expect(url).toMatch(/\/api\/gallery\/device-media\/upload\/session\/components\/main$/);
-    expect(options).toMatchObject({
-      signal,
-      sessionType: automatic ? 'foreground' : 'background',
-      uploadType: 'binary',
-      headers: { Authorization: expect.any(String), 'Content-Type': 'application/octet-stream' },
-    });
-    expect(options).not.toHaveProperty('parameters');
-  }
-  expect(release).toHaveBeenCalledTimes(4);
-});
-
-it('opens a trashed file with a single metadata request on Android', async () => {
-  Platform.OS = 'android';
-  const file = { name: 'clip 1.mp4', size: 300 };
-  const fetch = stubServer({ '/api/files': () => Response.json(file) });
-  const client = await signedInClient();
-  fetch.mockClear();
-  const dto = { shelfId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
-  await expect(client.files.viewer(dto, new AbortController().signal)).resolves.toEqual(file);
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(Object.fromEntries(new URL(fetch.mock.calls[0][0]).searchParams)).toEqual(dto);
-});
-
-it('detaches the cancel handler when a web upload fails to send', async () => {
-  stubServer();
-  const client = await signedInClient();
-  const file = new File(['image'], 'photo.jpg');
-  const abort = vi.fn();
-  const send = vi.fn(() => {
-    throw new Error('Failed to send');
+    const client = await signedInClient();
+    await expect(client.gallery.startDeviceMediaUpload({})).rejects.toMatchObject({ status: 401 });
+    expect(client.account.id).toBe('other');
+    expect(start).toHaveBeenCalledOnce();
   });
-  vi.stubGlobal(
-    'XMLHttpRequest',
-    class {
-      upload = {};
-      abort = abort;
-      send = send;
-      setRequestHeader() {}
-      open() {}
+});
+
+describe('API requests and file transfers', () => {
+  it('keeps IDs in one URL segment across resource and membership requests', async () => {
+    const id = 'Family#2';
+    const path = '/api/shelves/Family%232';
+    const respond = () => Response.json({ id });
+    stubServer({
+      [path]: respond,
+      [path + '/add_members']: respond,
+      [path + '/update_member']: respond,
+      [path + '/remove_member']: respond,
+      '/api/users/Family%232': respond,
+      '/api/notes/Family%232/trash': respond,
+      '/api/gallery/album/Family%232/photos': respond,
+    });
+    const client = await signedInClient();
+    const member = { userId: 'friend', access: 'read' };
+    await client.shelves.findOne(id);
+    await client.shelves.update(id, { name: 'Family' });
+    await client.shelves.addMembers(id, { members: [member] });
+    await client.shelves.updateMember(id, { ...member, access: 'edit' });
+    await client.shelves.removeMember(id, { userId: member.userId });
+    await client.shelves.remove(id);
+    await client.users.findOne(id);
+    await client.notes.findTrashed(id);
+    await client.album.addPhotos(id, { photoIds: ['photo'] });
+    expect(client.photo.fileUrl(id, undefined, 'a/b')).toBe(
+      'http://stowfinch.test/api/gallery/photo/Family%232/components/a%2Fb/file'
+    );
+    expect(client.photo.previewUrl(id, 0, 'a+b')).toBe(
+      'http://stowfinch.test/api/gallery/photo/Family%232/preview?v=0&viewerToken=a%2Bb'
+    );
+  });
+
+  it('streams the authenticated original photo through native fetch', async () => {
+    Platform.OS = 'android';
+    const response = new Response('original');
+    const fetch = vi.fn(async () => response);
+    stubNativeModule('expo/fetch', { fetch });
+    stubServer();
+    const client = await signedInClient();
+    expect(await client.photo.download('photo')).toBe(response);
+    expect(response.bodyUsed).toBe(false);
+    expect(fetch).toHaveBeenCalledWith('http://stowfinch.test/api/gallery/photo/photo/file', {
+      headers: { Authorization: 'Bearer access-token' },
+    });
+  });
+
+  it('sends the renamed RAW filename alongside the original Expo file on native', async () => {
+    Platform.OS = 'android';
+    stubServer();
+    const client = await signedInClient();
+    const { File } = await import('expo-file-system');
+    const file = new File();
+    file.name = 'A.RAF';
+    file.createUploadTask = vi.fn(() => ({
+      uploadAsync: async () => ({ status: 201, body: '{"id":"photo"}' }),
+      release: vi.fn(),
+    }));
+    await client.photo.uploadFile('shelf', file, 'A (2).RAF');
+    expect(file.createUploadTask.mock.lastCall[1].parameters).toEqual({ shelfId: 'shelf', name: 'A (2).RAF' });
+  });
+
+  it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
+    stubServer();
+    const client = await signedInClient();
+    const release = vi.fn();
+    const file = {
+      createUploadTask: vi.fn(() => ({
+        uploadAsync: async () => ({ status: 200, body: JSON.stringify({ bytesReceived: 6 }) }),
+        release,
+      })),
+    };
+    for (const automatic of [true, false]) {
+      const signal = new AbortController().signal;
+      await expect(
+        client.gallery.uploadDeviceMediaChunk('session', 'main', 3, file, { automatic, signal })
+      ).resolves.toEqual({ bytesReceived: 6 });
+      expect(file.createUploadTask.mock.calls.at(-1)[1]).toMatchObject({
+        signal,
+        sessionType: automatic ? 'foreground' : 'background',
+        parameters: { offset: '3' },
+      });
+      await client.gallery.uploadDeviceMediaChunk('session', 'main', 0, file, { automatic, signal, direct: true });
+      const [url, options] = file.createUploadTask.mock.calls.at(-1);
+      expect(url).toMatch(/\/api\/gallery\/device-media\/upload\/session\/components\/main$/);
+      expect(options).toMatchObject({
+        signal,
+        sessionType: automatic ? 'foreground' : 'background',
+        uploadType: 'binary',
+        headers: { Authorization: expect.any(String), 'Content-Type': 'application/octet-stream' },
+      });
+      expect(options).not.toHaveProperty('parameters');
     }
-  );
-  const controller = new AbortController();
-  const upload = () => client.photo.uploadFile('shelf', file, file.name, { signal: controller.signal });
-  await expect(upload()).rejects.toThrow('Failed to send');
-  controller.abort();
-  expect(abort).not.toHaveBeenCalled();
-  await expect(upload()).rejects.toMatchObject({ name: 'AbortError' });
-  expect(send).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledTimes(4);
+  });
+
+  it('opens a trashed file with a single metadata request on Android', async () => {
+    Platform.OS = 'android';
+    const file = { name: 'clip 1.mp4', size: 300 };
+    const fetch = stubServer({ '/api/files': () => Response.json(file) });
+    const client = await signedInClient();
+    fetch.mockClear();
+    const dto = { shelfId: 'home', fileUri: 'folder/clip 1.mp4', trashId: 'old' };
+    await expect(client.files.viewer(dto, new AbortController().signal)).resolves.toEqual(file);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(new URL(fetch.mock.calls[0][0]).searchParams)).toEqual(dto);
+  });
+
+  it('detaches the cancel handler when a web upload fails to send', async () => {
+    stubServer();
+    const client = await signedInClient();
+    const file = new File(['image'], 'photo.jpg');
+    const abort = vi.fn();
+    const send = vi.fn(() => {
+      throw new Error('Failed to send');
+    });
+    vi.stubGlobal(
+      'XMLHttpRequest',
+      class {
+        upload = {};
+        abort = abort;
+        send = send;
+        setRequestHeader() {}
+        open() {}
+      }
+    );
+    const controller = new AbortController();
+    const upload = () => client.photo.uploadFile('shelf', file, file.name, { signal: controller.signal });
+    await expect(upload()).rejects.toThrow('Failed to send');
+    controller.abort();
+    expect(abort).not.toHaveBeenCalled();
+    await expect(upload()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(send).toHaveBeenCalledOnce();
+  });
 });

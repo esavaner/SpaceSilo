@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempDisposableSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -114,8 +114,10 @@ describe('Expo config', () => {
     expect(media.photosPermission).toContain(config.name);
   });
 
-  it('keeps the Room constructor WorkManager calls at Android release startup', () => {
-    expect(pluginOptions(expoConfig(), 'expo-build-properties').android).toMatchObject({
+  it('checks Android build integrity and preserves the WorkManager constructor in release builds', () => {
+    const config = expoConfig();
+    expect(config.plugins).toContain('./plugins/with-build-integrity');
+    expect(pluginOptions(config, 'expo-build-properties').android).toMatchObject({
       enableMinifyInReleaseBuilds: true,
       extraProguardRules: expect.stringContaining(
         '-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }'
@@ -130,5 +132,30 @@ describe('Expo config', () => {
     expect(config.android.blockedPermissions).toContain('android.permission.READ_MEDIA_IMAGES');
     expect(config.plugins.flat()).not.toContain('expo-background-task');
     expect(config.plugins.flat()).not.toContain('expo-media-library');
+  });
+});
+
+describe('Gradle wrapper integrity', () => {
+  const withIntegrity = require('../../plugins/with-build-integrity.js');
+  const url = 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip\r\n';
+
+  it('pins the Gradle distribution once and rejects changed or ambiguous wrapper inputs', () => {
+    const { pinDistribution } = withIntegrity;
+    const pinned = pinDistribution(url);
+    expect(pinned).toMatch(/distributionSha256Sum=[a-f0-9]{64}/);
+    expect(pinDistribution(pinned)).toBe(pinned);
+    expect(() => pinDistribution(url.replace('9.4.1', '9.5.0'))).toThrow('distribution');
+    expect(() => pinDistribution(url + ' distributionUrl = unknown')).toThrow('distribution');
+    expect(() => pinDistribution(url + 'distributionSha256Sum=wrong')).toThrow('checksum');
+    expect(() => pinDistribution(pinned + 'distributionSha256Sum=wrong')).toThrow('checksum');
+  });
+
+  it('rejects an unknown wrapper JAR during Expo prebuild', async () => {
+    using android = mkdtempDisposableSync(join(tmpdir(), 'stowfinch-gradle-'));
+    const wrapper = join(android.path, 'gradle/wrapper');
+    mkdirSync(wrapper, { recursive: true });
+    writeFileSync(join(wrapper, 'gradle-wrapper.jar'), 'unexpected binary');
+    const { finalized } = withIntegrity({}).mods.android;
+    await expect(finalized({ modRequest: { platformProjectRoot: android.path } })).rejects.toThrow('wrapper JAR');
   });
 });

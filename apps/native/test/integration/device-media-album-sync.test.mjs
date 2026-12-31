@@ -26,17 +26,15 @@ function mappedRunner(items) {
       mediaId: item.platformAssetId,
       receiptId: 'receipt',
     }));
-    for (const { item, mediaId, receiptId } of results) {
-      links.add(mediaId);
-      await cacheVerified([
-        {
-          item,
-          mediaId,
-          receiptId,
-          placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
-        },
-      ]);
-    }
+    for (const { mediaId } of results) links.add(mediaId);
+    await cacheVerified(
+      results.map(({ item, mediaId, receiptId }) => ({
+        item,
+        mediaId,
+        receiptId,
+        placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
+      }))
+    );
     return results;
   });
   const onScopeComplete = vi.fn();
@@ -50,60 +48,55 @@ function mappedRunner(items) {
   return { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete };
 }
 
-it.each([1, 205])(
-  'checks each target once per page and honors unlinks across runs for %i mapped photos',
-  async (count) => {
-    const items = localPhotos(count);
-    await saveDeviceMediaStatusCache(
-      target,
-      items.map((item) => ({
-        item,
-        status: 'local-only',
-      }))
-    );
-    const mapping = albumMapping();
-    const overlap = albumMapping('target', 'other');
-    const { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
-    const sizes = () => syncMembership.mock.calls.map(([, { photoIds }]) => photoIds.length);
-    const pages = count === 1 ? [1] : [100, 100, 5];
-    expect((await reconcile([mapping])).summary).toMatchObject({ uploaded: count, attention: 0 });
-    expect(sizes()).toEqual([0]);
-    expect(placementWrites()).toHaveLength(0);
+it('checks membership once per page and honors unlinks across runs', async () => {
+  const count = 205;
+  const items = localPhotos(count);
+  await saveDeviceMediaStatusCache(
+    target,
+    items.map((item) => ({ item, status: 'local-only' }))
+  );
+  const mapping = albumMapping();
+  const overlap = albumMapping('target', 'other');
+  const { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
+  const sizes = () => syncMembership.mock.calls.map(([, { photoIds }]) => photoIds.length);
+  const pages = [100, 100, 5];
+  expect((await reconcile([mapping])).summary).toMatchObject({ uploaded: count, attention: 0 });
+  expect(sizes()).toEqual([0]);
+  expect(placementWrites()).toHaveLength(0);
 
+  vi.clearAllMocks();
+  expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, attention: 0 });
+  expect(sizes()).toEqual(pages);
+  expect(placementWrites()).toHaveLength(0);
+  expect(uploadBatch).not.toHaveBeenCalled();
+
+  links.delete('0');
+  for (let repeat = 0; repeat < 2; repeat++) {
     vi.clearAllMocks();
-    expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, attention: 0 });
+    expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, missingPlacements: 1 });
+    expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
     expect(sizes()).toEqual(pages);
     expect(placementWrites()).toHaveLength(0);
-    expect(uploadBatch).not.toHaveBeenCalled();
-
-    links.delete('0');
-    for (let repeat = 0; repeat < 2; repeat++) {
-      vi.clearAllMocks();
-      expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, missingPlacements: 1 });
-      expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
-      expect(sizes()).toEqual(pages);
-      expect(placementWrites()).toHaveLength(0);
-      expect(addPhotos).not.toHaveBeenCalled();
-      expect(uploadBatch).not.toHaveBeenCalled();
-    }
-
-    vi.clearAllMocks();
-    expect((await reconcile([overlap, mapping])).summary.attention).toBe(0);
-    expect(sizes()).toEqual(pages);
-    expect(addPhotos).toHaveBeenCalledOnce();
-    expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['0']);
-    expect(placementWrites()).toHaveLength(pages.length);
-    expect(uploadBatch).not.toHaveBeenCalled();
-
-    vi.clearAllMocks();
-    links.clear();
-    expect((await reconcile([mapping, overlap])).summary.missingPlacements).toBe(2 * count);
-    expect(sizes()).toEqual(pages);
     expect(addPhotos).not.toHaveBeenCalled();
-    expect(placementWrites()).toHaveLength(0);
     expect(uploadBatch).not.toHaveBeenCalled();
   }
-);
+
+  vi.clearAllMocks();
+  expect((await reconcile([overlap, mapping])).summary.attention).toBe(0);
+  expect(sizes()).toEqual(pages);
+  expect(addPhotos).toHaveBeenCalledOnce();
+  expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['0']);
+  expect(placementWrites()).toHaveLength(pages.length);
+  expect(uploadBatch).not.toHaveBeenCalled();
+
+  vi.clearAllMocks();
+  links.clear();
+  expect((await reconcile([mapping, overlap])).summary.missingPlacements).toBe(2 * count);
+  expect(sizes()).toEqual(pages);
+  expect(addPhotos).not.toHaveBeenCalled();
+  expect(placementWrites()).toHaveLength(0);
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
 
 it('uses fresh upload results only for their own target and keeps a failed placement separate from a receipt', async () => {
   const items = [photo({ id: 'one' }), photo({ id: 'two' })];

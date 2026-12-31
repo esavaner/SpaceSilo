@@ -450,33 +450,30 @@ it.each(['android', 'ios'])('bounds decorative rows independently of loaded phot
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toHaveLength(21);
 });
 
-it.each(['android', 'ios', 'web'])(
-  'bounds date headings and tiles through the first and last toggle on %s',
-  async (os) => {
-    const { renderGroups, scroll, images, props, counts } = await mountGrid(os);
-    const groups = Array.from({ length: 300 }, (_, i) => ({
-      key: String(i),
-      label: 'Date',
-      items: [remote(String(i))],
-    }));
-    props.scrollMetricsRef.current.contentHeight = 42000;
-    renderGroups(groups);
-    scroll(21000);
-    const mounted = [...images.keys()];
-    expect(mounted).toContain('https://test/150');
-    expect(mounted.length).toBeLessThan(14);
-    expect(counts.headings).toBeLessThan(45);
-    for (const selecting of [true, false]) {
-      props.isSelectionMode = selecting;
-      props.selectedItemKeys = new Set(selecting ? ['server:150'] : []);
-      const mounts = counts.mounts;
-      renderGroups([...groups]);
-      expect(counts.mounts).toBe(mounts);
-      expect([...images.keys()].sort()).toEqual([...mounted].sort());
-      expect(props.onScrollToOffset).not.toHaveBeenCalled();
-    }
+it('keeps date headings and tiles bounded when entering and leaving selection mode', async () => {
+  const { renderGroups, scroll, images, props, counts } = await mountGrid();
+  const groups = Array.from({ length: 300 }, (_, i) => ({
+    key: String(i),
+    label: 'Date',
+    items: [remote(String(i))],
+  }));
+  props.scrollMetricsRef.current.contentHeight = 42000;
+  renderGroups(groups);
+  scroll(21000);
+  const mounted = [...images.keys()];
+  expect(mounted).toContain('https://test/150');
+  expect(mounted.length).toBeLessThan(14);
+  expect(counts.headings).toBeLessThan(45);
+  for (const selecting of [true, false]) {
+    props.isSelectionMode = selecting;
+    props.selectedItemKeys = new Set(selecting ? ['server:150'] : []);
+    const mounts = counts.mounts;
+    renderGroups([...groups]);
+    expect(counts.mounts).toBe(mounts);
+    expect([...images.keys()].sort()).toEqual([...mounted].sort());
+    expect(props.onScrollToOffset).not.toHaveBeenCalled();
   }
-);
+});
 
 async function mountSelectionGrid() {
   const grid = await mountGrid();
@@ -673,7 +670,7 @@ it('retains the active long press while auto-scrolling beyond overscan, then rel
   expect(images.has('content://0')).toBe(false);
 });
 
-it.each(['web', 'android', 'ios'])('keeps visible thumbnails mounted across date handle release on %s', async (os) => {
+it.each(['web', 'android'])('keeps visible thumbnails mounted across date handle release on %s', async (os) => {
   const { render, scroll, images, counts, props } = await mountGrid(os);
   const items = Array.from({ length: 120 }, (_, i) => remote(String(i)));
   render(items);

@@ -1,5 +1,5 @@
 import { NOTE_PAGE_SIZE } from '@repo/shared/common';
-import { QueryClient } from '@tanstack/react-query';
+import { cachedClient } from '../fixtures/query-cache';
 import { act } from 'react';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { useServerQueries } from '@/hooks/useServerQueries';
@@ -32,12 +32,6 @@ it('shows the first error per server with its original retry action', () => {
   const errors = mergeServerErrors([shelf], [file, { serverId: 'a' }], [{ serverId: 'b' }]);
   expect(errors).toEqual([shelf, file]);
 });
-
-function cachedClient(queries = { staleTime: Infinity }) {
-  const client = new QueryClient({ defaultOptions: { queries } });
-  onTestFinished(() => client.clear());
-  return client;
-}
 
 it('retries only the failed page on the named server', async () => {
   const client = cachedClient({ retry: false, retryOnMount: false });

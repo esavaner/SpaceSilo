@@ -283,7 +283,7 @@ export async function mountInterruptedRun({ fresh = false, chargingOnly = false,
     return Route ? createElement(Route) : null;
   }
   const render = async () => {
-    await root.render(
+    await root.renderAsync(
       createElement(
         DeviceMediaUploadProvider,
         null,
@@ -308,7 +308,7 @@ export async function mountInterruptedRun({ fresh = false, chargingOnly = false,
   if (fresh) connect();
   gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
   const reopen = async () => {
-    await root.render(null);
+    await root.renderAsync(null);
     view.status = view.progress = view.activity = view.emptyQueue = view.result = undefined;
     await render();
   };

@@ -102,12 +102,13 @@ export function createTestRoot(afterUnmount, wrap = (element) => element) {
     afterUnmount?.();
   });
   const render = (element) => act(() => root.render(wrap(element)));
+  const renderAsync = (element) => act(async () => root.render(wrap(element)));
   function renderHook(useHook, Provider = Fragment) {
     function Probe(props) {
       useHook(props);
       return null;
     }
-    return (props) => render(createElement(Provider, null, createElement(Probe, props)));
+    return (props) => renderAsync(createElement(Provider, null, createElement(Probe, props)));
   }
-  return { render, renderHook };
+  return { render, renderAsync, renderHook };
 }

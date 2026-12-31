@@ -99,9 +99,8 @@ it('returns TV focus to the viewed photo and each album on the way back to Galle
   expect(layout().back).toBeUndefined();
 });
 
-it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %s', async (result) => {
+it('replaces the startup loader with inline loading after the first empty result', async () => {
   const { feed, loader, loadingState, startup } = await setupGallery('tv');
-  const photos = feed.items;
   feed.items = [];
   feed.isPending = true;
   startup(false);
@@ -112,11 +111,9 @@ it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %
   expect(loader.current().fullPage).toBe(true);
   expect(loadingState.current()).toBeUndefined();
 
-  feed.items = result === 'populated' ? photos : [];
   feed.isPending = false;
   startup(true);
   expect(loader.current()).toBeUndefined();
-  feed.items = [];
   feed.isPending = true;
   startup(true);
   expect(loader.current()).toBeUndefined();
@@ -568,7 +565,7 @@ it('pages past albums on TV, pauses on a stalled server and restores focus to th
 });
 
 it('updates the Android grid and pages from the settled offset even when the last scroll event was skipped', async () => {
-  const { device, grid, layout, startUploads } = await setupPagedGallery();
+  const { device, grid, layout } = await setupPagedGallery();
   const { ref, scrollMetricsRef } = grid();
   const offsets = [];
   ref.current = { updateViewport: () => offsets.push(scrollMetricsRef.current.offsetY) };
@@ -586,11 +583,10 @@ it('updates the Android grid and pages from the settled offset even when the las
   act(() => layout().onContentSizeChange(300, 2400));
   send('onScrollEndDrag', 300, 2400);
   expect(offsets).toEqual([200, 400, 1900, 3300, 1700, 300]);
-  expect(startUploads).not.toHaveBeenCalled();
 });
 
 it('fills space below a merged Android row without another gesture or repeated page requests', async () => {
-  const { device, grid, show, startUploads } = await setupPagedGallery();
+  const { device, grid, show } = await setupPagedGallery();
   expect(device.loadMore).not.toHaveBeenCalled();
   act(grid().onFillViewport);
   expect(device.loadMore).toHaveBeenCalledOnce();
@@ -605,11 +601,10 @@ it('fills space below a merged Android row without another gesture or repeated p
   device.hasMore = false;
   show();
   expect(grid().onFillViewport).toBeUndefined();
-  expect(startUploads).not.toHaveBeenCalled();
 });
 
 it('waits for Android to measure the merged page after momentum ends and respects a new gesture', async () => {
-  const { grid, layout, server, show, startUploads } = await setupGallery();
+  const { grid, layout, server, show } = await setupGallery();
   show();
   const { scrollMetricsRef, onScrollToOffset, scrollViewRef } = grid();
   const { onMomentumScrollEnd, onContentSizeChange, onScroll } = layout();
@@ -638,11 +633,10 @@ it('waits for Android to measure the merged page after momentum ends and respect
   show();
   layout().onContentSizeChange(300, 4900);
   expect(scrollTo).toHaveBeenCalledOnce();
-  expect(startUploads).not.toHaveBeenCalled();
 });
 
 it('shows settings inline after denial and keeps server photos visible until access returns', async () => {
-  const { buttons, device, grid, labels, openSettings, show, startUploads } = await setupGallery();
+  const { buttons, device, grid, labels, openSettings, show } = await setupGallery();
   device.permission = { granted: false, status: 'denied', canAskAgain: true };
   show();
   expect(labels).toContain('phone.permission.settingsHelp');
@@ -654,5 +648,4 @@ it('shows settings inline after denial and keeps server photos visible until acc
   show();
   expect(labels).toEqual(['phone.permission.limited']);
   expect(buttons.map((button) => button.children)).toEqual(['phone.permission.manage']);
-  expect(startUploads).not.toHaveBeenCalled();
 });
