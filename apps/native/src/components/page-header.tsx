@@ -1,9 +1,9 @@
-import { isTV, webTVKey } from '@/tv';
+import { isTV, useNativeBack, webTVKey } from '@/tv';
 import { Button, Icon, IconButton, SearchInput, Text, theme, useModal } from '@repo/shared/native';
 import { useIsFocused } from 'expo-router';
 import { Fragment, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { NavigationToggleContext } from './navigation';
 
@@ -83,16 +83,10 @@ export function PageHeader({
     setEditing(false);
   };
   const cancel = selection?.onClear ?? (expanded || search?.value ? closeSearch : undefined);
-  const handleBack = useEffectEvent(() => (cancel ?? back?.onPress)?.());
+  const goBack = () => (cancel ?? back?.onPress)?.();
+  const handleBack = useEffectEvent(goBack);
   const canGoBack = focused && active && !currentModal && !!(cancel || back);
-  useEffect(() => {
-    if (!canGoBack || Platform.OS === 'web') return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      handleBack();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [canGoBack]);
+  useNativeBack(canGoBack, goBack);
   const tv = isTV();
   const canCancel = canGoBack && (tv || !!cancel);
   useEffect(() => {

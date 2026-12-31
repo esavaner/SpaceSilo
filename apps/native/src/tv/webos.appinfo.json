@@ -1,0 +1,12 @@
+{
+  "id": "com.stowfinch.app",
+  "version": "0.0.1",
+  "vendor": "Stowfinch",
+  "type": "web",
+  "main": "index.html",
+  "title": "Stowfinch",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "requiredACG": [],
+  "disableBackHistoryAPI": true
+}

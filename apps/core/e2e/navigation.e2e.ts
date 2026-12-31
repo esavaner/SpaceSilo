@@ -140,6 +140,47 @@ it.concurrent('registers supported Samsung playback keys and confirms exit only 
   expect(await body.getAttribute('data-exited')).toBe('yes');
 });
 
+it.concurrent('hands webOS focus between the Magic Remote cursor and D-pad without opening an album', async (ctx) => {
+  const { page, prisma, userId } = await signIn(ctx, 'tv-webos');
+  await prisma.album.createMany({
+    data: ['First', 'Second', 'Third'].map((name) => ({ shelfId: 'tv-webos', ownerId: userId, name })),
+  });
+  await page.goto('/gallery?tv=webos');
+  const tiles = page.getByRole('button', { name: /^(First|Second|Third)/ });
+  const focus = page.locator(':focus');
+  const cursor = (visibility: boolean) =>
+    page.evaluate((visibility) => {
+      document.dispatchEvent(new CustomEvent('cursorStateChange', { detail: { visibility } }));
+    }, visibility);
+  const back = () =>
+    page.evaluate(
+      () =>
+        !document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 461, bubbles: true, cancelable: true })
+        )
+    );
+  await tiles.first().and(focus).waitFor();
+  await cursor(true);
+  await tiles.nth(1).hover();
+  await cursor(false);
+  await tiles.nth(1).and(focus).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await tiles.nth(2).and(focus).waitFor();
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    (document.activeElement as HTMLElement).blur();
+    document.dispatchEvent(new Event('webOSRelaunch'));
+  });
+  await tiles.nth(2).and(focus).waitFor();
+  await cursor(true);
+  await tiles.nth(1).click();
+  await tiles.first().waitFor({ state: 'hidden' });
+  await cursor(false);
+  expect(await back()).toBe(true);
+  await tiles.nth(1).and(focus).waitFor();
+  expect(await back()).toBe(false);
+});
+
 it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', async (ctx) => {
   const page = await newPage(ctx);
   await page.setViewportSize({ width: 1280, height: 720 });

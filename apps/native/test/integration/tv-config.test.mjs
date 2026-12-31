@@ -14,14 +14,44 @@ function expoConfig(tv = false) {
 const pluginOptions = (config, name) => config.plugins.find((plugin) => plugin[0] === name)?.[1];
 
 describe('Expo config', () => {
-  it('bundles widget assets relative to index.html without changing hosted web exports', () => {
-    vi.stubEnv('EXPO_PUBLIC_TIZEN', '1');
-    const widget = expoConfig();
-    expect(widget.web.output).toBe('single');
-    expect(widget.experiments.baseUrl).toBe('.');
-    vi.stubEnv('EXPO_PUBLIC_TIZEN', undefined);
-    expect(expoConfig().web.output).toBe('static');
-    expect(expoConfig().experiments.baseUrl).toBeUndefined();
+  it.each(['tizen', 'webos'])(
+    'bundles %s assets relative to index.html without changing hosted web exports',
+    (target) => {
+      vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', target);
+      const widget = expoConfig();
+      expect(widget.web.output).toBe('single');
+      expect(widget.experiments.baseUrl).toBe('.');
+      vi.stubEnv('EXPO_PUBLIC_TV_WIDGET', undefined);
+      expect(expoConfig().web.output).toBe('static');
+      expect(expoConfig().experiments.baseUrl).toBeUndefined();
+    }
+  );
+
+  it('configures Apple TV artwork and leaves phone-only plugins out of the tvOS build', () => {
+    const config = expoConfig(true);
+    const { appleTVImages: art } = pluginOptions(config, '@react-native-tvos/config-tv');
+    for (const [asset, width, height] of [
+      [art.iconLayers, 1280, 768],
+      [art.iconSmallLayers, 400, 240],
+      [art.iconSmall2xLayers, 800, 480],
+      [art.topShelf, 1920, 720],
+      [art.topShelf2x, 3840, 1440],
+      [art.topShelfWide, 2320, 720],
+      [art.topShelfWide2x, 4640, 1440],
+    ]) {
+      for (const file of typeof asset === 'string' ? [asset] : [asset.front, asset.back]) {
+        const png = readFileSync(new URL('../../' + file, import.meta.url));
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([width, height]);
+      }
+    }
+    expect(config.plugins).toContain('./plugins/with-apple-tv');
+    expect(config.plugins).not.toContain('expo-notifications');
+    expect(config.plugins).not.toContain('expo-sharing');
+    expect(config.ios.bundleIdentifier).toBe('com.stowfinch.app');
+    const phone = expoConfig();
+    expect(phone.plugins).not.toContain('./plugins/with-apple-tv');
+    expect(phone.plugins).toContain('expo-notifications');
+    expect(phone.plugins).toContain('expo-sharing');
   });
 
   it('uses the installed app identity for Android backup links to Sync', () => {

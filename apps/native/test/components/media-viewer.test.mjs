@@ -142,6 +142,8 @@ async function mountViewer({
   };
   vi.doMock('@/utils/storage', () => ({ storage }));
   let remote;
+  let backHandler;
+  const menu = { enableTVMenuKey: vi.fn(), disableTVMenuKey: vi.fn() };
   const modal = trackComponent(Container);
   const onClose = vi.fn();
   const media = { kind: 'image', name: 'image.jpg', getHeaders: () => ({}) };
@@ -173,7 +175,17 @@ async function mountViewer({
       remote = handler;
     },
     useWindowDimensions: () => ({ width: 1200, height: 800 }),
-    BackHandler: { addEventListener: () => ({ remove() {} }) },
+    TVEventControl: menu,
+    BackHandler: {
+      addEventListener: (_, fn) => {
+        backHandler = fn;
+        return {
+          remove() {
+            backHandler = undefined;
+          },
+        };
+      },
+    },
   }));
   vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({}) }));
   vi.doMock('react-i18next');
@@ -206,24 +218,34 @@ async function mountViewer({
     MediaViewerInfo: ({ imageSettings }) => imageSettings,
   }));
   const { MediaViewer } = await import('@/components/media/MediaViewer');
+  const { AppleTVViewerHost } = await import('@/tv/apple');
   const onIndexChange = vi.fn();
   const press = (eventType) => act(() => remote({ eventType, eventKeyAction: 1 }));
   const render = (items, index, onLoadMore) =>
     root.render(
-      createElement(MediaViewer, {
-        items,
-        index,
-        onLoadMore,
-        onIndexChange,
-        onClose,
-        presentation,
-      })
+      createElement(
+        os === 'ios' && isTV ? AppleTVViewerHost : Container,
+        null,
+        createElement(MediaViewer, {
+          items,
+          index,
+          onLoadMore,
+          onIndexChange,
+          onClose,
+          presentation,
+        })
+      )
     );
   return {
     ...touch,
     ...playback,
     modal,
-    back: () => act(() => modal.current().onRequestClose()),
+    menu,
+    back: () =>
+      act(() => {
+        if (os === 'ios' && isTV) backHandler();
+        else modal.current().onRequestClose();
+      }),
     onClose,
     smallText,
     button,
@@ -817,25 +839,31 @@ it.each(['early error', 'unsupported video track'])('recovers from %s during a T
   expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
-it('dismisses TV controls, then stops the slideshow, then closes the viewer on Back', async () => {
-  const viewer = await mountViewer();
-  vi.useFakeTimers();
-  viewer.render(photos, 0);
-  await viewer.click('viewer.play');
-  viewer.press('down');
-  expect(viewer.button('viewer.pause')).toBeDefined();
-  viewer.back();
-  expect(viewer.controls()).toHaveLength(0);
-  await advance(5000);
-  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
-  viewer.render(photos, 1);
-  viewer.back();
-  await advance(5000);
-  expect(viewer.onIndexChange).toHaveBeenCalledOnce();
-  expect(viewer.onClose).not.toHaveBeenCalled();
-  viewer.back();
-  expect(viewer.onClose).toHaveBeenCalledOnce();
-});
+it.each(['android', 'ios'])(
+  'dismisses TV controls, then stops the slideshow, then closes the viewer on %s Back',
+  async (os) => {
+    const viewer = await mountViewer({ os });
+    vi.useFakeTimers();
+    viewer.render(photos, 0);
+    if (os === 'ios') expect(viewer.menu.enableTVMenuKey).toHaveBeenCalledOnce();
+    await viewer.click('viewer.play');
+    viewer.press('down');
+    expect(viewer.button('viewer.pause')).toBeDefined();
+    viewer.back();
+    expect(viewer.controls()).toHaveLength(0);
+    await advance(5000);
+    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
+    viewer.render(photos, 1);
+    viewer.back();
+    await advance(5000);
+    expect(viewer.onIndexChange).toHaveBeenCalledOnce();
+    expect(viewer.onClose).not.toHaveBeenCalled();
+    viewer.back();
+    expect(viewer.onClose).toHaveBeenCalledOnce();
+    viewer.render([], 0);
+    if (os === 'ios') expect(viewer.menu.disableTVMenuKey).toHaveBeenCalledOnce();
+  }
+);
 
 it('keeps the TV interval when Gallery refreshes the same photo', async () => {
   const viewer = await mountViewer();

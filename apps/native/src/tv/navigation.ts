@@ -73,8 +73,36 @@ function enterContent() {
   if (!list || !moveFocus(list, null, 'right')) moveFocus(content, null, 'right');
 }
 
+// webOS hides the Magic Remote cursor when switching to the directional pad.
+// Hand focus to the pointed control without activating it or scrolling the page.
+function installWebOSInput(resume: () => void) {
+  let pointed: HTMLElement | null = null;
+  function rememberPointer(event: MouseEvent) {
+    pointed = event.target instanceof Element ? event.target.closest<HTMLElement>(controls) : null;
+  }
+  function cursorChanged(event: Event) {
+    if ((event as CustomEvent).detail?.visibility !== false) return;
+    const item = pointed;
+    pointed = null;
+    if (!item?.isConnected || item.closest(excluded) || item.tabIndex < 0) return;
+    const overlay = document.querySelector('[popover], [aria-modal="true"]');
+    if (!overlay || overlay.contains(item)) item.focus({ preventScroll: true });
+  }
+  document.addEventListener('mousemove', rememberPointer);
+  document.addEventListener('mousedown', rememberPointer);
+  document.addEventListener('cursorStateChange', cursorChanged);
+  document.addEventListener('webOSRelaunch', resume);
+  return () => {
+    document.removeEventListener('mousemove', rememberPointer);
+    document.removeEventListener('mousedown', rememberPointer);
+    document.removeEventListener('cursorStateChange', cursorChanged);
+    document.removeEventListener('webOSRelaunch', resume);
+  };
+}
+
 export function installTVNavigation(onBack: (exit?: () => void) => boolean) {
-  const releaseKeys = webTV === 'tizen' ? registerTizenKeys() : undefined;
+  const exit =
+    webTV === 'tizen' ? exitTizen : process.env.EXPO_PUBLIC_TV_WIDGET === 'webos' ? () => window.close() : undefined;
   let suspendedFocus: HTMLElement | null = null;
   function suspend() {
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
@@ -99,7 +127,7 @@ export function installTVNavigation(onBack: (exit?: () => void) => boolean) {
         if (event.key === 'Escape') return;
         if (!event.repeat) document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }));
         event.preventDefault();
-      } else if (event.repeat || onBack(webTV === 'tizen' ? exitTizen : undefined)) event.preventDefault();
+      } else if (event.repeat || onBack(exit)) event.preventDefault();
       else if (webTV === 'vidaa-app') {
         window.close();
         event.preventDefault();
@@ -139,7 +167,7 @@ export function installTVNavigation(onBack: (exit?: () => void) => boolean) {
   function capture(event: KeyboardEvent) {
     if (!(event.target instanceof HTMLElement)) return;
     const key = webTVKey(event);
-    if (webTV === 'tizen' && key === 'back' && event.target.matches('input, textarea')) {
+    if ((webTV === 'tizen' || webTV === 'webos') && key === 'back' && event.target.matches('input, textarea')) {
       navigate(event);
       return;
     }
@@ -178,11 +206,13 @@ export function installTVNavigation(onBack: (exit?: () => void) => boolean) {
   // before React Native Web inputs stop propagation at the React root.
   document.body.addEventListener('keydown', capture, true);
   document.addEventListener('keydown', navigate);
+  const releaseInput =
+    webTV === 'tizen' ? registerTizenKeys() : webTV === 'webos' ? installWebOSInput(resume) : undefined;
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', resume);
   document.addEventListener('visibilitychange', visibilityChanged);
   return () => {
-    releaseKeys?.();
+    releaseInput?.();
     document.body.removeEventListener('keydown', capture, true);
     document.removeEventListener('keydown', navigate);
     window.removeEventListener('pagehide', suspend);

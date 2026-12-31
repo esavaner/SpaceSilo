@@ -14,6 +14,14 @@ Use a [TV build](../../apps/native/README.md#android-tv) on an emulator and a ph
 4. In Settings, use Up/Down to switch between Appearance, Language, Viewer and About. Right enters the controls. Left returns to the tabs and then to the rail. Change the slideshow interval and restart. Photos and unsupported items advance on schedule. Videos play to completion.
 5. In the [viewer](../../apps/native/src/components/media/MediaViewer.tsx), Left/Right switches items, Select toggles playback and Up/Down focuses controls. Test seeking ±10 seconds. Back hides controls, stops playback, closes the viewer and exits one album at a time.
 
+## Apple TV
+
+Use the [tvOS build guide](../../apps/native/README.md#apple-tv). Record Xcode and tvOS versions, Apple TV model and Siri Remote generation. Separate simulator results from physical device results.
+
+1. Run the remote-only checks. Test clicks and swipes across the rail, long Gallery rows and viewer controls. Check that Play/Pause and Select fire once. Use Menu or Back to dismiss one layer at a time, then verify the system takes over at the root.
+2. Check that the icon and Top Shelf artwork render. Verify saved login after a cold launch, reconnect after a server outage and sign-out. Verify no photo, sync or notification prompts appear.
+3. Test slideshow timing, seeking, unsupported media and playback after switching apps. Check an iPhone build after switching back, including phone permissions and Markdown rendering.
+
 ## Browser preview
 
 Run the remote-only checks on the production web export. Open the [web TV preview](../../apps/native/README.md#web-tv-preview) in a fresh desktop page, then try the TV browser without the flag. Use arrows, Enter and Escape through sign-in, Settings, menus and dialogs. Scroll several rows down and back up before opening a photo. Verify that focus stays visible, including after switching between pointer and remote.
@@ -21,6 +29,14 @@ Run the remote-only checks on the production web export. Open the [web TV previe
 Check video seeking, unsupported media and slideshow playback with and without fullscreen. Escape should dismiss one layer per press. Repeat without the flag on desktop and mobile to check the ordinary layouts and keyboard controls.
 
 For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.
+
+## LG webOS
+
+Record model, firmware, webOS version, viewport and [browser engine](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine). Test the hosted page and [installed IPK](../../apps/native/README.md#install-on-an-lg-tv) separately.
+
+1. Run the remote-only checks. Point at a different tile, switch to directional input and verify the cursor hands off focus without opening it. Click an album, press Back and confirm focus returns to that album. Repeat in Settings and with a modal open.
+2. Use Back in the viewer, a nested album and Settings. At the installed app root, cancel the exit prompt, then confirm exit. Reopen and verify session and preferences. In the browser, check that root Back stays with the browser.
+3. Switch to Home while a slideshow or video is playing. Return to the app and check the item, focus and paused state. Test seeking on screen and any available media keys. Record codec failures and whether the TV resumed or restarted the app.
 
 ## Samsung Tizen
 

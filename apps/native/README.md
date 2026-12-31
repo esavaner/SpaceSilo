@@ -34,11 +34,35 @@ pnpm.cmd --filter @repo/native android
 
 For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and use `pnpm.cmd --filter @repo/native tv`.
 
+## Apple TV
+
+Use macOS with Xcode, a tvOS simulator runtime, CocoaPods and the repo dependencies installed. [Expo's TV plugin](https://docs.expo.dev/guides/building-for-tv/) generates the tvOS target in the same `ios/` directory used by the phone. **Save local native changes first.** A clean prebuild replaces that directory. Run from the repo root in a Mac terminal.
+
+```sh
+export EXPO_TV=1
+pnpm --filter @repo/native prebuild:ios
+pnpm --filter @repo/native ios:lock
+open apps/native/ios/Stowfinch.xcworkspace
+pnpm --filter @repo/native client
+```
+
+Use `ios:lock` for the first tvOS build or after pod changes. Review the generated `apps/native/Podfile.tvos.lock` before committing it. For subsequent installs use `pnpm --filter @repo/native exec node scripts/ios-pods.mjs` to enforce the reviewed lock. Keep `EXPO_TV=1` set for prebuild, pod installation and Metro. The [Apple TV plugin](plugins/with-apple-tv.js) removes phone permissions and background services. The target uses [layered icons and Top Shelf images](src/assets/images/apple-tv), SecureStore for sessions and plain text for Markdown.
+
+1. In Xcode choose the **Stowfinch** scheme and an Apple TV simulator running tvOS 16.4 or newer. Run the app and use the simulator remote. For a build without Metro, set the Run configuration to Release.
+2. For a [physical Apple TV](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices), open **Settings → Remotes and Devices → Remote App and Devices**. Pair it in Xcode on the same network and enable Developer Mode if prompted. Select the device and your development team under Signing & Capabilities. Use automatic signing with a tvOS development profile for the bundle ID. Keep signing files outside the repo.
+3. Use a reachable HTTPS server and run the [Apple TV checks](../../docs/agents/tv-refinement.md#apple-tv). The simulator and a JavaScript export alone cannot verify the hardware remote or codecs.
+
+To switch back to iPhone, save native changes, stop Metro, run `unset EXPO_TV`, then repeat `prebuild:ios` and run `pnpm --filter @repo/native ios`. The phone keeps its own `Podfile.lock`.
+
 ## Web TV preview
 
 Browsers that identify themselves as Smart TV, VIDAA or LG webOS TV open the TV layout automatically. To test on a desktop, open [Expo Web in TV mode](http://localhost:8081/?tv=1) or append `?tv=1` to the Stowfinch home URL. TV mode lasts through sign-in and in-app navigation. Load the URL without the flag in a fresh desktop page to leave it.
 
 Use the arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens the controls. A pointer also works. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
+
+### LG webOS
+
+Open the hosted URL on the TV or use `?tv=webos` to preview LG key codes. In the browser, Back at the root belongs to the browser. The installed app [handles Back itself](https://webostv.developer.lge.com/develop/guides/back-button) and asks before closing. The [Magic Remote](https://webostv.developer.lge.com/develop/guides/magic-remote) supports pointing, clicking and directional navigation.
 
 ### Samsung Tizen
 
@@ -51,6 +75,24 @@ Open the hosted Stowfinch home URL in the TV browser. If the TV reports a generi
 Back steps out of the viewer, albums and Settings. At the top level, the browser controls Back. Playback pauses when the browser signals that the page is hidden. Press Play to continue. See the [device checklist](../../docs/agents/tv-refinement.md#hisense-vidaa) for testing and the separate partner launcher workflow.
 
 If the arrows move a pointer, use OK to click. Click a video to play or pause it, or a photo to show or hide the controls. Click the X in the top right to return to Gallery.
+
+## Install on an LG TV
+
+Use [webOS TV 23 or newer](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine) for the initial test. Install the [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-installation) with `npm install -g @webos-tools/cli`. The [manifest](src/tv/webos.appinfo.json) requests no Luna services. The LG and Samsung packages use the same [local Expo export](scripts/export-tv.mjs).
+
+1. Install **Developer Mode** from the LG TV store. [Sign in with an LG developer account](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app), turn on Dev Mode, restart the TV and turn on Key Server. Connect the computer and TV to the same trusted network.
+2. Run the following in PowerShell from the repo root. In `ares-setup-device`, add a device named `livingroom` using the TV's IP, port `9922` and user `prisoner`. Enter the passphrase shown on the TV when retrieving the key. Keep it private.
+
+```powershell
+ares-config --profile tv
+ares-setup-device
+ares-novacom --device livingroom --getkey
+pnpm.cmd --filter @repo/native package:webos
+ares-install --device livingroom apps/native/build/com.stowfinch.app_0.0.1_all.ipk
+ares-launch --device livingroom com.stowfinch.app
+```
+
+3. Sign in to a configured Core server over trusted HTTPS. Run the [LG checks](../../docs/agents/tv-refinement.md#lg-webos). For [Web Inspector](https://webostv.developer.lge.com/develop/tools/cli-dev-guide), run `ares-inspect --device livingroom --app com.stowfinch.app --open`. Extend the Developer Mode session before it expires or the TV may remove sideloaded apps.
 
 ## Install on a Samsung TV
 

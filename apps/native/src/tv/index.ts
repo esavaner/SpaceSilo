@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { webTV } from './input';
 export { activeTVRouteButton, installTVNavigation } from './navigation';
 export { TVRemote } from './remote';
+export { useNativeBack } from './back';
 export { webTVKey, type TVKey } from './input';
 
 // Presentation only. Permissions, storage and media still depend on the actual OS.

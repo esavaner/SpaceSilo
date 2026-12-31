@@ -1403,6 +1403,9 @@
       "warning": "Permanent deletion can remove the last copy of a photo or video and any related files, including paired videos."
     }
   },
+  "tv": {
+    "localNetwork": "Stowfinch connects to your server on the local network to show photos and play videos."
+  },
   "uploads": {
     "albumWarning": "Some uploads could not be added to the album.",
     "batchFailed": "Upload failed",

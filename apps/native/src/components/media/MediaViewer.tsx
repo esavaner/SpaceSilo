@@ -1,4 +1,5 @@
-import { isTV, TVRemote, type TVKey } from '@/tv';
+import { isTV, TVRemote, useNativeBack, type TVKey } from '@/tv';
+import { AppleTVViewer } from '@/tv/apple';
 import { ActionRow, CompactStack, Row } from '../layout';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { resolveDeviceMediaItemDetails, type DeviceMediaItem } from '@/lib/device-media-library';
@@ -48,7 +49,7 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, Pressable, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -1336,11 +1337,7 @@ function MediaViewerShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [canNext, canPrevious, controlsVisible, handleEscapeOrBack, infoOpen, navigate, tv]);
 
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', handleEscapeOrBack);
-    return () => subscription.remove();
-  }, [handleEscapeOrBack]);
+  useNativeBack(true, handleEscapeOrBack);
 
   const SlideshowIcon = slideshowActive ? Icon.Pause : Icon.Play;
   const slideshowAction = {
@@ -1576,6 +1573,7 @@ function MediaViewerShell({
     </Root>
   );
 
+  if (tv && Platform.OS === 'ios' && presentation === 'modal') return <AppleTVViewer>{content}</AppleTVViewer>;
   // React Native Web claims focus when the fade ends, even if the details drawer has already opened.
   return presentation === 'modal' ? (
     <FullScreenModal

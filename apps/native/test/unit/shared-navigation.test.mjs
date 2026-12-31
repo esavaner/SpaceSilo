@@ -74,6 +74,17 @@ describe('web TV input', () => {
     expect(webTVKey({ keyCode: 37 }, 'tizen')).toBe('left');
   });
 
+  it('maps webOS Back and transport keys without taking over ordinary web browsers', () => {
+    expect(webTVMode('Mozilla/5.0 (Web0S; Linux/SmartTV)', '')).toBe('webos');
+    expect(webTVMode('webOS.TV', '')).toBe('webos');
+    expect(webTVMode('', '?tv=webos')).toBe('webos');
+    expect(webTVKey({ keyCode: 461 }, 'webos')).toBe('back');
+    expect(webTVKey({ keyCode: 461 }, 'browser')).toBeUndefined();
+    expect(webTVKey({ keyCode: 10009 }, 'webos')).toBeUndefined();
+    expect(webTVKey({ keyCode: 8 }, 'webos')).toBeUndefined();
+    expect(webTVKey({ keyCode: 417 }, 'webos')).toBe('fastForward');
+  });
+
   it('limits numeric remote keys and launcher exit to the intended VIDAA entry', () => {
     expect(webTVMode('VIDAA/8.0', '?tv=1')).toBe('vidaa');
     expect(webTVMode('', '?tv=vidaa')).toBe('vidaa');

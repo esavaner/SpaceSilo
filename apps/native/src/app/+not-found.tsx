@@ -7,7 +7,7 @@ import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-
 export default function NotFoundScreen() {
   const { t } = useTranslation();
   // The installed widget starts at its local index.html, including on a cold restart.
-  if (process.env.EXPO_PUBLIC_TIZEN === '1') return <Redirect href="/gallery" />;
+  if (process.env.EXPO_PUBLIC_TV_WIDGET) return <Redirect href="/gallery" />;
   return (
     <FullScreenPage>
       <FullScreenPageContent>

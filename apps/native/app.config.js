@@ -3,6 +3,17 @@ const { darkColors, lightColors } = require('../shared/src/config/colors.ts');
 
 const appId = 'com.stowfinch.app';
 const slug = 'stowfinch';
+const appleArt = './src/assets/images/apple-tv';
+const iconLayers = (scale) => ({ front: `${appleArt}/front${scale}.png`, back: `${appleArt}/back${scale}.png` });
+const appleTVImages = {
+  iconLayers: iconLayers(''),
+  iconSmallLayers: iconLayers('-small'),
+  iconSmall2xLayers: iconLayers('-small@2x'),
+  topShelf: `${appleArt}/shelf.png`,
+  topShelf2x: `${appleArt}/shelf@2x.png`,
+  topShelfWide: `${appleArt}/shelf-wide.png`,
+  topShelfWide2x: `${appleArt}/shelf-wide@2x.png`,
+};
 
 const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
@@ -15,7 +26,7 @@ const blockedTVPermissions = [
 
 module.exports = () => {
   const isTV = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
-  const tizen = process.env.EXPO_PUBLIC_TIZEN === '1';
+  const widget = process.env.EXPO_PUBLIC_TV_WIDGET;
 
   return {
     expo: {
@@ -42,15 +53,17 @@ module.exports = () => {
       },
       web: {
         bundler: 'metro',
-        output: tizen ? 'single' : 'static',
+        output: widget ? 'single' : 'static',
         favicon: './src/assets/images/favicon.png',
       },
       plugins: [
+        ...(isTV ? ['./plugins/with-apple-tv'] : []),
         './plugins/with-build-integrity',
-        ['expo-router', { asyncRoutes: { web: tizen ? false : 'production' } }],
+        ['expo-router', { asyncRoutes: { web: widget ? false : 'production' } }],
         [
           'expo-build-properties',
           {
+            ...(isTV && { ios: { buildReactNativeFromSource: true, usePrecompiledModules: false } }),
             android: {
               enableMinifyInReleaseBuilds: true,
               // Room calls this constructor by reflection during WorkManager startup.
@@ -72,10 +85,11 @@ module.exports = () => {
         'expo-localization',
         'expo-secure-store',
         'expo-image',
-        'expo-notifications',
         ...(isTV
           ? []
           : [
+              'expo-notifications',
+              'expo-sharing',
               'expo-background-task',
               [
                 'expo-media-library',
@@ -87,11 +101,13 @@ module.exports = () => {
               ],
             ]),
         'expo-video',
-        'expo-sharing',
-        ['@react-native-tvos/config-tv', { androidTVBanner: './src/assets/images/tv-banner.png' }],
+        [
+          '@react-native-tvos/config-tv',
+          { androidTVBanner: './src/assets/images/tv-banner.png', appleTVImages, tvosDeploymentTarget: '16.4' },
+        ],
       ],
       experiments: {
-        ...(tizen && { baseUrl: '.' }),
+        ...(widget && { baseUrl: '.' }),
         typedRoutes: true,
         reactCompiler: true,
         onDemandFilesystem: false,

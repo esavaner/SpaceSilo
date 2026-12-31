@@ -42,7 +42,7 @@ describe('viewer slideshow', () => {
 
   it.each([
     ['android', 1, 0],
-    ['ios', 0, 1],
+    ['ios', 1, 0],
   ] as const)('handles each remote press once on %s', (platform, accepted, ignored) => {
     const press = (eventKeyAction: number | string) =>
       nativeTVKey({ eventType: 'playPause', eventKeyAction }, platform);
@@ -50,6 +50,14 @@ describe('viewer slideshow', () => {
     expect(press(String(accepted))).toBe('playPause');
     expect(press(ignored)).toBeUndefined();
     expect(press(String(ignored))).toBeUndefined();
+  });
+
+  it('maps completed Siri Remote taps and swipes while leaving Menu to native Back handling', () => {
+    expect(nativeTVKey({ eventType: 'select', eventKeyAction: 1 }, 'ios')).toBe('select');
+    expect(nativeTVKey({ eventType: 'swipeLeft' }, 'ios')).toBe('left');
+    expect(nativeTVKey({ eventType: 'swipeDown' }, 'ios')).toBe('down');
+    expect(nativeTVKey({ eventType: 'menu', eventKeyAction: 1 }, 'ios')).toBeUndefined();
+    expect(nativeTVKey({ eventType: 'swipeLeft' }, 'android')).toBeUndefined();
   });
 
   it('keeps transport controls active and routes navigation according to focus', () => {

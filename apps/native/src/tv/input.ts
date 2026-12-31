@@ -20,8 +20,15 @@ export function nativeTVKey(
   { eventType, eventKeyAction }: { eventType: string; eventKeyAction?: number | string },
   platform: string
 ): TVKey | undefined {
-  // Android TV modals deliver key-up, tvOS delivers key-down. Back belongs to the modal or BackHandler.
-  if (Number(eventKeyAction) === (platform === 'android' ? 0 : 1)) return;
+  // Both Android TV and tvOS report completed taps on key-up. Siri Remote
+  // swipes are separate gesture events. Menu belongs to the modal or BackHandler.
+  if (Number(eventKeyAction) === 0) return;
+  if (platform === 'ios') {
+    if (eventType === 'swipeLeft') return 'left';
+    if (eventType === 'swipeRight') return 'right';
+    if (eventType === 'swipeUp') return 'up';
+    if (eventType === 'swipeDown') return 'down';
+  }
   return remoteKeys.find((key) => key === eventType);
 }
 
@@ -49,17 +56,19 @@ export function webTVMode(userAgent: string, search: string) {
   if (tv === 'vidaa-app') return 'vidaa-app';
   if (tv === 'vidaa' || /\bVIDAA\b/i.test(userAgent)) return 'vidaa';
   if (tv === 'tizen' || (/\bTizen\b/i.test(userAgent) && /\bSmart[- ]?TV\b/i.test(userAgent))) return 'tizen';
-  if (tv === '1' || /\b(?:Smart[- ]?TV|Web0S|WebOS[ .-]?TV)\b/i.test(userAgent)) return 'browser';
+  if (tv === 'webos' || /\b(?:Web0S|WebOS[ .-]?TV)\b/i.test(userAgent)) return 'webos';
+  if (tv === '1' || /\bSmart[- ]?TV\b/i.test(userAgent)) return 'browser';
 }
 
+const widget = process.env.EXPO_PUBLIC_TV_WIDGET;
 export const webTV =
   typeof window !== 'undefined' && window.location
-    ? process.env.EXPO_PUBLIC_TIZEN === '1'
-      ? 'tizen'
+    ? widget === 'tizen' || widget === 'webos'
+      ? widget
       : webTVMode(window.navigator?.userAgent ?? '', window.location.search)
     : undefined;
 
-// Some remotes only supply keyCode. VIDAA and Samsung share the basic codes.
+// Some remotes only supply keyCode. The web TV targets share the basic codes.
 const numericKeys = new Map<number, TVKey>([
   [37, 'left'],
   [38, 'up'],
@@ -85,6 +94,7 @@ export function webTVKey(event: KeyboardEvent, mode = webTV) {
   const key = browserKeys.get(event.key);
   if (key) return key;
   if (mode === 'tizen') return tizenKeys.get(event.keyCode) ?? numericKeys.get(event.keyCode);
+  if (mode === 'webos') return event.keyCode === 461 ? 'back' : numericKeys.get(event.keyCode);
   if (mode !== 'vidaa' && mode !== 'vidaa-app') return;
   if (event.key === 'Backspace' || event.keyCode === 8) {
     const target = event.target as HTMLElement | null;

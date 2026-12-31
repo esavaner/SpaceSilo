@@ -1,9 +1,10 @@
-import { useThemeColors } from '@repo/shared/native';
+import { Text, useThemeColors } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
-import { EnrichedMarkdownText, type TaskListItemPressEvent } from 'react-native-enriched-markdown';
+import type { TaskListItemPressEvent } from 'react-native-enriched-markdown';
 import { useTranslation } from 'react-i18next';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
+type MarkdownModule = typeof import('react-native-enriched-markdown');
 type MarkdownContentProps = {
   markdown: string;
   enableTaskListItemToggle?: boolean;
@@ -17,6 +18,10 @@ export function MarkdownContent({
 }: MarkdownContentProps) {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  if (Platform.OS === 'ios' && Platform.isTV) return <Text>{markdown}</Text>;
+  // The native renderer isn't linked on tvOS, including when routes load eagerly.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { EnrichedMarkdownText } = require('react-native-enriched-markdown') as MarkdownModule;
 
   const openLink = async (url: string) => {
     try {

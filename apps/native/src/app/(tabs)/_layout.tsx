@@ -1,4 +1,5 @@
-import { activeTVRouteButton, isTV } from '@/tv';
+import { activeTVRouteButton, isTV, useNativeBack } from '@/tv';
+import { AppleTVViewerHost } from '@/tv/apple';
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,7 +10,7 @@ import {
   useNavigationSize,
 } from '@/components/navigation';
 import { Platform, TVFocusGuideView, View, type ViewInstance } from 'react-native';
-import { Redirect, Tabs, useIsFocused, usePathname } from 'expo-router';
+import { Redirect, router, Tabs, useIsFocused, usePathname } from 'expo-router';
 import { SideDrawer } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useStartupLoader } from '@/providers/StartupProvider';
@@ -123,6 +124,8 @@ function TvTabLayout() {
   const { allServers, servers } = useServerContext();
   const galleryHref = routeHref('gallery');
   const connectionsHref = routeHref('connections');
+  const root = servers.length ? galleryHref : connectionsHref;
+  useNativeBack(Platform.OS === 'ios' && pathname !== root, () => router.replace(root));
   const needsConnection = !servers.length && pathname !== connectionsHref && pathname !== routeHref('settings');
   const destination =
     allServers.length === 0
@@ -135,11 +138,12 @@ function TvTabLayout() {
 
   if (destination) return <Redirect href={destination} />;
 
-  return (
+  const tabs = (
     <TvNavigation>
       <AppTabs />
     </TvNavigation>
   );
+  return Platform.OS === 'ios' ? <AppleTVViewerHost>{tabs}</AppleTVViewerHost> : tabs;
 }
 
 export default function TabLayout() {

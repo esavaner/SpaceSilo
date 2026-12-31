@@ -39,7 +39,7 @@ export function PhoneImage({
   const asset = useMemo(() => ({ id, version, video, preview, detail }), [id, version, video, preview, detail]);
   const uri = item.uri!;
   const source = useMemo(() => ({ uri, cacheKey: version }), [uri, version]);
-  if (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)) {
+  if (!Platform.isTV && (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29))) {
     // Don't register a native view on web, TV or in Expo Go.
     NativeImage ??= requireNativeView<CameraRollProps>(
       Platform.OS === 'ios' ? 'StowfinchCameraRoll' : 'StowfinchMediaSync'
