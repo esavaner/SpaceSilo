@@ -9,6 +9,7 @@ import { FileScope, type FileEntry } from './file-scope';
 import { fileUri } from './shelf-path';
 import { environment } from './env.validation';
 import { fileVersion } from './file-manifest';
+import { readFileStream } from './stream-file';
 import { createArchiveNamer, FILENAME_SEGMENT } from '@repo/shared/common';
 
 type Entry = { path: string; name: string; stats: Stats };
@@ -128,7 +129,7 @@ export function streamArchive<T extends { name: string; stats?: Stats }>(
       if (fileVersion(actual) !== fileVersion(stats) || output.destroyed) {
         throw new Error('Archive entry changed');
       }
-      return handle.createReadStream({ signal });
+      return readFileStream(handle, stats.size, 0, signal);
     } catch (error) {
       await handle.close();
       throw error;

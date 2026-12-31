@@ -24,15 +24,15 @@ export class ShelfAccessService {
   }
 
   async assertMany(user: TokenPayload, shelfIds: string[], required: ShelfAccessRequirement = 'read') {
-    const shelves = await this.prisma.shelf.findMany({
-      where: { id: { in: shelfIds }, deletedAt: null },
-      select: { id: true, ownerId: true, members: this.membership(user) },
-    });
+    const shelves = await this.prisma.$queryRaw<{ id: string; ownerId: string; access: ShelfAccessLevel | null }[]>`
+      SELECT s.id, s."ownerId", m.access
+      FROM "Shelf" s LEFT JOIN "ShelfMember" m ON m."shelfId" = s.id AND m."userId" = ${user.sub}
+      WHERE s.id = ANY(${shelfIds}::text[]) AND s."deletedAt" IS NULL`;
     const byId = new Map(shelves.map((shelf) => [shelf.id, shelf]));
     return shelfIds.map((id) => {
       const shelf = byId.get(id);
       if (!shelf) throw Err.NotFound('api.shelvesErrorNotFound');
-      return this.requireAccess(user, shelf.ownerId, shelf.members[0]?.access, required);
+      return this.requireAccess(user, shelf.ownerId, shelf.access ?? undefined, required);
     });
   }
 

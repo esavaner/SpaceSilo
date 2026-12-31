@@ -545,6 +545,7 @@ it('streams a read-only selection as one ZIP and rejects invalid entries before 
   try {
     await writeFile(join(dir, 'żółć.txt'), 'text');
     await writeFile(join(dir, 'bytes.bin'), Buffer.from([255, 0, 12]));
+    await writeFile(join(dir, 'zero.bin'), '');
     const response = await download(200, ['archive', 'archive/żółć.txt']);
     expect(response.headers.get('content-type')).toContain('application/zip');
     expect(response.headers.get('cache-control')).toContain('no-store');
@@ -553,10 +554,12 @@ it('streams a read-only selection as one ZIP and rejects invalid entries before 
       'archive/',
       'archive/bytes.bin',
       'archive/empty/',
+      'archive/zero.bin',
       'archive/żółć.txt',
     ]);
     expect(strFromU8(entries['archive/żółć.txt']!)).toBe('text');
     expect([...entries['archive/bytes.bin']!]).toEqual([255, 0, 12]);
+    expect(entries['archive/zero.bin']).toHaveLength(0);
     const siblings = await download(200, ['archive/empty', 'archive/bytes.bin']);
     expect(Object.keys(unzipSync(new Uint8Array(await siblings.arrayBuffer())))).toEqual(['empty/', 'bytes.bin']);
     await download(401, ['archive'], outsider);

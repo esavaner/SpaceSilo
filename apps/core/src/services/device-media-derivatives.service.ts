@@ -1,9 +1,14 @@
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@repo/shared/server';
 import { lstat } from 'node:fs/promises';
-import os from 'node:os';
 import { asStoredMetadata } from '@/common/captured-at';
-import { getStoredThumbnailPathForMedia, hashFile, probeVideo, resolveStoredMediaPath } from '@/common/media-assets';
+import {
+  canProcessExtraJpeg,
+  getStoredThumbnailPathForMedia,
+  hashFile,
+  probeVideo,
+  resolveStoredMediaPath,
+} from '@/common/media-assets';
 import { getFileMimeType, isSupportedVideo } from '@repo/shared/common';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { PrismaService } from '@/common/prisma.service';
@@ -70,10 +75,7 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
     this.requested = false;
     // Only allow the measured third JPEG slot with CPU and memory headroom.
     // Keep videos and heavier codecs at their original limit.
-    const extra =
-      os.availableParallelism() >= 4 &&
-      process.availableMemory() >= 1024 ** 3 &&
-      [...this.active.values()].every(({ job }) => isJpeg(job));
+    const extra = canProcessExtraJpeg() && [...this.active.values()].every(({ job }) => isJpeg(job));
     const slots = BASE_CONCURRENCY + Number(extra) - this.active.size;
     if (slots <= 0) return;
     const jobs = await this.prisma.media.findMany({

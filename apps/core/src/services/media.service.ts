@@ -42,6 +42,7 @@ import { FileScope } from '@/common/file-scope';
 import { getStoredVideoDetails, type VideoAssetMetadata } from '@/common/video-assets';
 import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
+  canProcessExtraJpeg,
   getStoredMediaPath,
   getStemKeyForStoredPath,
   getStemKey,
@@ -374,15 +375,31 @@ export class MediaService {
         ? null
         : await extractCapturedAt(stagedPath);
 
-    // Stage and hash concurrently, then resolve names and duplicates against earlier commits in this shelf.
-    return locks.request(`gallery-upload:${shelfId}`, { signal }, async () => {
+    const commit = async () => {
+      signal.throwIfAborted();
       await this.shelfAccess.assert(user, shelfId, 'edit');
       return this.commitUpload(
         { shelfId, originalName, filePath: stagedPath, size: file.size, hash, capturedAt, ownerId: user.sub },
         dto.conflict,
         signal
       );
-    });
+    };
+
+    // Renames can claim another stem. Keep them, companions, transfers and purges exclusive.
+    const shelf = `gallery-upload:${shelfId}`;
+    if (dto.conflict || getFileMimeType(originalName) !== 'image/jpeg' || !canProcessExtraJpeg()) {
+      return locks.request(shelf, { signal }, commit);
+    }
+
+    // At most two independent JPEGs per shelf. A duplicate can arrive under a different name.
+    const stem = getStemKey('', originalName);
+    const run = () =>
+      locks.request(`${shelf}:first`, { ifAvailable: true }, (slot) =>
+        slot ? commit() : locks.request(`${shelf}:second`, { signal }, commit)
+      );
+    return locks.request(shelf, { mode: 'shared', signal }, () =>
+      locks.request(`${shelf}:hash:${hash}`, { signal }, () => locks.request(`${shelf}:stem:${stem}`, { signal }, run))
+    );
   }
 
   private async commitUpload(

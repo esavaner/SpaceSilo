@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '@/common/prisma.service';
 import { environment } from '@/common/env.validation';
 import { FileScope } from '@/common/file-scope';
+import { readFileStream } from '@/common/stream-file';
 
 import { SettingsService } from './settings.service';
 
@@ -144,8 +145,9 @@ export class MediaDerivativesService {
 
   async stream(directory: 'previews' | 'thumbnails', path: string, type: string) {
     using scope = new FileScope(environment.appDataPath);
-    const file = await open(scope.storedFile(directory, path).path);
-    return new StreamableFile(file.createReadStream(), { type });
+    const entry = scope.storedFile(directory, path);
+    const file = await open(entry.path);
+    return new StreamableFile(readFileStream(file, entry.stats.size), { type, length: entry.stats.size });
   }
 
   async preview(mediaPath: string, mediaName: string, thumbnailPath: string) {

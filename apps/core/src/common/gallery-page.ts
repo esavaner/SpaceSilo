@@ -89,12 +89,13 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, shelves: strin
 
   const tree = parent && mode !== 'albums-only' ? albumDescendants(parent, shelves[0]) : Prisma.empty;
   const rows = Prisma.join(sources, ' UNION ALL ');
-  // Aggregate all permitted shelves in one pass. Keep arrays aligned even when a main file is missing.
+  // JSON avoids parsing large PostgreSQL arrays element by element in the driver.
+  // Keep the arrays aligned even when a main file is missing.
   if (!limit) {
     return Prisma.sql`${tree}
-    SELECT "shelfId", type, array_agg(id) AS ids,
-      array_agg((extract(epoch from date) * 1000)::float8) AS dates
-      ${withSizes ? Prisma.sql`, array_agg("mainSize") AS "mainSizes"` : Prisma.empty}
+    SELECT "shelfId", type, json_agg(id) AS ids,
+      json_agg((extract(epoch from date) * 1000)::float8) AS dates
+      ${withSizes ? Prisma.sql`, json_agg("mainSize") AS "mainSizes"` : Prisma.empty}
     FROM (${rows}) page GROUP BY "shelfId", type`;
   }
   return Prisma.sql`${tree}

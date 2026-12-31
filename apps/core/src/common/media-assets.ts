@@ -3,6 +3,7 @@ import exifr from 'exifr';
 import { execFile } from 'node:child_process';
 import { createHash, hash } from 'node:crypto';
 import * as fs from 'fs';
+import os from 'node:os';
 import * as path from 'path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
@@ -26,6 +27,7 @@ import { parseVideoMetadata } from './video-assets';
 
 const THUMBNAIL_JPEG_QUALITY = 82;
 const PREVIEW_JPEG_QUALITY = 90;
+export const canProcessExtraJpeg = () => os.availableParallelism() >= 4 && process.availableMemory() >= 1024 ** 3;
 const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
@@ -77,7 +79,7 @@ export function mediaContentVersion(files: { role: string; hash: string; availab
 
 export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256', signal?: AbortSignal) {
   const hash = createHash(algorithm);
-  for await (const chunk of fs.createReadStream(filePath, { signal })) {
+  for await (const chunk of fs.createReadStream(filePath, { signal, highWaterMark: 256 * 1024 })) {
     hash.update(chunk);
   }
   return hash.digest('hex');

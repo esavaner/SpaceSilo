@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import os from 'node:os';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, onTestFinished, vi } from 'vitest';
+import { MediaDerivativesService } from '#build/services/media-derivatives.service';
 import { startCore, expectJson, expectStatus, httpRequest, setupOwner, uploadForm, sha256 } from '../fixtures/core';
 
 let prisma: import('../../src/common/prisma.service').PrismaService;
@@ -244,6 +246,53 @@ it('rejects hard-linked Gallery originals for metadata, viewing, viewer tickets 
   } finally {
     fs.unlinkSync(alias);
   }
+});
+
+function enableParallelUploads() {
+  const cpu = vi.spyOn(os, 'availableParallelism').mockReturnValue(4);
+  const memory = vi.spyOn(process, 'availableMemory').mockReturnValue(1024 ** 3);
+  onTestFinished(() => {
+    cpu.mockRestore();
+    memory.mockRestore();
+  });
+}
+
+it('processes two independent JPEGs at a time on the same shelf', async () => {
+  enableParallelUploads();
+  const gate = Promise.withResolvers<void>();
+  using generate = vi.spyOn(MediaDerivativesService.prototype, 'generate').mockImplementation(async () => {
+    await gate.promise;
+    return false;
+  });
+  const uploads = [1, 2, 3].map((n) => upload(`burst-${n}.jpg`, `burst ${n}`));
+  try {
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  } finally {
+    gate.resolve();
+    await Promise.all(uploads.map((pending) => expectStatus(201, pending)));
+  }
+  expect(generate).toHaveBeenCalledTimes(3);
+});
+
+it('deduplicates simultaneous JPEGs with different names', async () => {
+  enableParallelUploads();
+  const photo = await sharp({ create: { width: 17, height: 11, channels: 3, background: 'gold' } })
+    .jpeg()
+    .toBuffer();
+  const [first, second] = await Promise.all(
+    ['sunset.jpg', 'copy.jpg'].map((name) => expectJson(201, upload(name, photo)))
+  );
+  expect(second.id).toBe(first.id);
+  expect(await prisma.mediaFile.count({ where: { hash: sha256(photo) } })).toBe(1);
+});
+
+it('rejects a simultaneous JPEG with the same normalized stem but different bytes', async () => {
+  enableParallelUploads();
+  const date = { capturedAt: '2021-08-11T00:00:00.000Z' };
+  const results = await Promise.all([upload('Lake.jpg', 'first lake', date), upload('lake.JPEG', 'second lake', date)]);
+  expect(results.map((response) => response.status).sort()).toEqual([201, 409]);
+  const saved = await results.find((response) => response.ok)!.json();
+  expect(await prisma.mediaFile.count({ where: { mediaId: saved.id } })).toBe(1);
 });
 
 it('deduplicates concurrent content, reads EXIF from disk and preserves collision choices and sidecars', async () => {

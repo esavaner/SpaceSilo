@@ -1,7 +1,12 @@
 import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common';
 import { DEFAULT_MIME_TYPE, getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
+
+// Bound each read by the remaining payload, including small ZIP entries.
+export function readFileStream(file: FileHandle, size: number, start = 0, signal?: AbortSignal) {
+  return file.createReadStream({ start, end: size ? start + size - 1 : undefined, highWaterMark: 256 * 1024, signal });
+}
 
 function parseByteRange(header: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
@@ -40,7 +45,7 @@ export async function createStreamableFile(
   try {
     const { size } = await file.stat();
     const { range, options } = streamOptions(size, response, fileName, disposition);
-    return new StreamableFile(file.createReadStream(range), options);
+    return new StreamableFile(readFileStream(file, options.length, range?.start), options);
   } catch (error) {
     await file.close();
     throw error;

@@ -12,13 +12,14 @@ import fs from 'node:fs/promises';
 import { invalidCopy, sourceChanged } from './api-message';
 import { environment } from './env.validation';
 import { FileScope, type FileEntry } from './file-scope';
+import { readFileStream } from './stream-file';
 
 export async function readTransferChunk({ path, stats }: FileEntry, offset: number) {
   const { size } = stats;
   if (!stats.isFile() || offset >= size) throw sourceChanged();
   const handle = await fs.open(path, 'r');
   const length = transferChunkLength(size, offset);
-  return new StreamableFile(handle.createReadStream({ start: offset, end: offset + length - 1 }), { length });
+  return new StreamableFile(readFileStream(handle, length, offset), { length });
 }
 
 export async function readGalleryChunk(
