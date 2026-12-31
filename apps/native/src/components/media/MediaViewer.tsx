@@ -45,9 +45,10 @@ import {
   useRef,
   useState,
   type Ref,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, Platform, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, Pressable, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -146,7 +147,13 @@ const BottomControls = styled.View`
 
 const TvContentFocusTarget = styled.View`
   position: absolute;
-  inset: 0;
+  ${Platform.OS === 'web' ? 'width: 1px; height: 1px; outline: none;' : 'inset: 0;'}
+`;
+
+const TvPlayBadge = styled.View`
+  background-color: ${theme.baseColors.base.black80};
+  border-radius: 48px;
+  padding: ${theme.spacing[600]};
 `;
 
 const TvTime = styled.View`
@@ -680,6 +687,8 @@ function TvPlaybackTime({ player }: { player: VideoPlayer }) {
 
 type TvPlayback = {
   playerRef: Ref<VideoPlayer>;
+  webViewRef?: RefObject<VideoView | null>;
+  playWebVideo?: () => void;
   playing: boolean;
   controlsVisible: boolean;
   onFailure: () => void;
@@ -734,15 +743,20 @@ function PlaybackRenderer({ media, slideshowActive, onPlaybackEnd, tv }: Playbac
   }, [failed]);
   const playing = slideshowActive || tv?.playing;
   const tvVideo = !!tv;
-  // Expo Web calls HTMLMediaElement.play() without handling a rejection for unsupported sources.
+  const { webViewRef, playWebVideo } = tv ?? {};
   const waitingForVideo = tvVideo && Platform.OS === 'web' && status !== 'readyToPlay';
   useEffect(() => {
     if (playing && !failed) {
+      if (webViewRef?.current?.nativeRef.current) {
+        // Manual playback already started inside the pointer or remote event.
+        if (slideshowActive) playWebVideo?.();
+        return;
+      }
       if (waitingForVideo) return;
       if (tvVideo && player.duration > 0 && player.currentTime >= player.duration) player.replay();
       else player.play();
     } else player.pause();
-  }, [player, playing, failed, tvVideo, waitingForVideo]);
+  }, [player, playing, failed, tvVideo, playWebVideo, webViewRef, slideshowActive, waitingForVideo]);
 
   if (failed) return <FileFallback media={media} reason={t('viewer.playbackFailed')} />;
 
@@ -757,6 +771,7 @@ function PlaybackRenderer({ media, slideshowActive, onPlaybackEnd, tv }: Playbac
         </AudioDetails>
       ) : null}
       <VideoView
+        ref={tv?.webViewRef}
         player={player}
         contentFit="contain"
         nativeControls={!tv}
@@ -1084,6 +1099,7 @@ function MediaViewerShell({
   const [infoOpen, setInfoOpen] = useState(false);
   const [slideshowActive, setSlideshowActive] = useState(false);
   const tvPlayer = useRef<VideoPlayer | null>(null);
+  const webVideoView = useRef<VideoView>(null);
   const [videoState, setVideoState] = useState<'paused' | 'playing' | 'failed'>('paused');
   const videoPlaying = videoState === 'playing';
   const tv = isTV();
@@ -1128,13 +1144,29 @@ function MediaViewerShell({
     }
   }, [slideshowAvailable, videoPlaying]);
 
+  // Some TV browsers defer loading until play() runs inside the user's click or key event.
+  // Expo's web player discards the promise, so handle blocked playback on the element itself.
+  const playWebVideo = useCallback(() => {
+    const video: HTMLVideoElement | null = webVideoView.current?.nativeRef.current;
+    if (!video?.paused) return;
+    void video.play().catch((error) => {
+      if (webVideoView.current?.nativeRef.current !== video || error.name === 'AbortError') return;
+      // The player reports unsupported formats through its statusChange listener.
+      if (error.name === 'NotSupportedError') return;
+      stopSlideshow();
+      setVideoState('paused');
+      setControlsVisible(true);
+    });
+  }, [stopSlideshow]);
+
   const setTvPlayback = useCallback(
     (play: boolean) => {
       if (!play) stopSlideshow();
+      if (play && tvVideo && Platform.OS === 'web') playWebVideo();
       if (tvVideo) setVideoState(play ? 'playing' : 'paused');
       else if (play) startSlideshow();
     },
-    [startSlideshow, stopSlideshow, tvVideo]
+    [playWebVideo, startSlideshow, stopSlideshow, tvVideo]
   );
 
   const seek = useCallback((seconds: number) => {
@@ -1144,8 +1176,20 @@ function MediaViewerShell({
 
   const closeViewer = useCallback(() => {
     stopSlideshow();
+    if (tv && Platform.OS === 'web' && window.history?.state?.tvViewer) window.history.back();
     onClose();
-  }, [onClose, stopSlideshow]);
+  }, [onClose, stopSlideshow, tv]);
+
+  // Pointer-mode TV browsers can navigate history without delivering a Back key.
+  // Keep the router's entry intact and add one step for the entire viewer session.
+  const closeFromHistory = useEffectEvent(closeViewer);
+  useEffect(() => {
+    if (!tv || Platform.OS !== 'web' || presentation !== 'modal' || !window.history) return;
+    const { history } = window;
+    if (!history.state?.tvViewer) history.pushState({ ...history.state, tvViewer: true }, '');
+    window.addEventListener('popstate', closeFromHistory);
+    return () => window.removeEventListener('popstate', closeFromHistory);
+  }, [tv, presentation]);
 
   const navigate = useCallback(
     (direction: -1 | 1) => {
@@ -1397,6 +1441,15 @@ function MediaViewerShell({
               {title}
             </Text.S>
           </NavigationLabel>
+          {tv && Platform.OS === 'web' && (
+            <IconButton
+              icon={Icon.X}
+              size="large"
+              focusable={false}
+              onPress={closeViewer}
+              accessibilityLabel={t('viewer.close')}
+            />
+          )}
           {!tv ? (
             <ControlButtons>
               {media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
@@ -1431,6 +1484,7 @@ function MediaViewerShell({
             }}
             tv={{
               playerRef: tvPlayer,
+              ...(Platform.OS === 'web' && { webViewRef: webVideoView, playWebVideo }),
               controlsVisible,
               playing: videoPlaying,
               onFailure: () => setVideoState('failed'),
@@ -1449,6 +1503,25 @@ function MediaViewerShell({
             slideshowActive={slideshowActive}
             onPlaybackEnd={goNext}
           />
+        )}
+        {tv && Platform.OS === 'web' && (tvVideo || tvContent === 'image' || !controlsVisible) && (
+          <Pressable
+            accessible={false}
+            focusable={false}
+            style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}
+            onPress={() => {
+              if (!tvVideo || slideshowActive) return toggleControls();
+              setTvPlayback(!playing);
+              setControlsVisible(playing);
+              setControlsFocused(false);
+            }}
+          >
+            {tvVideo && !playing && controlsVisible && (
+              <TvPlayBadge pointerEvents="none">
+                <Icon.Play size={44} color={theme.colors.text.light} aria-hidden />
+              </TvPlayBadge>
+            )}
+          </Pressable>
         )}
       </ViewerStage>
 

@@ -20,3 +20,21 @@ Run the remote-only checks on the production web export. Open the [web TV previe
 Check video seeking, unsupported media and slideshow playback with and without fullscreen. Escape should dismiss one layer per press. Repeat without the flag on desktop and mobile to check the ordinary layouts and keyboard controls.
 
 For shared UI changes, check phone rotation and visible web keyboard focus. Record browser and installed-app results separately for each TV.
+
+## Hisense VIDAA
+
+Use the production web export served by Core on a [dedicated HTTPS origin](../../SECURITY.md#https-proxy). The TV needs a reachable hostname and a trusted certificate. A computer's localhost URL points to the TV itself when typed on the TV.
+
+### Browser
+
+1. Record the TV model, firmware, VIDAA version and browser engine if reported. Open the home URL without a flag. Record whether it opens the TV layout automatically, then try `?tv=vidaa` if necessary.
+2. Sign in with a test account. Check Backspace in a text field, OK on a button, and Back in a dropdown, a nested album and the viewer. At the Gallery root, Back belongs to the browser. The [VIDAA key table](https://www.vidaa.com/wp-content/uploads/2020/12/WebApp_Development_Guide_for_VIDAA.pdf#page=19) lists the numeric codes used by the adapter.
+3. Run the remote-only checks above. Record the file formats tested and any keys the browser reserves. Leave during video and slideshow playback, then return. Check focus, the current item and that playback waits for Play. Record if the TV reloads the page instead.
+4. If the arrows move a pointer, repeat without keyboard input. Check that Settings fits at 1280 × 720 without scrolling. Open a photo, advance to another item and use browser Back once. Check that Gallery restores focus to that item. Click the center of a video to start and pause it, then use the on-screen Close button. Compare playback of the same file directly in the browser and in Gallery. Record whether the time advances and whether frames appear.
+5. Close and reopen the same URL. Verify the saved session and slideshow interval, then sign out. Record whether storage survived the restart. Never include tokens, passwords or device identifiers in the issue.
+
+### Partner launcher
+
+[VIDAA Support](https://vidaasupport.freshdesk.com/support/solutions/articles/80001177513-devkit-source-code) restricts secure DevKit keys to approved partners. Record access as unavailable if the TV requires a key you do not have. A browser bookmark only tests the browser.
+
+With authorized DevKit access, follow the partner instructions for that firmware to register the hosted test URL with `?tv=vidaa-app`. Launch from the TV's app list, repeat the browser checks, and verify that Back at the root [requests window closure](https://www.vidaa.com/wp-content/uploads/2020/12/WebApp_Development_Guide_for_VIDAA.pdf#page=20). Leave the system Exit key to the TV. Record launcher results separately, including cold launch and resume.

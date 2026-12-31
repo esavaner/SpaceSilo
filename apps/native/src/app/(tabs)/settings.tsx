@@ -6,6 +6,7 @@ import { ServerLogo } from '@/components/general/server-logo';
 import { ShowOriginalsSwitch } from '@/components/media/ShowOriginalsSwitch';
 import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
 import { useServerContext } from '@/providers/ServerProvider';
+import { isTV } from '@/tv';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds, setSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import {
@@ -16,6 +17,7 @@ import {
   Select,
   Tabs,
   FieldLabel,
+  theme,
   useThemeColors,
   useThemeMode,
   type ThemeMode,
@@ -25,12 +27,15 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform } from 'react-native';
 
 const THEME_MODES: ThemeMode[] = ['system', 'light', 'dark'];
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
+  const tv = isTV();
+  const field = tv && Platform.OS === 'web' && { dataSet: { tvField: 'true' } };
   const { mode, setMode } = useThemeMode();
   const { allServers } = useServerContext();
   const [slideshowDuration, setSlideshowDuration] = useState(getSlideshowDurationSeconds);
@@ -54,10 +59,10 @@ export default function SettingsPage() {
 
   return (
     <BaseLayout title={t('nav.settings')} refresh={{ page: 'connections' }}>
-      <SettingsContent>
-        <SettingsPanel>
+      <SettingsContent style={tv && { maxWidth: theme.breakpointNumbers.md, flexDirection: 'row', flexWrap: 'wrap' }}>
+        <SettingsPanel style={tv && { flex: 1 }}>
           <SettingsHeading icon={Icon.Settings} title={t('settings.appearance')} />
-          <CompactStack>
+          <CompactStack {...field}>
             <FieldLabel label={t('settings.theme')} />
             <Tabs
               accessibilityLabel={t('settings.theme')}
@@ -75,9 +80,11 @@ export default function SettingsPage() {
           />
         </SettingsPanel>
 
-        <SettingsPanel>
+        <SettingsPanel style={tv && { flex: 1 }}>
           <SettingsHeading icon={Icon.Image} title={t('nav.viewer')} />
-          <ShowOriginalsSwitch reverse info={t('settings.viewer')} />
+          <CompactStack {...field}>
+            <ShowOriginalsSwitch reverse info={t('settings.viewer')} />
+          </CompactStack>
           <Select
             label={t('settings.duration')}
             options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({
@@ -90,30 +97,32 @@ export default function SettingsPage() {
           />
         </SettingsPanel>
 
-        <SettingsPanel>
-          <SettingsHeading icon={Icon.DatabaseBackup} title={t('limits.title')} />
-          {allServers.length === 0 && <EmptyState compact description={t('connections.empty')} />}
-          {allServers.map((server) => (
-            <ListRow
-              padded={false}
-              key={server.id}
-              accessibilityRole="link"
-              leading={<ServerLogo />}
-              title={server.label}
-              description={`${server.baseUrl} · ${serverStatus(server)}`}
-              trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}
-              onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
-            />
-          ))}
-          <FormActions>
-            <Button variant="secondary" onPress={() => router.push('/connections')}>
-              <Icon.Settings size={18} aria-hidden />
-              {t('settings.manage')}
-            </Button>
-          </FormActions>
-        </SettingsPanel>
+        {!tv && (
+          <SettingsPanel>
+            <SettingsHeading icon={Icon.DatabaseBackup} title={t('limits.title')} />
+            {allServers.length === 0 && <EmptyState compact description={t('connections.empty')} />}
+            {allServers.map((server) => (
+              <ListRow
+                padded={false}
+                key={server.id}
+                accessibilityRole="link"
+                leading={<ServerLogo />}
+                title={server.label}
+                description={`${server.baseUrl} · ${serverStatus(server)}`}
+                trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}
+                onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
+              />
+            ))}
+            <FormActions>
+              <Button variant="secondary" onPress={() => router.push('/connections')}>
+                <Icon.Settings size={18} aria-hidden />
+                {t('settings.manage')}
+              </Button>
+            </FormActions>
+          </SettingsPanel>
+        )}
 
-        <SettingsPanel>
+        <SettingsPanel style={tv && { width: '100%', flexDirection: 'row', alignItems: 'center' }}>
           <SettingsHeading icon={Icon.Info} title={t('settings.about')} />
           <SecondaryText>{`${t('settings.version')} ${Constants.expoConfig?.version ?? '—'}`}</SecondaryText>
         </SettingsPanel>

@@ -40,6 +40,14 @@ Browsers that identify themselves as Smart TV, VIDAA or LG webOS TV open the TV 
 
 Use the arrows to move focus, Enter to select and Escape to go back. In the viewer, Left and Right change items and Down opens the controls. A pointer also works. The preview uses the same saved sessions and permissions as the regular web app. Sign out on shared devices.
 
+### Hisense VIDAA
+
+Open the hosted Stowfinch home URL in the TV browser. If the TV reports a generic browser identity, append `?tv=vidaa` to enable the VIDAA remote codes. Save the original URL as a bookmark so a fresh launch uses the same entry point.
+
+Back steps out of the viewer, albums and Settings. At the top level, the browser controls Back. Playback pauses when the browser signals that the page is hidden. Press Play to continue. See the [device checklist](../../docs/agents/tv-refinement.md#hisense-vidaa) for testing and the separate partner launcher workflow.
+
+If the arrows move a pointer, use OK to click. Click a video to play or pause it, or a photo to show or hide the controls. Click the X in the top right to return to Gallery.
+
 ## Localization and errors
 
 - In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes. Use "you", straight quotes and straight apostrophes.

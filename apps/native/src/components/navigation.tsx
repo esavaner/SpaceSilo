@@ -57,27 +57,33 @@ const SectionLabel = styled(Text.Label)`
   color: ${theme.colors.text.secondary};
 `;
 
-const MenuItem = styled.Pressable<{ $active: boolean }>`
+const RouteItem = styled.Pressable<{ $active: boolean }>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
   min-height: ${theme.spacing[1200]};
-  margin: ${isTV() ? '0px' : `0 ${theme.spacing[300]} ${theme.spacing[100]}`};
-  padding: 0 ${theme.spacing[300]};
-  background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
   border-radius: ${theme.radius[300]};
   cursor: pointer;
+`;
+
+const MenuItem = styled(RouteItem)`
+  margin: 0 ${theme.spacing[300]} ${theme.spacing[100]};
+  padding: 0 ${theme.spacing[300]};
+  background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
   &:hover {
     background-color: ${({ $active }) => ($active ? theme.colors.primary.hover : theme.colors.tertiary.hover)};
   }
   ${focusOutline()}
 `;
 
-const TvItem = styled(MenuItem)<{ $focused: boolean }>`
+const TvItem = styled(RouteItem)<{ $focused: boolean }>`
   padding: 0 ${theme.spacing[200]};
   border: 2px solid ${({ $focused }) => ($focused ? theme.colors.text.default : 'transparent')};
   background-color: ${({ $focused, $active }) =>
     $focused ? theme.colors.text.default : $active ? theme.colors.primary.default : 'transparent'};
+  &:focus-visible {
+    outline: none;
+  }
 `;
 
 const BottomBar = styled.View`

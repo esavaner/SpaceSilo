@@ -1,4 +1,4 @@
-import { webTVKey, type TVKey } from './input';
+import { webTV, webTVKey, type TVKey } from './input';
 
 type Direction = Extract<TVKey, 'left' | 'right' | 'up' | 'down'>;
 
@@ -22,8 +22,13 @@ function distance(from: DOMRect, to: DOMRect, direction: Direction) {
   return Math.abs(dy) + gap * 2 + Math.abs(dx) / 4;
 }
 
+// A field can include a label, helper text or a row of tabs with a single tab stop.
+function focusRect(item: HTMLElement) {
+  return (item.closest('[data-tv-field]') ?? item).getBoundingClientRect();
+}
+
 function moveFocus(scope: ParentNode, current: HTMLElement | null, direction: Direction) {
-  const from = current && scope.contains(current) && current !== document.body ? current.getBoundingClientRect() : null;
+  const from = current && scope.contains(current) && current !== document.body ? focusRect(current) : null;
   const scroll = from && current?.closest('[data-tv-scroll]');
   // Scrolled rows can lie behind the fixed header. Finish the list before leaving it.
   if (scroll && scope !== scroll && moveFocus(scroll, current, direction)) return true;
@@ -33,7 +38,7 @@ function moveFocus(scope: ParentNode, current: HTMLElement | null, direction: Di
     if (item === current || item.tabIndex < 0 || item.closest(excluded)) continue;
     const list = scope === scroll ? null : item.closest('[data-tv-scroll]');
     if (list && from && (scroll || direction !== 'down')) continue;
-    const rect = item.getBoundingClientRect();
+    const rect = focusRect(item);
     if (!rect.width || !rect.height) continue;
     if (list && rect.bottom <= list.getBoundingClientRect().top) continue;
     const next = from ? distance(from, rect, direction) : 0;
@@ -49,6 +54,20 @@ function moveFocus(scope: ParentNode, current: HTMLElement | null, direction: Di
 }
 
 export function installTVNavigation(backToGallery: () => boolean) {
+  let suspendedFocus: HTMLElement | null = null;
+  function suspend() {
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+      suspendedFocus = document.activeElement;
+  }
+  function resume() {
+    if (document.activeElement === document.body && suspendedFocus?.isConnected && !suspendedFocus.closest(excluded))
+      suspendedFocus.focus({ preventScroll: true });
+    suspendedFocus = null;
+  }
+  function visibilityChanged() {
+    if (document.hidden) suspend();
+    else resume();
+  }
   function navigate(event: KeyboardEvent) {
     const key = webTVKey(event);
     if (!key) return;
@@ -60,6 +79,10 @@ export function installTVNavigation(backToGallery: () => boolean) {
         if (!event.repeat) document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }));
         event.preventDefault();
       } else if (!event.repeat && backToGallery()) event.preventDefault();
+      else if (webTV === 'vidaa-app') {
+        if (!event.repeat) window.close();
+        event.preventDefault();
+      }
       return;
     }
     if (key !== 'left' && key !== 'right' && key !== 'up' && key !== 'down') return;
@@ -71,17 +94,36 @@ export function installTVNavigation(backToGallery: () => boolean) {
 
   // TextInput stops bubbling. Also let Down leave a closed menu trigger without opening it.
   function capture(event: KeyboardEvent) {
-    if (event.defaultPrevented || !event.key.startsWith('Arrow')) return;
-    if (!(event.target instanceof HTMLElement && event.target.matches('input, [aria-haspopup][aria-expanded="false"]')))
+    if (!(event.target instanceof HTMLElement)) return;
+    const key = webTVKey(event);
+    // Code-only OK events need a click when the viewer hasn't handled the key.
+    if (
+      key === 'select' &&
+      event.key !== 'Enter' &&
+      event.target.matches(controls) &&
+      !event.target.matches('input, textarea, select')
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) event.target.click();
       return;
+    }
+    if (key !== 'left' && key !== 'right' && key !== 'up' && key !== 'down') return;
+    if (!event.target.matches('input, [aria-haspopup][aria-expanded="false"]')) return;
     navigate(event);
     if (event.defaultPrevented) event.stopPropagation();
   }
 
   document.addEventListener('keydown', capture, true);
   document.addEventListener('keydown', navigate);
+  window.addEventListener('pagehide', suspend);
+  window.addEventListener('pageshow', resume);
+  document.addEventListener('visibilitychange', visibilityChanged);
   return () => {
     document.removeEventListener('keydown', capture, true);
     document.removeEventListener('keydown', navigate);
+    window.removeEventListener('pagehide', suspend);
+    window.removeEventListener('pageshow', resume);
+    document.removeEventListener('visibilitychange', visibilityChanged);
   };
 }

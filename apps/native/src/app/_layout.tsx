@@ -46,7 +46,17 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const route = usePathname();
   const home = useBundledHome();
-  const { isLoading, allServers } = useServerContext();
+  const { isLoading, allServers, servers } = useServerContext();
+  const canReturnToGallery = servers.length > 0 && (route === '/settings' || route === '/connections');
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isTV()) return;
+    return installTVNavigation(() => {
+      if (!canReturnToGallery) return false;
+      router.replace('/gallery');
+      return true;
+    });
+  }, [canReturnToGallery, router]);
+
   let destination: '/setup' | '/login' | undefined;
 
   if (home?.state === 'unconfigured' && !isLoading) {
@@ -95,20 +105,10 @@ function AppOverlays() {
 }
 
 function AppLayout() {
-  const router = useRouter();
-  const pathname = usePathname();
   const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
   const Activity = isTV() ? Fragment : NotificationsProvider;
-  const guest = pathname === '/share' && Platform.OS === 'web';
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !isTV() || guest) return;
-    return installTVNavigation(() => {
-      if (pathname !== '/settings' && pathname !== '/connections') return false;
-      router.replace('/gallery');
-      return true;
-    });
-  }, [guest, pathname, router]);
+  const guest = usePathname() === '/share' && Platform.OS === 'web';
   useStartupLoader(guest);
 
   // A guest opens the bundled site without starting account sessions or background sync.

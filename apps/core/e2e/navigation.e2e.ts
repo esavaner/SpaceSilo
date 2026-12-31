@@ -36,8 +36,81 @@ it.concurrent('detects a TV browser and navigates sign-in and Settings with the 
   await page.getByRole('option').and(focus).waitFor();
   await press('Escape');
   await language.and(focus).waitFor();
+  await press('ArrowRight');
+  await page
+    .getByRole('combobox', { name: /Slideshow duration/ })
+    .and(focus)
+    .waitFor();
+  await press('ArrowUp');
+  await page
+    .getByRole('switch', { name: /Show original photos/ })
+    .and(focus)
+    .waitFor();
+  await press('ArrowLeft');
+  await page.getByRole('tab', { selected: true }).and(focus).waitFor();
+  await press('ArrowUp');
+  await button('Settings').and(focus).waitFor();
   await press('Escape');
   await button('Gallery').and(focus).waitFor();
+});
+
+it.concurrent('keeps the VIDAA remote usable after sign-in, reload and resume', async (ctx) => {
+  const page = await newPage(ctx);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux) VIDAA/8.0(Hisense;SmartTV)' });
+    window.close = () => document.body.setAttribute('data-exited', 'true');
+  });
+  const remote = (keyCode: number) =>
+    page.evaluate((code) => {
+      const target = document.activeElement!;
+      const init = { key: 'Unidentified', keyCode: code, bubbles: true, cancelable: true };
+      const handled = !target.dispatchEvent(new KeyboardEvent('keydown', init));
+      target.dispatchEvent(new KeyboardEvent('keyup', init));
+      return handled;
+    }, keyCode);
+  const focused = (name: string) =>
+    page.getByRole('button', { name, exact: true }).and(page.locator(':focus')).waitFor();
+  await page.goto('/login');
+  const { email, password } = credentials('owner');
+  const input = page.getByLabel('Email', { exact: true });
+  await input.fill(email + 'x');
+  await page.keyboard.press('Backspace');
+  expect(await input.inputValue()).toBe(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.keyboard.press('Enter');
+  await focused('Gallery');
+  await page.reload();
+  await focused('Gallery');
+  expect(await remote(39)).toBe(true);
+  await focused('Connections');
+  await remote(39);
+  await remote(13);
+  await page.waitForURL('**/settings');
+  await focused('Settings');
+  const connections = page.getByRole('button', { name: 'Connections', exact: true });
+  const background = () => connections.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const normal = await background();
+  await connections.hover();
+  expect(await background()).toBe(normal);
+  const settings = page
+    .locator('[data-tv-scroll]')
+    .filter({ has: page.getByRole('combobox', { name: /Slideshow duration/ }) });
+  expect(await settings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    (document.activeElement as HTMLElement).blur();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await focused('Settings');
+  await remote(8);
+  await focused('Gallery');
+  expect(await remote(8)).toBe(false);
+  expect(await page.locator('body').getAttribute('data-exited')).toBeNull();
+  await page.goto('/gallery?tv=vidaa-app');
+  await focused('Gallery');
+  expect(await remote(8)).toBe(true);
+  expect(await page.locator('body').getAttribute('data-exited')).toBe('true');
 });
 
 it.concurrent('moves focus to Notes and back to its drawer entry without opening Files', async (ctx) => {

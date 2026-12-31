@@ -5,7 +5,7 @@ import { pressableFocus, webGroupNavigation, webSpaceActivation } from '../../..
 import { preferredTVFocus, TVFocusGroup } from '../../../shared/src/components/tv-focus.tsx';
 import { createTestRoot } from '../fixtures/react-root.mjs';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
-import { isTVBrowser, webTVKey } from '@/tv/input';
+import { webTVKey, webTVMode } from '@/tv/input';
 
 vi.mock('react-native', () => ({
   View({ ref, children }) {
@@ -43,7 +43,7 @@ describe('web TV input', () => {
       'Web0S; Linux/SmartTV',
       'webOS.TV',
     ]) {
-      expect(isTVBrowser(`Mozilla/5.0 (${agent})`)).toBe(true);
+      expect(webTVMode(`Mozilla/5.0 (${agent})`, '')).toBeDefined();
     }
     for (const agent of [
       'Windows NT 10.0',
@@ -51,8 +51,28 @@ describe('web TV input', () => {
       'Linux; Tizen 3.0; Mobile',
       'iPhone; CPU iPhone OS',
     ]) {
-      expect(isTVBrowser(`Mozilla/5.0 (${agent})`)).toBe(false);
+      expect(webTVMode(`Mozilla/5.0 (${agent})`, '')).toBeUndefined();
     }
+  });
+
+  it('limits numeric remote keys and launcher exit to the intended VIDAA entry', () => {
+    expect(webTVMode('VIDAA/8.0', '?tv=1')).toBe('vidaa');
+    expect(webTVMode('', '?tv=vidaa')).toBe('vidaa');
+    expect(webTVMode('', '?tv=vidaa-app')).toBe('vidaa-app');
+    for (const [keyCode, action] of [
+      [415, 'play'],
+      [19, 'pause'],
+      [463, 'playPause'],
+      [413, 'stop'],
+      [417, 'fastForward'],
+      [412, 'rewind'],
+      [8, 'back'],
+    ]) {
+      expect(webTVKey({ keyCode }, 'vidaa')).toBe(action);
+      expect(webTVKey({ keyCode }, 'browser')).toBeUndefined();
+    }
+    expect(webTVKey({ key: 'Backspace', target: { isContentEditable: true } }, 'vidaa')).toBeUndefined();
+    expect(webTVKey({ keyCode: 8, isComposing: true }, 'vidaa')).toBeUndefined();
   });
 
   it('leaves shortcuts, text selection, composition and consumed keys alone', () => {

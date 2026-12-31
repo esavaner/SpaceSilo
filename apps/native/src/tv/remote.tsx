@@ -28,10 +28,20 @@ function WebRemote({ onKey, modal }: Props) {
     }
     if (onKey(key)) event.preventDefault();
   });
+  const suspend = useEffectEvent(() => onKey('pause'));
   useEffect(() => {
+    const visibilityChanged = () => {
+      if (document.hidden) suspend();
+    };
     // Let the viewer claim paging and playback before general directional navigation.
     window.addEventListener('keydown', handleKey, true);
-    return () => window.removeEventListener('keydown', handleKey, true);
+    window.addEventListener('pagehide', suspend);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      window.removeEventListener('keydown', handleKey, true);
+      window.removeEventListener('pagehide', suspend);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
   }, []);
   return null;
 }
