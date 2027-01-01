@@ -12,10 +12,10 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { Err } from '@/common/api-message';
-import { backupConfig, backupOptions, backupResponse, backupStats, nextRun } from '@/common/backup-config';
+import { backupConfig, backupOptions, backupResponse, nextRun } from '@/common/backup-config';
 import { approval, createBackupKeys, pairKey, peerCall, receivePeer, type BackupCall } from '@/common/backup-peer';
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
-import { receiveSnapshot, receivingSnapshot } from '@/common/backup-snapshot-receiver';
+import { receiveSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
 import { listSnapshots, publicSnapshot, snapshotRevision } from '@/common/backup-snapshot-store';
 import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
@@ -35,10 +35,6 @@ function assertConfirmed(backup: Backup) {
 
 @Injectable()
 export class BackupsService {
-  // Peer requests release the pair lock between pages and chunks. Keep a
-  // restore reserved until the source finishes or stops contacting us.
-  private readonly restores = new Map<string, NodeJS.Timeout>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: BackupRunner,
@@ -104,7 +100,7 @@ export class BackupsService {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       const current = await this.get(id);
-      if (current.running || this.restores.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
+      if (current.running || this.runner.restores.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
       if (current.unlinked) throw Err.Conflict('api.backup.pending');
       const options = backupOptions(dto, current);
       const incoming = current.direction === 'incoming';
@@ -136,7 +132,7 @@ export class BackupsService {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
       const backup = await this.prisma.backup.findUnique({ where: { id } });
-      if (backup?.running || this.restores.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
+      if (backup?.running || this.runner.restores.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
       if (backup?.direction === 'outgoing') await this.prisma.backup.delete({ where: { id } });
       if (backup?.direction === 'incoming' && !backup.unlinked) {
         await this.prisma.backup.update({
@@ -151,10 +147,11 @@ export class BackupsService {
   async deleteData(id: string, dto: DeleteBackupDataRequest, user: TokenPayload, snapshot?: string) {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
-      const backup = await this.prisma.backup.findUnique({ where: { id } });
-      if (!backup) return { deleted: true };
+      const current = await this.prisma.backup.findUnique({ where: { id } });
+      if (!current) return { deleted: true };
+      const backup = current.direction === 'incoming' ? await recoverPublication(this.prisma, current) : current;
       if (backup.direction !== 'incoming') throw Err.Forbidden('api.backupsManageUnauthorized');
-      if (backup.running || receivingSnapshot(backup) || this.restores.has(id))
+      if (backup.running || receivingSnapshot(backup) || this.runner.restores.has(id))
         throw Err.Conflict('api.backupsAlreadyRunning');
       try {
         await this.backupStorage.deleteData(backup, dto.revision, snapshot);
@@ -169,7 +166,9 @@ export class BackupsService {
   async trigger(id: string, user: TokenPayload) {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
-      assertConfirmed(await this.get(id));
+      const backup = await this.get(id);
+      assertConfirmed(backup);
+      if (!backup.running && backup.pendingPublication) throw Err.ServiceUnavailable('api.backup.peer');
       return backupResponse((await this.runner.start(id))!);
     });
   }
@@ -222,49 +221,39 @@ export class BackupsService {
     const pair = await this.prisma.backup.findUnique({ where: { pairId }, select: { id: true } });
     if (!pair) throw Err.Forbidden('api.backup.peer');
     return this.runner.exclusive(pair.id, async () => {
-      const backup = await this.get(pair.id);
-      return receivePeer(this.prisma, backup, req, res, async (op, data, bytes) => {
+      const current = await this.get(pair.id);
+      return receivePeer(this.prisma, current, req, res, async (op, data, bytes) => {
+        const backup = await recoverPublication(this.prisma, current);
         if (op === 'confirm') {
           if (backup.pending) await this.prisma.backup.update({ where: pair, data: { pending: false } });
           return { confirmed: true };
         }
         if (op === 'ready') return { ready: true };
         if (op === 'restore.begin') {
-          if (receivingSnapshot(backup) || this.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
-          const expiry = setTimeout(() => this.restores.delete(pair.id), 30 * 60_000).unref();
-          this.restores.set(pair.id, expiry);
+          if (receivingSnapshot(backup) || this.runner.restores.has(pair.id))
+            throw Err.Conflict('api.backupsAlreadyRunning');
+          const expiry = setTimeout(() => this.runner.restores.delete(pair.id), 30 * 60_000).unref();
+          this.runner.restores.set(pair.id, expiry);
           return { started: true };
         }
         if (op === 'restore.end') {
-          clearTimeout(this.restores.get(pair.id));
-          this.restores.delete(pair.id);
+          clearTimeout(this.runner.restores.get(pair.id));
+          this.runner.restores.delete(pair.id);
           return { finished: true };
         }
         if (op.startsWith('restore.')) {
           if (op === 'restore.entries' || op === 'restore.chunk') {
-            const expiry = this.restores.get(pair.id);
+            const expiry = this.runner.restores.get(pair.id);
             if (!expiry) throw Err.Conflict('api.backup.interrupted');
             expiry.refresh();
           }
           return receiveRestore(backup, op, data);
         }
         if (!op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
-        if (this.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
+        if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
 
-        const receive = () => receiveSnapshot(backup, op, data, bytes, AbortSignal.timeout(120_000));
-        if (op !== 'snapshot.commit') return receive();
-        const result = await this.backupStorage.change(receive);
-        const finished = new Date();
-        await this.prisma.backup.update({
-          where: pair,
-          data: {
-            runCount: { increment: 1 },
-            lastRunAt: finished,
-            lastSuccessAt: finished,
-            lastStats: backupStats(result),
-          },
-        });
-        return result;
+        const receive = () => receiveSnapshot(this.prisma, backup, op, data, bytes, AbortSignal.timeout(120_000));
+        return op === 'snapshot.commit' ? this.backupStorage.change(receive) : receive();
       });
     });
   }

@@ -3,12 +3,12 @@ import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { BackupCall } from '../../src/common/backup-peer';
 import { snapshotPath } from '../../src/common/backup-manifest';
 import { browseSnapshots, receiveRestore, restoreBackup } from '../../src/common/backup-restore';
 import type { PrismaService } from '../../src/common/prisma.service';
-import { receiveSnapshot } from '../../src/common/backup-snapshot-receiver';
+import { cleanupSnapshot, receiveSnapshot, recoverPublication } from '../../src/common/backup-snapshot-receiver';
 import { runSnapshot } from '../../src/common/backup-snapshots';
 import {
   expiredSnapshots,
@@ -24,11 +24,17 @@ let backup: Backup;
 let transferred: number;
 const call: BackupCall = async <T>(op: string, data: unknown, bytes: Buffer = Buffer.alloc(0)) => {
   transferred += bytes.length;
-  return (await receiveSnapshot(backup, op, data, bytes)) as T;
+  return (await receiveSnapshot(prisma, backup, op, data, bytes)) as T;
 };
-const run = (send = call) => runSnapshot(backup, join(root, 'notes'), send, new AbortController().signal);
+const publish = (send = call) =>
+  runSnapshot(backup, join(root, 'notes'), send, new AbortController().signal, async () => {});
+const run = async (send = call) => (await publish(send)).stats;
 const restore: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
-const prisma = { shelf: { findFirst: async () => ({ id: 'one' }) } } as unknown as PrismaService;
+const update = vi.fn(async ({ data }) => {
+  backup = { ...backup, ...data, runCount: backup.runCount + (data.runCount?.increment ?? 0) };
+  return backup;
+});
+const prisma = { backup: { update }, shelf: { findFirst: async () => ({ id: 'one' }) } } as unknown as PrismaService;
 
 beforeEach(async ({ onTestFinished }) => {
   const fixture = storageFixture();
@@ -37,8 +43,60 @@ beforeEach(async ({ onTestFinished }) => {
   shelf = join(fixture.files, 'one');
   await fs.mkdir(shelf, { recursive: true });
   await fs.mkdir(fixture.storage);
-  backup = { id: randomUUID(), updatedAt: new Date(), daily: 1, weekly: 0, monthly: 0, copyFiles: true } as Backup;
+  backup = {
+    id: randomUUID(),
+    updatedAt: new Date(),
+    runCount: 0,
+    daily: 1,
+    weekly: 0,
+    monthly: 0,
+    copyFiles: true,
+  } as Backup;
   transferred = 0;
+});
+
+it.each(['before', 'after'])('recovers a restart %s the publication rename exactly once', async (when) => {
+  await fs.writeFile(join(shelf, 'document'), 'safe');
+  const rename = fs.rename;
+  using interrupted = vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
+    if (when === 'after') await rename(from, to);
+    throw new Error('Interrupted');
+  });
+  await expect(run()).rejects.toThrow('Interrupted');
+  const snapshot = backup.pendingPublication!;
+  const id = snapshot.slice(-36);
+  expect(backup.runCount).toBe(0);
+  await recoverPublication(prisma, backup);
+  await recoverPublication(prisma, backup);
+  expect(backup.pendingPublication).toBeNull();
+  const status = () => call('snapshot.status', { id });
+  if (when === 'before') {
+    expect(await status()).toBeNull();
+    expect(await listSnapshots(backup)).toHaveLength(0);
+    expect(backup.runCount).toBe(0);
+    await run();
+  } else {
+    expect(await status()).toMatchObject({ snapshot, cleanupPending: true, stats: { totalSizeBytes: 4 } });
+    expect(await call('snapshot.status', { id: randomUUID() })).toBeNull();
+    await cleanupSnapshot(prisma, backup);
+    expect(await status()).toMatchObject({ snapshot, cleanupPending: false });
+  }
+  expect(backup.runCount).toBe(1);
+  expect(await listSnapshots(backup)).toHaveLength(1);
+});
+
+it('reports a published snapshot even if removing temporary parts fails', async () => {
+  await fs.writeFile(join(shelf, 'document'), 'safe');
+  const remove = fs.rm;
+  using failure = vi.spyOn(fs, 'rm').mockImplementation(async (file, options) => {
+    if (String(file).endsWith('.parts')) throw new Error('Storage busy');
+    return remove(file, options);
+  });
+  expect(await publish()).toMatchObject({ cleanupPending: true, stats: { totalCount: 1, totalSizeBytes: 4 } });
+  const [published] = await listSnapshots(backup);
+  expect(await fs.readFile(join(snapshotDirectory(backup, published.id), 'files/one/document'), 'utf8')).toBe('safe');
+  failure.mockRestore();
+  expect(await cleanupSnapshot(prisma, backup)).toMatchObject({ runCount: 1, cleanupPending: false });
 });
 
 it('retains older content, links unchanged entries, and prunes only expired generations', async () => {

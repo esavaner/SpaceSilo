@@ -137,6 +137,7 @@ export async function pruneSnapshots(backup: Backup) {
   const removing = path.join(pairDirectory(backup), '.removing');
   const remove = () => fs.rm(removing, { recursive: true, force: true });
   await remove();
+  if (backup.unlinked) return;
   for (const { id } of expiredSnapshots(await listSnapshots(backup), backup)) {
     // Never leave partially pruned snapshots visible after a crash.
     await fs.rename(snapshotDirectory(backup, id), removing);

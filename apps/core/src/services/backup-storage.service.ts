@@ -122,6 +122,7 @@ export class BackupStorageService implements OnModuleDestroy {
         where: { id },
         data: {
           pendingDeletion: target,
+          ...(target === backup.lastPublication && { lastPublication: null }),
           lastStats: latest?.stats ?? Prisma.DbNull,
           ...(!latest || latest !== snapshots[0] ? { lastRunAt: date, lastSuccessAt: date } : {}),
         },

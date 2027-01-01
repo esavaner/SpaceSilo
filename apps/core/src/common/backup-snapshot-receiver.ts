@@ -5,11 +5,13 @@ import {
   selectedBackupCategories,
   transferChunkSize,
 } from '@repo/shared/common';
-import type { Backup } from '@repo/shared/server';
+import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, hash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { invalidCopy } from './api-message';
+import { backupStats } from './backup-config';
+import type { PrismaService } from './prisma.service';
 import {
   comparePaths,
   countFile,
@@ -22,6 +24,7 @@ import {
 import { environment } from './env.validation';
 import { ignoreMissing } from './utils';
 import {
+  inspectSnapshot,
   listSnapshots,
   pairDirectory,
   pruneSnapshots,
@@ -253,7 +256,7 @@ class Incoming {
     return true;
   }
 
-  async commit(digest: unknown, signal?: AbortSignal) {
+  async commit(prisma: PrismaService, digest: unknown, signal?: AbortSignal) {
     await this.flush();
     if (this.roots.size !== this.categories.size || this.digest.digest('hex') !== digest) throw invalidCopy();
     // Keep generation order unambiguous even across a clock adjustment.
@@ -268,12 +271,66 @@ class Incoming {
       manifestSha256: this.manifestHash.digest('hex'),
     };
     await fs.writeFile(path.join(this.staging, 'stats.json'), JSON.stringify(metadata), { flag: 'wx' });
+    // Persist the exact rename target so a restart only has to check this directory.
+    await prisma.backup.update({ where: { id: this.backup.id }, data: { pendingPublication: id } });
     signal?.throwIfAborted();
     await fs.rename(this.staging, path.join(this.directory, id));
-    await fs.rm(this.parts, { recursive: true, force: true });
-    await pruneSnapshots(this.backup);
-    return this.stats;
+    const published = await recordPublication(prisma, this.backup, id, this.stats);
+    return receipt(await cleanupSnapshot(prisma, published));
   }
+}
+
+async function recordPublication(prisma: PrismaService, backup: Backup, id: string, stats: BackupStatsResponse) {
+  const finished = new Date(snapshotDate(id)!);
+  return prisma.backup.update({
+    where: { id: backup.id, pendingPublication: id },
+    data: {
+      pendingPublication: null,
+      lastPublication: id,
+      cleanupPending: true,
+      runCount: { increment: 1 },
+      lastRunAt: finished,
+      lastSuccessAt: finished,
+      lastStats: stats,
+    },
+  });
+}
+
+export async function recoverPublication(prisma: PrismaService, backup: Backup) {
+  const id = backup.pendingPublication;
+  if (!id) return backup;
+  const directory = pairDirectory(backup);
+  if (!snapshotDate(id) || !(await fs.lstat(directory)).isDirectory()) throw invalidCopy();
+  if (!(await fs.lstat(path.join(directory, id)).catch(ignoreMissing))) {
+    return prisma.backup.update({
+      where: { id: backup.id, pendingPublication: id },
+      data: { pendingPublication: null },
+    });
+  }
+  const snapshot = await inspectSnapshot(directory, id);
+  if (snapshot.damage || !snapshot.stats) throw invalidCopy();
+  return recordPublication(prisma, backup, id, snapshot.stats);
+}
+
+// Called under the pair lock. A later interrupted transfer owns its own resumable parts.
+export async function cleanupSnapshot(prisma: PrismaService, backup: Backup) {
+  try {
+    const directory = pairDirectory(backup);
+    if (!(await fs.lstat(path.join(directory, '.pending')).catch(ignoreMissing)))
+      await fs.rm(path.join(directory, '.parts'), { recursive: true, force: true });
+    await pruneSnapshots(backup);
+    return await prisma.backup.update({ where: { id: backup.id }, data: { cleanupPending: false } });
+  } catch {
+    return backup;
+  }
+}
+
+function receipt(backup: Backup) {
+  return {
+    snapshot: backup.lastPublication,
+    stats: backupStats(backup.lastStats),
+    cleanupPending: backup.cleanupPending,
+  };
 }
 
 const active = new Map<string, Incoming>();
@@ -287,10 +344,24 @@ function forget(id: string) {
   active.delete(id);
 }
 
-export async function receiveSnapshot(backup: Backup, op: string, data: unknown, bytes: Buffer, signal?: AbortSignal) {
+export async function receiveSnapshot(
+  prisma: PrismaService,
+  backup: Backup,
+  op: string,
+  data: unknown,
+  bytes: Buffer,
+  signal?: AbortSignal
+) {
   signal?.throwIfAborted();
   if (backup.pending || backup.unlinked || !isRecord(data) || (op !== 'snapshot.write' && bytes.length))
     throw invalidCopy();
+  if (op === 'snapshot.status') {
+    if (typeof data.id !== 'string' || !/^[a-f0-9-]{36}$/.test(data.id)) throw invalidCopy();
+    if (backup.lastPublication?.endsWith('-' + data.id)) return receipt(backup);
+    // A negative receipt must also prevent a delayed commit from publishing this run.
+    if (active.get(backup.id)?.id === data.id) forget(backup.id);
+    return null;
+  }
   if (op === 'snapshot.begin') {
     const { sourceCreatedAt } = data;
     if (!validSnapshotDate(sourceCreatedAt)) throw invalidCopy();
@@ -320,7 +391,7 @@ export async function receiveSnapshot(backup: Backup, op: string, data: unknown,
         return await incoming.verify(signal);
       case 'snapshot.commit':
         forget(backup.id);
-        return await incoming.commit(data.digest, signal);
+        return await incoming.commit(prisma, data.digest, signal);
       default:
         throw invalidCopy();
     }

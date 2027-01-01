@@ -79,7 +79,16 @@ export function backupStats(value: unknown): BackupStatsResponse {
 }
 
 export function backupResponse(backup: Backup): BackupResponse {
-  const { sealedKey: _sealed, peerKey: _peer, createdById: _creator, lastError, lastStats, ...response } = backup;
+  const {
+    sealedKey: _sealed,
+    peerKey: _peer,
+    createdById: _creator,
+    pendingPublication: _pending,
+    lastPublication: _published,
+    lastError,
+    lastStats,
+    ...response
+  } = backup;
   return {
     ...response,
     lastError: lastError ? (readApiMessage(lastError)?.message ?? 'api.backup.syncFailed') : null,

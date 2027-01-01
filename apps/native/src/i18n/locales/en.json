@@ -315,6 +315,7 @@
   "backups": {
     "cleanupFailed": "Couldn't finish deleting backup data. Check the destination and try again.",
     "cleanupPending": "Deletion is incomplete. Retry cleanup to finish removing the selected data.",
+    "cleanupWarning": "Snapshot saved. Cleanup will retry automatically. Check storage and permissions on the destination.",
     "clear": "Clear retained backup",
     "cleared": "Retained backup cleared",
     "clearHelp": "This permanently deletes all retained snapshots, unfinished transfers and the backup record on the destination. You can't undo this.",
@@ -867,6 +868,7 @@
   "notifications": {
     "backupComplete": "Backup complete",
     "backupFailed": "Backup failed",
+    "backupWarning": "Backup complete with a cleanup warning",
     "device": "This device",
     "empty": "No activity yet",
     "emptyHelp": "Important updates from this device and results from your servers will appear here.",

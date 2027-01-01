@@ -126,6 +126,10 @@ model Backup {
   unlinked                 Boolean         @default(false)
   // Incoming only. Persist a dated snapshot ID or "all" before removing any files.
   pendingDeletion          String?
+  // Source run UUID awaiting a receipt, or destination snapshot ID awaiting rename confirmation.
+  pendingPublication       String?
+  lastPublication          String?
+  cleanupPending           Boolean         @default(false)
   publicKey                String
   sealedKey                String?
   peerKey                  String?

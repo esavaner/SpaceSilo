@@ -119,6 +119,9 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   const state = {
     offline: false,
     dropWrite: false,
+    dropCommit: false,
+    dropStatus: false,
+    statusChecks: 0,
     stallWrite: false,
     holdRestore: undefined as Promise<void> | undefined,
     tamper: false,
@@ -128,6 +131,10 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   const proxy = createServer({ cert: ca, key: await readFile(key) }, (req, res) => {
     if (state.offline) return res.destroy();
     const op = req.headers['x-backup-op'];
+    if (op === 'snapshot.status') {
+      state.statusChecks++;
+      if (state.dropStatus) return res.destroy();
+    }
     if (op === 'ready') state.ready = req.headers;
     if (op === 'snapshot.write')
       state.bytes += Number(req.headers['content-length']) - Number(req.headers['x-backup-length']);
@@ -147,8 +154,9 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
         return;
       }
       if (state.tamper) response.headers['x-backup-signature'] = 'incorrect';
-      if (state.dropWrite && op === 'snapshot.write') {
-        state.dropWrite = false;
+      if ((state.dropWrite && op === 'snapshot.write') || (state.dropCommit && op === 'snapshot.commit')) {
+        if (op === 'snapshot.write') state.dropWrite = false;
+        else state.dropCommit = false;
         response.resume();
         return res.destroy();
       }
@@ -168,6 +176,10 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   if (!address || typeof address === 'string') throw new Error('Missing test listener');
   return {
     ...destination,
+    async command(command: 'blockPruning' | 'retry') {
+      receiver.send(command);
+      await once(receiver, 'message');
+    },
     state,
     storage,
     url: 'https://127.0.0.1:' + address.port,

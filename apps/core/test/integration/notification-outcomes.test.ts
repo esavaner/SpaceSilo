@@ -83,7 +83,11 @@ it('reports manual and scheduled backup outcomes only to active owners and admin
   const runner = backups as unknown as { transfer: (typeof backups)['transfer'] };
   using transfer = vi.spyOn(runner, 'transfer');
   const empty = { count: 0, sizeBytes: 0 };
-  transfer.mockResolvedValue({ files: empty, photos: empty, notes: empty, totalCount: 0, totalSizeBytes: 0 });
+  transfer.mockResolvedValue({
+    snapshot: '2026-01-02T03-04-05.000Z-00000000-0000-0000-0000-000000000001',
+    stats: { files: empty, photos: empty, notes: empty, totalCount: 0, totalSizeBytes: 0 },
+    cleanupPending: false,
+  });
   await prisma.user.createMany({
     data: [
       { id: 'other', email: 'other@example.test', role: 'admin', password: 'unused' },

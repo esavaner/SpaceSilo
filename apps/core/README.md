@@ -38,6 +38,8 @@ Snapshots cover selected Files, Gallery originals and sidecars, and active notes
 2. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
 3. As owner or admin on both servers, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use source time and run with clients closed.
 
+A cleanup warning in **Backups** or **Activity** means the snapshot was saved. You can browse it immediately. Check destination storage and permissions. The receiver retries cleanup automatically, even with schedules paused. If a receipt is lost, the source checks that run with the receiver before starting another transfer.
+
 ### Manage snapshots
 
 **Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Automatic cleanup preserves the newest healthy copy and flagged damaged ones.

@@ -54,7 +54,14 @@ export type NotificationEvent =
       failed: number;
       error: boolean;
     }
-  | { kind: 'backup'; destination: string; durationMs: number; count?: number; error?: ApiMessageKey };
+  | {
+      kind: 'backup';
+      destination: string;
+      durationMs: number;
+      count?: number;
+      error?: ApiMessageKey;
+      cleanupPending?: boolean;
+    };
 
 export interface NotificationResponse {
   id: string;

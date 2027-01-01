@@ -190,7 +190,11 @@ it('keeps Gallery scope in both forms and the category totals in the snapshot de
     files: empty,
     notes: empty,
   };
+  data[1].cleanupPending = true;
   const render = mount();
+  expect(labels()).toContain(t('backups.cleanupWarning'));
+  expect(labels()).not.toContain(t('backups.cleanupPending'));
+  expect(labels()).not.toContain(t('backups.lastError'));
   expect(labels()).toContain('2 items · 512.0 B');
   render(await openDialog('Latest snapshot · Details'));
   expect(labels()).toContain('Gallery · 2 · 512.0 B');

@@ -127,6 +127,7 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   pendingDeletion: string | null;
   runCount: number;
   running: boolean;
+  cleanupPending: boolean;
   createdAt: Date;
   updatedAt: Date;
   lastRunAt?: Date | null;

@@ -1,15 +1,18 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DAY_MS, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
-import { NOTE_SNAPSHOT_SELECT, type Backup, type BackupStatsResponse } from '@repo/shared/server';
+import { NOTE_SNAPSHOT_SELECT, type Backup } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotificationsService } from './notifications.service';
+import { BackupStorageService } from './backup-storage.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, invalidPath } from '@/common/api-message';
-import { nextRun, backupStats } from '@/common/backup-config';
+import { nextRun } from '@/common/backup-config';
 import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
-import { runSnapshot } from '@/common/backup-snapshots';
+import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
+import { cleanupSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
+import { snapshotDate } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
 import { ignoreMissing, reserve } from '@/common/utils';
 
@@ -24,10 +27,13 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private polling = false;
   private closing = false;
   private readonly busy = new Set<string>();
+  // Keep the reservation between restore chunks, including during cleanup retries.
+  readonly restores = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly storage: BackupStorageService
   ) {}
 
   async onModuleInit() {
@@ -68,17 +74,52 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       for (const backup of claimed) {
         const job = this.jobs.get(backup.id);
         const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= DAY_MS;
-        if (!job && !this.busy.has(backup.id)) await this.finish(backup, 'api.backup.interrupted');
-        else if (job && overdue) job.abort.abort();
+        if (!job && !this.busy.has(backup.id)) {
+          if (backup.pendingPublication)
+            this.launch(backup, (signal) => this.reconcile(backup, signal, 'api.backup.interrupted'));
+          else await this.finish(backup, 'api.backup.interrupted');
+        } else if (job && overdue) job.abort.abort();
       }
       const due = await this.prisma.backup.findMany({
-        where: { direction: 'outgoing', active: true, pending: false, running: false, nextRunAt: { lte: new Date() } },
+        where: {
+          direction: 'outgoing',
+          active: true,
+          pending: false,
+          running: false,
+          pendingPublication: null,
+          nextRunAt: { lte: new Date() },
+        },
         select: { id: true },
         orderBy: { nextRunAt: 'asc' },
       });
       for (const { id } of due) {
         if (this.closing) break;
         if (!this.busy.has(id)) await this.exclusive(id, () => this.start(id, true));
+      }
+      const retries = await this.prisma.backup.findMany({
+        where: {
+          running: false,
+          pending: false,
+          OR: [{ cleanupPending: true }, { pendingPublication: { not: null } }],
+        },
+        select: { id: true },
+      });
+      for (const { id } of retries) {
+        if (this.closing || this.busy.has(id) || this.jobs.has(id) || this.restores.has(id)) continue;
+        await this.exclusive(id, async () => {
+          const current = await this.prisma.backup.findUniqueOrThrow({ where: { id } });
+          if (current.pending || current.running) return;
+          if (current.direction === 'outgoing') {
+            if (current.pendingPublication)
+              this.launch(current, (signal) => this.reconcile(current, signal, 'api.backup.timeout'));
+            else if (current.cleanupPending && current.lastPublication)
+              this.launch(current, (signal) => this.refreshCleanup(current, signal));
+            return;
+          }
+          if (receivingSnapshot(current)) return;
+          const backup = await recoverPublication(this.prisma, current);
+          if (backup.cleanupPending) await this.storage.change(() => cleanupSnapshot(this.prisma, backup));
+        }).catch(() => this.logger.warn('Could not recover backup publication. Will retry on the next poll.'));
       }
     } catch {
       this.logger.warn('Backup scheduler unavailable. Will retry on the next poll.');
@@ -95,6 +136,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         id,
         direction: 'outgoing',
         running: false,
+        pendingPublication: null,
         pending: false,
         unlinked: false,
         ...(scheduled && { active: true, nextRunAt: { lte: started } }),
@@ -105,38 +147,73 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       if (!scheduled) throw Err.Conflict('api.backupsAlreadyRunning');
       return;
     }
+    this.launch(backup, (signal) => this.execute(backup, signal));
+    return backup;
+  }
+
+  private launch({ id }: Backup, run: (signal: AbortSignal) => Promise<void>) {
     const abort = new AbortController();
-    const done = this.execute(backup, abort.signal)
+    const done = run(abort.signal)
       .catch(() => this.logger.warn('Could not record backup outcome. The scheduler will recover the claim.'))
       .finally(() => {
         if (this.jobs.get(id)?.abort === abort) this.jobs.delete(id);
       });
     this.jobs.set(id, { abort, done });
-    return backup;
+  }
+
+  private async refreshCleanup(backup: Backup, signal: AbortSignal) {
+    const id = backup.lastPublication!.slice(-36);
+    const status = await peerCall(backup, signal)('snapshot.status', { id });
+    if (status === null || !snapshotReceipt(id, status).cleanupPending)
+      await this.prisma.backup.updateMany({
+        where: { id: backup.id, lastPublication: backup.lastPublication, running: false },
+        data: { cleanupPending: false },
+      });
+  }
+
+  private async reconcile(backup: Backup, signal: AbortSignal, failure: ApiMessageKey) {
+    const id = backup.pendingPublication!;
+    let status: unknown;
+    try {
+      status = await peerCall(backup, signal)('snapshot.status', { id });
+    } catch {
+      // Release an overdue claim so admins can edit or unlink an offline pair.
+      // Preserve the run ID until the peer can answer, even across a restart.
+      if (backup.running && Date.now() - backup.lastRunAt!.getTime() >= DAY_MS)
+        await this.finish(backup, 'api.backup.timeout', true);
+      return;
+    }
+    await this.finish(backup, status === null ? failure : snapshotReceipt(id, status));
   }
 
   private async execute(backup: Backup, signal: AbortSignal) {
+    let result: ReturnType<typeof snapshotReceipt>;
     try {
-      const stats = backupStats(await this.transfer(backup, signal));
-      signal.throwIfAborted();
-      await this.finish(backup, stats);
+      result = await this.transfer(backup, signal);
     } catch (error) {
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
-      await this.finish(
-        backup,
-        signal.aborted
-          ? this.closing
-            ? 'api.backup.interrupted'
-            : 'api.backup.timeout'
-          : (reason ?? 'api.backup.syncFailed')
-      );
+      const failure = signal.aborted
+        ? this.closing
+          ? 'api.backup.interrupted'
+          : 'api.backup.timeout'
+        : (reason ?? 'api.backup.syncFailed');
+      if (backup.pendingPublication) return this.reconcile(backup, signal, failure);
+      return this.finish(backup, failure);
     }
+    await this.finish(backup, result);
   }
 
   private async transfer(backup: Backup, signal: AbortSignal) {
     const call = peerCall(backup, signal);
     await call('ready', {});
-    if (!backup.copyNotes) return runSnapshot(backup, undefined, call, signal);
+    const beforeCommit = async (id: string) => {
+      await this.prisma.backup.update({
+        where: { id: backup.id, running: true, lastRunAt: backup.lastRunAt },
+        data: { pendingPublication: id },
+      });
+      backup.pendingPublication = id;
+    };
+    if (!backup.copyNotes) return runSnapshot(backup, undefined, call, signal, beforeCommit);
 
     await mkdir(this.exportsRoot, { recursive: true, mode: 0o700 });
     await using notes = await mkdtempDisposable(join(this.exportsRoot, 'notes-'));
@@ -161,19 +238,36 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       cursor = page.at(-1)!.id;
     }
     await writeFile(join(notes.path, 'manifest.json'), JSON.stringify({ exportedAt: new Date(), noteCount }, null, 2));
-    return await runSnapshot(backup, notes.path, call, signal);
+    return await runSnapshot(backup, notes.path, call, signal, beforeCommit);
   }
 
-  private async finish(backup: Backup, result: BackupStatsResponse | ApiMessageKey) {
+  private async finish(
+    backup: Backup,
+    result: ReturnType<typeof snapshotReceipt> | ApiMessageKey,
+    awaitingReceipt = false
+  ) {
     const finishedAt = new Date();
     const saved = await this.prisma.backup.updateMany({
-      where: { id: backup.id, running: true, lastRunAt: backup.lastRunAt },
+      where: {
+        id: backup.id,
+        running: backup.running,
+        lastRunAt: backup.lastRunAt,
+        pendingPublication: backup.pendingPublication,
+      },
       data: {
         running: false,
-        nextRunAt: backup.active ? nextRun(backup.schedule) : null,
+        pendingPublication: awaitingReceipt ? backup.pendingPublication : null,
+        ...(backup.running && { nextRunAt: backup.active ? nextRun(backup.schedule) : null }),
         ...(typeof result === 'string'
           ? { lastError: result }
-          : { runCount: { increment: 1 }, lastSuccessAt: finishedAt, lastError: null, lastStats: result }),
+          : {
+              runCount: { increment: 1 },
+              lastSuccessAt: new Date(snapshotDate(result.snapshot)!),
+              lastError: null,
+              lastStats: result.stats,
+              lastPublication: result.snapshot,
+              cleanupPending: result.cleanupPending,
+            }),
       },
     });
     if (!saved.count) return;
@@ -183,7 +277,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       kind: 'backup',
       destination: backup.destinationServerLabel.slice(0, 100),
       durationMs: Math.max(0, finishedAt.getTime() - start),
-      ...(typeof result === 'string' ? { error: result } : { count: result.totalCount }),
+      ...(typeof result === 'string'
+        ? { error: result }
+        : { count: result.stats.totalCount, ...(result.cleanupPending && { cleanupPending: true }) }),
     });
   }
 }

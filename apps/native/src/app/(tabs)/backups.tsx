@@ -150,11 +150,16 @@ function BackupSummary({
   const summaryTitle = t(
     backup.lastError ? 'backups.lastError' : incoming ? 'backups.stats.title' : 'backups.lastSuccess'
   );
-  const message = backup.lastError ? (
-    <Text.S color={colors.text.error}>{translateDescriptor(t, backup.lastError)}</Text.S>
-  ) : !stats ? (
-    <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
-  ) : null;
+  const message = (
+    <>
+      {backup.lastError ? (
+        <Text.S color={colors.text.error}>{translateDescriptor(t, backup.lastError)}</Text.S>
+      ) : !stats ? (
+        <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
+      ) : null}
+      {latest.cleanupPending && <Text.S color={colors.text.warning}>{t('backups.cleanupWarning')}</Text.S>}
+    </>
+  );
 
   return (
     <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

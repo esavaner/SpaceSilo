@@ -61,10 +61,17 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
       const details = [event.destination, `${Math.round(event.durationMs / 1000)} ${t('notifications.seconds')}`];
       if (event.count !== undefined) details.push(`${event.count} ${t('count.item', { count: event.count })}`);
       if (event.error) details.push(translateDescriptor(t, event.error));
+      else if (event.cleanupPending) details.push(t('backups.cleanupWarning'));
       return {
-        title: t(event.error ? 'notifications.backupFailed' : 'notifications.backupComplete'),
+        title: t(
+          event.error
+            ? 'notifications.backupFailed'
+            : event.cleanupPending
+              ? 'notifications.backupWarning'
+              : 'notifications.backupComplete'
+        ),
         details: details.join(' · '),
-        tone: event.error ? 'error' : 'success',
+        tone: event.error ? 'error' : event.cleanupPending ? 'warning' : 'success',
       };
     }
   }

@@ -133,4 +133,8 @@ it('polls both sides of running pairs once and leaves unrelated backups alone', 
     'idle',
   ]);
   expect([...runningBackupServerIds([{ source, destination, outgoing, incoming }])]).toEqual([]);
+  expect([...runningBackupServerIds([{ source, outgoing: { ...outgoing, cleanupPending: true } }])]).toEqual(['home']);
+  expect([...runningBackupServerIds([{ destination, incoming: { ...incoming, cleanupPending: true } }])]).toEqual([
+    'archive',
+  ]);
 });

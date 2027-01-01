@@ -37,7 +37,7 @@ export function deletionWarning(snapshots: BackupSnapshot[], id: string) {
 export function runningBackupServerIds(pairs: BackupPair[]) {
   const ids = new Set<string>();
   for (const { outgoing, incoming, source, destination } of pairs) {
-    if (!outgoing?.running && !incoming?.running) continue;
+    if (!outgoing?.running && !incoming?.running && !(incoming ?? outgoing)?.cleanupPending) continue;
     if (source) ids.add(source.id);
     if (destination) ids.add(destination.id);
   }

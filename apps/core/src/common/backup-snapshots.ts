@@ -1,8 +1,10 @@
-import { isResumeOffset, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
-import type { Backup, BackupStatsResponse } from '@repo/shared/server';
+import { isRecord, isResumeOffset, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
+import type { Backup } from '@repo/shared/server';
 import { createHash, hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { invalidCopy, sourceChanged } from './api-message';
+import { backupStats } from './backup-config';
+import { snapshotDate } from './backup-snapshot-store';
 import type { BackupCall } from './backup-peer';
 import { environment } from './env.validation';
 import { FileScope, holdChild, type FileEntry } from './file-scope';
@@ -104,13 +106,27 @@ async function sendFile(
   throw sourceChanged();
 }
 
+export function snapshotReceipt(id: string, value: unknown) {
+  if (
+    !isRecord(value) ||
+    typeof value.snapshot !== 'string' ||
+    !snapshotDate(value.snapshot) ||
+    !value.snapshot.endsWith('-' + id) ||
+    typeof value.cleanupPending !== 'boolean'
+  )
+    throw invalidCopy();
+  return { snapshot: value.snapshot, stats: backupStats(value.stats), cleanupPending: value.cleanupPending };
+}
+
 export async function runSnapshot(
   backup: Backup,
   notesPath: string | undefined,
   call: BackupCall,
-  signal: AbortSignal
-): Promise<BackupStatsResponse> {
+  signal: AbortSignal,
+  beforeCommit: (id: string) => Promise<void>
+) {
   const id = await call<string>('snapshot.begin', { sourceCreatedAt: new Date().toISOString() });
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw invalidCopy();
   const digest = createHash('sha256');
   const roots = { files: environment.filesPath, notes: notesPath, photos: environment.storagePath };
   // The receiver merges manifests in path order.
@@ -144,5 +160,6 @@ export async function runSnapshot(
     await flush();
   }
   signal.throwIfAborted();
-  return call<BackupStatsResponse>('snapshot.commit', { id, digest: digest.digest('hex') });
+  await beforeCommit(id);
+  return snapshotReceipt(id, await call('snapshot.commit', { id, digest: digest.digest('hex') }));
 }
