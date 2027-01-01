@@ -128,6 +128,8 @@ export class BackupStorageService implements OnModuleDestroy {
     if (snapshot !== undefined && !snapshotDate(snapshot)) throw invalidPath();
     if (!snapshot && !backup.unlinked) throw Err.Conflict('api.backup.unlinkFirst');
     const { id, pendingDeletion } = backup;
+    if (await this.prisma.recoveryGrant.findFirst({ where: { backupId: id, held: true, snapshot } }))
+      throw Err.Conflict('api.backup.recovering');
     const target = snapshot ?? 'all';
     if (pendingDeletion && pendingDeletion !== target) throw Err.Conflict('api.backup.changed');
 

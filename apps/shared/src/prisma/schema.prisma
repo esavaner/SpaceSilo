@@ -165,6 +165,55 @@ model Backup {
   @@index([direction, active, nextRunAt])
 }
 
+// A grant is independent of the original pairing. Expiry stops reads but
+// never drops a hold. A released grant can acknowledge a lost cancellation.
+model RecoveryGrant {
+  id          String   @id
+  backupId    String
+  snapshot    String
+  revision    String
+  replacement String
+  publicKey   String
+  sealedKey   String
+  peerKey     String
+  expiresAt   DateTime
+  held        Boolean  @default(false)
+  released    Boolean  @default(false)
+
+  @@index([backupId, held, snapshot])
+}
+
+model RecoveryJob {
+  slot        Int      @id @default(1)
+  id          String   @unique
+  backupId    String
+  snapshot    String
+  revision    String
+  replacement String
+  serverUrl   String
+  publicKey   String
+  sealedKey   String
+  peerKey     String?
+  phase       String   @default("approval")
+  point       Json?
+  error       String?
+  bytes       BigInt   @default(0)
+  verified    Int      @default(0)
+  parts       RecoveryPart[]
+}
+
+model RecoveryPart {
+  jobId       String
+  job         RecoveryJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  key         String
+  path        String
+  identity    String
+  offset      BigInt @default(0)
+  version     String?
+
+  @@id([jobId, key])
+}
+
 model BackupNonce {
   nonce     String   @id
   expiresAt DateTime

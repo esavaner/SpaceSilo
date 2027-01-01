@@ -60,7 +60,7 @@ async function signIn(base: string) {
       { timeout: 5000 }
     );
   };
-  return { base, adminId, send, usage, cached };
+  return { base, adminId, owner, token, send, usage, cached };
 }
 
 async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack) {
@@ -122,6 +122,9 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   cleanup.defer(() => setDefaultCACertificates(original));
   const state = {
     offline: false,
+    recoveryReads: 0,
+    dropRecoveryAt: 0,
+    stallRecoveryAt: 0,
     dropWrite: false,
     afterWrite: undefined as (() => Promise<void>) | undefined,
     dropCommit: false,
@@ -136,6 +139,8 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   const proxy = createServer({ cert: ca, key: await readFile(key) }, (req, res) => {
     if (state.offline) return res.destroy();
     const op = req.headers['x-backup-op'];
+    if (op === 'read' && ++state.recoveryReads === state.dropRecoveryAt) return res.destroy();
+    if (op === 'read' && state.recoveryReads === state.stallRecoveryAt) return;
     if (op === 'snapshot.status') {
       state.statusChecks++;
       if (state.dropStatus) return res.destroy();
@@ -198,7 +203,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
       receiver = launch(new URL(base).port);
       await ready();
     },
-    async command(command: 'blockPruning' | 'retry') {
+    async command(command: 'blockPruning' | 'retry' | 'expireRecovery') {
       receiver.send(command);
       await once(receiver, 'message');
     },

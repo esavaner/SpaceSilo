@@ -411,6 +411,17 @@ export class CoreApiClient extends ApiClient {
       this.get<Api.UserSearchResponse[]>(resourcePath('/users/search', query), signal),
   };
 
+  public readonly recovery = {
+    status: () => this.get<Api.RecoveryStatus>('/recovery'),
+    dates: (id: string) => this.get<Api.RecoveryDate[]>(resourcePath('/recovery/dates', id)),
+    details: this.mutation<Api.RecoveryDetailsRequest, Api.RecoveryDetails>('/recovery/details'),
+    prepare: this.mutation<Api.PrepareRecoveryRequest, Api.RecoveryStatus>('/recovery/prepare'),
+    approve: this.mutation<Api.ApproveRecoveryRequest, Api.StartRecoveryRequest>('/recovery/approve'),
+    start: this.byId<Api.StartRecoveryRequest, Api.RecoveryStatus>('POST', '/recovery', 'start'),
+    retry: (id: string) => this.send<Api.RecoveryStatus>('POST', resourcePath('/recovery', id, 'retry')),
+    cancel: (id: string) => this.send<Api.RecoveryStatus>('POST', resourcePath('/recovery', id, 'cancel')),
+  };
+
   public readonly backups = {
     findAll: () => this.get<Api.BackupResponse[]>('/backups'),
     updateReserve: this.mutation<Api.UpdateBackupReserveRequest, Api.BackupSpaceResponse>('/backups/space', 'PATCH'),

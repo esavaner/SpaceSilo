@@ -1,4 +1,4 @@
-import type { BackupSettings, UpdateBackupRequest } from '../dto/backup.dto';
+import type { BackupSettings, RecoveryPoint, UpdateBackupRequest } from '../dto/backup.dto';
 
 export const MAX_BACKUP_RETENTION = 365;
 export const MAX_BACKUP_RESERVE_MIB = 2_147_483_647;
@@ -6,6 +6,12 @@ export const BACKUP_GRACE_HOURS = 1;
 export const backupPeriods = ['daily', 'weekly', 'monthly'] as const;
 export const backupOption = { photos: 'copyPhotos', files: 'copyFiles', notes: 'copyNotes' } as const;
 export type BackupCategory = keyof typeof backupOption;
+export const recoveryBytes = (point: RecoveryPoint, categories: readonly BackupCategory[]) =>
+  categories.reduce(
+    (bytes, category) =>
+      bytes + point.stats[category].sizeBytes + (category === 'notes' ? point.manifest.size + point.recovery.size : 0),
+    0
+  );
 export const backupCategories = Object.keys(backupOption) as readonly BackupCategory[];
 export const selectedBackupCategories = (settings: BackupSettings) =>
   backupCategories.filter((category) => settings[backupOption[category]]);

@@ -35,7 +35,11 @@ const update = vi.fn(async ({ data }) => {
   backup = { ...backup, ...data, runCount: backup.runCount + (data.runCount?.increment ?? 0) };
   return backup;
 });
-const prisma = { backup: { update }, shelf: { findFirst: async () => ({ id: 'one' }) } } as unknown as PrismaService;
+const prisma = {
+  backup: { update },
+  recoveryGrant: { findMany: async () => [] },
+  shelf: { findFirst: async () => ({ id: 'one' }) },
+} as unknown as PrismaService;
 
 beforeEach(async ({ onTestFinished }) => {
   const fixture = storageFixture();

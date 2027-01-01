@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { transferChunkSize, type BackupSpaceResponse } from '@repo/shared/common';
 import fs from 'node:fs/promises';
-import { BackupSpaceError } from '../common/backup-peer';
+import { BackupPeerError } from '../common/backup-peer';
 import { environment } from '../common/env.validation';
 import { PrismaService } from '../common/prisma.service';
 import { resolveStorageNamespacePath } from '../common/shelf-path';
@@ -64,9 +64,9 @@ export class BackupSpaceService {
     const finished = this.finished;
     const available = await availableBytes();
     this.available = available;
-    if (available === null) throw new BackupSpaceError('api.backup.spaceUnavailable');
+    if (available === null) throw new BackupPeerError('api.backup.spaceUnavailable');
     const needed = (this.admitted - finished + 1) * requestBudget;
-    if (available < this.reserveMiB * MiB + needed) throw new BackupSpaceError('api.backup.lowSpace');
+    if (available < this.reserveMiB * MiB + needed) throw new BackupPeerError('api.backup.lowSpace');
     this.admitted++;
     return { [Symbol.dispose]: () => this.finished++ };
   }

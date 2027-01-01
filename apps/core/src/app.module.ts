@@ -3,7 +3,11 @@ import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/c
 import { LoggerMiddleware } from './common/logger.middleware';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { RecoveryController } from './controllers/recovery.controller';
+import { RecoveryService } from './services/recovery.service';
+import { RecoverySource } from './services/recovery-source.service';
+import { RecoveryGate } from './services/recovery-gate';
 import { AuthGuard } from './guards/auth.guard';
 import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
@@ -69,6 +73,10 @@ checkStorageRoots();
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
+    RecoveryGate,
+    { provide: APP_INTERCEPTOR, useExisting: RecoveryGate },
+    RecoveryService,
+    RecoverySource,
     PrismaService,
     MediaService,
     MediaDerivativesService,
@@ -102,6 +110,7 @@ checkStorageRoots();
     AlbumController,
     AuthController,
     BackupsController,
+    RecoveryController,
     FilesController,
     FileTransferController,
     GalleryController,

@@ -18,7 +18,7 @@ import type {
 import { CronExpressionParser } from 'cron-parser';
 import { Err, requireText } from './api-message';
 
-function serverUrl(value: string) {
+export function serverUrl(value: string) {
   const url = parseServerBaseUrl(value);
   if (!url) throw Err.BadRequest('api.backupsInvalidServerUrl');
   if (!url.startsWith('https://')) throw Err.BadRequest('api.backup.https');

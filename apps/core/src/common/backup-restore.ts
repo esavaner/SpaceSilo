@@ -75,8 +75,12 @@ function selected(path: string, target: string, recursive: boolean) {
 // Keep every directory pinned, including the pair and dated directory.
 // Only leaves of published snapshots may have multiple links.
 async function readChunk(backup: Backup, snapshot: string, path: string, offset: number) {
+  if (path.split('/').length < 3) throw invalidPath();
+  return readSnapshotChunk(backup, snapshot, path, offset);
+}
+
+export async function readSnapshotChunk(backup: Backup, snapshot: string, path: string, offset: number) {
   const parts = path.split('/');
-  if (parts.length < 3) throw invalidPath();
   const name = parts.pop()!;
   using scope = new FileScope(environment.storagePath);
   let directory = scope.root();

@@ -21,7 +21,9 @@ Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49d
 
 ## Delivery and proof
 
-[SPA-230](https://linear.app/space-silo/issue/SPA-230) implements [capture and coverage](../apps/core/README.md#server-backups). A complete date pairs a verified file manifest with a versioned recovery export. Album members reference the media ID, shelf, stored path and SHA-256. Section markers distinguish empty lists from omissions. Keep recovery exports private on the destination. Transfer and import into a fresh installation are separate work.
+[SPA-230](https://linear.app/space-silo/issue/SPA-230) implements [capture and coverage](../apps/core/README.md#server-backups). A complete date pairs a verified file manifest with a versioned recovery export. Album members reference the media ID, shelf, stored path and SHA-256. Section markers distinguish empty lists from omissions.
+
+[SPA-231](https://linear.app/space-silo/issue/SPA-231) adds [private transfer](../apps/core/README.md#transfer-a-library-to-a-fresh-server). The replacement keeps a single recovery job and per-file offsets and verified versions. The backup server holds the selected date independently of the 24-hour read approval. Keep the write lock and hold at **Awaiting import** through import, indexing and album restoration. Release them only after publication or safe cancellation.
 
 Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
 

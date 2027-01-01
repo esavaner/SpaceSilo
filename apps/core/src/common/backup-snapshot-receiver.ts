@@ -339,7 +339,11 @@ class Incoming {
       coverage: this.recovery ? 'complete' : 'partial',
       categories: [...this.categories],
       sourceLabel: this.backup.sourceServerLabel,
-      ...(this.recovery && { recovery: this.recovery }),
+      ...(this.recovery && {
+        recovery: this.recovery,
+        manifestBytes: (await fs.lstat(path.join(this.staging, 'manifest.ndjson'))).size,
+        recoveryBytes: (await fs.lstat(path.join(this.staging, 'recovery.ndjson'))).size,
+      }),
     };
     const metadataSha256 = hash('sha256', JSON.stringify(metadata));
     const content = JSON.stringify({ ...metadata, metadataSha256 });
@@ -418,7 +422,11 @@ export async function cleanupSnapshot(prisma: PrismaService, backup: Backup) {
     const directory = pairDirectory(backup);
     if (!(await fs.lstat(path.join(directory, '.pending')).catch(ignoreMissing)))
       await fs.rm(path.join(directory, '.parts'), { recursive: true, force: true });
-    await pruneSnapshots(backup);
+    const grants = await prisma.recoveryGrant.findMany({
+      where: { backupId: backup.id, held: true },
+      select: { snapshot: true },
+    });
+    await pruneSnapshots(backup, new Set(grants.map((grant) => grant.snapshot)));
     return await prisma.backup.update({ where: { id: backup.id }, data: { cleanupPending: false } });
   } catch {
     return backup;

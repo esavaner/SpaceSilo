@@ -297,6 +297,51 @@ CREATE TABLE "Backup" (
     CONSTRAINT "Backup_pkey" PRIMARY KEY ("id")
 );
 
+CREATE TABLE "RecoveryGrant" (
+    "id" TEXT PRIMARY KEY,
+    "backupId" TEXT NOT NULL,
+    "snapshot" TEXT NOT NULL,
+    "revision" TEXT NOT NULL,
+    "replacement" TEXT NOT NULL,
+    "publicKey" TEXT NOT NULL,
+    "sealedKey" TEXT NOT NULL,
+    "peerKey" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "held" BOOLEAN NOT NULL DEFAULT false,
+    "released" BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX "RecoveryGrant_backupId_held_snapshot_idx" ON "RecoveryGrant"("backupId", "held", "snapshot");
+
+CREATE TABLE "RecoveryJob" (
+    "slot" INTEGER PRIMARY KEY DEFAULT 1 CHECK ("slot" = 1),
+    "id" TEXT NOT NULL,
+    "backupId" TEXT NOT NULL,
+    "snapshot" TEXT NOT NULL,
+    "revision" TEXT NOT NULL,
+    "replacement" TEXT NOT NULL,
+    "serverUrl" TEXT NOT NULL,
+    "publicKey" TEXT NOT NULL,
+    "sealedKey" TEXT NOT NULL,
+    "peerKey" TEXT,
+    "phase" TEXT NOT NULL DEFAULT 'approval',
+    "point" JSONB,
+    "error" TEXT,
+    "bytes" BIGINT NOT NULL DEFAULT 0,
+    "verified" INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX "RecoveryJob_id_key" ON "RecoveryJob"("id");
+
+CREATE TABLE "RecoveryPart" (
+    "jobId" TEXT NOT NULL REFERENCES "RecoveryJob"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "key" TEXT NOT NULL,
+    "path" TEXT NOT NULL,
+    "identity" TEXT NOT NULL,
+    "offset" BIGINT NOT NULL DEFAULT 0,
+    "version" TEXT,
+    PRIMARY KEY ("jobId", "key")
+);
+
+-- CreateTable
 CREATE TABLE "BackupNonce" (
     "nonce" TEXT NOT NULL,
     "expiresAt" TIMESTAMP(3) NOT NULL,

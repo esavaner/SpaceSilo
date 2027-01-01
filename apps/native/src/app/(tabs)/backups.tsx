@@ -43,6 +43,7 @@ import {
 } from '@/components/layout';
 import { BackupFormModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
+import { RecoveryModal } from '@/components/modals/Recovery.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { AddButton } from '@/components/page-header';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -564,6 +565,13 @@ export default function BackupsPage() {
       refreshing={state === 'refreshing'}
       action={canCreate && <AddButton label={t('backups.create')} onPress={() => form()} disabled={Boolean(busy)} />}
     >
+      {servers.some((server) => server.client.account?.role === 'owner') && (
+        <WrappingRow>
+          <Button variant="secondary" onPress={() => openModal(<RecoveryModal servers={servers} pairs={pairs} />)}>
+            {t('backups.recovery.title')}
+          </Button>
+        </WrappingRow>
+      )}
       <ServerErrors
         disconnected="backups"
         errors={errors}

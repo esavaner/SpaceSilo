@@ -77,8 +77,13 @@ it('records just the initiator’s final scan counts and never stores root names
   expect(await events(admin)).toEqual([]);
 });
 
-it('reports manual and scheduled backup outcomes only to active owners and admins', async () => {
+it('reports manual and scheduled backup outcomes only to active owners and admins', async ({ onTestFinished }) => {
   const { app, prisma } = fixture;
+  // The scan case shares both inboxes and needs the admin's original role.
+  onTestFinished(async () => {
+    await prisma.notification.deleteMany({ where: { key: { startsWith: 'backup:' } } });
+    await prisma.user.update({ where: { id: adminId }, data: { role: 'admin' } });
+  });
   const backups = app.get(BackupRunner);
   const runner = backups as unknown as { transfer: (typeof backups)['transfer'] };
   using transfer = vi.spyOn(runner, 'transfer');

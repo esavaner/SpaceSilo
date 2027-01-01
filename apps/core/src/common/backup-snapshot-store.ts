@@ -76,7 +76,7 @@ export async function* snapshotEntries(backup: Backup, id: string, start = 0): A
   for await (const line of manifestLines(file, start)) yield JSON.parse(line);
 }
 
-async function readMetadata(file: string) {
+export async function readMetadata(file: string) {
   const stat = await fs.lstat(file).catch(ignoreMissing);
   if (!stat?.isFile() || stat.size > 16 * 1024) return;
   const data = await fs.readFile(file, 'utf8').catch(ignoreMissing);
@@ -190,12 +190,13 @@ function expiredHistory(healthy: Snapshot[], policy: Pick<Backup, 'daily' | 'wee
   });
 }
 
-export async function pruneSnapshots(backup: Backup) {
+export async function pruneSnapshots(backup: Backup, held: Set<string>) {
   const removing = path.join(pairDirectory(backup), '.removing');
   const remove = () => fs.rm(removing, { recursive: true, force: true });
   await remove();
   if (backup.unlinked) return;
   for (const { id } of expiredSnapshots(await listSnapshots(backup), backup)) {
+    if (held.has(id)) continue;
     // Never leave partially pruned snapshots visible after a crash.
     await fs.rename(snapshotDirectory(backup, id), removing);
     await remove();

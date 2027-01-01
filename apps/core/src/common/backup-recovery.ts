@@ -92,7 +92,8 @@ export async function* verifyRecovery(
   capturedAt: string,
   expected: string,
   manifestSha256: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  notePath = (path: string) => snapshotPath(directory, path)
 ): AsyncGenerator<void, RecoverySummary, AbortSignal | undefined> {
   // Return signed progress before the peer deadline. Resume on the same
   // stream and scratch database with the next request's cancellation signal.
@@ -227,7 +228,7 @@ export async function* verifyRecovery(
     if (category === 'photos') verified.run(entry.path.slice(7), entry.size, entry.sha256);
     if (category !== 'notes') continue;
     check(entry.size <= maxNoteBytes);
-    const content = await readFile(snapshotPath(directory, entry.path), 'utf8');
+    const content = await readFile(notePath(entry.path), 'utf8');
     if (entry.path === 'notes/manifest.json') {
       const manifest: unknown = JSON.parse(content);
       check(isRecord(manifest) && manifest.exportedAt === capturedAt);

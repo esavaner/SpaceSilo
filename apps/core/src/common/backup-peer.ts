@@ -24,8 +24,11 @@ import { readBody } from './utils';
 
 export type BackupCall = <T>(op: string, data: unknown, bytes?: Buffer) => Promise<T>;
 
-export class BackupSpaceError extends Error {
-  constructor(readonly reason: 'api.backup.lowSpace' | 'api.backup.spaceUnavailable') {
+export class BackupPeerError extends Error {
+  constructor(
+    readonly reason:
+      'api.backup.lowSpace' | 'api.backup.spaceUnavailable' | 'api.backup.approvalExpired' | 'api.backup.damaged'
+  ) {
     super(reason);
   }
 }
@@ -109,9 +112,16 @@ function check(actual: string | null | undefined, expected: string) {
   }
 }
 
+type Peer = Parameters<typeof pairKey>[0] & { approval: string; route: string };
+
 export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
+  return signedCall({ ...backup, approval: approval(backup), route }, backup.destinationServerBaseUrl, signal);
+}
+
+export function signedCall(backup: Peer, server: string, signal?: AbortSignal): BackupCall {
   const key = pairKey(backup);
-  const url = new URL(backup.destinationServerBaseUrl + route);
+  const { route } = backup;
+  const url = new URL(server + route);
   if (url.protocol !== 'https:') throw Err.BadRequest('api.backup.https');
   return async <T>(op: string, data: unknown, bytes?: Buffer) => {
     const metadata = Buffer.from(JSON.stringify(data));
@@ -121,7 +131,7 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
     const nonce = randomUUID();
     const length = String(metadata.length);
     const digest = bodyHash(body);
-    const signature = sign(key, 'POST', route, approval(backup), op, time, nonce, length, digest);
+    const signature = sign(key, 'POST', route, backup.approval, op, time, nonce, length, digest);
     const deadline = AbortSignal.timeout(120_000);
     const abort = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
@@ -156,13 +166,18 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
       check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, bodyHash(result)));
       if (kind === 'error') {
         const reason = JSON.parse(result.toString('utf8'));
-        if (reason === 'api.backup.lowSpace' || reason === 'api.backup.spaceUnavailable')
-          throw new BackupSpaceError(reason);
+        if (
+          reason === 'api.backup.lowSpace' ||
+          reason === 'api.backup.spaceUnavailable' ||
+          reason === 'api.backup.approvalExpired' ||
+          reason === 'api.backup.damaged'
+        )
+          throw new BackupPeerError(reason);
         throw invalid();
       }
       return (kind === 'bytes' ? result : JSON.parse(result.toString('utf8'))) as T;
     } catch (error) {
-      if (error instanceof BackupSpaceError) throw Err.ServiceUnavailable(error.reason);
+      if (error instanceof BackupPeerError) throw Err.ServiceUnavailable(error.reason);
       if (deadline.aborted || signal?.aborted) throw Err.ServiceUnavailable('api.backup.timeout');
       throw Err.ServiceUnavailable('api.backup.peer');
     }
@@ -176,15 +191,25 @@ export async function receivePeer(
   res: Response,
   handle: (op: string, data: unknown, bytes: Buffer) => Promise<unknown>
 ) {
+  if (backup.direction !== 'incoming' || backup.unlinked || (backup.pending && req.get('x-backup-op') !== 'confirm'))
+    throw invalid();
+  return receiveSigned(prisma, { ...backup, approval: approval(backup), route }, req, res, handle);
+}
+
+export async function receiveSigned(
+  prisma: PrismaService,
+  backup: Peer,
+  req: Request,
+  res: Response,
+  handle: (op: string, data: unknown, bytes: Buffer) => Promise<unknown>
+) {
+  const { route } = backup;
   const time = req.get('x-backup-time') ?? '';
   const nonce = req.get('x-backup-nonce') ?? '';
   const op = req.get('x-backup-op') ?? '';
   const length = req.get('x-backup-length') ?? '';
   const digest = req.get('x-backup-digest') ?? '';
   if (
-    backup.direction !== 'incoming' ||
-    backup.unlinked ||
-    (backup.pending && op !== 'confirm') ||
     !req.is(DEFAULT_MIME_TYPE) ||
     !/^\d{13}$/.test(time) ||
     Math.abs(Date.now() - Number(time)) > clockSkew ||
@@ -195,7 +220,7 @@ export async function receivePeer(
     throw invalid();
 
   const key = pairKey(backup);
-  const signature = sign(key, 'POST', route, approval(backup), op, time, nonce, length, digest);
+  const signature = sign(key, 'POST', route, backup.approval, op, time, nonce, length, digest);
   check(req.get('x-backup-signature'), signature);
   const claim = await prisma.backupNonce.createMany({
     data: [{ nonce, expiresAt: new Date(Number(time) + clockSkew) }],
@@ -213,11 +238,11 @@ export async function receivePeer(
   }
   // Only these public failures travel as authenticated receipts. Never forward a filesystem error.
   const output = await handle(op, data, body.subarray(Number(length))).catch((error) => {
-    if (error instanceof BackupSpaceError) return error;
+    if (error instanceof BackupPeerError) return error;
     throw error;
   });
-  const kind = output instanceof BackupSpaceError ? 'error' : Buffer.isBuffer(output) ? 'bytes' : 'json';
-  const value = output instanceof BackupSpaceError ? output.reason : output;
+  const kind = output instanceof BackupPeerError ? 'error' : Buffer.isBuffer(output) ? 'bytes' : 'json';
+  const value = output instanceof BackupPeerError ? output.reason : output;
   const result = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value ?? null));
   if (result.length > maxBytes + maxMetadata) throw invalid();
   res.set('X-Backup-Kind', kind);

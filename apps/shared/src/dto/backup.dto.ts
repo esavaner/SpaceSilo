@@ -1,6 +1,6 @@
 import { MAX_BACKUP_RESERVE_MIB, MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
-import { IsIn, IsString, IsUrl, Max } from 'class-validator';
+import { IsIn, IsString, IsUrl, IsUUID, Max, Matches } from 'class-validator';
 import {
   NonEmptyString,
   NonNegativeInt,
@@ -84,6 +84,81 @@ export class BrowseBackupRequest {
 
   @OptionalCount()
   offset?: number;
+}
+
+export class RecoverySelection {
+  @NonEmptyString()
+  backupId!: string;
+
+  @NonEmptyString()
+  snapshot!: string;
+
+  @Matches(/^[0-9a-f]{64}$/)
+  revision!: string;
+}
+
+export class PrepareRecoveryRequest extends RecoverySelection {
+  @IsUrl({ require_tld: false })
+  serverUrl!: string;
+}
+
+export class RecoveryDetailsRequest extends RecoverySelection {
+  @NonNegativeInt()
+  offset!: number;
+}
+
+export type RecoveryDetails = { users: string[]; shelves: string[]; nextOffset?: number };
+
+export class ApproveRecoveryRequest extends RecoverySelection {
+  @IsUUID()
+  id!: string;
+
+  @NonEmptyString()
+  replacement!: string;
+
+  @NonEmptyString()
+  publicKey!: string;
+}
+
+export class StartRecoveryRequest {
+  @NonEmptyString()
+  publicKey!: string;
+}
+
+export interface RecoveryPoint extends RecoverySelection {
+  source: string;
+  capturedAt: string;
+  publishedAt: string;
+  users: number;
+  shelves: number;
+  albums: number;
+  stats: BackupStatsResponse;
+  manifest: { size: number; sha256: string };
+  recovery: { size: number; sha256: string };
+}
+
+export type RecoveryDate =
+  | RecoveryPoint
+  | {
+      snapshot: string | null;
+      reason: 'partial' | 'legacy' | 'damaged' | 'unavailable';
+    };
+
+export type RecoveryPhase = 'approval' | 'transferring' | 'verifying' | 'staged' | 'canceling';
+
+export interface RecoveryStatus {
+  replacement: string;
+  volumes: { categories: BackupCategory[]; availableBytes: number | null }[];
+  job:
+    | (ApproveRecoveryRequest & {
+        serverUrl: string;
+        phase: RecoveryPhase;
+        error: ApiMessageKey | null;
+        point: RecoveryPoint | null;
+        bytes: number;
+        verified: number;
+      })
+    | null;
 }
 
 export type BackupSnapshot =

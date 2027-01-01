@@ -16,7 +16,7 @@ import { Err } from '@/common/api-message';
 import { backupConfig, backupOptions, backupResponse, nextRun } from '@/common/backup-config';
 import {
   approval,
-  BackupSpaceError,
+  BackupPeerError,
   createBackupKeys,
   pairKey,
   peerCall,
@@ -327,7 +327,7 @@ export class BackupsService {
             );
           } catch (error) {
             if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
-              throw new BackupSpaceError('api.backup.lowSpace');
+              throw new BackupPeerError('api.backup.lowSpace');
             throw error;
           }
         };

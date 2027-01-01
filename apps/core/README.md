@@ -36,7 +36,7 @@ Category backups copy selected Files, Gallery originals and sidecars, and active
 
 Choose **Entire library** on a trusted pair and approve the same settings on both servers. **Destination operators can read account emails, profiles, roles, permissions and content.** Each complete date includes all active shelves, including new and empty ones, empty directories, authors, edited Gallery dates, companions and album hierarchies. Deleted authors retain only IDs where referenced. Trash, unfinished uploads, credentials, sessions, invitations, public links, device history, received backups and server configuration are excluded.
 
-Keep external writers idle during capture. Core exports a consistent database view to private staging, closes the transaction and walks the selected roots once. It checks recorded file identities and database contents again before publication. If the library changes, retry in a quiet window. The receiver checks the references in `recovery.ndjson` against the verified manifest before publishing a complete date. **Only selective item restore is available today.** Keep [instance recovery backups](../../docs/instance-recovery.md) for rollback.
+Keep external writers idle during capture. Core exports a consistent database view to private staging, closes the transaction and walks the selected roots once. It checks recorded file identities and database contents again before publication. If the library changes, retry in a quiet window. The receiver checks the references in `recovery.ndjson` against the verified manifest before publishing a complete date. Keep [instance recovery backups](../../docs/instance-recovery.md) for rollback.
 
 1. Connect the source to a trusted [HTTPS receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` on the source.
 2. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
@@ -74,6 +74,15 @@ On the receiver, owners and admins should verify the route, ID and dates in **Ba
 [Restore](src/common/backup-restore.ts) verifies contents, skips existing files and missing shelves, and adds missing notes. **Replace overwrites matching notes, including trashed ones.**
 
 Uncertain source dates allow browsing only. Damaged manifests or invalid IDs block both operations. For manual recovery, copy elsewhere and check SHA-256 against `manifest.ndjson`.
+
+### Transfer a library to a fresh server
+
+**Transfer stops at Awaiting import.** It does not publish accounts, shelves or files. The replacement stays reserved and the selected date stays protected. Use selective restore above for individual items.
+
+1. Complete normal setup with fresh PostgreSQL, new secrets and empty roots. Leave only the setup owner and empty Personal shelf. Keep external writers off the replacement. It must trust the backup server’s HTTPS certificate. Forward `X-Backup-*` on `/api/recovery/peer`.
+2. Sign in as owner on the replacement and owner or admin on the surviving backup server. In **Backups → Library recovery**, select the replacement, backup and one complete date. Retained unlinked copies work without the original host. Review names, dates, counts and space by volume, then approve on both servers.
+3. Close the app or reopen the same screen for progress. Once claimed, the date cannot be pruned, deleted or cleared with its pair. The replacement blocks writes and stages independent files under `_recovery-<job ID>` on each target volume. Keep these directories and both databases intact.
+4. Running transfers resume at startup. After a failure, resolve the network or storage problem and retry. Renew expired read approval after 24 hours. **Cancel recovery** removes job-owned data and releases the hold after the backup server acknowledges cancellation. Retry interrupted cleanup with both servers online.
 
 ### Storage usage
 

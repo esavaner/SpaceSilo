@@ -10,6 +10,7 @@ import { t } from '../fixtures/i18n';
 const openModal = vi.fn();
 const closeModal = vi.fn();
 const invalidateQueries = vi.fn();
+const useQuery = vi.hoisted(() => vi.fn());
 const error = vi.hoisted(() => vi.fn());
 const controls = trackControls();
 const { Control, press } = controls;
@@ -19,7 +20,7 @@ const StyledView = trackComponent(({ children }) => children);
 
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
 vi.mock('react-i18next', () => import('../fixtures/i18n'));
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries }) }));
+vi.mock('@tanstack/react-query', () => ({ useQuery, useQueryClient: () => ({ invalidateQueries }) }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ filteredServers: servers }) }));
 vi.mock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data, errors }) }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error } }));
@@ -49,6 +50,7 @@ vi.mock('@repo/shared/native', async () => {
     IconButton: Control,
     Input: Control,
     InputInfo: Text,
+    ErrorMessage: Text,
     Select: Control,
     Checkbox: Control,
     Switch: (props) => {
@@ -104,6 +106,74 @@ async function openDialog(name) {
   expect(openModal).toHaveBeenCalledOnce();
   return openModal.mock.lastCall[0];
 }
+
+it('approves just the selected retained point on the two signed-in servers and keeps staged work private', async () => {
+  const [target, archive] = servers;
+  target.client.account.role = 'owner';
+  data.shift();
+  data[0].unlinked = true;
+  const selection = { backupId: data[0].id, snapshot: 'date', revision: 'complete' };
+  const draft = { ...selection, id: 'one', replacement: 'New server', publicKey: 'replacement-key' };
+  target.client.recovery = { prepare: vi.fn(async () => ({ job: draft })), start: vi.fn(), cancel: vi.fn() };
+  archive.client.recovery = { approve: vi.fn(async () => ({ publicKey: 'archive-key' })) };
+  const counts = { count: 1, sizeBytes: 100 };
+  const point = {
+    ...selection,
+    source: 'Original',
+    capturedAt: '2026-03-01T10:00:00Z',
+    publishedAt: '2026-03-02T10:00:00Z',
+    stats: { files: counts, photos: counts, notes: counts, totalSizeBytes: 300 },
+    manifest: { size: 100 },
+    recovery: { size: 100 },
+    users: 1,
+    shelves: 1,
+    albums: 0,
+  };
+  const status = {
+    replacement: draft.replacement,
+    job: null,
+    volumes: [
+      { categories: ['files', 'notes'], availableBytes: 800 },
+      { categories: ['photos'], availableBytes: 900 },
+    ],
+  };
+  const dates = [
+    point,
+    ...['partial', 'legacy', 'damaged', 'unavailable'].map((reason) => ({ snapshot: reason, reason })),
+  ];
+  const responses = {
+    recovery: status,
+    'recovery-dates': dates,
+    'recovery-details': { users: ['Taylor'], shelves: ['Personal'] },
+  };
+  useQuery.mockImplementation(({ queryKey }) => ({
+    data: responses[queryKey[0]],
+    refetch: vi.fn(),
+  }));
+  const render = mount();
+  const modal = await openDialog(t('backups.recovery.title'));
+  render(modal);
+  const picker = controls.get(t('backups.recovery.date'));
+  expect(picker.options.map((item) => item.value)).toEqual(['complete']);
+  await act(async () => picker.onValueChange('complete'));
+  expect(labels()).toContain('Original to New server');
+  expect(labels().join(' ')).toContain('400.0 B needed');
+  await press(t('backups.recovery.review'));
+  expect(labels().join(' ')).toContain('Users · Taylor');
+  expect(labels().join(' ')).toContain('Shelves · Personal');
+  await press(t('backups.recovery.approve'));
+  expect(target.client.recovery.prepare).toHaveBeenCalledExactlyOnceWith({ ...selection, serverUrl: archive.baseUrl });
+  expect(archive.client.recovery.approve).toHaveBeenCalledExactlyOnceWith(draft);
+  expect(target.client.recovery.start).toHaveBeenCalledExactlyOnceWith('one', { publicKey: 'archive-key' });
+  status.job = { ...draft, serverUrl: archive.baseUrl, phase: 'staged', point, bytes: 500, verified: 5 };
+  render(createElement(modal.type, modal.props));
+  expect(labels().join(' ')).toContain(t('backups.recovery.staged'));
+  expect(controls.has(t('backups.recovery.approve'))).toBe(false);
+  await press(t('backups.recovery.cancel'));
+  expect(target.client.recovery.cancel).not.toHaveBeenCalled();
+  await press(t('backups.recovery.cancel'));
+  expect(target.client.recovery.cancel).toHaveBeenCalledExactlyOnceWith('one');
+});
 
 it('shows server and schedule errors together on submit and clears each as it is corrected', async () => {
   servers.push({ id: 'local', label: 'Local', baseUrl: 'http://localhost' });
