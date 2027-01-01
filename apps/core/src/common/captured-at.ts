@@ -15,9 +15,9 @@ const toDate = (value: unknown): Date | null => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-export async function extractCapturedAt(source: string): Promise<Date | null> {
+export async function extractCapturedAt(source: string, mediaName = source): Promise<Date | null> {
   try {
-    const exif = await parseExif(source, { pick: ['DateTimeOriginal', 'CreateDate', 'ModifyDate'] });
+    const exif = await parseExif(source, { pick: ['DateTimeOriginal', 'CreateDate', 'ModifyDate'] }, mediaName);
     return toDate(exif?.DateTimeOriginal ?? exif?.CreateDate ?? exif?.ModifyDate);
   } catch {
     return null;

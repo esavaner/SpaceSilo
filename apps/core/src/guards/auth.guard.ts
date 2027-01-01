@@ -86,7 +86,7 @@ export class AuthGuard implements CanActivate {
         deletedAt: null,
         sessions: { some: { id: sid, expiresAt: { gt: new Date() } } },
       },
-      select: { role: true, email: true },
+      select: { role: true, email: true, syncReviewId: true },
     });
     if (!user) throw new UnauthorizedException();
     return payload.typ === 'viewer'

@@ -48,6 +48,7 @@ CREATE TABLE "User" (
     "disabledAt" TIMESTAMP(3),
     "deletedAt" TIMESTAMP(3),
     "settings" JSONB,
+    "syncReviewId" TEXT,
 
     CONSTRAINT "User_pkey" PRIMARY KEY ("id")
 );
@@ -327,6 +328,7 @@ CREATE TABLE "RecoveryJob" (
     "point" JSONB,
     "mapping" JSONB,
     "review" JSONB,
+    "gallery" JSONB,
     "failedPath" TEXT,
     "error" TEXT,
     "bytes" BIGINT NOT NULL DEFAULT 0,
@@ -342,8 +344,12 @@ CREATE TABLE "RecoveryPart" (
     "offset" BIGINT NOT NULL DEFAULT 0,
     "version" TEXT,
     "publishedVersion" TEXT,
+    "sha256" TEXT,
+    "sourceMediaId" TEXT,
+    "mediaId" TEXT,
     PRIMARY KEY ("jobId", "key")
 );
+CREATE UNIQUE INDEX "RecoveryPart_jobId_sourceMediaId_key" ON "RecoveryPart"("jobId", "sourceMediaId");
 
 -- CreateTable
 CREATE TABLE "BackupNonce" (

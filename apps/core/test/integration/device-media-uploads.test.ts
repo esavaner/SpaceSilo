@@ -13,6 +13,29 @@ useDeviceMedia(async (dir) => {
   await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
 });
 
+it('rejects stale phone uploads until the phone acknowledges the current recovery', async () => {
+  const { prisma, userId, galleryRequest } = device;
+  const review = (syncReviewId: string | null) => prisma.user.update({ where: { id: userId }, data: { syncReviewId } });
+  const request = (syncReviewId?: string) =>
+    galleryRequest('/device-media/upload', 'POST', {
+      sourceId: 'camera',
+      assetId: 'review',
+      installationId: 'phone',
+      clientUploadId: 'review',
+      components: phoneManifest,
+      syncReviewId,
+    });
+  await review('current');
+  try {
+    for (const id of [undefined, 'previous'])
+      expect(await expectJson(409, request(id))).toMatchObject({ message: 'api.backup.syncReview' });
+    expect(await prisma.deviceMediaUploadSession.count({ where: { clientUploadId: 'review' } })).toBe(0);
+    await expectStatus(201, request('current'));
+  } finally {
+    await review(null);
+  }
+});
+
 it('resumes a split phone set and verifies every stored byte, role and receipt on replay', async () => {
   const { prisma, tempDir, galleryRequest, checkAssets, sendUploadChunk, finalizeUpload } = device;
   const identity = { sourceId: 'camera-194', assetId: 'asset-194', installationId: 'phone-194' };

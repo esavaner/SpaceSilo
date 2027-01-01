@@ -279,7 +279,7 @@ export async function probeVideo(filePath: string) {
       'json',
       ...videoInputOptions,
       '-i',
-      filePath,
+      childProcessPath(filePath),
     ],
     { encoding: 'utf8', timeout: MEDIA_TIMEOUT_MS, killSignal: 'SIGKILL' }
   );

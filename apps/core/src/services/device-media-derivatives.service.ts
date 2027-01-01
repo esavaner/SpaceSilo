@@ -1,13 +1,15 @@
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@repo/shared/server';
-import { lstat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
+import { FileScope } from '@/common/file-scope';
+import { environment } from '@/common/env.validation';
 import { asStoredMetadata } from '@/common/captured-at';
 import {
   canProcessExtraJpeg,
   getStoredThumbnailPathForMedia,
-  hashFile,
+  mediaFileVersion,
   probeVideo,
-  resolveStoredMediaPath,
+  verifiedMediaVersion,
 } from '@/common/media-assets';
 import { getFileMimeType, isSupportedVideo } from '@repo/shared/common';
 import { MediaDerivativesService } from './media-derivatives.service';
@@ -25,6 +27,10 @@ const select = {
   metadata: true,
   derivativeDueAt: true,
   derivativeAttempts: true,
+  files: {
+    where: { role: 'main', available: true },
+    select: { path: true, hash: true, size: true, fileVersion: true },
+  },
 } satisfies Prisma.MediaSelect;
 type Job = Prisma.MediaGetPayload<{ select: typeof select }>;
 const isJpeg = (job: Job) => getFileMimeType(job.path) === 'image/jpeg';
@@ -49,6 +55,10 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
   async onModuleDestroy() {
     this.stopped = true;
     clearTimeout(this.timer);
+    await this.drain();
+  }
+
+  async drain() {
     await this.running;
     await Promise.all([...this.active.values()].map(({ finished }) => finished));
   }
@@ -106,14 +116,16 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
   }
 
   private async process(job: Job) {
-    const { metadata, ...version } = job;
+    const { metadata, files, ...version } = job;
     const where = { ...version, deletedAt: null };
     const retry = RETRY_MS[job.derivativeAttempts];
     try {
-      const source = resolveStoredMediaPath(job.shelfId, job.path);
-      const before = await lstat(source);
-      if (!before.isFile()) throw new Error('Unavailable original');
-      const video = isSupportedVideo(source)
+      using scope = new FileScope(environment.storagePath);
+      const source = scope.storedFile(job.shelfId, job.path).path;
+      const main = files.find((file) => file.path === job.path && file.hash === job.hash);
+      const before = main && (await verifiedMediaVersion(source, main));
+      if (!before) throw new Error('Unavailable original');
+      const video = isSupportedVideo(job.path)
         ? await probeVideo(source).catch((error) => {
             if (retry !== undefined) throw error;
             return { mediaType: 'video' as const };
@@ -122,9 +134,10 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
       const thumbnailPath = getStoredThumbnailPathForMedia(job);
       return await this.assets.generate({
         mediaPath: source,
+        mediaName: job.path,
         thumbnailPath,
         verify: async () => {
-          if ((await hashFile(source)) !== job.hash) throw new Error('Changed original');
+          if (before !== mediaFileVersion(await stat(source, { bigint: true }))) throw new Error('Changed original');
         },
         // Hold the exact version only during publication, preserving the collision token.
         claim: async (tx) => {
@@ -138,13 +151,13 @@ export class DeviceMediaDerivativesService implements OnApplicationBootstrap, On
             },
           });
           if (!updated.count) return false;
-          const after = await lstat(source);
-          if (before.ino !== after.ino || before.ctimeMs !== after.ctimeMs || before.size !== after.size) {
+          const after = scope.storedFile(job.shelfId, job.path).path;
+          if (before !== mediaFileVersion(await stat(after, { bigint: true }))) {
             throw new Error('Changed original');
           }
           const file = await tx.mediaFile.updateMany({
             where: { mediaId: job.id, path: job.path, hash: job.hash, available: true, role: 'main' },
-            data: { displayable: true },
+            data: { displayable: true, fileVersion: before },
           });
           if (file.count !== 1) throw new Error('Unavailable main file');
           return true;

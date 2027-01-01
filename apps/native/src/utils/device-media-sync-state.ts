@@ -55,6 +55,7 @@ const profile = z
     version: z.literal(1),
     serverId: z.string(),
     accountId: z.string(),
+    syncReviewId: id.optional(),
     personalShelfId: z
       .string()
       .nullish()

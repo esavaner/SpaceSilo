@@ -25,7 +25,9 @@ Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49d
 
 [SPA-231](https://linear.app/space-silo/issue/SPA-231) adds [private transfer](../apps/core/README.md#transfer-a-library-to-a-fresh-server). The replacement keeps a single recovery job and per-file offsets and verified versions. The backup server holds the selected date independently of the 24-hour read approval. Keep the write lock and hold at **Awaiting import** through import, indexing and album restoration. Release them only after publication or safe cancellation.
 
-[SPA-232](https://linear.app/space-silo/issue/SPA-232) adds owner-confirmed private import. The replacement saves the user and shelf mappings with the access records, moves verified originals without overwriting existing paths, and checkpoints each note and target file version. After interruption, retry the same job. The **Awaiting Gallery indexing and album restoration** state still blocks library access and phone uploads. Cancellation removes only job-owned items.
+[SPA-232](https://linear.app/space-silo/issue/SPA-232) adds owner-confirmed private import. The replacement saves the user and shelf mappings with the access records, moves verified originals without overwriting existing paths, and checkpoints each note and target file version. After interruption, retry the same job. Cancellation removes only job-owned items.
+
+[SPA-233](https://linear.app/space-silo/issue/SPA-233) indexes verified Gallery files in batches without discovery or reorganization. Check each published version before reusing its hash. Keep the source media ID, shelf-relative path and hash on the main recovery part with its target media ID. Preserve recorded duplicates for album membership. Report loose duplicates, unsupported files and unmatched companions. Generate thumbnails and enabled previews separately. **Awaiting album restoration** still blocks library access and phone uploads. Each phone must review sync settings before resuming automatic uploads.
 
 Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
 

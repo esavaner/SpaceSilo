@@ -58,6 +58,7 @@ const untimed = () => {};
 
 export type DeviceMediaTransferOptions = {
   automatic?: boolean;
+  syncReviewId?: string;
   runId?: string;
   baseline?: DeviceMediaBaseline;
   client: CoreApiClient;
@@ -172,6 +173,8 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     allowDeletionOverride: options.allowDeletionOverride,
   });
   if (!request) throw new LocalMessageError('phone.upload.missing');
+  const review = options.automatic ? options.syncReviewId : options.client.account?.syncReviewId;
+  if (review) request.syncReviewId = review;
   const creationKey = options.runId && syncCreationKey(options.runId, version);
 
   options.onState?.('checking');

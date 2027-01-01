@@ -98,6 +98,7 @@ export async function planRecovery(db: PrismaService, jobId: string) {
     // management flow can set one or grant a server-wide role.
     accounts.push({
       id,
+      syncReviewId: jobId,
       name: name ?? (conflict ? email : null),
       color,
       email: conflict ? id + '@conflict.invalid' : email,
@@ -142,6 +143,7 @@ export async function importAccess(db: PrismaService, job: RecoveryJob) {
   // consume the saved IDs, never a match by email or shelf name.
   await db.$transaction([
     db.user.createMany({ data: accounts }),
+    db.$executeRaw`UPDATE "User" SET "syncReviewId" = ${job.id} WHERE id = ${mapping.ownerId}`,
     db.shelf.createMany({ data: libraries }),
     db.shelfMember.createMany({ data: members }),
     db.recoveryJob.update({ where: { id: job.id }, data: { mapping } }),

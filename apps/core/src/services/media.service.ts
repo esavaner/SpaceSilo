@@ -113,7 +113,7 @@ type AttachFileInput = MediaFileInput & {
 
 type ManifestFileInput = Pick<AttachFileInput, 'filePath' | 'originalName' | 'hash' | 'size'> & {
   role: string;
-  modifiedAt?: Date;
+  modifiedAt?: Date | null;
 };
 
 type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
@@ -617,16 +617,14 @@ export class MediaService {
     }
   }
 
-  async prepareMediaManifest(input: {
-    shelfId: string;
-    capturedAt: Date;
-    captureDateEdited?: boolean;
-    files: ManifestFileInput[];
-  }) {
-    const main = input.files.find((component) => component.role === 'main');
-    if (!main) {
-      throw new Error('Media manifest must contain a main file.');
-    }
+  manifestMain(
+    input: {
+      shelfId: string;
+      capturedAt: Date;
+      captureDateEdited?: boolean;
+    },
+    main: ManifestFileInput
+  ) {
     const storedPath = getStoredMediaPath(main.filePath);
     const supported = isSupportedMedia(main.originalName);
     const video = isSupportedVideo(main.originalName);
@@ -640,18 +638,38 @@ export class MediaService {
         input.captureDateEdited ? { captureDateEdited: true } : null,
         supported ? { mediaType: video ? 'video' : 'image' } : undefined
       ),
+    };
+  }
+
+  manifestFile(component: ManifestFileInput, fileVersion: string) {
+    return {
+      originalName: component.originalName,
+      path: getStoredMediaPath(component.filePath),
+      hash: component.hash,
+      size: component.size,
+      modifiedAt: component.modifiedAt,
+      fileVersion,
+      available: true,
+      displayable:
+        component.role === 'main' ? isSupportedVideo(component.originalName) : isSupportedMedia(component.originalName),
+      role: component.role,
+    };
+  }
+
+  async prepareMediaManifest(input: {
+    shelfId: string;
+    capturedAt: Date;
+    captureDateEdited?: boolean;
+    files: ManifestFileInput[];
+  }) {
+    const main = input.files.find((component) => component.role === 'main');
+    if (!main) throw new Error('Media manifest must contain a main file.');
+    return {
+      ...this.manifestMain(input, main),
       files: await Promise.all(
-        input.files.map(async (component) => ({
-          originalName: component.originalName,
-          path: getStoredMediaPath(component.filePath),
-          hash: component.hash,
-          size: component.size,
-          modifiedAt: component.modifiedAt,
-          fileVersion: mediaFileVersion(await fs.promises.lstat(component.filePath, { bigint: true })),
-          available: true,
-          displayable: component === main ? video : isSupportedMedia(component.originalName),
-          role: component.role,
-        }))
+        input.files.map(async (component) =>
+          this.manifestFile(component, mediaFileVersion(await fs.promises.lstat(component.filePath, { bigint: true })))
+        )
       ),
     };
   }

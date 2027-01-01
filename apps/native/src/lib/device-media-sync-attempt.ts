@@ -66,6 +66,18 @@ export async function executeSyncAttempt(options: Attempt) {
     await notify(waiting);
     return eligible ? 'waiting' : 'blocked';
   };
+  if (
+    client &&
+    client !== 'offline' &&
+    client.account?.syncReviewId &&
+    client.account.syncReviewId !== profile.syncReviewId
+  ) {
+    store.save({
+      profile: { ...profile, enabled: false, pendingRequested: false, activeRunId: null, nextRunAt: null },
+      runtime: { ...emptyRuntime(), error: 'sync.recoveryReview' },
+    });
+    return 'idle';
+  }
   if (!client || client === 'offline' || client.account?.id !== profile.accountId || !profile.personalShelfId) {
     if (profile.activeRunId && runtime.status === 'interrupted') {
       const progress = await openSyncProgress(profile, await getDeviceMediaInstallationId(), profile.activeRunId);
@@ -95,6 +107,7 @@ export async function executeSyncAttempt(options: Attempt) {
     (await allowed(binding)) &&
     !controller.signal.aborted &&
     client.account?.id === binding.accountId &&
+    (!client.account.syncReviewId || client.account.syncReviewId === binding.syncReviewId) &&
     (options.connected?.(client) ?? true) &&
     shouldContinue() &&
     store.current();

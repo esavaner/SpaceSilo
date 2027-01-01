@@ -118,6 +118,7 @@ it('approves just the selected retained point on the two signed-in servers and k
     prepare: vi.fn(async () => ({ job: draft })),
     start: vi.fn(),
     importLibrary: vi.fn(),
+    retry: vi.fn(),
     cancel: vi.fn(),
   };
   archive.client.recovery = { approve: vi.fn(async () => ({ publicKey: 'archive-key' })) };
@@ -189,10 +190,21 @@ it('approves just the selected retained point on the two signed-in servers and k
   expect(target.client.recovery.importLibrary).not.toHaveBeenCalled();
   await press(t('backups.recovery.import'));
   expect(target.client.recovery.importLibrary).toHaveBeenCalledExactlyOnceWith('one');
-  Object.assign(status.job, { phase: 'imported', imported: 3 });
+  Object.assign(status.job, {
+    phase: 'indexing',
+    imported: 3,
+    gallery: { processed: 1, items: 1, duplicates: 0, unsupported: 0, orphaned: 0 },
+    derivatives: { ready: 0, pending: 1, failed: 0 },
+  });
+  render(createElement(modal.type, modal.props));
+  expect(labels().join(' ')).toContain('1 of 1 files checked');
+  expect(labels().join(' ')).toContain('1 pending');
+  Object.assign(status.job, { phase: 'imported', derivatives: { ready: 0, pending: 0, failed: 1 } });
   render(createElement(modal.type, modal.props));
   expect(controls.has(t('backups.recovery.import'))).toBe(false);
   expect(labels().join(' ')).toContain(t('backups.recovery.imported'));
+  await press(t('backups.recovery.retryDerivatives'));
+  expect(target.client.recovery.retry).toHaveBeenCalledExactlyOnceWith('one');
   await press(t('backups.recovery.cancel'));
   expect(target.client.recovery.cancel).not.toHaveBeenCalled();
   await press(t('backups.recovery.cancel'));

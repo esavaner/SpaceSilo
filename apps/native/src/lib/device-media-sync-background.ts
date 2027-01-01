@@ -103,6 +103,7 @@ async function prepareHeadlessUploads(run: SyncRun): Promise<DeviceMediaSyncRunn
       try {
         const transfer = await transferDeviceMediaItem({
           automatic: true,
+          syncReviewId: profile.syncReviewId,
           runId,
           client: run.client,
           item,

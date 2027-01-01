@@ -56,7 +56,10 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
     gcTime: 0,
     refetchInterval: ({ state }) => {
       const job = state.data?.job;
-      return job && !job.error && !['approval', 'staged', 'imported'].includes(job.phase) ? 2500 : false;
+      return job &&
+        (job.derivatives?.pending || (!job.error && !['approval', 'staged', 'imported'].includes(job.phase)))
+        ? 2500
+        : false;
     },
   });
   const job = status.data?.job;
@@ -201,7 +204,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
               ? t('backups.recovery.spaceError')
               : translateDescriptor(t, job.error)}
           {job.failedPath && ' · ' + job.failedPath}
-          {job.phase === 'importing' &&
+          {(job.phase === 'importing' || job.phase === 'indexing') &&
             job.error === 'api.file.verificationFailed' &&
             ' ' + t('backups.recovery.damagedImport')}
         </ErrorMessage>
@@ -234,6 +237,11 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
         {!canceling && job?.error && !expired && (
           <Button loading={busy} onPress={() => run(() => api.retry(job.id))}>
             {t('retry')}
+          </Button>
+        )}
+        {!canceling && job?.phase === 'imported' && !!job.derivatives?.failed && (
+          <Button loading={busy} onPress={() => run(() => api.retry(job.id))}>
+            {t('backups.recovery.retryDerivatives')}
           </Button>
         )}
         {!canceling && job?.phase === 'staged' && job.review && (
@@ -345,10 +353,17 @@ function Summary({ point, status, dates }: { point: RecoveryPoint; status: Recov
       {job?.point && (
         <>
           <Text.M weight={600}>
-            {job.phase === 'importing' || job.phase === 'imported'
+            {job.phase === 'importing' || job.phase === 'indexing' || job.phase === 'imported'
               ? t('backups.recovery.importProgress', { imported: job.imported, total: point.stats.totalCount })
               : t('backups.recovery.progress', { bytes: fileSize(job.bytes), total, verified: job.verified })}
           </Text.M>
+          {job.gallery && (
+            <CompactStack>
+              <Text.M>{t('backups.recovery.gallery', { ...job.gallery, total: point.stats.photos.count })}</Text.M>
+              <SecondaryText>{t('backups.recovery.skipped', { ...job.gallery })}</SecondaryText>
+              {job.derivatives && <Text.M>{t('backups.recovery.derivatives', { ...job.derivatives })}</Text.M>}
+            </CompactStack>
+          )}
           {job.phase !== 'canceling' && <SecondaryText>{t('backups.recovery.private')}</SecondaryText>}
         </>
       )}

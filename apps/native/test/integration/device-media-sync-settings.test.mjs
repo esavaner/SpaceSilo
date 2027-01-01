@@ -22,6 +22,23 @@ async function mountDisabledSync() {
   return fixture;
 }
 
+it('requires a saved review for the recovered library before foreground sync can resume', async () => {
+  const { view, server, gallery, render, profile } = await mountInterruptedRun({ fresh: true });
+  server.client.account.syncReviewId = 'restored';
+  await render();
+  expect(profile().enabled).toBe(false);
+  expect(view.state.runtime.error).toBe('sync.recoveryReview');
+  await act(async () => view.state.setEnabled(true));
+  expect(gallery.checkDeviceMedia).not.toHaveBeenCalled();
+  expect(profile().enabled).toBe(false);
+  await act(async () => view.state.saveSettings({ ...syncSettings, syncReviewId: 'restored' }));
+  expect(profile()).toMatchObject({ enabled: false, syncReviewId: 'restored' });
+  await act(async () => view.state.setEnabled(true));
+  await advance(20);
+  expect(gallery.startDeviceMediaUpload.mock.calls[0][0].syncReviewId).toBe('restored');
+  expect(view.state.runtime.status).toBe('complete');
+});
+
 it('cancels the active and queued phone uploads in one durable update', async () => {
   const { view, server, gallery } = await mountDisabledSync();
   server.client.notifications = { upload: vi.fn(async () => {}) };

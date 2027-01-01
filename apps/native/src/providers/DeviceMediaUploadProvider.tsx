@@ -227,6 +227,7 @@ function useDeviceUploadQueue() {
       if (controller.signal.aborted) throw new DeviceMediaUnavailable();
       const transferOptions: DeviceMediaTransferOptions = {
         automatic: !!item.automatic,
+        syncReviewId: run?.profile.syncReviewId,
         allowDeletionOverride: item.allowDeletionOverride,
         runId: item.automatic?.runId,
         baseline: run?.baseline,

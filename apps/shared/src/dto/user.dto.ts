@@ -78,6 +78,7 @@ export const USER_RESPONSE_SELECT = {
   color: true,
   role: true,
   settings: true,
+  syncReviewId: true,
   createdAt: true,
   updatedAt: true,
   disabledAt: true,

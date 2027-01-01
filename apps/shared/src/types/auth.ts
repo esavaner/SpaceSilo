@@ -5,6 +5,7 @@ export type TokenPayload = {
   email: string;
   role: Role;
   sid: string;
+  syncReviewId?: string | null;
   typ: 'access' | 'refresh';
   iat?: number;
   exp?: number;

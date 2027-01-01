@@ -357,6 +357,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
+    if (user.syncReviewId && dto.syncReviewId !== user.syncReviewId) throw Err.Conflict('api.backup.syncReview');
     if (
       dto.components.filter((component) => component.role === 'main').length !== 1 ||
       componentExtensions(dto.components).size !== dto.components.length

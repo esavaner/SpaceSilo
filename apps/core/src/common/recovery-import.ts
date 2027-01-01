@@ -166,7 +166,8 @@ export async function importRecovery(
     }
     const key = fileKey(path);
     const part = await db.recoveryPart.findUnique({ where: partId(job.id, key) });
-    if (!part?.version || part.path !== path || part.offset !== BigInt(entry.size)) throw invalidCopy();
+    if (!part?.version || part.path !== path || part.sha256 !== entry.sha256 || part.offset !== BigInt(entry.size))
+      throw invalidCopy();
     const staged = childPath(dirs[kind], key);
     if (kind === 'notes') {
       await importNote(db, part, staged, entry, users, shelves);
@@ -228,6 +229,7 @@ export async function undoImport(db: PrismaService, job: RecoveryJob) {
   await db.$transaction([
     db.shelf.deleteMany({ where: { id: { in: ids } } }),
     db.user.deleteMany({ where: { id: { in: accounts } } }),
+    db.$executeRaw`UPDATE "User" SET "syncReviewId" = NULL WHERE "syncReviewId" = ${job.id}`,
     db.recoveryJob.update({ where: { id: job.id }, data: { mapping: Prisma.DbNull } }),
   ]);
 }

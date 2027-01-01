@@ -19,6 +19,22 @@ import {
   saveDeviceMediaStatusCache,
 } from '@/utils/device-media-status-cache';
 
+it('pauses an interrupted phone backup on reconnect until recovery settings are reviewed', async () => {
+  const { task, profile, gallery, reconnect, files, key } = await interruptedRun();
+  reconnect.mockImplementation(async function () {
+    this.account.syncReviewId = 'restored';
+    return true;
+  });
+  await task();
+  expect(gallery.checkDeviceMedia).not.toHaveBeenCalled();
+  expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  expect(profile()).toMatchObject({ enabled: false, activeRunId: null });
+  expect(JSON.parse(files.get(runtimeKey)).error).toBe('sync.recoveryReview');
+  files.set(key, JSON.stringify({ ...profile(), enabled: true, pendingRequested: true, syncReviewId: 'restored' }));
+  await task();
+  expect(gallery.startDeviceMediaUpload.mock.calls[0][0].syncReviewId).toBe('restored');
+});
+
 it.each(['start', 'check', 'cache'])('recovers a committed upload from %s before its progress write', async (path) => {
   const { item: lost, prior, task, gallery, profile, files, key } = await interruptedRun();
   const runId = prior.activeRunId;

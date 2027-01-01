@@ -104,6 +104,13 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   await target.post(id + '/retry', {}, 409);
   const saved = await target.wait('imported');
   expect(saved.imported).toBe(point.stats.totalCount);
+  expect(saved.gallery).toMatchObject({ processed: 2, items: 1 });
+  expect(await db.media.findFirst({ include: { files: true } })).toMatchObject({
+    path: 'personal-admin/example.jpg',
+    files: expect.arrayContaining([
+      expect.objectContaining({ path: 'personal-admin/example.jpg.xmp', role: 'sidecar:xmp' }),
+    ]),
+  });
   expect((await stat(photo, { bigint: true })).ino).toBe(before.ino);
   expect(state.recoveryReads).toBe(reads);
   await target.restart();
@@ -115,7 +122,7 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   await expectStatus(401, target.login(credentials('admin')));
   await expectStatus(200, target.login(credentials('owner')));
   expect(await db.instanceSettings.findFirstOrThrow()).toEqual(settings);
-  expect(await db.user.findMany({ where: { role: 'owner' } })).toEqual([setup]);
+  expect(await db.user.findMany({ where: { role: 'owner' } })).toEqual([{ ...setup, syncReviewId: id }]);
   expect(await db.user.count()).toBe(5);
   expect(await db.shelf.count()).toBe(5);
   expect((await db.recoveryJob.findFirstOrThrow()).mapping).toEqual(mapping);
@@ -179,6 +186,8 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   expect(await db.shelf.findMany()).toEqual([personal]);
   expect(await db.user.findMany()).toEqual([setup]);
   expect(await db.note.count()).toBe(0);
+  expect(await db.media.count()).toBe(0);
+  expect(await db.user.findFirstOrThrow()).toEqual(setup);
   expect(await readdir(join(target.files, personal.id))).toEqual([]);
   await removeSnapshot(point.snapshot);
 }, 60000);

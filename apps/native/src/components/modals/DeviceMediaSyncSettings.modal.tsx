@@ -25,6 +25,12 @@ export const DeviceMediaSyncSettingsModal = () => {
   const [draftCollisionPolicy, setDraftCollisionPolicy] = useState(collisionPolicy);
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const syncReviewId = destination.selectedServer?.client.account?.syncReviewId ?? undefined;
+  const review =
+    syncReviewId &&
+    (syncReviewId !== sync.profile.syncReviewId ||
+      destination.selectedServer?.id !== sync.profile.serverId ||
+      destination.selectedServer?.client.account?.id !== sync.profile.accountId);
 
   const save = async () => {
     setSubmitted(true);
@@ -36,6 +42,7 @@ export const DeviceMediaSyncSettingsModal = () => {
       const saved = await sync.saveSettings({
         serverId: server.id,
         accountId: server.client.account.id,
+        syncReviewId,
         personalShelfId: shelf.id,
         intervalMinutes: Number(draftInterval),
         wifiOnly: draftWifiOnly,
@@ -59,11 +66,12 @@ export const DeviceMediaSyncSettingsModal = () => {
     <FormModal
       title={t(sync.profile.serverId ? 'nav.settings' : 'sync.setup.title')}
       message={t('sync.settings.help')}
-      confirmLabel={t('save')}
+      confirmLabel={t(review ? 'sync.confirmReview' : 'save')}
       loading={saving}
       onConfirm={save}
     >
       <CompactStack>
+        {review && <Text.M>{t('sync.recoveryReview')}</Text.M>}
         {destination.availableServers.length === 1 && destination.selectedServer && destination.targetShelf && (
           <InsetPanel>
             <SecondaryText>{t('sync.target')}</SecondaryText>

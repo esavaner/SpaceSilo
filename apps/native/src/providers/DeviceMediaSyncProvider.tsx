@@ -39,7 +39,14 @@ import { useServerContext } from '@/providers/ServerProvider';
 
 type DeviceMediaSyncSettings = Pick<
   DeviceMediaSyncProfile,
-  'serverId' | 'accountId' | 'personalShelfId' | 'intervalMinutes' | 'wifiOnly' | 'chargingOnly' | 'collisionPolicy'
+  | 'serverId'
+  | 'accountId'
+  | 'syncReviewId'
+  | 'personalShelfId'
+  | 'intervalMinutes'
+  | 'wifiOnly'
+  | 'chargingOnly'
+  | 'collisionPolicy'
 >;
 
 function useSyncState() {
@@ -142,6 +149,8 @@ function useSyncState() {
           const target = allServers.find((candidate) => candidate.id === profile.serverId);
           if (target?.client.status === ClientStatus.ERROR)
             await deviceMediaRequest(() => target.client.reconnect(), controller.signal).catch(() => false);
+          if (target?.client.account?.syncReviewId && target.client.account.syncReviewId !== profile.syncReviewId)
+            return target.client;
           return boundServer()?.client ?? (target?.client.status === ClientStatus.ERROR ? 'offline' : undefined);
         },
         connected: (client) => boundServer()?.client === client,
@@ -216,6 +225,7 @@ function useSyncState() {
     const targetChanged =
       settings.serverId !== current.serverId ||
       settings.accountId !== current.accountId ||
+      settings.syncReviewId !== current.syncReviewId ||
       settings.personalShelfId !== current.personalShelfId;
     const changed = bumpSyncProfileRevision({
       ...current,
@@ -240,6 +250,8 @@ function useSyncState() {
   const setEnabled = async (enabled: boolean) => {
     const current = store.profile;
     if (enabled && (current.enabled || !canEnableDeviceMediaSync(current) || !boundServer())) return;
+    const review = boundServer()?.client.account?.syncReviewId;
+    if (enabled && review && review !== current.syncReviewId) return;
     if (!enabled) {
       constraints.reset();
       if (current.activeRunId) uploads.cancelRun(current.activeRunId);

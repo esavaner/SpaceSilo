@@ -170,7 +170,7 @@ async function download(
   checkPart(await file.stat({ bigint: true }), part);
   async function checkpoint(next: number, version: string | null) {
     await db.$transaction([
-      db.recoveryPart.update({ where, data: { offset: next, version } }),
+      db.recoveryPart.update({ where, data: { offset: next, version, sha256: version ? sha256 : null } }),
       db.recoveryJob.update({
         where: { id: jobId },
         data: {

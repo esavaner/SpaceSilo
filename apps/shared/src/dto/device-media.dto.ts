@@ -90,6 +90,9 @@ class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
 }
 
 export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
+  @OptionalString()
+  syncReviewId?: string;
+
   @BoundedString(128)
   clientUploadId!: string;
 

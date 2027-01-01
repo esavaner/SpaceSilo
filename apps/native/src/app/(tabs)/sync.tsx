@@ -90,7 +90,9 @@ const SyncPage = () => {
   const due = profile.enabled && syncDeadlineReached(profile);
   const runStatus = due && !active && runtime.status !== 'failed' ? 'delayed' : runtime.status;
   const configured = canEnableDeviceMediaSync(profile);
-  const canEnable = configured && server?.client.account?.id === profile.accountId;
+  const review = server?.client.account?.syncReviewId;
+  const needsReview = review && (review !== profile.syncReviewId || server.client.account?.id !== profile.accountId);
+  const canEnable = configured && !needsReview && server?.client.account?.id === profile.accountId;
   const album =
     runtime.activity === 'placing' || runtime.activity === 'scanning'
       ? profile.mappings[runtime.mappingIndex - 1]?.sourceAlbumTitle
@@ -218,6 +220,9 @@ const SyncPage = () => {
               />
             </Row>
             {profile.enabled && <SecondaryText>{t('sync.disableToEdit')}</SecondaryText>}
+            {needsReview && runtime.error !== 'sync.recoveryReview' && (
+              <SecondaryText>{t('sync.recoveryReview')}</SecondaryText>
+            )}
           </SettingsPanel>
 
           {notificationNotice}

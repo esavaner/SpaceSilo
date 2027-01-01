@@ -145,7 +145,15 @@ export type RecoveryDate =
     };
 
 export type RecoveryPhase =
-  'approval' | 'transferring' | 'verifying' | 'staged' | 'importing' | 'imported' | 'canceling';
+  'approval' | 'transferring' | 'verifying' | 'staged' | 'importing' | 'indexing' | 'imported' | 'canceling';
+
+export interface RecoveryGallery {
+  processed: number;
+  items: number;
+  duplicates: number;
+  unsupported: number;
+  orphaned: number;
+}
 
 export interface RecoveryReview {
   originalOwner: string;
@@ -167,6 +175,8 @@ export interface RecoveryStatus {
         review: RecoveryReview | null;
         failedPath: string | null;
         imported: number;
+        gallery: RecoveryGallery | null;
+        derivatives: { ready: number; pending: number; failed: number } | null;
         error: ApiMessageKey | null;
         point: RecoveryPoint | null;
         bytes: number;

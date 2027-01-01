@@ -64,6 +64,8 @@ model User {
   disabledAt DateTime?
   deletedAt DateTime?
   settings  Json?
+  // Each phone must review automatic uploads after a library recovery.
+  syncReviewId String?
 
   media     Media[]
   albums    Album[]
@@ -198,6 +200,7 @@ model RecoveryJob {
   point       Json?
   mapping     Json?
   review      Json?
+  gallery     Json?
   failedPath  String?
   error       String?
   bytes       BigInt   @default(0)
@@ -214,8 +217,13 @@ model RecoveryPart {
   offset      BigInt @default(0)
   version     String?
   publishedVersion String?
+  sha256      String?
+  // Main originals bind the snapshot's shelf/path/hash to a new Gallery item.
+  sourceMediaId String?
+  mediaId     String?
 
   @@id([jobId, key])
+  @@unique([jobId, sourceMediaId])
 }
 
 model BackupNonce {
