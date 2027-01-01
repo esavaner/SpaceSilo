@@ -24,6 +24,12 @@ import { readBody } from './utils';
 
 export type BackupCall = <T>(op: string, data: unknown, bytes?: Buffer) => Promise<T>;
 
+export class BackupSpaceError extends Error {
+  constructor(readonly reason: 'api.backup.lowSpace' | 'api.backup.spaceUnavailable') {
+    super(reason);
+  }
+}
+
 const invalid = () => Err.Forbidden('api.backup.peer');
 const maxMetadata = 256 * 1024;
 const maxBytes = 4 * 1024 * 1024;
@@ -146,8 +152,15 @@ export function peerCall(backup: Backup, signal?: AbortSignal): BackupCall {
       if (res.statusCode !== 200) throw invalid();
       const kind = String(res.headers['x-backup-kind']);
       check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, bodyHash(result)));
+      if (kind === 'error') {
+        const reason = JSON.parse(result.toString('utf8'));
+        if (reason === 'api.backup.lowSpace' || reason === 'api.backup.spaceUnavailable')
+          throw new BackupSpaceError(reason);
+        throw invalid();
+      }
       return (kind === 'bytes' ? result : JSON.parse(result.toString('utf8'))) as T;
-    } catch {
+    } catch (error) {
+      if (error instanceof BackupSpaceError) throw Err.ServiceUnavailable(error.reason);
       if (deadline.aborted || signal?.aborted) throw Err.ServiceUnavailable('api.backup.timeout');
       throw Err.ServiceUnavailable('api.backup.peer');
     }
@@ -196,9 +209,14 @@ export async function receivePeer(
   } catch {
     throw invalid();
   }
-  const output = await handle(op, data, body.subarray(Number(length)));
-  const kind = Buffer.isBuffer(output) ? 'bytes' : 'json';
-  const result = Buffer.isBuffer(output) ? output : Buffer.from(JSON.stringify(output ?? null));
+  // Only these public failures travel as authenticated receipts. Never forward a filesystem error.
+  const output = await handle(op, data, body.subarray(Number(length))).catch((error) => {
+    if (error instanceof BackupSpaceError) return error;
+    throw error;
+  });
+  const kind = output instanceof BackupSpaceError ? 'error' : Buffer.isBuffer(output) ? 'bytes' : 'json';
+  const value = output instanceof BackupSpaceError ? output.reason : output;
+  const result = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value ?? null));
   if (result.length > maxBytes + maxMetadata) throw invalid();
   res.set('X-Backup-Kind', kind);
   res.set('X-Backup-Signature', sign(key, 'receipt', signature, kind, bodyHash(result)));

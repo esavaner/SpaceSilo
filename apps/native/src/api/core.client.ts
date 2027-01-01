@@ -413,6 +413,7 @@ export class CoreApiClient extends ApiClient {
 
   public readonly backups = {
     findAll: () => this.get<Api.BackupResponse[]>('/backups'),
+    updateReserve: this.mutation<Api.UpdateBackupReserveRequest, Api.BackupSpaceResponse>('/backups/space', 'PATCH'),
     createIncoming: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('/backups/incoming'),
     createOutgoing: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('/backups/outgoing'),
     update: this.byId<Api.UpdateBackupRequest, Api.BackupResponse>('PATCH', '/backups'),

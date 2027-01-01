@@ -10,6 +10,7 @@ import { browseSnapshots, receiveRestore, restoreBackup } from '../../src/common
 import type { PrismaService } from '../../src/common/prisma.service';
 import { cleanupSnapshot, receiveSnapshot, recoverPublication } from '../../src/common/backup-snapshot-receiver';
 import { runSnapshot } from '../../src/common/backup-snapshots';
+import { BackupSpaceService } from '../../src/services/backup-space.service';
 import {
   expiredSnapshots,
   listSnapshots,
@@ -53,6 +54,34 @@ beforeEach(async ({ onTestFinished }) => {
     copyFiles: true,
   } as Backup;
   transferred = 0;
+});
+
+it('charges competing pairs against the same free space even if one finishes during the other reading', async () => {
+  const space = new BackupSpaceService({
+    instanceSettings: { findUniqueOrThrow: async () => ({ backupReserveMiB: 10 }) },
+  } as unknown as PrismaService);
+  await space.initialize();
+  const stats = { ...(await fs.statfs(root, { bigint: true })), frsize: 1024n ** 2n, bavail: 14n };
+  const delayed = Promise.withResolvers<typeof stats>();
+  using statfs = vi.spyOn(fs, 'statfs').mockResolvedValue(stats).mockReturnValueOnce(delayed.promise);
+  const begin = (pair: Backup) =>
+    receiveSnapshot(
+      prisma,
+      pair,
+      'snapshot.begin',
+      { sourceCreatedAt: new Date().toISOString() },
+      Buffer.alloc(0),
+      undefined,
+      () => space.acquire()
+    );
+  const other = { ...backup, id: randomUUID() };
+  const waiting = begin(other);
+  const id = await begin(backup);
+  delayed.resolve(stats);
+  await expect(waiting).rejects.toThrow('api.backup.lowSpace');
+  await expect(fs.stat(join(root, 'storage', '_backups', other.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  await call('snapshot.status', { id });
+  using _retry = await space.acquire();
 });
 
 it.each(['before', 'after'])('recovers a restart %s the publication rename exactly once', async (when) => {

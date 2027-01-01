@@ -40,7 +40,12 @@ export class SetNotificationReadRequest {
   read!: boolean;
 }
 
+export type BackupWarning =
+  | { kind: 'backupWarning'; reason: 'overdue'; source: string; destination: string }
+  | { kind: 'backupWarning'; reason: 'low' | 'unavailable' };
+
 export type NotificationEvent =
+  | BackupWarning
   | { kind: 'invite'; invite: ShelfInviteResponse }
   | ({ kind: 'upload' } & Omit<UploadNotificationRequest, 'batchId'>)
   | {

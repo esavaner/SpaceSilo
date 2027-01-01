@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ACTIVITY_HISTORY_LIMIT, compareNewest, hasServerWideAccess, serverWideRoles } from '@repo/shared/common';
 import type {
+  BackupWarning,
   NotificationEvent,
   NotificationResponse,
   SetNotificationReadRequest,
@@ -11,11 +12,11 @@ import { PrismaService } from '@/common/prisma.service';
 import { ShelvesService, visibleInvites } from './shelves.service';
 
 type Outcome = Exclude<NotificationEvent, { kind: 'invite' }>;
-type AdminOutcome = Outcome & ({ kind: 'scan'; userId: string } | { kind: 'backup'; userId?: never });
+type AdminOutcome = Outcome & ({ kind: 'scan'; userId: string } | { kind: 'backup' | 'backupWarning'; userId?: never });
 
 function visibleOutcomes(user: TokenPayload) {
   const kinds = ['upload'];
-  if (hasServerWideAccess(user.role)) kinds.push('scan', 'backup');
+  if (hasServerWideAccess(user.role)) kinds.push('scan', 'backup', 'backupWarning');
   return { userId: user.sub, OR: kinds.map((kind) => ({ key: { startsWith: kind + ':' } })) };
 }
 
@@ -60,6 +61,14 @@ export class NotificationsService {
     } catch {
       this.logger.warn(`Could not save ${event.kind} notification`);
     }
+  }
+
+  async syncBackupWarnings(warnings: Map<string, BackupWarning>) {
+    // Keep read state and the original timestamp until the condition changes.
+    await this.prisma.notification.deleteMany({
+      where: { key: { startsWith: 'backupWarning:', notIn: [...warnings.keys()].map((id) => 'backupWarning:' + id) } },
+    });
+    for (const [id, event] of warnings) await this.recordAdminOutcome(id, event);
   }
 
   async list(user: TokenPayload): Promise<NotificationResponse[]> {

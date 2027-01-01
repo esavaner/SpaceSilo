@@ -43,6 +43,7 @@ model InstanceSettings {
   serverName        String             @default("Stowfinch")
   disabled          Boolean            @default(false)
   maxUploadSize     BigInt             @default(10737418240)
+  backupReserveMiB  Int                @default(1024)
   trashRetentionDays Int?
   previewsEnabled   Boolean            @default(true)
   thumbnailMaxSize  Int                @default(300)
@@ -113,6 +114,8 @@ model Backup {
   direction                BackupDirection
   active                   Boolean         @default(true)
   schedule                 String
+  scheduleStartedAt        DateTime?
+  scheduleTimeZone         String?
   copyPhotos               Boolean         @default(false)
   copyFiles                Boolean         @default(false)
   copyNotes                Boolean         @default(false)

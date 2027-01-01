@@ -1,7 +1,14 @@
-import { MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
+import { MAX_BACKUP_RESERVE_MIB, MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
 import { IsIn, IsString, IsUrl, Max } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalCount, OptionalString } from './validation';
+import {
+  NonEmptyString,
+  NonNegativeInt,
+  OptionalBoolean,
+  OptionalCount,
+  OptionalString,
+  OriginalValue,
+} from './validation';
 
 import type { BackupDirection } from '../prisma/generated/client';
 
@@ -119,6 +126,18 @@ export type BackupStatsResponse = Record<BackupCategory, { count: number; sizeBy
 
 export type BackupSettings = Required<Omit<UpdateBackupRequest, 'publicKey'>>;
 
+export class UpdateBackupReserveRequest {
+  @OriginalValue()
+  @NonNegativeInt()
+  @Max(MAX_BACKUP_RESERVE_MIB)
+  reserveMiB!: number;
+}
+
+export interface BackupSpaceResponse extends UpdateBackupReserveRequest {
+  availableBytes: number | null;
+  status: 'ok' | 'low' | 'unavailable';
+}
+
 export interface BackupResponse extends Required<CreateBackupRequest> {
   id: string;
   direction: BackupDirection;
@@ -128,6 +147,8 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   runCount: number;
   running: boolean;
   cleanupPending: boolean;
+  overdue: boolean;
+  space?: BackupSpaceResponse;
   createdAt: Date;
   updatedAt: Date;
   lastRunAt?: Date | null;

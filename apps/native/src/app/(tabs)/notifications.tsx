@@ -26,7 +26,13 @@ const Entry = styled.View`
   padding: ${theme.spacing[300]} 0;
 `;
 
-const icons = { invite: Icon.Users, scan: Icon.Image, backup: Icon.DatabaseBackup, upload: Icon.CloudUpload };
+const icons = {
+  invite: Icon.Users,
+  scan: Icon.Image,
+  backup: Icon.DatabaseBackup,
+  backupWarning: Icon.DatabaseBackup,
+  upload: Icon.CloudUpload,
+};
 
 type ServerGroup = ReturnType<typeof groupNotifications>[number];
 type DeviceGroup = { id: null; label: string; account?: string; entries: ToastEntry[] };

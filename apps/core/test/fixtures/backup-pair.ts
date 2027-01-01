@@ -123,6 +123,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   const state = {
     offline: false,
     dropWrite: false,
+    afterWrite: undefined as (() => Promise<void>) | undefined,
     dropCommit: false,
     dropStatus: false,
     statusChecks: 0,
@@ -143,6 +144,18 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     if (op === 'snapshot.write')
       state.bytes += Number(req.headers['content-length']) - Number(req.headers['x-backup-length']);
     const upstream = request(base + req.url, { method: req.method, headers: req.headers }, (response) => {
+      if (state.afterWrite && op === 'snapshot.write') {
+        const change = state.afterWrite;
+        state.afterWrite = undefined;
+        void change().then(
+          () => {
+            res.writeHead(response.statusCode!, response.headers);
+            response.pipe(res);
+          },
+          () => res.destroy()
+        );
+        return;
+      }
       if (state.holdRestore && op === 'restore.entries') {
         const hold = state.holdRestore;
         state.holdRestore = undefined;

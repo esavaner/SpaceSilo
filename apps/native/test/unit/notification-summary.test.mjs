@@ -52,6 +52,25 @@ it('distinguishes clean, incomplete and failed Gallery scans', () => {
   });
 });
 
+it('identifies overdue routes and gives localized recovery steps for space warnings', () => {
+  const event = { kind: 'backupWarning', source: 'Home', destination: 'Archive' };
+  expect(notificationSummary(t, { ...event, reason: 'overdue' })).toEqual({
+    title: 'Home to Archive',
+    details: t('backups.overdue'),
+    tone: 'warning',
+  });
+  for (const [reason, key] of [
+    ['low', 'api.backup.lowSpace'],
+    ['unavailable', 'api.backup.spaceUnavailable'],
+  ]) {
+    expect(notificationSummary(t, { kind: 'backupWarning', reason })).toEqual({
+      title: 'Backups',
+      details: t(key),
+      tone: 'warning',
+    });
+  }
+});
+
 it('uses only translated backup errors and distinguishes missing counters from zero', () => {
   const event = { kind: 'backup', destination: 'Archive', durationMs: 3700 };
   expect(notificationSummary(t, { ...event, count: 0 }).details).toBe('Archive · 4 sec · 0 items');

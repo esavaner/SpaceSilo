@@ -57,6 +57,19 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
         tone: event.error ? 'error' : issues ? 'warning' : 'success',
       };
     }
+    case 'backupWarning': {
+      if (event.reason === 'overdue')
+        return {
+          title: t('backups.route', { source: event.source, destination: event.destination }),
+          details: t('backups.overdue'),
+          tone: 'warning',
+        };
+      return {
+        title: t('nav.backups'),
+        details: t(event.reason === 'low' ? 'api.backup.lowSpace' : 'api.backup.spaceUnavailable'),
+        tone: 'warning',
+      };
+    }
     case 'backup': {
       const details = [event.destination, `${Math.round(event.durationMs / 1000)} ${t('notifications.seconds')}`];
       if (event.count !== undefined) details.push(`${event.count} ${t('count.item', { count: event.count })}`);

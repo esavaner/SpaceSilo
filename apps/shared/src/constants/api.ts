@@ -153,6 +153,8 @@ const localeKeys = [
   'api.backup.cleanupFailed',
   'api.backup.unlinkFirst',
   'api.backup.interrupted',
+  'api.backup.lowSpace',
+  'api.backup.spaceUnavailable',
   'api.backup.peer',
   'api.backup.pending',
   'api.backup.https',

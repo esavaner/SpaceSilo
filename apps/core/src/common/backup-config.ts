@@ -1,4 +1,5 @@
 import {
+  BACKUP_GRACE_HOURS,
   isNonNegativeSafeInteger,
   backupSettings,
   selectedBackupCategories,
@@ -24,12 +25,32 @@ function serverUrl(value: string) {
   return url;
 }
 
-export function nextRun(schedule: string) {
+export function nextRun(schedule: string, currentDate?: Date, tz?: string) {
   try {
-    return CronExpressionParser.parse(schedule).next().toDate();
+    return CronExpressionParser.parse(schedule, { currentDate, tz }).next().toDate();
   } catch {
     throw Err.BadRequest('api.backupsInvalidSchedule');
   }
+}
+
+type Schedule = Pick<
+  Backup,
+  | 'active'
+  | 'pending'
+  | 'unlinked'
+  | 'schedule'
+  | 'scheduleStartedAt'
+  | 'scheduleTimeZone'
+  | 'createdAt'
+  | 'lastSuccessAt'
+>;
+
+export function backupOverdue(backup: Schedule, now = Date.now()) {
+  if (!backup.active || backup.pending || backup.unlinked) return false;
+  const start = backup.scheduleStartedAt ?? backup.createdAt;
+  const since = backup.lastSuccessAt && backup.lastSuccessAt > start ? backup.lastSuccessAt : start;
+  const due = nextRun(backup.schedule, since, backup.scheduleTimeZone ?? undefined);
+  return now >= due.getTime() + BACKUP_GRACE_HOURS * 3_600_000;
 }
 
 export function backupOptions(dto: UpdateBackupRequest, previous?: Backup) {
@@ -85,12 +106,15 @@ export function backupResponse(backup: Backup): BackupResponse {
     createdById: _creator,
     pendingPublication: _pending,
     lastPublication: _published,
+    scheduleStartedAt: _started,
+    scheduleTimeZone: _zone,
     lastError,
     lastStats,
     ...response
   } = backup;
   return {
     ...response,
+    overdue: backupOverdue(backup),
     lastError: lastError ? (readApiMessage(lastError)?.message ?? 'api.backup.syncFailed') : null,
     stats: lastStats ? backupStats(lastStats) : null,
   };

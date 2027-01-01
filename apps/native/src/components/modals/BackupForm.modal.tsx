@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Checkbox, Input, InputInfo, Select, Switch, Text, useModal } from '@repo/shared/native';
-import { useInputSequence } from '../FormInput';
+import { formInputActions, useInputSequence } from '../FormInput';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
 import { ApiError } from '@/api/_client';
@@ -14,6 +14,7 @@ import {
   backupPeriods,
   backupSettings,
   selectedBackupCategories,
+  MAX_BACKUP_RESERVE_MIB,
   MAX_BACKUP_RETENTION,
 } from '@repo/shared/common';
 import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
@@ -21,6 +22,53 @@ import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/ba
 const initial = { schedule: '0 2 * * *' };
 
 type Props = { servers: ServerConnectionWithClient[]; pair?: BackupPair };
+
+export function BackupReserveModal({ server, reserveMiB }: { server: ServerConnectionWithClient; reserveMiB: number }) {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const queries = useQueryClient();
+  const [value, setValue] = useState(String(reserveMiB));
+  const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const invalid = !/^\d+$/.test(value) || Number(value) > MAX_BACKUP_RESERVE_MIB;
+
+  async function save() {
+    setSubmitted(true);
+    if (invalid || saving) return;
+    setSaving(true);
+    try {
+      await server.client.backups.updateReserve({ reserveMiB: Number(value) });
+      void queries.invalidateQueries({ queryKey: ['backups', server.id] });
+      toast.success('backupSaved', t('backups.reserveSaved'));
+      closeModal();
+    } catch (error) {
+      toast.error('backupFailed', tApiErr(t, error, 'backups.reserveFailed'), { description: server.label });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <FormModal
+      title={t('backups.reserve')}
+      message={t('backups.reserveHelp', { server: server.label })}
+      confirmLabel={t('save')}
+      loading={saving}
+      onConfirm={save}
+    >
+      <Input
+        {...formInputActions(save)}
+        required
+        label={t('backups.reserveLabel')}
+        value={value}
+        keyboardType="number-pad"
+        disabled={saving}
+        onChangeText={setValue}
+        error={submitted && invalid ? t('backups.reserveInvalid', { maximum: MAX_BACKUP_RESERVE_MIB }) : undefined}
+      />
+    </FormModal>
+  );
+}
 
 export function BackupFormModal({ servers, pair }: Props) {
   const { t } = useTranslation();

@@ -8,6 +8,7 @@ import { createTestRoot, trackComponent, trackControls, trackText } from '../fix
 import { t } from '../fixtures/i18n';
 
 const openModal = vi.fn();
+const closeModal = vi.fn();
 const invalidateQueries = vi.fn();
 const error = vi.hoisted(() => vi.fn());
 const controls = trackControls();
@@ -39,7 +40,7 @@ vi.mock('@repo/shared/native', async () => {
   const theme = await import('../fixtures/theme.mjs');
   return {
     ...theme,
-    useModal: () => ({ openModal }),
+    useModal: () => ({ openModal, closeModal }),
     Modal: ({ children }) => children,
     ModalButtons: ({ children }) => children,
     Text,
@@ -72,7 +73,7 @@ beforeEach(() => {
     id,
     label: id,
     baseUrl: `https://${id}.example.test`,
-    client: { account: { role: 'admin' }, backups: { update: vi.fn(), trigger: vi.fn() } },
+    client: { account: { role: 'admin' }, backups: { update: vi.fn(), trigger: vi.fn(), updateReserve: vi.fn() } },
   }));
   data = servers.map(({ id }, index) => ({
     ...backupSettings({ schedule: '0 2 * * *', copyPhotos: true, copyNotes: true }),
@@ -120,6 +121,34 @@ it('shows server and schedule errors together on submit and clears each as it is
   expect(schedule().error).toBe(t('api.backup.schedule'));
   await act(async () => schedule().onChangeText('0 2 * * *'));
   expect(schedule().error).toBeUndefined();
+});
+
+it('shows destination capacity and last success, and edits the shared reserve only on the destination', async () => {
+  data[0].overdue = true;
+  data[1].lastSuccessAt = new Date('2026-03-02T10:00:00Z');
+  data[1].space = { status: 'low', availableBytes: 1024, reserveMiB: 1024 };
+  const render = mount();
+  expect(labels()).toContain('1.0 KB free on destination');
+  expect(labels()).toContain(t('api.backup.lowSpace'));
+  expect(labels()).toContain(t('backups.overdue'));
+  expect(labels().join(' ')).toContain(
+    `Last successful backup ${shortDateTimeFormatter('en').format(data[1].lastSuccessAt)}`
+  );
+  render(await openDialog(t('backups.reserve')));
+  const field = () => controls.get(t('backups.reserveLabel'));
+  expect(field().value).toBe('1024');
+  await act(async () => field().onChangeText('-1'));
+  await press(t('save'));
+  expect(field().error).toBeTruthy();
+  expect(servers[1].client.backups.updateReserve).not.toHaveBeenCalled();
+  await act(async () => field().onChangeText('0'));
+  expect(field().error).toBeUndefined();
+  await act(async () => field().onSubmitEditing());
+  expect(servers[1].client.backups.updateReserve).toHaveBeenCalledExactlyOnceWith({ reserveMiB: 0 });
+  expect(servers[0].client.backups.updateReserve).not.toHaveBeenCalled();
+  expect(closeModal).toHaveBeenCalledOnce();
+  expect(error).not.toHaveBeenCalled();
+  expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backups', 'archive'] });
 });
 
 it('lets Save explain missing confirmation before reducing retention', async () => {

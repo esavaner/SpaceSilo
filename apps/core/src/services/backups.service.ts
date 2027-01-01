@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { hasServerWideAccess } from '@repo/shared/common';
+import { hasServerWideAccess, isRecord } from '@repo/shared/common';
 import {
   type Backup,
   type BrowseBackupRequest,
@@ -13,12 +13,21 @@ import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { Err } from '@/common/api-message';
 import { backupConfig, backupOptions, backupResponse, nextRun } from '@/common/backup-config';
-import { approval, createBackupKeys, pairKey, peerCall, receivePeer, type BackupCall } from '@/common/backup-peer';
+import {
+  approval,
+  BackupSpaceError,
+  createBackupKeys,
+  pairKey,
+  peerCall,
+  receivePeer,
+  type BackupCall,
+} from '@/common/backup-peer';
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
 import { receiveSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
 import { listSnapshots, publicSnapshot, snapshotRevision } from '@/common/backup-snapshot-store';
 import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
+import { BackupSpaceService } from './backup-space.service';
 import { BackupStorageService } from './backup-storage.service';
 import { FileStorageService } from './file-storage.service';
 import { GalleryService } from './gallery.service';
@@ -38,6 +47,7 @@ export class BackupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: BackupRunner,
+    private readonly space: BackupSpaceService,
     private readonly backupStorage: BackupStorageService,
     private readonly files: FileStorageService,
     private readonly gallery: GalleryService,
@@ -49,7 +59,15 @@ export class BackupsService {
     const backups = await this.prisma.backup.findMany({
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
-    return backups.map(backupResponse);
+    return backups.map((backup) => ({
+      ...backupResponse(backup),
+      ...(backup.direction === 'incoming' && { space: this.space.read() }),
+    }));
+  }
+
+  async updateReserve(reserveMiB: number, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.space.update(reserveMiB);
   }
 
   private async get(id: string) {
@@ -87,6 +105,7 @@ export class BackupsService {
         throw Err.Conflict('api.backupsDuplicatePair');
       }
       pairKey(data);
+      await this.space.refresh();
     }
     try {
       return backupResponse(await this.prisma.backup.create({ data }));
@@ -111,16 +130,22 @@ export class BackupsService {
 
       // The receiver approves first. Pending edits block traffic with the old settings.
       // Confirmation is idempotent if either side lost the last response.
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (!incoming) {
         const call = peerCall({ ...current, ...options, peerKey });
-        await call('confirm', {});
+        await call('confirm', { timeZone });
       }
+      const restart = options.schedule !== current.schedule || options.active !== current.active;
+      // Failed attempts and edits to retention must not postpone a missed schedule.
+      const started = restart ? null : current.scheduleStartedAt;
       const updated = await this.prisma.backup.update({
         where: { id },
         data: {
           ...options,
           peerKey,
           pending: incoming,
+          scheduleStartedAt: incoming ? started : (started ?? new Date()),
+          scheduleTimeZone: incoming ? current.scheduleTimeZone : timeZone,
           nextRunAt: !incoming && options.active ? nextRun(options.schedule) : null,
         },
       });
@@ -225,10 +250,23 @@ export class BackupsService {
       return receivePeer(this.prisma, current, req, res, async (op, data, bytes) => {
         const backup = await recoverPublication(this.prisma, current);
         if (op === 'confirm') {
-          if (backup.pending) await this.prisma.backup.update({ where: pair, data: { pending: false } });
+          if (!isRecord(data) || typeof data.timeZone !== 'string') throw Err.Forbidden('api.backup.peer');
+          nextRun(backup.schedule, new Date(), data.timeZone);
+          if (backup.pending || backup.scheduleTimeZone !== data.timeZone)
+            await this.prisma.backup.update({
+              where: pair,
+              data: {
+                pending: false,
+                scheduleStartedAt: backup.scheduleStartedAt ?? new Date(),
+                scheduleTimeZone: data.timeZone,
+              },
+            });
           return { confirmed: true };
         }
-        if (op === 'ready') return { ready: true };
+        if (op === 'ready') {
+          using _space = await this.space.acquire();
+          return { ready: true };
+        }
         if (op === 'restore.begin') {
           if (receivingSnapshot(backup) || this.runner.restores.has(pair.id))
             throw Err.Conflict('api.backupsAlreadyRunning');
@@ -252,7 +290,17 @@ export class BackupsService {
         if (!op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
         if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
 
-        const receive = () => receiveSnapshot(this.prisma, backup, op, data, bytes, AbortSignal.timeout(120_000));
+        const receive = async () => {
+          try {
+            return await receiveSnapshot(this.prisma, backup, op, data, bytes, AbortSignal.timeout(120_000), () =>
+              this.space.acquire()
+            );
+          } catch (error) {
+            if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
+              throw new BackupSpaceError('api.backup.lowSpace');
+            throw error;
+          }
+        };
         return op === 'snapshot.commit' ? this.backupStorage.change(receive) : receive();
       });
     });

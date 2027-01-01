@@ -5,6 +5,7 @@ import {
   DeleteBackupDataRequest,
   RestoreBackupRequest,
   type TokenPayload,
+  UpdateBackupReserveRequest,
   UpdateBackupRequest,
 } from '@repo/shared/server';
 import type { Request, Response } from 'express';
@@ -29,6 +30,11 @@ export class BackupsController {
   @Post('outgoing')
   createOutgoing(@Body() dto: CreateBackupRequest, @User() user: TokenPayload) {
     return this.backupsService.create('outgoing', dto, user);
+  }
+
+  @Patch('space')
+  updateReserve(@Body() dto: UpdateBackupReserveRequest, @User() user: TokenPayload) {
+    return this.backupsService.updateReserve(dto.reserveMiB, user);
   }
 
   @Patch(':id')

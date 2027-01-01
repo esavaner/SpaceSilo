@@ -38,6 +38,10 @@ Snapshots cover selected Files, Gallery originals and sidecars, and active notes
 2. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
 3. As owner or admin on both servers, pair in **Backups** and select **Run now**. [Schedules](src/services/backup-runner.service.ts) use source time and run with clients closed.
 
+On the destination, owners and admins can set **Backups → Space reserve** for all incoming pairs (default 1 GiB). The receiver checks filesystem availability before transfer and before each chunk or metadata request, allowing 4 MiB per concurrent request above the reserve. Other applications can still use the disk. If space is low or unavailable, check storage and permissions, free space and select **Run now** on the source. Unfinished transfers can resume. A space warning never triggers pruning.
+
+Both servers warn in **Activity** an hour after the first scheduled time without a successful backup. The schedule uses the source time zone, starting from the latest success or schedule activation, whichever is later. Failed attempts don't reset the deadline. Paused, pending and unlinked pairs are excluded. The scheduler refreshes warnings and destination free space every 30 seconds and clears recovered warnings. Opening **Backups** uses the cached reading.
+
 A cleanup warning in **Backups** or **Activity** means the snapshot was saved. You can browse it immediately. Check destination storage and permissions. The receiver retries cleanup automatically, even with schedules paused. If a receipt is lost, the source checks that run with the receiver before starting another transfer.
 
 After an interruption, retry **Run now**. The receiver can resume the same file path, revision and size across restarts. It keeps unfinished work for at least **seven days of inactivity** per pair, allowing an extra 30 minutes for activity recorded during long transfers. A changed revision starts from zero.

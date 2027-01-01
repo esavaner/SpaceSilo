@@ -1,6 +1,8 @@
 import type { BackupSettings, UpdateBackupRequest } from '../dto/backup.dto';
 
 export const MAX_BACKUP_RETENTION = 365;
+export const MAX_BACKUP_RESERVE_MIB = 2_147_483_647;
+export const BACKUP_GRACE_HOURS = 1;
 export const backupPeriods = ['daily', 'weekly', 'monthly'] as const;
 export const backupOption = { photos: 'copyPhotos', files: 'copyFiles', notes: 'copyNotes' } as const;
 export type BackupCategory = keyof typeof backupOption;

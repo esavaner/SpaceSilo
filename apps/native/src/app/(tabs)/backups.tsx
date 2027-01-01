@@ -41,7 +41,7 @@ import {
   WrappingGrid,
   WrappingRow,
 } from '@/components/layout';
-import { BackupFormModal } from '@/components/modals/BackupForm.modal';
+import { BackupFormModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { AddButton } from '@/components/page-header';
@@ -243,6 +243,7 @@ export default function BackupsPage() {
   const { data, isFetching, errors } = useServerQueries({
     resource: 'backups',
     enabled: focused,
+    refetchInterval: 30_000,
     servers,
     queryFn: (server) => server.client.backups.findAll(),
   });
@@ -304,6 +305,13 @@ export default function BackupsPage() {
     );
     const sourceOffline = errors.some((error) => error.serverId === source?.id);
     const destinationOffline = errors.some((error) => error.serverId === destination?.id);
+    const space = !destinationOffline && !retained ? incoming?.space : undefined;
+    const spaceWarning =
+      space?.status === 'low'
+        ? 'api.backup.lowSpace'
+        : space?.status === 'unavailable'
+          ? 'api.backup.spaceUnavailable'
+          : undefined;
     const ready = outgoing && source && !pending && !retained && !sourceOffline;
     const pairRunning = outgoing?.running || incoming?.running;
     const disabled = Boolean(busy || pairRunning);
@@ -406,6 +414,11 @@ export default function BackupsPage() {
               <SecondaryText>{t('backups.lastRun')}</SecondaryText>
               <Text.S weight={500}>{date(backup.lastRunAt)}</Text.S>
             </RunTime>
+            <RunTime pointerEvents="none" accessible>
+              <SecondaryText>{t('backups.lastSuccess')}</SecondaryText>
+              <Text.S weight={500}>{date((incoming ?? backup).lastSuccessAt)}</Text.S>
+            </RunTime>
+            {backup.overdue && <Text.S color={colors.text.warning}>{t('backups.overdue')}</Text.S>}
             {ready && (
               <RunTime pointerEvents="none" accessible>
                 <SecondaryText>{t('backups.nextRun')}</SecondaryText>
@@ -415,6 +428,28 @@ export default function BackupsPage() {
           </View>
         )}
 
+        {space && destination && (
+          <View pointerEvents="box-none" style={{ gap: 4 }}>
+            <RunTime>
+              <SecondaryText>
+                {space.availableBytes === null
+                  ? t('backups.spaceUnavailable')
+                  : t('backups.freeSpace', { size: fileSize(space.availableBytes) })}
+              </SecondaryText>
+              <Button
+                size="small"
+                variant="secondary"
+                disabled={Boolean(busy)}
+                onPress={() => openModal(<BackupReserveModal server={destination} reserveMiB={space.reserveMiB} />)}
+              >
+                {t('backups.reserve')}
+              </Button>
+            </RunTime>
+            {spaceWarning && spaceWarning !== backup.lastError && (
+              <Text.S color={colors.text.warning}>{t(spaceWarning)}</Text.S>
+            )}
+          </View>
+        )}
         <BackupSummary backup={backup} incoming={incoming} route={route} date={date} />
 
         {retained ? (

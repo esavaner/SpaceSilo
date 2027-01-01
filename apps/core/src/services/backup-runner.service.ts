@@ -1,13 +1,14 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DAY_MS, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
-import { NOTE_SNAPSHOT_SELECT, type Backup } from '@repo/shared/server';
+import { NOTE_SNAPSHOT_SELECT, type Backup, type BackupWarning } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotificationsService } from './notifications.service';
 import { BackupStorageService } from './backup-storage.service';
+import { BackupSpaceService } from './backup-space.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, invalidPath } from '@/common/api-message';
-import { nextRun } from '@/common/backup-config';
+import { backupOverdue, nextRun } from '@/common/backup-config';
 import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
@@ -38,10 +39,12 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly space: BackupSpaceService,
     private readonly storage: BackupStorageService
   ) {}
 
   async onModuleInit() {
+    await this.space.initialize();
     await cleanupInterruptedRestores().catch(() => this.logger.warn('Could not clean interrupted backup restores.'));
     await this.cleanupNoteExports().catch(() => this.logger.warn('Could not clean interrupted backup exports.'));
     await this.poll();
@@ -105,6 +108,42 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async checkHealth() {
+    const pairs = await this.prisma.backup.findMany({
+      where: { unlinked: false },
+      select: {
+        id: true,
+        direction: true,
+        active: true,
+        pending: true,
+        unlinked: true,
+        schedule: true,
+        scheduleStartedAt: true,
+        scheduleTimeZone: true,
+        lastSuccessAt: true,
+        createdAt: true,
+        sourceServerLabel: true,
+        destinationServerLabel: true,
+      },
+    });
+    const warnings = new Map<string, BackupWarning>();
+    if (pairs.some((pair) => pair.direction === 'incoming')) {
+      const { status } = await this.space.refresh();
+      if (status !== 'ok' && pairs.some((pair) => pair.direction === 'incoming' && pair.active && !pair.pending))
+        warnings.set('space', { kind: 'backupWarning', reason: status });
+    }
+    for (const pair of pairs) {
+      if (backupOverdue(pair))
+        warnings.set('overdue:' + pair.id, {
+          kind: 'backupWarning',
+          reason: 'overdue',
+          source: pair.sourceServerLabel.slice(0, 100),
+          destination: pair.destinationServerLabel.slice(0, 100),
+        });
+    }
+    await this.notifications.syncBackupWarnings(warnings);
+  }
+
   async poll() {
     if (this.polling || this.closing) return;
     this.polling = true;
@@ -163,6 +202,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         }).catch(() => this.logger.warn('Could not recover backup publication. Will retry on the next poll.'));
       }
       await this.cleanupTransfers();
+      await this.checkHealth();
     } catch {
       this.logger.warn('Backup scheduler unavailable. Will retry on the next poll.');
     } finally {

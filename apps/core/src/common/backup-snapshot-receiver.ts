@@ -369,7 +369,8 @@ export async function receiveSnapshot(
   op: string,
   data: unknown,
   bytes: Buffer,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  reserveSpace?: () => Promise<Disposable>
 ) {
   signal?.throwIfAborted();
   if (backup.pending || backup.unlinked || !isRecord(data) || (op !== 'snapshot.write' && bytes.length))
@@ -385,6 +386,7 @@ export async function receiveSnapshot(
     const { sourceCreatedAt } = data;
     if (!validSnapshotDate(sourceCreatedAt)) throw invalidCopy();
     forget(backup.id);
+    using _space = await reserveSpace?.();
     const previous = (await listSnapshots(backup)).find((item) => !item.damage);
     const incoming = new Incoming(backup, sourceCreatedAt, previous?.id);
     try {
@@ -400,6 +402,7 @@ export async function receiveSnapshot(
   if (!incoming || incoming.id !== data.id) throw invalidCopy();
   try {
     if (!incoming.matches(backup)) throw invalidCopy();
+    using _space = await reserveSpace?.();
     await incoming.refresh();
     switch (op) {
       case 'snapshot.plan':
