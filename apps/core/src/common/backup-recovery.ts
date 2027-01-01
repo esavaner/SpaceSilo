@@ -113,7 +113,8 @@ export async function* verifyRecovery(
     BEGIN`);
   const author = db.prepare('INSERT INTO authors VALUES (?,?)');
   const shelf = db.prepare('INSERT INTO shelves VALUES (?,?)');
-  const grant = db.prepare('INSERT INTO memberships VALUES (?,?)');
+  const grant = db.prepare(`INSERT INTO memberships SELECT s.id,a.id
+    FROM shelves s, authors a WHERE s.id=? AND a.id=? AND a.active`);
   const media = db.prepare('INSERT INTO media VALUES (?,?,?,?,?)');
   const component = db.prepare('INSERT INTO components(id,media,path,hash,size,main) VALUES (?,?,?,?,?,?)');
   const album = db.prepare('INSERT INTO albums VALUES (?,?,?,?)');
@@ -160,7 +161,7 @@ export async function* verifyRecovery(
         shelf.run(id, owner);
         break;
       case 'memberships':
-        grant.run(shelfId, String(row.userId));
+        check(grant.run(shelfId, String(row.userId)).changes === 1);
         break;
       case 'media':
         check(path.startsWith(shelfId + '/'));
@@ -179,7 +180,6 @@ export async function* verifyRecovery(
   }
   const sha256 = digest.digest('hex');
   check(sha256 === expected && ownerId && next === recoverySections.length);
-  check(!db.prepare('SELECT 1 FROM memberships m JOIN authors a ON a.id=m.user WHERE NOT a.active LIMIT 1').get());
   // A cycle or orphan cannot be reached from a root on the same shelf.
   check(
     db

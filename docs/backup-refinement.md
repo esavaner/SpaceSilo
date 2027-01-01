@@ -25,6 +25,8 @@ Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49d
 
 [SPA-231](https://linear.app/space-silo/issue/SPA-231) adds [private transfer](../apps/core/README.md#transfer-a-library-to-a-fresh-server). The replacement keeps a single recovery job and per-file offsets and verified versions. The backup server holds the selected date independently of the 24-hour read approval. Keep the write lock and hold at **Awaiting import** through import, indexing and album restoration. Release them only after publication or safe cancellation.
 
+[SPA-232](https://linear.app/space-silo/issue/SPA-232) adds owner-confirmed private import. The replacement saves the user and shelf mappings with the access records, moves verified originals without overwriting existing paths, and checkpoints each note and target file version. After interruption, retry the same job. The **Awaiting Gallery indexing and album restoration** state still blocks library access and phone uploads. Cancellation removes only job-owned items.
+
 Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
 
 Keep manual verification ([SPA-211](https://linear.app/space-silo/issue/SPA-211)), latency measurement ([SPA-219](https://linear.app/space-silo/issue/SPA-219)) and shelf selection ([SPA-223](https://linear.app/space-silo/issue/SPA-223)) separate from the recovery sequence. Defer scheduled integrity checks, automatic anomaly detection and repairs.

@@ -4,6 +4,7 @@ import {
   readApiMessage,
   type RecoveryPhase,
   type RecoveryPoint,
+  type RecoveryReview,
   type RecoveryStatus,
 } from '@repo/shared/common';
 import type { PrepareRecoveryRequest, Prisma, RecoveryJob, TokenPayload } from '@repo/shared/server';
@@ -13,6 +14,8 @@ import { serverUrl } from '@/common/backup-config';
 import { createBackupKeys, signedCall } from '@/common/backup-peer';
 import { snapshotDate } from '@/common/backup-snapshot-store';
 import { PrismaService } from '@/common/prisma.service';
+import { planRecovery } from '@/common/recovery-access';
+import { importRecovery, undoImport } from '@/common/recovery-import';
 import { recoveryPeer } from '@/common/recovery-point';
 import { checkCapacity, recoveryVolumes, removeStaging, transferRecovery } from '@/common/recovery-transfer';
 import { reserve } from '@/common/utils';
@@ -32,7 +35,8 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     const job = await this.prisma.recoveryJob.findFirst();
-    if (job && !job.error && job.phase !== 'approval' && job.phase !== 'staged') this.launch(job);
+    if (job && !job.error && ['transferring', 'verifying', 'importing', 'canceling'].includes(job.phase))
+      this.launch(job);
   }
 
   async onModuleDestroy() {
@@ -61,6 +65,11 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
         replacement: row.replacement,
         bytes: Number(row.bytes),
         phase: row.phase as RecoveryPhase,
+        review: row.review as unknown as RecoveryReview | null,
+        failedPath: row.failedPath,
+        imported: row.mapping
+          ? await this.prisma.recoveryPart.count({ where: { jobId: id, publishedVersion: { not: null } } })
+          : 0,
         point: row.point as unknown as RecoveryPoint | null,
         error: readApiMessage(row.error)?.message ?? null,
       },
@@ -112,12 +121,22 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
     return this.status();
   }
 
+  async importLibrary(id: string) {
+    using _lock = reserve(this.busy, 'job', 'api.backupsAlreadyRunning');
+    const job = await this.get(id);
+    if (this.work || job.phase !== 'staged' || !job.review) throw Err.Conflict('api.backup.recovering');
+    this.launch(await this.prisma.recoveryJob.update({ where: { id }, data: { phase: 'importing' } }));
+    return this.status();
+  }
+
   async retry(id: string) {
     using _lock = reserve(this.busy, 'job', 'api.backupsAlreadyRunning');
     const job = await this.get(id);
     if (this.work || !job.error) throw Err.Conflict('api.backupsAlreadyRunning');
-    const phase = job.phase === 'canceling' ? 'canceling' : 'transferring';
-    this.launch(await this.prisma.recoveryJob.update({ where: { id }, data: { error: null, phase } }));
+    const phase = job.phase === 'verifying' ? 'transferring' : job.phase;
+    this.launch(
+      await this.prisma.recoveryJob.update({ where: { id }, data: { error: null, failedPath: null, phase } })
+    );
     return this.status();
   }
 
@@ -130,7 +149,12 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
     } else {
       this.work?.abort.abort();
       await this.work?.done;
-      this.launch(await this.prisma.recoveryJob.update({ where: { id }, data: { phase: 'canceling', error: null } }));
+      this.launch(
+        await this.prisma.recoveryJob.update({
+          where: { id },
+          data: { phase: 'canceling', error: null, failedPath: null },
+        })
+      );
     }
     return this.status();
   }
@@ -147,8 +171,10 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
 
   private async execute(job: RecoveryJob, signal: AbortSignal) {
     const where = { id: job.id };
+    let failedPath: string | null = null;
     try {
       if (job.phase === 'canceling') {
+        await undoImport(this.prisma, job);
         await removeStaging(this.prisma, job.id);
         const result = await signedCall(recoveryPeer(job), job.serverUrl, signal)<{ released: boolean }>('release', {});
         if (!result.released) throw invalidCopy();
@@ -156,18 +182,32 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
         this.gate.release();
         return;
       }
+      if (job.phase === 'importing') {
+        await importRecovery(this.prisma, job, signal, (path) => {
+          failedPath = path;
+        });
+        signal.throwIfAborted();
+        // Gallery indexing and album restoration still own publication.
+        await this.prisma.recoveryJob.update({ where, data: { phase: 'imported' } });
+        return;
+      }
       await transferRecovery(this.prisma, job, signal);
       signal.throwIfAborted();
-      // The later import, indexing and album steps own publication and release.
-      await this.prisma.recoveryJob.update({ where, data: { phase: 'staged' } });
+      const { review } = await planRecovery(this.prisma, job.id);
+      await this.prisma.recoveryJob.update({ where, data: { phase: 'staged', review: { ...review } } });
     } catch (error) {
       if (signal.aborted && this.closing) return;
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
       const low = isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT');
       const message = low
         ? 'api.backup.lowSpace'
-        : (reason ?? (job.phase === 'canceling' ? 'api.backup.cleanupFailed' : 'api.backup.interrupted'));
-      await this.prisma.recoveryJob.update({ where, data: { error: message } });
+        : (reason ??
+          (job.phase === 'canceling'
+            ? 'api.backup.cleanupFailed'
+            : job.phase === 'importing'
+              ? 'api.backup.importFailed'
+              : 'api.backup.interrupted'));
+      await this.prisma.recoveryJob.update({ where, data: { error: message, failedPath } });
     }
   }
 }

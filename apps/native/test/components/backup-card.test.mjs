@@ -114,7 +114,12 @@ it('approves just the selected retained point on the two signed-in servers and k
   data[0].unlinked = true;
   const selection = { backupId: data[0].id, snapshot: 'date', revision: 'complete' };
   const draft = { ...selection, id: 'one', replacement: 'New server', publicKey: 'replacement-key' };
-  target.client.recovery = { prepare: vi.fn(async () => ({ job: draft })), start: vi.fn(), cancel: vi.fn() };
+  target.client.recovery = {
+    prepare: vi.fn(async () => ({ job: draft })),
+    start: vi.fn(),
+    importLibrary: vi.fn(),
+    cancel: vi.fn(),
+  };
   archive.client.recovery = { approve: vi.fn(async () => ({ publicKey: 'archive-key' })) };
   const counts = { count: 1, sizeBytes: 100 };
   const point = {
@@ -165,10 +170,29 @@ it('approves just the selected retained point on the two signed-in servers and k
   expect(target.client.recovery.prepare).toHaveBeenCalledExactlyOnceWith({ ...selection, serverUrl: archive.baseUrl });
   expect(archive.client.recovery.approve).toHaveBeenCalledExactlyOnceWith(draft);
   expect(target.client.recovery.start).toHaveBeenCalledExactlyOnceWith('one', { publicKey: 'archive-key' });
-  status.job = { ...draft, serverUrl: archive.baseUrl, phase: 'staged', point, bytes: 500, verified: 5 };
+  const review = {
+    originalOwner: 'former@example.test',
+    setupOwner: 'setup@example.test',
+    admins: ['admin@example.test'],
+    conflicts: ['taken@example.test'],
+    grants: 2,
+    removedAuthors: 1,
+    disabled: 1,
+  };
+  status.job = { ...draft, serverUrl: archive.baseUrl, phase: 'staged', point, bytes: 500, verified: 5, review };
   render(createElement(modal.type, modal.props));
   expect(labels().join(' ')).toContain(t('backups.recovery.staged'));
   expect(controls.has(t('backups.recovery.approve'))).toBe(false);
+  for (const address of [review.originalOwner, review.setupOwner, ...review.admins, ...review.conflicts])
+    expect(labels().join(' ')).toContain(address);
+  expect(labels()).toContain(t('backups.recovery.sync'));
+  expect(target.client.recovery.importLibrary).not.toHaveBeenCalled();
+  await press(t('backups.recovery.import'));
+  expect(target.client.recovery.importLibrary).toHaveBeenCalledExactlyOnceWith('one');
+  Object.assign(status.job, { phase: 'imported', imported: 3 });
+  render(createElement(modal.type, modal.props));
+  expect(controls.has(t('backups.recovery.import'))).toBe(false);
+  expect(labels().join(' ')).toContain(t('backups.recovery.imported'));
   await press(t('backups.recovery.cancel'));
   expect(target.client.recovery.cancel).not.toHaveBeenCalled();
   await press(t('backups.recovery.cancel'));

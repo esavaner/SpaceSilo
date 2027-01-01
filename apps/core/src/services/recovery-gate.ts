@@ -53,8 +53,18 @@ export class RecoveryGate implements NestInterceptor, OnModuleInit {
   intercept(context: ExecutionContext, next: CallHandler) {
     const controller = Reflect.getMetadata(PATH_METADATA, context.getClass());
     const method = context.switchToHttp().getRequest<Request>().method;
-    if (controller === 'auth' || controller === 'recovery' || method === 'GET' || method === 'HEAD')
-      return next.handle();
+    if (controller === 'auth' || controller === 'recovery') return next.handle();
+    if (method === 'GET' || method === 'HEAD') {
+      // Allow the setup owner to reconnect and open recovery. Even the owner
+      // must not browse partially restored shelves, accounts or originals.
+      const path = Reflect.getMetadata(PATH_METADATA, context.getHandler());
+      if (
+        !this.locked ||
+        ['health', 'server', 'backups', 'settings'].includes(controller) ||
+        (controller === 'users' && path === 'me')
+      )
+        return next.handle();
+    }
     if (this.locked) throw Err.Conflict('api.backup.recovering');
     this.writers++;
     return next.handle().pipe(finalize(() => this.writers--));

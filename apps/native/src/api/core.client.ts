@@ -418,6 +418,7 @@ export class CoreApiClient extends ApiClient {
     prepare: this.mutation<Api.PrepareRecoveryRequest, Api.RecoveryStatus>('/recovery/prepare'),
     approve: this.mutation<Api.ApproveRecoveryRequest, Api.StartRecoveryRequest>('/recovery/approve'),
     start: this.byId<Api.StartRecoveryRequest, Api.RecoveryStatus>('POST', '/recovery', 'start'),
+    importLibrary: (id: string) => this.send<Api.RecoveryStatus>('POST', resourcePath('/recovery', id, 'import')),
     retry: (id: string) => this.send<Api.RecoveryStatus>('POST', resourcePath('/recovery', id, 'retry')),
     cancel: (id: string) => this.send<Api.RecoveryStatus>('POST', resourcePath('/recovery', id, 'cancel')),
   };

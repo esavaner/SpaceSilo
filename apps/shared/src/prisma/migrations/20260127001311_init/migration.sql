@@ -325,6 +325,9 @@ CREATE TABLE "RecoveryJob" (
     "peerKey" TEXT,
     "phase" TEXT NOT NULL DEFAULT 'approval',
     "point" JSONB,
+    "mapping" JSONB,
+    "review" JSONB,
+    "failedPath" TEXT,
     "error" TEXT,
     "bytes" BIGINT NOT NULL DEFAULT 0,
     "verified" INTEGER NOT NULL DEFAULT 0
@@ -338,6 +341,7 @@ CREATE TABLE "RecoveryPart" (
     "identity" TEXT NOT NULL,
     "offset" BIGINT NOT NULL DEFAULT 0,
     "version" TEXT,
+    "publishedVersion" TEXT,
     PRIMARY KEY ("jobId", "key")
 );
 

@@ -196,6 +196,9 @@ model RecoveryJob {
   peerKey     String?
   phase       String   @default("approval")
   point       Json?
+  mapping     Json?
+  review      Json?
+  failedPath  String?
   error       String?
   bytes       BigInt   @default(0)
   verified    Int      @default(0)
@@ -210,6 +213,7 @@ model RecoveryPart {
   identity    String
   offset      BigInt @default(0)
   version     String?
+  publishedVersion String?
 
   @@id([jobId, key])
 }

@@ -16,13 +16,13 @@ import type { PrismaService } from './prisma.service';
 import { recoveryPeer } from './recovery-point';
 import { ignoreMissing } from './utils';
 
-const root = (category: BackupCategory) =>
+export const recoveryRoot = (category: BackupCategory) =>
   ({ files: environment.filesPath, photos: environment.storagePath, notes: environment.appDataPath })[category];
-const categoryOf = (path: string): BackupCategory =>
+export const categoryOf = (path: string): BackupCategory =>
   path.startsWith('files/') ? 'files' : path.startsWith('photos/') ? 'photos' : 'notes';
-const fileKey = (path: string) =>
+export const fileKey = (path: string) =>
   path === 'manifest.ndjson' || path === 'recovery.ndjson' ? path : hash('sha256', path);
-const identity = (stat: BigIntStats) => [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+export const identity = (stat: BigIntStats) => [stat.dev, stat.ino, stat.birthtimeNs].join(':');
 const folder = (id: string) => '_recovery-' + id;
 
 async function freeSpace(directory: string) {
@@ -39,7 +39,7 @@ async function freeSpace(directory: string) {
 export async function recoveryVolumes() {
   const volumes = new Map<bigint | string, RecoveryStatus['volumes'][number]>();
   for (const category of backupCategories) {
-    const directory = root(category);
+    const directory = recoveryRoot(category);
     const device = await fs.stat(directory, { bigint: true }).then(
       (stat) => stat.dev,
       () => category
@@ -61,13 +61,19 @@ export async function checkCapacity(point: RecoveryPoint) {
     enough(availableBytes, recoveryBytes(point, categories));
 }
 
-function checkPart(stat: BigIntStats, part: RecoveryPart) {
+export function checkPart(stat: BigIntStats, part: RecoveryPart) {
   if (!stat.isFile() || stat.nlink !== 1n || identity(stat) !== part.identity) throw invalidCopy();
 }
 
 // Private, flat names avoid trusting peer paths or recreating a directory
 // tree on the wrong volume. Import can move each verified inode in place.
-async function staging(db: PrismaService, jobId: string, category: BackupCategory, scope: FileScope, create: boolean) {
+export async function staging(
+  db: PrismaService,
+  jobId: string,
+  category: BackupCategory,
+  scope: FileScope,
+  create: boolean
+) {
   const parent = scope.root();
   const name = folder(jobId);
   const path = childPath(parent.path, name);
@@ -86,24 +92,30 @@ async function staging(db: PrismaService, jobId: string, category: BackupCategor
   return scope.child(parent, name).path;
 }
 
-async function* parts(db: PrismaService, jobId: string) {
+export async function* parts(db: PrismaService, jobId: string, directories?: boolean) {
   let after = '';
   for (;;) {
     const page = await db.recoveryPart.findMany({
-      where: { jobId, key: { gt: after, notIn: [...backupCategories] } },
-      orderBy: { key: 'asc' },
+      where: {
+        jobId,
+        key: {
+          notIn: [...backupCategories],
+          ...(directories ? { startsWith: 'dir-', lt: after || undefined } : { gt: after }),
+        },
+      },
+      orderBy: { key: directories ? 'desc' : 'asc' },
       take: 128,
     });
     if (!page.length) return;
-    for (const part of page) yield part;
+    for (const part of page) if (directories !== false || !part.key.startsWith('dir-')) yield part;
     after = page.at(-1)!.key;
   }
 }
 
 export async function removeStaging(db: PrismaService, jobId: string) {
   for (const category of backupCategories) {
-    const scope = new FileScope(root(category));
-    const path = join(root(category), folder(jobId));
+    const scope = new FileScope(recoveryRoot(category));
+    const path = join(recoveryRoot(category), folder(jobId));
     try {
       const dir = await staging(db, jobId, category, scope, false);
       if (!dir) continue;
@@ -112,8 +124,13 @@ export async function removeStaging(db: PrismaService, jobId: string) {
         const file = childPath(dir, part.key);
         const stat = await fs.lstat(file, { bigint: true }).catch(ignoreMissing);
         if (!stat) continue;
-        checkPart(stat, part);
-        await fs.unlink(file);
+        if (part.key.startsWith('dir-')) {
+          if (!stat.isDirectory() || (part.identity && identity(stat) !== part.identity)) throw invalidCopy();
+          await fs.rmdir(file);
+        } else {
+          checkPart(stat, part);
+          await fs.unlink(file);
+        }
       }
     } finally {
       scope[Symbol.dispose]();
@@ -123,13 +140,13 @@ export async function removeStaging(db: PrismaService, jobId: string) {
   }
 }
 
-type Payload = { path: string; size: number; sha256: string };
+type Payload = { path: string; size: number; sha256: string; mtimeMs?: number };
 
 async function download(
   db: PrismaService,
   jobId: string,
   directory: string,
-  { path, size, sha256 }: Payload,
+  { path, size, sha256, mtimeMs }: Payload,
   call: BackupCall,
   signal: AbortSignal
 ) {
@@ -174,13 +191,14 @@ async function download(
   while (offset < size) {
     signal.throwIfAborted();
     const length = transferChunkLength(size, offset);
-    enough(await freeSpace(root(categoryOf(path))), length);
+    enough(await freeSpace(recoveryRoot(categoryOf(path))), length);
     const bytes = await call<Buffer>('read', { path, offset });
     if (!Buffer.isBuffer(bytes) || bytes.length !== length) throw invalidCopy();
     if ((await file.write(bytes, 0, length, offset)).bytesWritten !== length) throw invalidCopy();
     await file.datasync();
     await checkpoint(offset + length, null);
   }
+  if (mtimeMs !== undefined) await file.utimes(new Date(), new Date(mtimeMs));
   const version = mediaFileVersion(await file.stat({ bigint: true }));
   if (
     (await hashFile(location, 'sha256', signal)) !== sha256 ||
@@ -192,16 +210,23 @@ async function download(
   await checkpoint(size, version);
 }
 
+export async function stagingDirectories(db: PrismaService, jobId: string, scopes: DisposableStack, create = false) {
+  const dirs = {} as Record<BackupCategory, string>;
+  for (const category of backupCategories) {
+    const scope = scopes.use(new FileScope(recoveryRoot(category)));
+    const dir = await staging(db, jobId, category, scope, create);
+    if (!dir) throw invalidCopy();
+    dirs[category] = dir;
+  }
+  return dirs;
+}
+
 export async function transferRecovery(db: PrismaService, job: RecoveryJob, signal: AbortSignal) {
   const call = signedCall(recoveryPeer(job), job.serverUrl, signal);
   const point = await call<RecoveryPoint>('claim', {});
   if (!isDeepStrictEqual(point, job.point)) throw invalidCopy();
   using scopes = new DisposableStack();
-  const dirs = {} as Record<BackupCategory, string>;
-  for (const category of backupCategories) {
-    const scope = scopes.use(new FileScope(root(category)));
-    dirs[category] = (await staging(db, job.id, category, scope, true))!;
-  }
+  const dirs = await stagingDirectories(db, job.id, scopes, true);
   const get = (payload: Payload) => download(db, job.id, dirs[categoryOf(payload.path)], payload, call, signal);
   await get({ path: 'manifest.ndjson', ...point.manifest });
   await get({ path: 'recovery.ndjson', ...point.recovery });
@@ -211,7 +236,7 @@ export async function transferRecovery(db: PrismaService, job: RecoveryJob, sign
   for await (const line of manifestLines(manifest)) {
     const entry: unknown = JSON.parse(line);
     if (!validEntry(entry)) throw invalidCopy();
-    if (entry.sha256) await get({ path: entry.path, sha256: entry.sha256, size: entry.size });
+    if (entry.sha256) await get({ path: entry.path, sha256: entry.sha256, size: entry.size, mtimeMs: entry.mtimeMs });
   }
   await db.recoveryJob.update({ where: { id: job.id }, data: { phase: 'verifying' } });
   const verification = verifyRecovery(

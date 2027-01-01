@@ -118,8 +118,11 @@ it('requires explicit empty sections and validates shelf and file references eve
     expect(await valid.next()).toMatchObject({ done: false });
     expect(await valid.next()).toMatchObject({ done: true, value: { counts: { memberships: 0, albumMembers: 1 } } });
   }
+  const missingUser: object[] = [...rows];
+  missingUser.splice(rows.indexOf(empty) + 1, 0, { shelfId: 'one', userId: 'missing', access: 'admin' });
   for (const broken of [
     rows.filter((row) => row !== empty),
+    missingUser,
     rows.map((row) => (row === album ? { ...album, shelfId: 'two' } : row)),
     rows.map((row) => (row === album ? { ...album, parentId: album.id } : row)),
     rows.map((row) => (row === main ? { ...main, size: 2 } : row)),

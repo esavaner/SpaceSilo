@@ -24,10 +24,14 @@ declare module 'vitest' {
   }
 }
 
+export function databaseClient(connectionString: string) {
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+}
+
 // Each Core gets a private copy of the migrated database. The container owns cleanup.
 export async function createDatabase() {
   const database = new URL(inject('postgres'));
-  const admin = new PrismaClient({ adapter: new PrismaPg({ connectionString: database.href }) });
+  const admin = databaseClient(database.href);
   const name = randomUUID();
   try {
     await admin.$executeRawUnsafe('CREATE DATABASE "' + name + '" TEMPLATE stowfinch_test');

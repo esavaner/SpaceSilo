@@ -7,6 +7,7 @@ import {
   normalizeServerUrl,
   recoveryBytes,
   type RecoveryPoint,
+  type RecoveryReview,
   type RecoveryStatus,
 } from '@repo/shared/common';
 import { Button, ErrorMessage, LoadingState, Modal, ModalButtons, Select, Text, useModal } from '@repo/shared/native';
@@ -55,7 +56,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
     gcTime: 0,
     refetchInterval: ({ state }) => {
       const job = state.data?.job;
-      return job && !job.error && job.phase !== 'approval' && job.phase !== 'staged' ? 2500 : false;
+      return job && !job.error && !['approval', 'staged', 'imported'].includes(job.phase) ? 2500 : false;
     },
   });
   const job = status.data?.job;
@@ -190,6 +191,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
         </>
       )}
       {point && <Summary point={point} status={status.data} dates={label(point)} />}
+      {job?.review && job.phase === 'staged' && !canceling && <ImportReview review={job.review} />}
       {point && approval && server && <RecoveryNames key={point.revision} point={point} server={server} />}
       {job?.error && (
         <ErrorMessage>
@@ -198,6 +200,10 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
             : job.error === 'api.backup.lowSpace'
               ? t('backups.recovery.spaceError')
               : translateDescriptor(t, job.error)}
+          {job.failedPath && ' · ' + job.failedPath}
+          {job.phase === 'importing' &&
+            job.error === 'api.file.verificationFailed' &&
+            ' ' + t('backups.recovery.damagedImport')}
         </ErrorMessage>
       )}
       {failure && <ErrorMessage>{failure}</ErrorMessage>}
@@ -230,8 +236,38 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
             {t('retry')}
           </Button>
         )}
+        {!canceling && job?.phase === 'staged' && job.review && (
+          <Button loading={busy} onPress={() => run(() => api.importLibrary(job.id))}>
+            {t('backups.recovery.import')}
+          </Button>
+        )}
       </ModalButtons>
     </>
+  );
+}
+
+function ImportReview({ review }: { review: RecoveryReview }) {
+  const { t } = useTranslation();
+  return (
+    <CompactStack>
+      <Text.M weight={600}>
+        {t('backups.recovery.mapping', { original: review.originalOwner, setup: review.setupOwner })}
+      </Text.M>
+      <SecondaryText>
+        {t('backups.recovery.access', {
+          disabled: review.disabled,
+          removed: review.removedAuthors,
+          grants: review.grants,
+        })}
+      </SecondaryText>
+      {review.admins.length > 0 && (
+        <Text.M>{t('backups.recovery.admins', { accounts: review.admins.join(', ') })}</Text.M>
+      )}
+      {review.conflicts.length > 0 && (
+        <Text.M>{t('backups.recovery.conflicts', { accounts: review.conflicts.join(', ') })}</Text.M>
+      )}
+      <SecondaryText>{t('backups.recovery.sync')}</SecondaryText>
+    </CompactStack>
   );
 }
 
@@ -295,20 +331,23 @@ function Summary({ point, status, dates }: { point: RecoveryPoint; status: Recov
           {category(key)} · {point.stats[key].count} · {fileSize(point.stats[key].sizeBytes)}
         </SecondaryText>
       ))}
-      <Text.M weight={600}>{t('backups.recovery.estimate', { size: total })}</Text.M>
-      {volumes.map(({ categories, availableBytes }) => (
-        <SecondaryText key={categories.join()}>
-          {t('backups.recovery.space', {
-            categories: categories.map(category).join(', '),
-            needed: fileSize(recoveryBytes(point, categories)),
-            free: availableBytes === null ? t('unknown') : fileSize(availableBytes),
-          })}
-        </SecondaryText>
-      ))}
+      {!job?.point && <Text.M weight={600}>{t('backups.recovery.estimate', { size: total })}</Text.M>}
+      {!job?.point &&
+        volumes.map(({ categories, availableBytes }) => (
+          <SecondaryText key={categories.join()}>
+            {t('backups.recovery.space', {
+              categories: categories.map(category).join(', '),
+              needed: fileSize(recoveryBytes(point, categories)),
+              free: availableBytes === null ? t('unknown') : fileSize(availableBytes),
+            })}
+          </SecondaryText>
+        ))}
       {job?.point && (
         <>
           <Text.M weight={600}>
-            {t('backups.recovery.progress', { bytes: fileSize(job.bytes), total, verified: job.verified })}
+            {job.phase === 'importing' || job.phase === 'imported'
+              ? t('backups.recovery.importProgress', { imported: job.imported, total: point.stats.totalCount })
+              : t('backups.recovery.progress', { bytes: fileSize(job.bytes), total, verified: job.verified })}
           </Text.M>
           {job.phase !== 'canceling' && <SecondaryText>{t('backups.recovery.private')}</SecondaryText>}
         </>

@@ -144,7 +144,18 @@ export type RecoveryDate =
       reason: 'partial' | 'legacy' | 'damaged' | 'unavailable';
     };
 
-export type RecoveryPhase = 'approval' | 'transferring' | 'verifying' | 'staged' | 'canceling';
+export type RecoveryPhase =
+  'approval' | 'transferring' | 'verifying' | 'staged' | 'importing' | 'imported' | 'canceling';
+
+export interface RecoveryReview {
+  originalOwner: string;
+  setupOwner: string;
+  admins: string[];
+  conflicts: string[];
+  removedAuthors: number;
+  disabled: number;
+  grants: number;
+}
 
 export interface RecoveryStatus {
   replacement: string;
@@ -153,6 +164,9 @@ export interface RecoveryStatus {
     | (ApproveRecoveryRequest & {
         serverUrl: string;
         phase: RecoveryPhase;
+        review: RecoveryReview | null;
+        failedPath: string | null;
+        imported: number;
         error: ApiMessageKey | null;
         point: RecoveryPoint | null;
         bytes: number;

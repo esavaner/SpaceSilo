@@ -150,6 +150,8 @@ const localeKeys = [
   'api.backup.syncFailed',
   'api.backup.freshRequired',
   'api.backup.recovering',
+  'api.backup.importFailed',
+  'api.backup.importCollision',
   'api.backup.approvalExpired',
   'api.backup.captureChanged',
   'api.backup.entireLibrary',

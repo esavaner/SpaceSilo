@@ -56,6 +56,12 @@ export class RecoveryController {
     return this.target.start(id, dto.publicKey, owner);
   }
 
+  @Post(':id/import')
+  @Roles('owner')
+  importLibrary(@Param('id') id: string) {
+    return this.target.importLibrary(id);
+  }
+
   @Post(':id/retry')
   @Roles('owner')
   retry(@Param('id') id: string) {

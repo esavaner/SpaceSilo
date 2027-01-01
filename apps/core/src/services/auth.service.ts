@@ -66,6 +66,7 @@ export class AuthService {
     const user = await this.usersService.findByEmail(loginDto.email);
     if (
       !user ||
+      !user.password ||
       user.disabledAt ||
       user.deletedAt ||
       !fitsPasswordLimit(loginDto.password) ||

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RecoveryStatus } from '@repo/shared/common';
 import { recoveryPair } from './backup-pair';
-import { createDatabase, expectJson, expectStatus, httpRequest, setupOwner } from './core';
+import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner } from './core';
 
 async function replacement(tempDir: string) {
   const files = join(tempDir, 'new-files');
@@ -28,6 +28,8 @@ async function replacement(tempDir: string) {
   onTestFinished(stop);
   let api = await ready();
   const { accessToken: token } = await setupOwner(api);
+  const db = databaseClient(env.DATABASE_URL);
+  onTestFinished(() => db.$disconnect());
   const post = (path: string, body: object = {}, status = 201) =>
     expectJson(status, httpRequest(api + '/recovery/' + path, { method: 'POST', token, body }));
   const status = (): Promise<RecoveryStatus> => expectJson(200, httpRequest(api + '/recovery', { token }));
@@ -50,6 +52,10 @@ async function replacement(tempDir: string) {
     await once(child, 'message');
   };
   return {
+    db,
+    gallery: env.STORAGE_PATH,
+    get: (route: string) => httpRequest(api + route, { token }),
+    login: (body: object) => httpRequest(api + '/auth/login', { body, method: 'POST' }),
     files,
     post,
     status,
@@ -57,17 +63,30 @@ async function replacement(tempDir: string) {
     restart,
     command,
     write: async () => {
-      for (const route of ['/gallery/scan', '/files', '/users', '/settings/media/jobs', '/backups/outgoing'])
+      for (const route of [
+        '/gallery/scan',
+        '/gallery/device-media/upload',
+        '/files',
+        '/users',
+        '/settings/media/jobs',
+        '/backups/outgoing',
+      ])
         await expectStatus(409, httpRequest(api + route, { method: 'POST', body: {}, token }));
     },
   };
 }
 
-export async function setupRecovery() {
+export async function setupRecovery(
+  seed?: (
+    pair: Awaited<ReturnType<typeof recoveryPair>>,
+    target: Awaited<ReturnType<typeof replacement>>
+  ) => Promise<void>
+) {
   const pair = await recoveryPair();
   const { destination, incoming, tempDir } = pair;
-  await pair.run();
   const target = await replacement(tempDir);
+  await seed?.(pair, target);
+  await pair.run();
   const request = (path: string, body?: object, status = body ? 201 : 200, token = destination.owner) =>
     expectJson(
       status,
@@ -75,7 +94,7 @@ export async function setupRecovery() {
     );
   const dates = () => request('dates/' + incoming.id);
   const [point] = await dates();
-  expect(point).toMatchObject({ source: 'Home', users: 2, shelves: 2 });
+  if (!seed) expect(point).toMatchObject({ source: 'Home', users: 2, shelves: 2 });
   const { backupId, snapshot, revision } = point;
   const selection = { backupId, snapshot, revision, serverUrl: destination.url };
   const { job } = await target.post('prepare', selection);
