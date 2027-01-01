@@ -17,6 +17,8 @@ import { environment } from '@/common/env.validation';
 import { ignoreMissing, reserve } from '@/common/utils';
 
 const pollInterval = 30_000;
+const cleanupInterval = 60 * 60_000;
+const cleanupBatch = 16;
 
 @Injectable()
 export class BackupRunner implements OnModuleInit, OnModuleDestroy {
@@ -26,6 +28,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private polling = false;
   private closing = false;
+  private nextCleanup = 0;
+  private cleanupCursor?: string;
+  private cleaning?: { id: string; done: Promise<void> };
   private readonly busy = new Set<string>();
   // Keep the reservation between restore chunks, including during cleanup retries.
   readonly restores = new Map<string, NodeJS.Timeout>();
@@ -56,12 +61,48 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     this.closing = true;
     clearInterval(this.timer);
     for (const job of this.jobs.values()) job.abort.abort();
+    await this.cleaning?.done;
     await Promise.allSettled([...this.jobs.values()].map((job) => job.done));
   }
 
   async exclusive<T>(id: string, operation: () => Promise<T>) {
+    // Let a new request wait out a small maintenance batch instead of failing
+    // a signed peer call with a busy response.
+    if (this.cleaning?.id === id) await this.cleaning.done;
     using _claim = reserve(this.busy, id, 'api.backupsAlreadyRunning');
     return await operation();
+  }
+
+  private async cleanupTransfers() {
+    if (Date.now() < this.nextCleanup) return;
+    this.nextCleanup = Date.now() + cleanupInterval;
+    const pairs = await this.prisma.backup.findMany({
+      where: { direction: 'incoming', unlinked: false, id: { gt: this.cleanupCursor } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: cleanupBatch,
+    });
+    this.cleanupCursor = pairs.length === cleanupBatch ? pairs.at(-1)?.id : undefined;
+    for (const { id } of pairs) {
+      if (this.closing) break;
+      if (this.busy.has(id) || this.restores.has(id)) continue;
+      const done = this.exclusive(id, async () => {
+        const current = await this.prisma.backup.findUnique({ where: { id } });
+        if (
+          !current ||
+          current.unlinked ||
+          current.running ||
+          current.pendingDeletion ||
+          current.pendingPublication ||
+          receivingSnapshot(current)
+        )
+          return;
+        await this.storage.cleanupTransfers(id);
+      }).catch(() => this.logger.warn('Could not clean abandoned backup transfers. Will retry later.'));
+      this.cleaning = { id, done };
+      await done;
+      this.cleaning = undefined;
+    }
   }
 
   async poll() {
@@ -121,6 +162,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
           if (backup.cleanupPending) await this.storage.change(() => cleanupSnapshot(this.prisma, backup));
         }).catch(() => this.logger.warn('Could not recover backup publication. Will retry on the next poll.'));
       }
+      await this.cleanupTransfers();
     } catch {
       this.logger.warn('Backup scheduler unavailable. Will retry on the next poll.');
     } finally {

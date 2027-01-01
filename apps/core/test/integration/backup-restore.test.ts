@@ -1,9 +1,9 @@
-import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { pairedBackup } from '../fixtures/backup-pair';
 
-it('resumes an interrupted backup and restores files and notes even if another snapshot is damaged', async () => {
+it('resumes after a receiver restart and restores files and notes even if another snapshot is damaged', async () => {
   const pair = await pairedBackup();
   const { source, destination, prisma, state, content, folder, note, target, remote, directory } = pair;
 
@@ -12,6 +12,11 @@ it('resumes an interrupted backup and restores files and notes even if another s
   expect(await pair.wait()).toMatchObject({ lastError: 'api.backup.peer', runCount: 0 });
   expect((await pair.browse()).snapshots).toHaveLength(0);
   expect(state.bytes).toBeGreaterThan(0);
+  const removing = join(directory, '.removing');
+  await mkdir(removing);
+  await writeFile(join(removing, 'leftover'), 'interrupted pruning');
+  await destination.restart();
+  await expect(stat(removing)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await destination.cached()).toEqual({ status: 'unmeasured', usage: null });
   expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
   expect(await pair.run()).toMatchObject({ runCount: 1, lastStats: { totalCount: 5 } });

@@ -1,4 +1,5 @@
 import {
+  DAY_MS,
   isNonNegativeSafeInteger,
   isRecord,
   isSha256,
@@ -33,6 +34,10 @@ import {
   snapshotEntries,
   validSnapshotDate,
 } from './backup-snapshot-store';
+
+const activityInterval = 30 * 60_000;
+// Allow for the last unrecorded interval on a crash.
+export const transferExpiry = 7 * DAY_MS + activityInterval;
 
 async function storedVersion(file: string) {
   const stats = await fs.lstat(file, { bigint: true });
@@ -73,6 +78,7 @@ class Incoming {
   private cursor = 0;
   private lastPath = '';
   private verification?: Verification;
+  private lastActivity = 0;
 
   constructor(
     private readonly backup: Backup,
@@ -83,7 +89,7 @@ class Incoming {
     this.directory = pairDirectory(backup);
     this.staging = path.join(this.directory, '.pending');
     this.parts = path.join(this.directory, '.parts');
-    this.expiry = setTimeout(() => forget(backup.id), 30 * 60_000).unref();
+    this.expiry = setTimeout(() => forget(backup.id), activityInterval).unref();
   }
 
   matches(backup: Backup) {
@@ -91,13 +97,26 @@ class Incoming {
     return !backup.pending && !backup.unlinked && this.backup.updatedAt.getTime() === backup.updatedAt.getTime();
   }
 
+  async refresh() {
+    this.expiry.refresh();
+    // Appends and verification don't update directory times. File mtimes can
+    // belong to the source, and verified files may already have other links.
+    const now = Date.now();
+    if (now - this.lastActivity < activityInterval) return;
+    const date = new Date(now);
+    await fs.utimes(this.parts, date, date);
+    this.lastActivity = now;
+  }
+
   async start() {
     if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidCopy();
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await fs.rm(this.staging, { recursive: true, force: true });
-    await fs.mkdir(this.staging);
     await fs.mkdir(this.parts, { recursive: true });
     if (!(await fs.lstat(this.parts)).isDirectory()) throw invalidCopy();
+    // Keep resumed bytes protected even if rebuilding staging is interrupted.
+    await this.refresh();
+    await fs.rm(this.staging, { recursive: true, force: true });
+    await fs.mkdir(this.staging);
     // Fail before requesting any payload if the mount cannot retain hard links.
     const manifest = path.join(this.staging, 'manifest.ndjson');
     const probe = path.join(this.staging, '.probe');
@@ -381,7 +400,7 @@ export async function receiveSnapshot(
   if (!incoming || incoming.id !== data.id) throw invalidCopy();
   try {
     if (!incoming.matches(backup)) throw invalidCopy();
-    incoming.expiry.refresh();
+    await incoming.refresh();
     switch (op) {
       case 'snapshot.plan':
         return await incoming.plan(data.entries, signal);

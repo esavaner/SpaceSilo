@@ -3,6 +3,7 @@ import type { BackupStorageStats, StorageUsage } from '@repo/shared/common';
 import { Prisma, type Backup } from '@repo/shared/server';
 import fs from 'node:fs/promises';
 import { Err, invalidPath } from '@/common/api-message';
+import { transferExpiry } from '@/common/backup-snapshot-receiver';
 import { listSnapshots, snapshotDate, snapshotRevision } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
 import { purge } from '@/common/file-operations';
@@ -86,6 +87,39 @@ export class BackupStorageService implements OnModuleDestroy {
       return await write();
     } finally {
       this.writers--;
+    }
+  }
+
+  // The runner excludes live transfers and holds the pair through each batch.
+  // Temporary files are outside the measured snapshot set, even when linked.
+  async cleanupTransfers(id: string) {
+    using scope = new FileScope(environment.storagePath);
+    const root = scope.root();
+    const backups = await directory(scope, root, '_backups');
+    const pair = backups && (await directory(scope, backups, id));
+    if (!pair) return;
+
+    const budget = { remaining: 512 };
+    const removing = '.removing';
+    await purge(pair, removing, budget);
+    if (!budget.remaining) return;
+
+    const expired: string[] = [];
+    const cutoff = Date.now() - transferExpiry;
+    for (const name of ['.parts', '.pending']) {
+      using check = new FileScope();
+      const entry = await directory(check, pair, name);
+      if (!entry) continue;
+      // One transfer owns both trees. A recent begin protects reused chunks.
+      if (entry.stats.mtimeMs > cutoff) return;
+      expired.push(name);
+    }
+    for (const name of expired) {
+      // Detach before deleting. An interruption or a batch boundary must
+      // neither reset the inactivity clock nor mix old files with a new run.
+      await fs.rename(childPath(pair.path, name), childPath(pair.path, removing));
+      await purge(pair, removing, budget);
+      if (!budget.remaining) return;
     }
   }
 

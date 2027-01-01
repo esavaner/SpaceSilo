@@ -40,6 +40,10 @@ Snapshots cover selected Files, Gallery originals and sidecars, and active notes
 
 A cleanup warning in **Backups** or **Activity** means the snapshot was saved. You can browse it immediately. Check destination storage and permissions. The receiver retries cleanup automatically, even with schedules paused. If a receipt is lost, the source checks that run with the receiver before starting another transfer.
 
+After an interruption, retry **Run now**. The receiver can resume the same file path, revision and size across restarts. It keeps unfinished work for at least **seven days of inactivity** per pair, allowing an extra 30 minutes for activity recorded during long transfers. A changed revision starts from zero.
+
+At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It finishes interrupted `.removing` deletions and reclaims expired `.pending` and `.parts` directories, removing up to 512 entries per pair. Busy pairs, unavailable storage and failed deletions are retried on later passes. This check skips dated snapshots and unlinked backups.
+
 ### Manage snapshots
 
 **Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Automatic cleanup preserves the newest healthy copy and flagged damaged ones.

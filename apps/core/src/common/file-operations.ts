@@ -170,7 +170,7 @@ export async function* listChildren(
 }
 
 // Unlinking a leaf cannot follow a link. Never pass a mutable subtree to recursive rm.
-export async function purge(parent: FileEntry, name: string) {
+export async function purge(parent: FileEntry, name: string, budget?: { remaining: number }) {
   const target = childPath(parent.path, name);
   try {
     let directory = false;
@@ -179,7 +179,10 @@ export async function purge(parent: FileEntry, name: string) {
       const entry = await holdChild(handles, parent, name);
       if (entry?.stats.isDirectory()) {
         directory = true;
-        for await (const child of await fs.promises.opendir(entry.path)) await purge(entry, child.name);
+        for await (const child of await fs.promises.opendir(entry.path)) {
+          await purge(entry, child.name, budget);
+          if (budget?.remaining === 0) return;
+        }
       } else if (!entry) {
         const stat = await fs.promises.lstat(target);
         if (!stat.isSymbolicLink() && !stat.isFile()) throw invalidPath();
@@ -187,6 +190,7 @@ export async function purge(parent: FileEntry, name: string) {
     }
     if (directory) await fs.promises.rmdir(target);
     else await fs.promises.unlink(target);
+    if (budget) budget.remaining--;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }

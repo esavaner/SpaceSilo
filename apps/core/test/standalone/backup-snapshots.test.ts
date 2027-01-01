@@ -251,9 +251,7 @@ it('rejects invalid manifest rows and complete-line truncation before reusing da
   expect((await listSnapshots(backup))[0].damage).toBeUndefined();
 });
 
-it('resumes interrupted chunks and never publishes bytes that fail verification', async () => {
-  const data = Buffer.alloc(transferChunkSize + 13, 9);
-  await fs.writeFile(join(shelf, 'large'), data);
+async function dropFirstChunk() {
   await expect(
     run(async <T>(op: string, meta: unknown, bytes?: Buffer) => {
       const result = await call<T>(op, meta, bytes);
@@ -261,6 +259,39 @@ it('resumes interrupted chunks and never publishes bytes that fail verification'
       return result;
     })
   ).rejects.toThrow('Dropped response');
+}
+
+it('starts from zero after a same-size revision change or a leftover link to a published file', async () => {
+  const file = join(shelf, 'large');
+  const data = Buffer.alloc(transferChunkSize + 13, 9);
+  await fs.writeFile(file, data);
+  await dropFirstChunk();
+  await fs.writeFile(file, data.fill(7));
+  await fs.utimes(file, 100, 100);
+  transferred = 0;
+  await run();
+  expect(transferred).toBe(data.length);
+  const [first] = await listSnapshots(backup);
+  const published = join(snapshotDirectory(backup, first.id), 'files', 'one', 'large');
+  const before = await fs.stat(published);
+
+  await fs.writeFile(file, data.fill(5));
+  await dropFirstChunk();
+  const parts = join(root, 'storage', '_backups', backup.id, '.parts');
+  const [key] = await fs.readdir(parts);
+  await fs.unlink(join(parts, key));
+  await fs.link(published, join(parts, key));
+  transferred = 0;
+  await run();
+  expect(transferred).toBe(data.length);
+  expect((await fs.stat(published)).mtimeMs).toBe(before.mtimeMs);
+  expect((await fs.readFile(published)).equals(Buffer.alloc(data.length, 7))).toBe(true);
+});
+
+it('resumes interrupted chunks and never publishes bytes that fail verification', async () => {
+  const data = Buffer.alloc(transferChunkSize + 13, 9);
+  await fs.writeFile(join(shelf, 'large'), data);
+  await dropFirstChunk();
   expect(await listSnapshots(backup)).toEqual([]);
   expect(transferred).toBe(transferChunkSize);
   await run();

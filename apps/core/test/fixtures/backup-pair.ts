@@ -74,18 +74,22 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     APPDATA_PATH: join(tempDir, 'receiver-data'),
     JWT_SECRET: 'separate-receiver-runtime-secret-for-tests',
   };
-  const receiver = fork(new URL('./backup-receiver.mjs', import.meta.url), { env, execArgv: [] });
-  cleanup.defer(async () => {
+  const launch = (port = '0') => fork(new URL('./backup-receiver.mjs', import.meta.url), [port], { env, execArgv: [] });
+  let receiver = launch();
+  async function stop() {
     if (!receiver.connected) return;
     receiver.disconnect();
     await once(receiver, 'exit');
-  });
-  const [base] = await Promise.race([
-    once(receiver, 'message'),
-    once(receiver, 'exit').then(() => {
-      throw new Error('Receiver stopped');
-    }),
-  ]);
+  }
+  cleanup.defer(stop);
+  const ready = () =>
+    Promise.race([
+      once(receiver, 'message'),
+      once(receiver, 'exit').then(() => {
+        throw new Error('Receiver stopped');
+      }),
+    ]);
+  const [base] = await ready();
   const destination = await signIn(base);
 
   // Terminate TLS as in production. Inject dropped responses here without changing either service.
@@ -176,6 +180,11 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   if (!address || typeof address === 'string') throw new Error('Missing test listener');
   return {
     ...destination,
+    async restart() {
+      await stop();
+      receiver = launch(new URL(base).port);
+      await ready();
+    },
     async command(command: 'blockPruning' | 'retry') {
       receiver.send(command);
       await once(receiver, 'message');

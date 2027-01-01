@@ -9,7 +9,7 @@ import { basename } from 'node:path';
 
 const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
 configureApp(app);
-await app.listen(0, '127.0.0.1');
+await app.listen(Number(process.argv[2] ?? 0), '127.0.0.1');
 process.send(await app.getUrl());
 const remove = fs.rm;
 process.on('message', async (command) => {
