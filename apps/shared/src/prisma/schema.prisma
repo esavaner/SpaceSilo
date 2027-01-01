@@ -119,6 +119,12 @@ model Backup {
   copyPhotos               Boolean         @default(false)
   copyFiles                Boolean         @default(false)
   copyNotes                Boolean         @default(false)
+  entireLibrary            Boolean         @default(false)
+  // Keep tracking recovery freshness even after narrowing the scope.
+  recoveryStartedAt        DateTime?
+  lastCapturedAt           DateTime?
+  lastCompleteAt           DateTime?
+  lastCompletePublishedAt  DateTime?
   sourceServerLabel        String
   sourceServerBaseUrl      String
   sourceServerKey          String

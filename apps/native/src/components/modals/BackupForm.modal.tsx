@@ -192,16 +192,30 @@ export function BackupFormModal({ servers, pair }: Props) {
       )}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>
+        <Checkbox
+          checked={settings.entireLibrary}
+          label={t('backups.entireLibrary')}
+          info={t('backups.identityHelp')}
+          disabled={saving}
+          onValueChange={(entireLibrary) =>
+            setSettings({
+              ...settings,
+              entireLibrary,
+              ...(entireLibrary && { copyFiles: true, copyPhotos: true, copyNotes: true }),
+            })
+          }
+        />
         {Object.values(backupOption).map((key) => (
           <Checkbox
             key={key}
             checked={settings[key]}
             label={t(`backups.media.${key}`)}
             info={key === 'copyPhotos' ? t('backups.media.galleryHelp') : undefined}
-            disabled={saving}
+            disabled={saving || settings.entireLibrary}
             onValueChange={(checked) => setSettings({ ...settings, [key]: checked })}
           />
         ))}
+        {!settings.entireLibrary && <SecondaryText>{t('backups.partialHelp')}</SecondaryText>}
         {submitted && mediaError && <InputInfo error>{t('api.backup.media')}</InputInfo>}
       </Section>
       <Switch

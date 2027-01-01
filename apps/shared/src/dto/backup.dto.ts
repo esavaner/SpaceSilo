@@ -14,6 +14,9 @@ import type { BackupDirection } from '../prisma/generated/client';
 
 class BackupOptions {
   @OptionalBoolean()
+  entireLibrary?: boolean;
+
+  @OptionalBoolean()
   active?: boolean;
 
   @OptionalBoolean()
@@ -84,7 +87,7 @@ export class BrowseBackupRequest {
 }
 
 export type BackupSnapshot =
-  | { id: string; createdAt: string; damage?: undefined }
+  | { id: string; createdAt: string; damage?: undefined; coverage?: 'complete' | 'partial'; publishedAt?: string }
   | { id: string; createdAt: string | null; damage: 'metadata'; stats: BackupStatsResponse }
   | { id: string; createdAt: string | null; damage: 'manifest' }
   | { id: null; createdAt: null; damage: 'identifier' };
@@ -148,6 +151,10 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   running: boolean;
   cleanupPending: boolean;
   overdue: boolean;
+  recoveryWarning: 'missing' | 'stale' | null;
+  lastCapturedAt: Date | null;
+  lastCompleteAt: Date | null;
+  lastCompletePublishedAt: Date | null;
   space?: BackupSpaceResponse;
   createdAt: Date;
   updatedAt: Date;

@@ -41,7 +41,7 @@ export class SetNotificationReadRequest {
 }
 
 export type BackupWarning =
-  | { kind: 'backupWarning'; reason: 'overdue'; source: string; destination: string }
+  | { kind: 'backupWarning'; reason: 'overdue' | 'missing' | 'stale'; source: string; destination: string }
   | { kind: 'backupWarning'; reason: 'low' | 'unavailable' };
 
 export type NotificationEvent =

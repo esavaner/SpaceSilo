@@ -4,7 +4,7 @@ import { Prisma, type Backup } from '@repo/shared/server';
 import fs from 'node:fs/promises';
 import { Err, invalidPath } from '@/common/api-message';
 import { transferExpiry } from '@/common/backup-snapshot-receiver';
-import { listSnapshots, snapshotDate, snapshotRevision } from '@/common/backup-snapshot-store';
+import { completeTimes, listSnapshots, snapshotDate, snapshotRevision } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
 import { purge } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, holdChild, type FileEntry } from '@/common/file-scope';
@@ -156,6 +156,8 @@ export class BackupStorageService implements OnModuleDestroy {
         where: { id },
         data: {
           pendingDeletion: target,
+          lastCapturedAt: latest?.sourceCreatedAt ? new Date(latest.sourceCreatedAt) : null,
+          ...completeTimes(snapshot ? snapshots.filter((item) => item.id !== snapshot) : []),
           ...(target === backup.lastPublication && { lastPublication: null }),
           lastStats: latest?.stats ?? Prisma.DbNull,
           ...(!latest || latest !== snapshots[0] ? { lastRunAt: date, lastSuccessAt: date } : {}),

@@ -21,6 +21,8 @@ Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49d
 
 ## Delivery and proof
 
+[SPA-230](https://linear.app/space-silo/issue/SPA-230) implements [capture and coverage](../apps/core/README.md#server-backups). A complete date pairs a verified file manifest with a versioned recovery export. Album members reference the media ID, shelf, stored path and SHA-256. Section markers distinguish empty lists from omissions. Keep recovery exports private on the destination. Transfer and import into a fresh installation are separate work.
+
 Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
 
 Keep manual verification ([SPA-211](https://linear.app/space-silo/issue/SPA-211)), latency measurement ([SPA-219](https://linear.app/space-silo/issue/SPA-219)) and shelf selection ([SPA-223](https://linear.app/space-silo/issue/SPA-223)) separate from the recovery sequence. Defer scheduled integrity checks, automatic anomaly detection and repairs.

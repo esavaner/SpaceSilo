@@ -62,7 +62,7 @@ export function snapshotPath(directory: string, relative: string) {
   return parts.reduce((parent, name) => childPath(parent, name), directory);
 }
 
-function validEntry(value: unknown): value is SnapshotEntry {
+export function validEntry(value: unknown): value is SnapshotEntry {
   if (!isRecord(value)) return false;
   const { path, size, version, mtimeMs, sha256, stored } = value;
   if (

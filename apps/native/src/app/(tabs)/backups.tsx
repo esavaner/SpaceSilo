@@ -271,6 +271,7 @@ export default function BackupsPage() {
     if (!backup) return null;
     const id = `${backup.serverId}:${backup.id}`;
     const retained = incoming?.unlinked;
+    const latest = incoming ?? backup;
     // Comparing one refreshed peer to the other's old settings would briefly show a false approval request.
     const pending =
       busy?.id === id ? busy.pending : !retained && (outgoing?.pending || incoming?.pending || pendingEdit(pair));
@@ -349,6 +350,7 @@ export default function BackupsPage() {
         <Section pointerEvents="none">
           <BackupRoute backup={backup} route={route} compact={compact} />
           <WrappingRow style={{ columnGap: 16 }}>
+            <Badge>{t(backup.entireLibrary ? 'backups.entireLibrary' : 'backups.partial')}</Badge>
             {selectedBackupCategories(backup).map((key) => {
               const MediaIcon = mediaIcons[key];
               return (
@@ -414,10 +416,25 @@ export default function BackupsPage() {
               <SecondaryText>{t('backups.lastRun')}</SecondaryText>
               <Text.S weight={500}>{date(backup.lastRunAt)}</Text.S>
             </RunTime>
+            {latest.lastCapturedAt && (
+              <RunTime pointerEvents="none" accessible>
+                <SecondaryText>{t('backups.captured')}</SecondaryText>
+                <Text.S weight={500}>{date(latest.lastCapturedAt)}</Text.S>
+              </RunTime>
+            )}
             <RunTime pointerEvents="none" accessible>
-              <SecondaryText>{t('backups.lastSuccess')}</SecondaryText>
-              <Text.S weight={500}>{date((incoming ?? backup).lastSuccessAt)}</Text.S>
+              <SecondaryText>{t(latest.lastCapturedAt ? 'backups.published' : 'backups.lastSuccess')}</SecondaryText>
+              <Text.S weight={500}>{date(latest.lastSuccessAt)}</Text.S>
             </RunTime>
+            {latest.lastCompleteAt && (
+              <RunTime pointerEvents="none" accessible>
+                <SecondaryText>{t('backups.lastComplete')}</SecondaryText>
+                <Text.S weight={500}>{date(latest.lastCompleteAt)}</Text.S>
+              </RunTime>
+            )}
+            {latest.recoveryWarning && (
+              <Text.S color={colors.text.warning}>{t(`backups.${latest.recoveryWarning}`)}</Text.S>
+            )}
             {backup.overdue && <Text.S color={colors.text.warning}>{t('backups.overdue')}</Text.S>}
             {ready && (
               <RunTime pointerEvents="none" accessible>

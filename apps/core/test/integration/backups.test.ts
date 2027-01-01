@@ -8,6 +8,9 @@ it('requires trusted, matching approval on both servers before pairing or changi
   // Unknown CA, mismatched approval and offline peer all leave the source pending.
   await source.send(target, pair.confirm, 'PATCH', 503);
   destination.trust();
+  await destination.send(remote, { copyFiles: false, entireLibrary: true }, 'PATCH', 400);
+  await source.send(target, { ...pair.confirm, entireLibrary: true }, 'PATCH', 503);
+  expect((await pair.read()).entireLibrary).toBe(false);
   await source.send(target, { ...pair.confirm, copyNotes: false }, 'PATCH', 503);
   state.offline = true;
   await source.send(target, pair.confirm, 'PATCH', 503);

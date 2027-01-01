@@ -287,3 +287,15 @@ export async function pairedBackup() {
   });
   return { ...pair, folder, photo, content, note };
 }
+
+export async function recoveryPair() {
+  const pair = await pairedBackup();
+  const approve = async (settings: object) => {
+    await pair.destination.send(pair.remote, settings, 'PATCH');
+    await pair.source.send(pair.target, settings, 'PATCH');
+  };
+  await approve({ entireLibrary: true, daily: 0, weekly: 0, monthly: 0, schedule: '0 2 * * *' });
+  const list = async () => (await pair.source.send('', undefined, 'GET'))[0];
+  expect(await list()).toMatchObject({ recoveryWarning: 'missing' });
+  return { ...pair, approve, list };
+}

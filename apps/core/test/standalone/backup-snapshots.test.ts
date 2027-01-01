@@ -268,6 +268,11 @@ it('rejects invalid manifest rows and complete-line truncation before reusing da
   const metadata = join(directory, 'stats.json');
   const saved = JSON.parse(await fs.readFile(metadata, 'utf8'));
   delete saved.manifestSha256;
+  delete saved.format;
+  delete saved.metadataSha256;
+  delete saved.coverage;
+  delete saved.categories;
+  delete saved.sourceLabel;
   await fs.writeFile(metadata, JSON.stringify(saved));
   const row = JSON.parse(lines.pop()!);
   for (const bad of [{ size: -1 }, { sha256: 'bad' }, { path: 'files/../secret' }, { path: 'files/gone/item' }]) {
@@ -422,4 +427,10 @@ it('keeps the newest dated representatives of daily, Monday-based weekly and mon
   }));
   const policy = { daily: 2, weekly: 2, monthly: 2 };
   expect(expiredSnapshots(snapshots, policy).map((s) => s.id)).toEqual(['03-10', '01-01']);
+  const both = snapshots.flatMap((item) => [item, { ...item, id: item.id + '-full', coverage: 'complete' as const }]);
+  expect(
+    expiredSnapshots(both, policy)
+      .map((item) => item.id)
+      .sort()
+  ).toEqual(['01-01', '01-01-full', '03-10', '03-10-full']);
 });

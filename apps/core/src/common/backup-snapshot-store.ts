@@ -1,4 +1,4 @@
-import { DAY_MS, isRecord } from '@repo/shared/common';
+import { DAY_MS, isRecord, isSha256 } from '@repo/shared/common';
 import type { Backup, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { invalidPath } from './api-message';
 import { inspectManifest, manifestLines, type SnapshotEntry } from './backup-manifest';
 import { environment } from './env.validation';
 import { childPath } from './file-scope';
+import { hashFile, mediaFileVersion } from './media-assets';
 import { resolveStorageNamespacePath } from './shelf-path';
 import { ignoreMissing } from './utils';
 
@@ -18,7 +19,29 @@ type Snapshot = {
   sourceCreatedAt: string | null;
   stats?: BackupStatsResponse;
   damage?: BackupSnapshot['damage'];
+  coverage?: 'complete' | 'partial';
 };
+
+const recoveryHashes = new Map<string, string>();
+
+export function rememberRecovery(version: string, sha256: string) {
+  if (recoveryHashes.size >= 2048) recoveryHashes.delete(recoveryHashes.keys().next().value!);
+  recoveryHashes.set(version, sha256);
+}
+
+async function intactRecovery(directory: string, recovery: unknown) {
+  if (!isRecord(recovery) || !isSha256(recovery.sha256)) return false;
+  const file = path.join(directory, 'recovery.ndjson');
+  const stat = await fs.lstat(file, { bigint: true }).catch(ignoreMissing);
+  if (!stat?.isFile()) return false;
+  const version = mediaFileVersion(stat);
+  let cached = recoveryHashes.get(version);
+  if (!cached) {
+    cached = await hashFile(file);
+    rememberRecovery(version, cached);
+  }
+  return cached === recovery.sha256;
+}
 
 const snapshotId = /^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d\.\d{3}Z)-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 
@@ -82,8 +105,18 @@ export async function inspectSnapshot(pair: string, id: string): Promise<Snapsho
   if (!manifest || (meta?.manifestSha256 !== undefined && meta.manifestSha256 !== manifest.sha256))
     return { ...info, damage: 'manifest' };
   const stats = manifest.stats;
-  if (!sourceCreatedAt || !isDeepStrictEqual(meta?.stats, stats)) return { ...info, stats, damage: 'metadata' };
-  return { ...info, stats };
+  if (!sourceCreatedAt || !meta) return { ...info, stats, damage: 'metadata' };
+  const { metadataSha256, ...bound } = meta;
+  // Rebuilding only the counters is safe. A corrupt capture time cannot be
+  // trusted for the selective restore cutoff.
+  if (bound.format === 1 && hash('sha256', JSON.stringify({ ...bound, stats })) !== metadataSha256)
+    return { ...info, sourceCreatedAt: null, stats, damage: 'metadata' };
+  if (
+    !isDeepStrictEqual(bound.stats, stats) ||
+    (bound.format === 1 && bound.coverage === 'complete' && !(await intactRecovery(directory, bound.recovery)))
+  )
+    return { ...info, stats, damage: 'metadata' };
+  return { ...info, stats, coverage: bound.format === 1 && bound.coverage === 'complete' ? 'complete' : 'partial' };
 }
 
 export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
@@ -98,11 +131,26 @@ export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
   return snapshots;
 }
 
-export function publicSnapshot({ id, sourceCreatedAt: createdAt, damage, stats }: Snapshot): BackupSnapshot {
+export function publicSnapshot({
+  id,
+  sourceCreatedAt: createdAt,
+  createdAt: publishedAt,
+  damage,
+  stats,
+  coverage,
+}: Snapshot): BackupSnapshot {
   if (damage === 'identifier') return { id: null, createdAt: null, damage };
   if (damage === 'metadata') return { id, createdAt, damage, stats: stats! };
   if (damage === 'manifest') return { id, createdAt, damage };
-  return { id, createdAt: createdAt! };
+  return { id, createdAt: createdAt!, publishedAt: publishedAt!, coverage };
+}
+
+export function completeTimes(snapshots: Snapshot[]) {
+  const latest = snapshots.find((item) => !item.damage && item.coverage === 'complete');
+  return {
+    lastCompleteAt: latest?.sourceCreatedAt ? new Date(latest.sourceCreatedAt) : null,
+    lastCompletePublishedAt: latest?.createdAt ? new Date(latest.createdAt) : null,
+  };
 }
 
 // Bind a confirmation to the receiver's current list, including any damaged copies.
@@ -113,10 +161,19 @@ export function snapshotRevision(backup: Backup, snapshots: Snapshot[]) {
 // One latest generation plus the newest *previous* generation in each UTC
 // bucket. A second run today must not immediately replace today's only copy.
 export function expiredSnapshots(backups: Snapshot[], policy: Pick<Backup, 'daily' | 'weekly' | 'monthly'>) {
+  const healthy = backups.filter((snapshot) => !snapshot.damage);
+  return [true, false].flatMap((complete) =>
+    expiredHistory(
+      healthy.filter((snapshot) => (snapshot.coverage === 'complete') === complete),
+      policy
+    )
+  );
+}
+
+function expiredHistory(healthy: Snapshot[], policy: Pick<Backup, 'daily' | 'weekly' | 'monthly'>) {
   const days = new Set<string>();
   const weeks = new Set<number>();
   const months = new Set<string>();
-  const healthy = backups.filter((snapshot) => !snapshot.damage);
   return healthy.slice(1).filter(({ createdAt }) => {
     if (!createdAt) return false;
     const day = createdAt.slice(0, 10);

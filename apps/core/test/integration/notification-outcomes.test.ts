@@ -87,6 +87,9 @@ it('reports manual and scheduled backup outcomes only to active owners and admin
     snapshot: '2026-01-02T03-04-05.000Z-00000000-0000-0000-0000-000000000001',
     stats: { files: empty, photos: empty, notes: empty, totalCount: 0, totalSizeBytes: 0 },
     cleanupPending: false,
+    capturedAt: null,
+    completeAt: null,
+    completePublishedAt: null,
   });
   await prisma.user.createMany({
     data: [

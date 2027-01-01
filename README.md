@@ -84,7 +84,7 @@ Core migrates on startup. Check `docker compose logs app` on failure.
 
 ### Server backups
 
-Before upgrades, check migration notes and [back up the whole instance](docs/instance-recovery.md). [Snapshots](apps/core/README.md#server-backups) omit accounts, permissions and albums.
+Before upgrades, check migration notes and [back up the whole instance](docs/instance-recovery.md). [Entire library snapshots](apps/core/README.md#server-backups) capture accounts, permissions and albums after approval on both servers. Only selective item restore is available today.
 
 ## CI and releases
 

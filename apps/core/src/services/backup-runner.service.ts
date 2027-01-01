@@ -1,14 +1,15 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DAY_MS, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
-import { NOTE_SNAPSHOT_SELECT, type Backup, type BackupWarning } from '@repo/shared/server';
-import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
+import type { Backup, BackupWarning } from '@repo/shared/server';
+import { mkdir, mkdtempDisposable, opendir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NotificationsService } from './notifications.service';
 import { BackupStorageService } from './backup-storage.service';
 import { BackupSpaceService } from './backup-space.service';
 import { PrismaService } from '@/common/prisma.service';
-import { Err, invalidPath } from '@/common/api-message';
-import { backupOverdue, nextRun } from '@/common/backup-config';
+import { Err } from '@/common/api-message';
+import { captureLibrary } from '@/common/backup-capture';
+import { backupOverdue, nextRun, recoveryWarning } from '@/common/backup-config';
 import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
@@ -121,6 +122,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         scheduleStartedAt: true,
         scheduleTimeZone: true,
         lastSuccessAt: true,
+        lastCompleteAt: true,
+        recoveryStartedAt: true,
         createdAt: true,
         sourceServerLabel: true,
         destinationServerLabel: true,
@@ -133,13 +136,15 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         warnings.set('space', { kind: 'backupWarning', reason: status });
     }
     for (const pair of pairs) {
-      if (backupOverdue(pair))
-        warnings.set('overdue:' + pair.id, {
+      for (const reason of [backupOverdue(pair) && 'overdue', recoveryWarning(pair)] as const) {
+        if (!reason) continue;
+        warnings.set(reason + ':' + pair.id, {
           kind: 'backupWarning',
-          reason: 'overdue',
+          reason,
           source: pair.sourceServerLabel.slice(0, 100),
           destination: pair.destinationServerLabel.slice(0, 100),
         });
+      }
     }
     await this.notifications.syncBackupWarnings(warnings);
   }
@@ -278,7 +283,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         ? this.closing
           ? 'api.backup.interrupted'
           : 'api.backup.timeout'
-        : (reason ?? 'api.backup.syncFailed');
+        : reason === 'api.file.sourceChanged'
+          ? 'api.backup.captureChanged'
+          : (reason ?? 'api.backup.syncFailed');
       if (backup.pendingPublication) return this.reconcile(backup, signal, failure);
       return this.finish(backup, failure);
     }
@@ -295,32 +302,10 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       });
       backup.pendingPublication = id;
     };
-    if (!backup.copyNotes) return runSnapshot(backup, undefined, call, signal, beforeCommit);
-
     await mkdir(this.exportsRoot, { recursive: true, mode: 0o700 });
-    await using notes = await mkdtempDisposable(join(this.exportsRoot, 'notes-'));
-    const data = join(notes.path, 'data');
-    await mkdir(data);
-    let cursor: string | undefined;
-    let noteCount = 0;
-    for (;;) {
-      signal.throwIfAborted();
-      const page = await this.prisma.note.findMany({
-        where: { deletedAt: null, ...(cursor && { id: { gt: cursor } }) },
-        orderBy: { id: 'asc' },
-        take: 100,
-        select: NOTE_SNAPSHOT_SELECT,
-      });
-      if (!page.length) break;
-      for (const note of page) {
-        if (!/^[\w-]+$/.test(note.id)) throw invalidPath();
-        await writeFile(join(data, note.id + '.json'), JSON.stringify(note, null, 2), { flag: 'wx', signal });
-      }
-      noteCount += page.length;
-      cursor = page.at(-1)!.id;
-    }
-    await writeFile(join(notes.path, 'manifest.json'), JSON.stringify({ exportedAt: new Date(), noteCount }, null, 2));
-    return await runSnapshot(backup, notes.path, call, signal, beforeCommit);
+    await using staging = await mkdtempDisposable(join(this.exportsRoot, 'notes-'));
+    using capture = await captureLibrary(this.prisma, backup, staging.path, signal);
+    return await runSnapshot(backup, capture.notes, call, signal, beforeCommit, capture);
   }
 
   private async finish(
@@ -345,6 +330,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
           : {
               runCount: { increment: 1 },
               lastSuccessAt: new Date(snapshotDate(result.snapshot)!),
+              lastCapturedAt: result.capturedAt,
+              lastCompleteAt: result.completeAt,
+              lastCompletePublishedAt: result.completePublishedAt,
               lastError: null,
               lastStats: result.stats,
               lastPublication: result.snapshot,

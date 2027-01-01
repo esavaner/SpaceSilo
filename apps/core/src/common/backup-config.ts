@@ -53,10 +53,19 @@ export function backupOverdue(backup: Schedule, now = Date.now()) {
   return now >= due.getTime() + BACKUP_GRACE_HOURS * 3_600_000;
 }
 
+export function recoveryWarning(backup: Schedule & Pick<Backup, 'lastCompleteAt' | 'recoveryStartedAt'>) {
+  if (!backup.recoveryStartedAt || backup.pending || backup.unlinked) return null;
+  if (!backup.lastCompleteAt) return 'missing';
+  return backupOverdue({ ...backup, lastSuccessAt: backup.lastCompleteAt, scheduleStartedAt: backup.recoveryStartedAt })
+    ? 'stale'
+    : null;
+}
+
 export function backupOptions(dto: UpdateBackupRequest, previous?: Backup) {
   const settings = backupSettings(dto, previous);
   settings.schedule = requireText(settings.schedule, 'api.backupsInvalidSchedule');
   nextRun(settings.schedule);
+  if (dto.entireLibrary && !settings.entireLibrary) throw Err.BadRequest('api.backup.entireLibrary');
   if (!selectedBackupCategories(settings).length) throw Err.BadRequest('api.backupsSelectMediaType');
   return settings;
 }
@@ -108,6 +117,7 @@ export function backupResponse(backup: Backup): BackupResponse {
     lastPublication: _published,
     scheduleStartedAt: _started,
     scheduleTimeZone: _zone,
+    recoveryStartedAt: _recovery,
     lastError,
     lastStats,
     ...response
@@ -115,6 +125,7 @@ export function backupResponse(backup: Backup): BackupResponse {
   return {
     ...response,
     overdue: backupOverdue(backup),
+    recoveryWarning: recoveryWarning(backup),
     lastError: lastError ? (readApiMessage(lastError)?.message ?? 'api.backup.syncFailed') : null,
     stats: lastStats ? backupStats(lastStats) : null,
   };

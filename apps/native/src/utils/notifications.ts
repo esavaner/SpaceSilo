@@ -58,10 +58,10 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
       };
     }
     case 'backupWarning': {
-      if (event.reason === 'overdue')
+      if ('source' in event)
         return {
           title: t('backups.route', { source: event.source, destination: event.destination }),
-          details: t('backups.overdue'),
+          details: t(`backups.${event.reason}`),
           tone: 'warning',
         };
       return {

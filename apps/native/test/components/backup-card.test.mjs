@@ -123,14 +123,34 @@ it('shows server and schedule errors together on submit and clears each as it is
   expect(schedule().error).toBeUndefined();
 });
 
+it('requires explicit approval even with every category selected and submits it to both servers', async () => {
+  for (const backup of data) backup.copyFiles = true;
+  const render = mount();
+  render(await openDialog(edit));
+  const option = () => controls.get(t('backups.entireLibrary'));
+  expect(option().checked).toBe(false);
+  expect(labels()).toContain(t('backups.partialHelp'));
+  await act(async () => option().onValueChange(true));
+  for (const field of ['copyPhotos', 'copyFiles', 'copyNotes'])
+    expect(controls.get(t(`backups.media.${field}`))).toMatchObject({ checked: true, disabled: true });
+  await press(t('save'));
+  for (const [index, server] of servers.entries())
+    expect(server.client.backups.update).toHaveBeenCalledExactlyOnceWith(data[index].id, {
+      ...backupSettings(data[0]),
+      entireLibrary: true,
+    });
+});
+
 it('shows destination capacity and last success, and edits the shared reserve only on the destination', async () => {
   data[0].overdue = true;
+  data[1].recoveryWarning = 'stale';
   data[1].lastSuccessAt = new Date('2026-03-02T10:00:00Z');
   data[1].space = { status: 'low', availableBytes: 1024, reserveMiB: 1024 };
   const render = mount();
   expect(labels()).toContain('1.0 KB free on destination');
   expect(labels()).toContain(t('api.backup.lowSpace'));
   expect(labels()).toContain(t('backups.overdue'));
+  expect(labels()).toContain(t('backups.stale'));
   expect(labels().join(' ')).toContain(
     `Last successful backup ${shortDateTimeFormatter('en').format(data[1].lastSuccessAt)}`
   );

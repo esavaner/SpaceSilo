@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import { hasServerWideAccess, isRecord } from '@repo/shared/common';
 import {
   type Backup,
+  type BackupSnapshot,
   type BrowseBackupRequest,
   type CreateBackupRequest,
   type DeleteBackupDataRequest,
@@ -144,6 +145,7 @@ export class BackupsService {
           ...options,
           peerKey,
           pending: incoming,
+          ...(!incoming && options.entireLibrary && !current.recoveryStartedAt && { recoveryStartedAt: new Date() }),
           scheduleStartedAt: incoming ? started : (started ?? new Date()),
           scheduleTimeZone: incoming ? current.scheduleTimeZone : timeZone,
           nextRunAt: !incoming && options.active ? nextRun(options.schedule) : null,
@@ -204,8 +206,10 @@ export class BackupsService {
     if (backup.direction === 'incoming') {
       if (!dto.snapshot) {
         const snapshots = await listSnapshots(backup);
+        const dates = snapshots.map(publicSnapshot);
+        await this.refreshCoverage(backup, dates);
         return {
-          snapshots: snapshots.map(publicSnapshot),
+          snapshots: dates,
           entries: [],
           revision: snapshotRevision(backup, snapshots),
           pendingDeletion: backup.pendingDeletion,
@@ -215,7 +219,27 @@ export class BackupsService {
       return browseSnapshots(local, dto);
     }
     assertConfirmed(backup);
-    return browseSnapshots(peerCall(backup), dto);
+    const result = await browseSnapshots(peerCall(backup), dto);
+    if (!dto.snapshot) await this.refreshCoverage(backup, result.snapshots);
+    return result;
+  }
+
+  // Browsing can reveal damage or an intentional deletion since the last
+  // receipt. Reuse that inventory, keeping polling free of storage reads.
+  private async refreshCoverage(backup: Backup, dates: BackupSnapshot[]) {
+    if (!backup.recoveryStartedAt || backup.pendingPublication) return;
+    const latest = dates.find((item) => !item.damage && item.coverage === 'complete');
+    const publishedAt = latest && !latest.damage ? latest.publishedAt : undefined;
+    if (publishedAt === backup.lastCompletePublishedAt?.toISOString()) return;
+    await this.prisma.backup.updateMany({
+      where: { id: backup.id, updatedAt: backup.updatedAt },
+      data: {
+        lastCompleteAt: latest?.createdAt ? new Date(latest.createdAt) : null,
+        lastCompletePublishedAt: publishedAt ? new Date(publishedAt) : null,
+        // The pair's approval and any live transfer are unchanged.
+        updatedAt: backup.updatedAt,
+      },
+    });
   }
 
   async restore(id: string, dto: RestoreBackupRequest, user: TokenPayload) {
@@ -257,6 +281,7 @@ export class BackupsService {
               where: pair,
               data: {
                 pending: false,
+                ...(backup.entireLibrary && !backup.recoveryStartedAt && { recoveryStartedAt: new Date() }),
                 scheduleStartedAt: backup.scheduleStartedAt ?? new Date(),
                 scheduleTimeZone: data.timeZone,
               },
@@ -284,6 +309,11 @@ export class BackupsService {
             const expiry = this.runner.restores.get(pair.id);
             if (!expiry) throw Err.Conflict('api.backup.interrupted');
             expiry.refresh();
+          }
+          if (op === 'restore.list') {
+            const dates = (await listSnapshots(backup)).map(publicSnapshot);
+            await this.refreshCoverage(backup, dates);
+            return dates;
           }
           return receiveRestore(backup, op, data);
         }

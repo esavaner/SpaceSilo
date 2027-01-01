@@ -12,11 +12,15 @@ export const selectedBackupCategories = (settings: BackupSettings) =>
 
 // Only these settings travel between peers. Pairing keys and server identities stay separate.
 export function backupSettings(input: UpdateBackupRequest, previous?: BackupSettings): BackupSettings {
+  const copyFiles = input.copyFiles ?? previous?.copyFiles ?? false;
+  const copyPhotos = input.copyPhotos ?? previous?.copyPhotos ?? false;
+  const copyNotes = input.copyNotes ?? previous?.copyNotes ?? false;
   return {
     active: input.active ?? previous?.active ?? true,
-    copyFiles: input.copyFiles ?? previous?.copyFiles ?? false,
-    copyPhotos: input.copyPhotos ?? previous?.copyPhotos ?? false,
-    copyNotes: input.copyNotes ?? previous?.copyNotes ?? false,
+    copyFiles,
+    copyPhotos,
+    copyNotes,
+    entireLibrary: copyFiles && copyPhotos && copyNotes && (input.entireLibrary ?? previous?.entireLibrary ?? false),
     schedule: input.schedule ?? previous?.schedule ?? '',
     daily: input.daily ?? previous?.daily ?? 7,
     weekly: input.weekly ?? previous?.weekly ?? 4,

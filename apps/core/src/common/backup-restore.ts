@@ -34,7 +34,7 @@ type Entry = Pick<SnapshotEntry, 'path' | 'size' | 'sha256' | 'mtimeMs'>;
 type Page = { entries: Entry[]; nextOffset?: number };
 type Published = (kind: 'files' | 'photos', shelfId: string, size: number) => void;
 const pageSize = 100;
-const maxNoteBytes = 4 * 1024 * 1024;
+export const maxNoteBytes = 4 * 1024 * 1024;
 const scratchName = /^\.stowfinch-restore-[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.part$/;
 
 // Called before the scheduler starts. Never create a missing source mount or
@@ -163,6 +163,8 @@ export async function browseSnapshots(call: BackupCall, dto: BrowseBackupRequest
       if (damage === 'metadata') return { id, createdAt, damage, stats: backupStats(item.stats) };
       if (damage === 'manifest') return { id, createdAt, damage };
       if (damage !== undefined || !createdAt) throw invalidCopy();
+      if (item.coverage === 'complete' || item.coverage === 'partial')
+        return { id, createdAt, coverage: item.coverage, publishedAt: snapshotDate(id)! };
       return { id, createdAt };
     });
     return { snapshots, entries: [] };
@@ -206,7 +208,7 @@ async function download(
   return staging;
 }
 
-function parseNote(content: string, path: string) {
+export function parseNote(content: string, path: string) {
   let note: unknown;
   try {
     note = JSON.parse(content);

@@ -10,8 +10,10 @@ import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, hash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { invalidCopy } from './api-message';
 import { backupStats } from './backup-config';
+import { exportVersion, verifyRecovery, type RecoverySummary } from './backup-recovery';
 import type { PrismaService } from './prisma.service';
 import {
   comparePaths,
@@ -26,9 +28,11 @@ import { environment } from './env.validation';
 import { ignoreMissing } from './utils';
 import {
   inspectSnapshot,
+  completeTimes,
   listSnapshots,
   pairDirectory,
   pruneSnapshots,
+  rememberRecovery,
   snapshotDate,
   snapshotDirectory,
   snapshotEntries,
@@ -79,17 +83,21 @@ class Incoming {
   private lastPath = '';
   private verification?: Verification;
   private lastActivity = 0;
+  private recovery?: RecoverySummary;
+  private checking?: ReturnType<typeof verifyRecovery>;
+  private verifiedVersion?: Awaited<ReturnType<typeof exportVersion>>;
 
   constructor(
     private readonly backup: Backup,
     private readonly sourceCreatedAt: string,
+    private readonly complete: ReturnType<typeof completeTimes>,
     private readonly previous?: string
   ) {
     this.categories = new Set(selectedBackupCategories(backup));
     this.directory = pairDirectory(backup);
     this.staging = path.join(this.directory, '.pending');
     this.parts = path.join(this.directory, '.parts');
-    this.expiry = setTimeout(() => forget(backup.id), activityInterval).unref();
+    this.expiry = setTimeout(() => void forget(backup.id).catch(() => {}), activityInterval).unref();
   }
 
   matches(backup: Backup) {
@@ -163,6 +171,7 @@ class Incoming {
   }
 
   async plan(entries: unknown, signal?: AbortSignal) {
+    if (this.recovery || this.checking) throw invalidCopy();
     if (!Array.isArray(entries) || !entries.length || entries.length > snapshotPageSize) throw invalidCopy();
     await this.flush();
     const replies: (number | string | null)[] = [];
@@ -275,8 +284,46 @@ class Incoming {
     return true;
   }
 
+  async appendRecovery(bytes: Buffer) {
+    if (!this.backup.entireLibrary || this.lastPath || !bytes.length) throw invalidCopy();
+    await fs.appendFile(path.join(this.staging, 'recovery.ndjson'), bytes);
+  }
+
+  async prepare(expected: unknown, signal?: AbortSignal) {
+    if (!this.backup.entireLibrary || this.recovery || this.roots.size !== 3 || !isSha256(expected))
+      throw invalidCopy();
+    if (!this.checking) {
+      await this.flush();
+      this.verifiedVersion = await exportVersion(this.staging);
+      this.checking = verifyRecovery(
+        this.staging,
+        this.sourceCreatedAt,
+        expected,
+        this.manifestHash.copy().digest('hex'),
+        signal
+      );
+    }
+    const step = await this.checking.next(signal);
+    if (!step.done) return false;
+    this.checking = undefined;
+    this.recovery = step.value;
+    this.digest.update(this.recovery.sha256);
+    return true;
+  }
+
+  async close() {
+    clearTimeout(this.expiry);
+    await this.checking?.[Symbol.asyncDispose]();
+  }
+
   async commit(prisma: PrismaService, digest: unknown, signal?: AbortSignal) {
     await this.flush();
+    if (Boolean(this.backup.entireLibrary) !== Boolean(this.recovery)) throw invalidCopy();
+    if (this.recovery) {
+      if (!this.verifiedVersion || !isDeepStrictEqual(this.verifiedVersion, await exportVersion(this.staging)))
+        throw invalidCopy();
+      rememberRecovery(this.verifiedVersion.recovery, this.recovery.sha256);
+    }
     if (this.roots.size !== this.categories.size || this.digest.digest('hex') !== digest) throw invalidCopy();
     // Keep generation order unambiguous even across a clock adjustment.
     const latest = this.previous && snapshotDate(this.previous);
@@ -288,19 +335,44 @@ class Incoming {
       sourceCreatedAt: this.sourceCreatedAt,
       stats: this.stats,
       manifestSha256: this.manifestHash.digest('hex'),
+      format: 1,
+      coverage: this.recovery ? 'complete' : 'partial',
+      categories: [...this.categories],
+      sourceLabel: this.backup.sourceServerLabel,
+      ...(this.recovery && { recovery: this.recovery }),
     };
-    await fs.writeFile(path.join(this.staging, 'stats.json'), JSON.stringify(metadata), { flag: 'wx' });
+    const metadataSha256 = hash('sha256', JSON.stringify(metadata));
+    const content = JSON.stringify({ ...metadata, metadataSha256 });
+    if (Buffer.byteLength(content) > 16 * 1024) throw invalidCopy();
+    await fs.writeFile(path.join(this.staging, 'stats.json'), content, {
+      flag: 'wx',
+    });
     // Persist the exact rename target so a restart only has to check this directory.
     await prisma.backup.update({ where: { id: this.backup.id }, data: { pendingPublication: id } });
     signal?.throwIfAborted();
     await fs.rename(this.staging, path.join(this.directory, id));
-    const published = await recordPublication(prisma, this.backup, id, this.stats);
+    const published = await recordPublication(
+      prisma,
+      this.backup,
+      id,
+      this.stats,
+      this.sourceCreatedAt,
+      this.recovery ? undefined : this.complete
+    );
     return receipt(await cleanupSnapshot(prisma, published));
   }
 }
 
-async function recordPublication(prisma: PrismaService, backup: Backup, id: string, stats: BackupStatsResponse) {
+async function recordPublication(
+  prisma: PrismaService,
+  backup: Backup,
+  id: string,
+  stats: BackupStatsResponse,
+  capturedAt: string,
+  previousComplete?: ReturnType<typeof completeTimes>
+) {
   const finished = new Date(snapshotDate(id)!);
+  const captured = new Date(capturedAt);
   return prisma.backup.update({
     where: { id: backup.id, pendingPublication: id },
     data: {
@@ -310,6 +382,8 @@ async function recordPublication(prisma: PrismaService, backup: Backup, id: stri
       runCount: { increment: 1 },
       lastRunAt: finished,
       lastSuccessAt: finished,
+      lastCapturedAt: captured,
+      ...(previousComplete ?? { lastCompleteAt: captured, lastCompletePublishedAt: finished }),
       lastStats: stats,
     },
   });
@@ -327,8 +401,15 @@ export async function recoverPublication(prisma: PrismaService, backup: Backup) 
     });
   }
   const snapshot = await inspectSnapshot(directory, id);
-  if (snapshot.damage || !snapshot.stats) throw invalidCopy();
-  return recordPublication(prisma, backup, id, snapshot.stats);
+  if (snapshot.damage || !snapshot.stats || !snapshot.sourceCreatedAt) throw invalidCopy();
+  return recordPublication(
+    prisma,
+    backup,
+    id,
+    snapshot.stats,
+    snapshot.sourceCreatedAt,
+    snapshot.coverage === 'complete' ? undefined : completeTimes(await listSnapshots(backup))
+  );
 }
 
 // Called under the pair lock. A later interrupted transfer owns its own resumable parts.
@@ -349,6 +430,9 @@ function receipt(backup: Backup) {
     snapshot: backup.lastPublication,
     stats: backupStats(backup.lastStats),
     cleanupPending: backup.cleanupPending,
+    capturedAt: backup.lastCapturedAt?.toISOString(),
+    completeAt: backup.lastCompleteAt?.toISOString(),
+    completePublishedAt: backup.lastCompletePublishedAt?.toISOString(),
   };
 }
 
@@ -358,9 +442,10 @@ export function receivingSnapshot(backup: Backup) {
   return active.get(backup.id)?.matches(backup) ?? false;
 }
 
-function forget(id: string) {
-  clearTimeout(active.get(id)?.expiry);
+async function forget(id: string) {
+  const incoming = active.get(id);
   active.delete(id);
+  await incoming?.close();
 }
 
 export async function receiveSnapshot(
@@ -373,22 +458,28 @@ export async function receiveSnapshot(
   reserveSpace?: () => Promise<Disposable>
 ) {
   signal?.throwIfAborted();
-  if (backup.pending || backup.unlinked || !isRecord(data) || (op !== 'snapshot.write' && bytes.length))
+  if (
+    backup.pending ||
+    backup.unlinked ||
+    !isRecord(data) ||
+    (op !== 'snapshot.write' && op !== 'snapshot.recovery' && bytes.length)
+  )
     throw invalidCopy();
   if (op === 'snapshot.status') {
     if (typeof data.id !== 'string' || !/^[a-f0-9-]{36}$/.test(data.id)) throw invalidCopy();
     if (backup.lastPublication?.endsWith('-' + data.id)) return receipt(backup);
     // A negative receipt must also prevent a delayed commit from publishing this run.
-    if (active.get(backup.id)?.id === data.id) forget(backup.id);
+    if (active.get(backup.id)?.id === data.id) await forget(backup.id);
     return null;
   }
   if (op === 'snapshot.begin') {
     const { sourceCreatedAt } = data;
     if (!validSnapshotDate(sourceCreatedAt)) throw invalidCopy();
-    forget(backup.id);
+    await forget(backup.id);
     using _space = await reserveSpace?.();
-    const previous = (await listSnapshots(backup)).find((item) => !item.damage);
-    const incoming = new Incoming(backup, sourceCreatedAt, previous?.id);
+    const history = await listSnapshots(backup);
+    const previous = history.find((item) => !item.damage);
+    const incoming = new Incoming(backup, sourceCreatedAt, completeTimes(history), previous?.id);
     try {
       await incoming.start();
     } catch (error) {
@@ -405,6 +496,10 @@ export async function receiveSnapshot(
     using _space = await reserveSpace?.();
     await incoming.refresh();
     switch (op) {
+      case 'snapshot.recovery':
+        return await incoming.appendRecovery(bytes);
+      case 'snapshot.prepare':
+        return await incoming.prepare(data.recoverySha256, signal);
       case 'snapshot.plan':
         return await incoming.plan(data.entries, signal);
       case 'snapshot.write':
@@ -412,13 +507,13 @@ export async function receiveSnapshot(
       case 'snapshot.verify':
         return await incoming.verify(signal);
       case 'snapshot.commit':
-        forget(backup.id);
+        await forget(backup.id);
         return await incoming.commit(prisma, data.digest, signal);
       default:
         throw invalidCopy();
     }
   } catch (error) {
-    forget(backup.id);
+    await forget(backup.id);
     throw error;
   }
 }

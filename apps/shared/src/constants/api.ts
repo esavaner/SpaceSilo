@@ -148,6 +148,8 @@ const aliases = {
 const localeKeys = [
   ...Object.values(aliases),
   'api.backup.syncFailed',
+  'api.backup.captureChanged',
+  'api.backup.entireLibrary',
   'api.backup.damaged',
   'api.backup.changed',
   'api.backup.cleanupFailed',

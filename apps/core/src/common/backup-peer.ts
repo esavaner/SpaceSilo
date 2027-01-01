@@ -90,6 +90,8 @@ export function approval(backup: Backup) {
     backup.daily,
     backup.weekly,
     backup.monthly,
+    // Keep the original signed approval for category-only pairs.
+    ...(backup.entireLibrary ? ['entireLibrary'] : []),
   ]);
 }
 

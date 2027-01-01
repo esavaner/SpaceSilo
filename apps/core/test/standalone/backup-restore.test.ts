@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { countFile, emptyStats } from '../../src/common/backup-manifest';
+import { verifyRecovery } from '../../src/common/backup-recovery';
 import type { BackupCall } from '../../src/common/backup-peer';
 import {
   browseSnapshots,
@@ -61,6 +62,80 @@ function entry(path: string, contents: string | Buffer | null = null) {
   return location;
 }
 
+it('requires explicit empty sections and validates shelf and file references even with a matching export checksum', async () => {
+  const capturedAt = date.toISOString();
+  entry('notes/data');
+  entry('notes/manifest.json', JSON.stringify({ exportedAt: capturedAt, noteCount: 0 }));
+  entry('photos/one/main.jpg', 'a');
+  entry('photos/two/main.jpg', 'a');
+  const manifest = hash('sha256', fs.readFileSync(join(directory, 'manifest.ndjson')));
+  const photo = { shelfId: 'one', path: 'one/main.jpg', hash: hash('sha256', 'a') };
+  const main = {
+    id: 'file',
+    mediaId: 'photo',
+    path: photo.path,
+    hash: photo.hash,
+    size: 1,
+    role: 'main',
+    originalName: 'main.jpg',
+    modifiedAt: null,
+  };
+  const album = {
+    id: 'album',
+    ownerId: 'owner',
+    shelfId: 'one',
+    parentId: null,
+    name: 'A',
+    capturedAt: null,
+    createdAt: capturedAt,
+    updatedAt: capturedAt,
+  };
+  const empty = { section: 'memberships' };
+  const rows = [
+    { section: 'users' },
+    { id: 'owner', role: 'owner', email: 'a@example.org', name: null, color: null, disabled: false },
+    { section: 'removedAuthors' },
+    { section: 'shelves' },
+    ...['one', 'two'].map((id) => ({ id, ownerId: 'owner', name: id, color: null, personal: false })),
+    empty,
+    { section: 'media' },
+    { ...photo, id: 'photo', ownerId: 'owner', capturedAt, createdAt: capturedAt, captureDateEdited: false },
+    { section: 'components' },
+    main,
+    { section: 'albums' },
+    album,
+    { section: 'albumMembers' },
+    { ...photo, albumId: 'album', mediaId: 'photo' },
+  ];
+  function verify(input: object[]) {
+    const body = input.map((row) => JSON.stringify(row) + '\n').join('');
+    fs.writeFileSync(join(directory, 'recovery.ndjson'), body);
+    return verifyRecovery(directory, capturedAt, hash('sha256', body), manifest);
+  }
+  const valid = verify(rows);
+  {
+    using clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(31_000);
+    expect(await valid.next()).toMatchObject({ done: false });
+    expect(await valid.next()).toMatchObject({ done: true, value: { counts: { memberships: 0, albumMembers: 1 } } });
+  }
+  for (const broken of [
+    rows.filter((row) => row !== empty),
+    rows.map((row) => (row === album ? { ...album, shelfId: 'two' } : row)),
+    rows.map((row) => (row === album ? { ...album, parentId: album.id } : row)),
+    rows.map((row) => (row === main ? { ...main, size: 2 } : row)),
+  ])
+    await expect(verify(broken).next()).rejects.toThrow('api.file.verificationFailed');
+});
+
+it('allows selective restore from an unsupported format without claiming complete coverage', async () => {
+  entry('files/shelf/document', 'original');
+  const file = join(directory, 'stats.json');
+  const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...meta, format: 99, coverage: 'complete' }));
+  expect((await browseSnapshots(call, {})).snapshots).toMatchObject([{ id: snapshot, coverage: 'partial' }]);
+  expect(await restoreBackup(prisma, call, dto)).toMatchObject({ restored: 1 });
+});
+
 it('cleans abandoned restore files only in private staging on existing mounts', async () => {
   await cleanupInterruptedRestores();
   expect(fs.existsSync(files)).toBe(false);
@@ -92,7 +167,7 @@ it('pages a selected directory across variable-width names and hides internal me
   entry('notes/data');
   entry('notes/manifest.json', '{}');
   expect(await browseSnapshots(call, {})).toEqual({
-    snapshots: [{ id: snapshot, createdAt: date.toISOString() }],
+    snapshots: [{ id: snapshot, createdAt: date.toISOString(), publishedAt: date.toISOString(), coverage: 'partial' }],
     entries: [],
   });
   expect((await browseSnapshots(call, { snapshot, path: 'notes' })).entries).toEqual([

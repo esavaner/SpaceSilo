@@ -32,7 +32,11 @@ The [worker](src/services/gallery-purge.service.ts) counts 24-hour days since th
 
 ## Server backups
 
-Snapshots cover selected Files, Gallery originals and sidecars, and active notes. Use [instance recovery](../../docs/instance-recovery.md) for accounts, permissions, albums and upload receipts.
+Category backups copy selected Files, Gallery originals and sidecars, and active JSON notes. They stay **partial** even with all three categories selected. Existing pairs keep this scope until changed.
+
+Choose **Entire library** on a trusted pair and approve the same settings on both servers. **Destination operators can read account emails, profiles, roles, permissions and content.** Each complete date includes all active shelves, including new and empty ones, empty directories, authors, edited Gallery dates, companions and album hierarchies. Deleted authors retain only IDs where referenced. Trash, unfinished uploads, credentials, sessions, invitations, public links, device history, received backups and server configuration are excluded.
+
+Keep external writers idle during capture. Core exports a consistent database view to private staging, closes the transaction and walks the selected roots once. It checks recorded file identities and database contents again before publication. If the library changes, retry in a quiet window. The receiver checks the references in `recovery.ndjson` against the verified manifest before publishing a complete date. **Only selective item restore is available today.** Keep [instance recovery backups](../../docs/instance-recovery.md) for rollback.
 
 1. Connect the source to a trusted [HTTPS receiver](src/common/backup-peer.ts) without redirects. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` on the source.
 2. Forward `X-Backup-*`, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes.
@@ -50,7 +54,9 @@ At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It
 
 ### Manage snapshots
 
-**Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Automatic cleanup preserves the newest healthy copy and flagged damaged ones.
+**Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Complete and partial histories each keep their latest healthy date and their own calendar copies. Cleanup skips damaged dates.
+
+**Backups** shows source capture and destination publication times. After first approving Entire library, check **Activity** for missing or stale complete coverage separately from missed runs. A partial success leaves the last complete capture unchanged. Browsing dates refreshes known coverage after damage or deletion.
 
 On the receiver, owners and admins should verify the route, ID and dates in **Backups**.
 

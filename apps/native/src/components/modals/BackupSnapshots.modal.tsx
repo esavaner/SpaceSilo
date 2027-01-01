@@ -281,7 +281,15 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                   ? undefined
                   : () => setHistory([...history, { snapshot: item, path: '', offset: 0 }]);
               const date = item.createdAt && new Date(item.createdAt);
-              const description = [date && time.format(date), warning(item)].filter(Boolean).join(' · ');
+              const published = !item.damage && item.publishedAt ? new Date(item.publishedAt) : undefined;
+              const description = [
+                date && time.format(date),
+                !item.damage && t(item.coverage === 'complete' ? 'backups.complete' : 'backups.partial'),
+                published && t('backups.publishedDate', { date: day.format(published), time: time.format(published) }),
+                warning(item),
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <Row
                   key={item.id ?? index}
