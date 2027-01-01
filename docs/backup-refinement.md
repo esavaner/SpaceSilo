@@ -1,0 +1,33 @@
+# Backups and library recovery
+
+Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49dcd17) for shared behavior and the assigned issue for scope, blockers and acceptance criteria. Follow the [Linear workflow](agents/linear-workflow.md). The scenarios below describe planned capabilities.
+
+## Recovery boundary
+
+- **Restore items** on a running server. Preserve [current selective restore](../apps/core/README.md#restore) for older snapshots. Skip existing files by default. [SPA-220](https://linear.app/space-silo/issue/SPA-220) adds restore as a copy for conflicts.
+- **Recover library** on a clean Stowfinch installation. The owner supplies a rebuilt host, empty storage, fresh PostgreSQL, new secrets and a setup owner. One eligible date from one surviving destination must suffice without the source, its database, old login, client session or pairing keys.
+- Operators restore Unraid, other shares and services such as Home Assistant separately. Keep [full-instance recovery](instance-recovery.md) for restoring PostgreSQL, configuration and runtime state together.
+
+## Shared rules
+
+1. **One plan sends one library in one direction.** Approve scope and identity export explicitly at both ends of a remote plan. For a local drive the source owner approves. Each destination has independent scheduling, space, retention and history. Exclude received backups from outgoing runs.
+2. **One date covers one consistent capture.** Record scope, format, counts, references, capture time and verified file versions together. Require a stable filesystem view or a quiet capture window for external writers. Use bounded reads. End the database transaction and resume normal writes before network transfer. If consistency fails, retry or report the conflict and preserve the previous point.
+3. **Complete means the entire active library.** Include all active shelves, including new and empty ones, profiles, disabled state, ownership and access, Files and empty directories, Gallery originals, companions, edited dates, nested and empty albums with membership, and active JSON notes with authors and formatting. Resolve media by shelf, path and version. Equal hashes cannot identify album members.
+4. **Keep the setup owner in control.** Map the original owner to the setup owner. Reconcile their Personal shelf, preserve new settings, require fresh credentials for other users, retain disabled status and review admin grants. Exclude Trash, incomplete uploads, credentials, sessions, invitations, public links, pairing state, schedules and device history. Review phone sync before resuming.
+5. **Publish once.** Keep dated trees and hard-link reuse. Verify new bytes, validate the manifest and references, and persist the snapshot before acknowledging. Reconcile a lost receipt. Cleanup failure leaves the published date available. Never modify a shared file in place.
+6. **Protect history on the receiver.** Owners and admins can pin, unpin, change retention, freeze or unfreeze history, and confirm deletion or clearing of eligible copies. Enforce holds and active recovery protection for both roles. Source access alone grants none of these powers.
+7. **Track coverage per date.** Require a supported format, all required sections and no known damage for full recovery. Never combine dates. Keep complete history and freshness warnings independent of partial successes. Use cached records to show capture, publication and last full verification as separate times.
+8. **Protect the chosen date through import.** Include retained unlinked copies. Require fresh approval for the specific replacement and date, or local confirmation for an unlocked read-only disk. Reject populated targets and unsafe paths. Resume privately across restarts. Verify each file, rebuild access and indexes, and resolve albums before publishing the library. Report omissions. Generate previews in the background.
+
+## Delivery and proof
+
+Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
+
+Keep manual verification ([SPA-211](https://linear.app/space-silo/issue/SPA-211)), latency measurement ([SPA-219](https://linear.app/space-silo/issue/SPA-219)) and shelf selection ([SPA-223](https://linear.app/space-silo/issue/SPA-223)) separate from the recovery sequence. Defer scheduled integrity checks, automatic anomaly detection and repairs.
+
+- **Recovery on two full servers.** [SPA-230](https://linear.app/space-silo/issue/SPA-230) captures metadata and albums → [SPA-231](https://linear.app/space-silo/issue/SPA-231) transfers → [SPA-232](https://linear.app/space-silo/issue/SPA-232) imports accounts, shelves, Files and notes → [SPA-233](https://linear.app/space-silo/issue/SPA-233) indexes media → [SPA-235](https://linear.app/space-silo/issue/SPA-235) restores albums → [SPA-234](https://linear.app/space-silo/issue/SPA-234) proves recovery after source loss.
+- **Daily peers and incident protection.** Run A → B and B → A independently. Recover a deleted folder from an earlier date. Pin and protect history ([SPA-221](https://linear.app/space-silo/issue/SPA-221), [SPA-237](https://linear.app/space-silo/issue/SPA-237)). After a valid but unwanted bulk rewrite on B, isolate B from A without contacting B. Remove B including A’s copies there. Recover B from a pre-change date on A, check bytes and access after restart, then re-establish and test both directions ([SPA-238](https://linear.app/space-silo/issue/SPA-238)).
+- **Removable drive.** Attach a registered drive after startup, start a manual backup and close the client. Wait for verified completion, then eject through the host before unplugging. Repeat after a change. Restore either date using just the read-only disk and separate unlock material ([SPA-239](https://linear.app/space-silo/issue/SPA-239)).
+- **Third site.** A and B send directly to C weekly or monthly. Miss a window and catch up once. A slow transfer or exhausted allowance from one source must leave the other able to run ([SPA-240](https://linear.app/space-silo/issue/SPA-240), [SPA-241](https://linear.app/space-silo/issue/SPA-241)). Recover B with only C available, then with only C’s disk and unlock material ([SPA-242](https://linear.app/space-silo/issue/SPA-242)).
+
+Use authenticated HTTPS for peers. Assume destination operators can read files and account metadata. A reachable Pi provides an off-site copy. A disconnected drive provides an offline copy for its own source. Checksums verify bytes. The owner chooses a date believed to predate an incident. [CISA recommends testing offline recovery](https://www.cisa.gov/sites/default/files/2025-03/StopRansomware-Guide%20508.pdf#page=5).
