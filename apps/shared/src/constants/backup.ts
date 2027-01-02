@@ -6,6 +6,10 @@ export const BACKUP_GRACE_HOURS = 1;
 export const backupPeriods = ['daily', 'weekly', 'monthly'] as const;
 export const backupOption = { photos: 'copyPhotos', files: 'copyFiles', notes: 'copyNotes' } as const;
 export type BackupCategory = keyof typeof backupOption;
+export function recoveryPublished(phase: string) {
+  return phase === 'releasing' || phase === 'complete';
+}
+
 export const recoveryBytes = (point: RecoveryPoint, categories: readonly BackupCategory[]) =>
   categories.reduce(
     (bytes, category) =>

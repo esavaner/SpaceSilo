@@ -91,6 +91,8 @@ it('requires explicit empty sections and validates shelf and file references eve
     updatedAt: capturedAt,
   };
   const empty = { section: 'memberships' };
+  const member = { ...photo, albumId: 'album', mediaId: 'photo' };
+  const albums = { section: 'albums' };
   const rows = [
     { section: 'users' },
     { id: 'owner', role: 'owner', email: 'a@example.org', name: null, color: null, disabled: false },
@@ -102,10 +104,10 @@ it('requires explicit empty sections and validates shelf and file references eve
     { ...photo, id: 'photo', ownerId: 'owner', capturedAt, createdAt: capturedAt, captureDateEdited: false },
     { section: 'components' },
     main,
-    { section: 'albums' },
+    albums,
     album,
     { section: 'albumMembers' },
-    { ...photo, albumId: 'album', mediaId: 'photo' },
+    member,
   ];
   function verify(input: object[]) {
     const body = input.map((row) => JSON.stringify(row) + '\n').join('');
@@ -120,7 +122,12 @@ it('requires explicit empty sections and validates shelf and file references eve
   }
   const missingUser: object[] = [...rows];
   missingUser.splice(rows.indexOf(empty) + 1, 0, { shelfId: 'one', userId: 'missing', access: 'admin' });
+  const noAlbums = rows.filter((row) => row !== album && row !== member);
+  expect(await verify(noAlbums).next()).toMatchObject({ value: { counts: { albums: 0, albumMembers: 0 } } });
   for (const broken of [
+    noAlbums.slice(0, -1),
+    noAlbums.filter((row) => row !== albums),
+    rows.map((row) => (row === member ? { ...member, path: 'one/renamed.jpg' } : row)),
     rows.filter((row) => row !== empty),
     missingUser,
     rows.map((row) => (row === album ? { ...album, shelfId: 'two' } : row)),

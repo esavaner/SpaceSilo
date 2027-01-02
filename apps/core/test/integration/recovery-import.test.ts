@@ -7,7 +7,7 @@ import { credentials, expectStatus, sha256 } from '../fixtures/core';
 import { setupRecovery } from '../fixtures/recovery';
 import { seedFiles } from '../fixtures/storage';
 
-it('reconciles identities and permissions once, checkpoints publication and stays private through restart', async () => {
+it('reconciles identities once and publishes an empty album collection before retrying release', async () => {
   const note = {
     id: 'preserved',
     title: 'Title',
@@ -100,9 +100,11 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   await target.restart();
   await expectStatus(409, target.get('/shelves'));
   await target.post(id + '/import', {}, 409);
+  state.offline = true;
   await target.post(id + '/retry');
   await target.post(id + '/retry', {}, 409);
-  const saved = await target.wait('imported');
+  const saved = await target.wait('api.backup.peer');
+  expect(saved.phase).toBe('releasing');
   expect(saved.imported).toBe(point.stats.totalCount);
   expect(saved.gallery).toMatchObject({ processed: 2, items: 1 });
   expect(await db.media.findFirst({ include: { files: true } })).toMatchObject({
@@ -114,10 +116,10 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   expect((await stat(photo, { bigint: true })).ino).toBe(before.ino);
   expect(state.recoveryReads).toBe(reads);
   await target.restart();
-  expect((await target.status()).job).toEqual(saved);
-  await target.write();
-  for (const route of ['/users', '/shelves', '/notes', '/files/storage']) await expectStatus(409, target.get(route));
-  for (const route of ['/users/me', '/backups', '/settings']) await expectStatus(200, target.get(route));
+  expect((await target.status()).job?.phase).toBe('releasing');
+  await target.post(id + '/cancel', {}, 409);
+  for (const route of ['/users', '/shelves', '/notes', '/gallery/album']) await expectStatus(200, target.get(route));
+  state.offline = false;
   await removeSnapshot(point.snapshot, 409);
   await expectStatus(401, target.login(credentials('admin')));
   await expectStatus(200, target.login(credentials('owner')));
@@ -181,13 +183,18 @@ it('reconciles identities and permissions once, checkpoints publication and stay
   });
   expect(await db.session.count({ where: { userId: { not: setup.id } } })).toBe(0);
   expect(await db.backup.count()).toBe(0);
-  await target.post(id + '/cancel');
-  await target.wait(null);
-  expect(await db.shelf.findMany()).toEqual([personal]);
-  expect(await db.user.findMany()).toEqual([setup]);
-  expect(await db.note.count()).toBe(0);
-  expect(await db.media.count()).toBe(0);
-  expect(await db.user.findFirstOrThrow()).toEqual(setup);
-  expect(await readdir(join(target.files, personal.id))).toEqual([]);
+  // A lost release acknowledgement cannot put a published library back under the lock.
+  state.tamper = true;
+  await target.post(id + '/retry');
+  expect((await target.wait('api.backup.peer')).phase).toBe('releasing');
+  state.tamper = false;
+  await expectStatus(200, target.get('/gallery/album'));
   await removeSnapshot(point.snapshot);
+  await target.post(id + '/retry');
+  await target.wait('complete');
+  expect(await db.recoveryJob.findFirstOrThrow()).toMatchObject({ sealedKey: '', peerKey: null });
+  expect(await db.album.count()).toBe(0);
+  expect(await db.note.count()).toBe(3);
+  expect(state.recoveryReads).toBe(reads);
+  for (const root of [target.files, target.gallery]) expect(await readdir(root)).not.toContain('_recovery-' + id);
 }, 60000);

@@ -1,0 +1,37 @@
+import { expect, it } from 'vitest';
+import { expectStatus } from '../fixtures/core';
+import { recoverAlbums } from '../fixtures/recovery';
+
+it('resumes album links after restart, rejects a stale or ambiguous main and retries without another transfer', async () => {
+  const { id, target, point, state, removeSnapshot } = await recoverAlbums();
+  const { db } = target;
+  const reads = state.recoveryReads;
+  const links = () => db.$queryRaw`SELECT count(*)::int AS n FROM "_AlbumToMedia"`;
+  await db.$executeRaw`ALTER TABLE "RecoveryJob" ADD CONSTRAINT stop_members CHECK (("gallery"->>'albumMembers')::int <= 128)`;
+  await target.post(id + '/import');
+  const paused = await target.wait('api.backup.albumsFailed');
+  expect(paused.gallery).toMatchObject({ albums: 129, albumMembers: 128 });
+  expect(await links()).toEqual([{ n: 128 }]);
+  await db.$executeRaw`ALTER TABLE "RecoveryJob" DROP CONSTRAINT stop_members`;
+  const main = await db.mediaFile.findFirstOrThrow({ where: { role: 'main' } });
+  await db.mediaFile.update({ where: { id: main.id }, data: { path: 'personal-admin/changed.jpg' } });
+  await db.recoveryJob.update({ where: { id }, data: { error: null, failedPath: null } });
+  await target.restart();
+  expect((await target.wait('api.backup.memberMissing')).failedPath).toBe('photos/personal-admin/example.jpg');
+  await target.write();
+  await expectStatus(409, target.get('/gallery/album'));
+  await removeSnapshot(point.snapshot, 409);
+  await db.mediaFile.update({ where: { id: main.id }, data: { path: main.path } });
+  await db.mediaFile.create({ data: { ...main, id: 'ambiguous' } });
+  await target.post(id + '/retry');
+  await target.wait('api.backup.memberAmbiguous');
+  await db.mediaFile.delete({ where: { id: 'ambiguous' } });
+  await target.post(id + '/retry');
+  await target.wait('complete');
+  await target.restart();
+  expect(await db.album.count()).toBe(129);
+  expect(await links()).toEqual([{ n: 129 }]);
+  expect(await db.album.count({ where: { media: { some: { id: main.mediaId } } } })).toBe(129);
+  expect(state.recoveryReads).toBe(reads);
+  await removeSnapshot(point.snapshot);
+}, 60000);

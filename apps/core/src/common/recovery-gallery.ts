@@ -125,7 +125,15 @@ export async function indexRecovery(
   const { notes } = await stagingDirectories(db, job.id, scopes);
   visiting('recovery.ndjson');
   const metadata = await verifiedMetadata(db, job.id, notes, 'recovery.ndjson');
-  const progress: RecoveryGallery = { processed: 0, items: 0, duplicates: 0, unsupported: 0, orphaned: 0 };
+  const progress: RecoveryGallery = {
+    processed: 0,
+    items: 0,
+    duplicates: 0,
+    unsupported: 0,
+    orphaned: 0,
+    albums: 0,
+    albumMembers: 0,
+  };
   const committed = (job.gallery as unknown as RecoveryGallery | null)?.processed ?? 0;
   using seen = new DatabaseSync('');
   seen.exec('PRAGMA journal_mode=OFF; CREATE TABLE seen(shelf TEXT, hash TEXT, PRIMARY KEY(shelf, hash)); BEGIN');
@@ -243,6 +251,15 @@ export async function indexRecovery(
 // for in-flight writes, including a writer about to publish its preview.
 export async function undoGallery(db: PrismaService, job: RecoveryJob, worker: DeviceMediaDerivativesService) {
   if (!job.gallery) return;
+  // The replacement was empty and is still exclusively reserved for this job.
+  const saved = job.gallery as unknown as RecoveryGallery;
+  if (saved.albums && job.mapping) {
+    const shelves = (job.mapping as unknown as RecoveryMapping).shelves.map(([, id]) => id);
+    await db.$transaction(async (tx) => {
+      const { count } = await tx.album.deleteMany({ where: { shelfId: { in: shelves } } });
+      if (count > saved.albums) throw invalidCopy();
+    });
+  }
   await db.$executeRaw`UPDATE "Media" SET "derivativeDueAt"=NULL
     WHERE id IN (SELECT "mediaId" FROM "RecoveryPart" WHERE "jobId"=${job.id})`;
   await worker.drain();

@@ -132,6 +132,7 @@ export interface RecoveryPoint extends RecoverySelection {
   users: number;
   shelves: number;
   albums: number;
+  albumMembers: number;
   stats: BackupStatsResponse;
   manifest: { size: number; sha256: string };
   recovery: { size: number; sha256: string };
@@ -145,7 +146,16 @@ export type RecoveryDate =
     };
 
 export type RecoveryPhase =
-  'approval' | 'transferring' | 'verifying' | 'staged' | 'importing' | 'indexing' | 'imported' | 'canceling';
+  | 'approval'
+  | 'transferring'
+  | 'verifying'
+  | 'staged'
+  | 'importing'
+  | 'indexing'
+  | 'albums'
+  | 'releasing'
+  | 'complete'
+  | 'canceling';
 
 export interface RecoveryGallery {
   processed: number;
@@ -153,6 +163,8 @@ export interface RecoveryGallery {
   duplicates: number;
   unsupported: number;
   orphaned: number;
+  albums: number;
+  albumMembers: number;
 }
 
 export interface RecoveryReview {

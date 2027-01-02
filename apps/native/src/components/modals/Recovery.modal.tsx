@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   backupCategories,
   backupOption,
   normalizeServerUrl,
   recoveryBytes,
+  recoveryPublished,
   type RecoveryPoint,
   type RecoveryReview,
   type RecoveryStatus,
@@ -17,6 +18,7 @@ import type { ServerConnectionWithClient as Server } from '@/providers/ServerPro
 import type { BackupPair } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
 import { shortDateTimeFormatter } from '@/utils/dates';
+import { fileResources, galleryResources, invalidateServerQueries } from '@/utils/list-state';
 
 type Props = { servers: Server[]; pairs: BackupPair[] };
 
@@ -44,9 +46,10 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
   const { t, i18n } = useTranslation();
   const { closeModal } = useModal();
   const api = target.client.recovery;
+  const queries = useQueryClient();
   const [choice, choose] = useState<string>();
   const [selected, select] = useState<string>();
-  const [canceling, setCanceling] = useState(false);
+  const [confirmCancel, setCanceling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const status = useQuery({
@@ -57,12 +60,25 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
     refetchInterval: ({ state }) => {
       const job = state.data?.job;
       return job &&
-        (job.derivatives?.pending || (!job.error && !['approval', 'staged', 'imported'].includes(job.phase)))
+        (job.derivatives?.pending || (!job.error && !['approval', 'staged', 'complete'].includes(job.phase)))
         ? 2500
         : false;
     },
   });
   const job = status.data?.job;
+  const published = !!job && recoveryPublished(job.phase);
+  useEffect(() => {
+    if (published)
+      void invalidateServerQueries(queries, target.id, [
+        ...galleryResources,
+        ...fileResources,
+        'shelves',
+        'users',
+        'notes',
+      ]);
+  }, [published, queries, target.id]);
+  const canCancel = job && job.phase !== 'canceling' && !published;
+  const canceling = canCancel && confirmCancel;
   const archives = pairs.flatMap(({ destination, incoming }) => {
     if (!destination || !incoming || normalizeServerUrl(destination.baseUrl) === normalizeServerUrl(target.baseUrl))
       return [];
@@ -204,7 +220,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
               ? t('backups.recovery.spaceError')
               : translateDescriptor(t, job.error)}
           {job.failedPath && ' · ' + job.failedPath}
-          {(job.phase === 'importing' || job.phase === 'indexing') &&
+          {['importing', 'indexing', 'albums'].includes(job.phase) &&
             job.error === 'api.file.verificationFailed' &&
             ' ' + t('backups.recovery.damagedImport')}
         </ErrorMessage>
@@ -220,7 +236,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
         <Button variant="secondary" disabled={busy} onPress={canceling ? () => setCanceling(false) : closeModal}>
           {t(canceling ? 'cancel' : 'close')}
         </Button>
-        {job && job.phase !== 'canceling' && (
+        {canCancel && (
           <Button
             variant="destructive"
             disabled={busy}
@@ -239,7 +255,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
             {t('retry')}
           </Button>
         )}
-        {!canceling && job?.phase === 'imported' && !!job.derivatives?.failed && (
+        {job?.phase === 'complete' && !!job.derivatives?.failed && (
           <Button loading={busy} onPress={() => run(() => api.retry(job.id))}>
             {t('backups.recovery.retryDerivatives')}
           </Button>
@@ -353,7 +369,7 @@ function Summary({ point, status, dates }: { point: RecoveryPoint; status: Recov
       {job?.point && (
         <>
           <Text.M weight={600}>
-            {job.phase === 'importing' || job.phase === 'indexing' || job.phase === 'imported'
+            {job.phase === 'importing' || job.gallery
               ? t('backups.recovery.importProgress', { imported: job.imported, total: point.stats.totalCount })
               : t('backups.recovery.progress', { bytes: fileSize(job.bytes), total, verified: job.verified })}
           </Text.M>
@@ -361,10 +377,24 @@ function Summary({ point, status, dates }: { point: RecoveryPoint; status: Recov
             <CompactStack>
               <Text.M>{t('backups.recovery.gallery', { ...job.gallery, total: point.stats.photos.count })}</Text.M>
               <SecondaryText>{t('backups.recovery.skipped', { ...job.gallery })}</SecondaryText>
+              {(job.phase === 'albums' || recoveryPublished(job.phase)) && (
+                <Text.M>
+                  {t('backups.recovery.albumProgress', {
+                    albums: job.gallery.albums,
+                    total: point.albums,
+                    members: job.gallery.albumMembers,
+                    links: point.albumMembers,
+                  })}
+                </Text.M>
+              )}
               {job.derivatives && <Text.M>{t('backups.recovery.derivatives', { ...job.derivatives })}</Text.M>}
             </CompactStack>
           )}
-          {job.phase !== 'canceling' && <SecondaryText>{t('backups.recovery.private')}</SecondaryText>}
+          {job.phase !== 'canceling' && (
+            <SecondaryText>
+              {t(recoveryPublished(job.phase) ? 'backups.recovery.afterImport' : 'backups.recovery.private')}
+            </SecondaryText>
+          )}
         </>
       )}
     </CompactStack>

@@ -175,9 +175,9 @@ function useServers() {
 
   const loginAndSaveServer = async ({ baseUrl, ...credentials }: LoginRequest & { baseUrl: string }) => {
     const pending = createClient(baseUrl);
-    const user = await pending.client.login(credentials);
-    // Verify the access token before replacing a stored connection.
-    await pending.client.users.findOne(user.id);
+    await pending.client.login(credentials);
+    // Verify the token before saving. During recovery only the current profile is readable.
+    await pending.client.users.getMe();
     return pending.persist();
   };
 

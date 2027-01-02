@@ -6,6 +6,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
+import { recoveryPublished } from '@repo/shared/common';
 import type { Request } from 'express';
 import { finalize } from 'rxjs';
 import { opendir, lstat } from 'node:fs/promises';
@@ -47,7 +48,8 @@ export class RecoveryGate implements NestInterceptor, OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    this.locked = !!(await this.prisma.recoveryJob.findFirst({ where: { phase: { not: 'approval' } } }));
+    const job = await this.prisma.recoveryJob.findFirst({ select: { phase: true } });
+    this.locked = !!job && job.phase !== 'approval' && !recoveryPublished(job.phase);
   }
 
   intercept(context: ExecutionContext, next: CallHandler) {

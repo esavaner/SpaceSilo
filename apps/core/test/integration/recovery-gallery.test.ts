@@ -15,7 +15,7 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
   const capturedAt = new Date('2002-03-04T06:00:00Z');
   const createdAt = new Date('2022-01-01');
   let personal = '';
-  const { target, id, approve, source, state, selection } = await setupRecovery(
+  const { target, id, approve, source, state, removeSnapshot, point } = await setupRecovery(
     async ({ prisma, tempDir, photo, source }) => {
       const owner = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
       personal = (await prisma.shelf.findFirstOrThrow({ where: { personal: true, ownerId: owner.id } })).id;
@@ -72,6 +72,29 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
           },
         });
       }
+      const family = { shelfId: personal, ownerId: owner.id, createdAt, updatedAt: capturedAt };
+      await prisma.album.create({ data: { ...family, id: 'root', name: 'Family', capturedAt } });
+      await prisma.album.create({
+        data: {
+          ...family,
+          id: 'child',
+          name: 'Trip',
+          parentId: 'root',
+          capturedAt,
+          media: { connect: [{ id: 'owner-shot' }, { id: 'deleted' }] },
+        },
+      });
+      await prisma.album.create({ data: { ...family, id: 'empty', name: 'Empty', parentId: 'child' } });
+      await prisma.album.create({ data: { ...family, id: 'trash', name: 'Trash', deletedAt: new Date() } });
+      await prisma.album.create({
+        data: {
+          id: 'admin',
+          name: 'Trip',
+          shelfId: 'personal-admin',
+          ownerId: source.adminId,
+          media: { connect: { id: 'admin-shot' } },
+        },
+      });
     }
   );
   const { db } = target;
@@ -104,8 +127,8 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
   await writeFile(path, jpeg, { flag: 'r+' });
   expect((await stat(path)).ino).toBe(original.ino);
   await target.post(id + '/retry');
-  const job = await target.wait('imported');
-  expect(job.gallery).toEqual({ processed: 138, items: 3, duplicates: 1, unsupported: 1, orphaned: 1 });
+  const job = await target.wait('complete');
+  expect(job.gallery).toMatchObject({ processed: 138, items: 3, duplicates: 1, unsupported: 1, orphaned: 1 });
   expect(await db.media.findMany({ select: { id: true } })).toEqual(expect.arrayContaining(saved));
   expect(await db.media.count()).toBe(3);
   const main = await db.recoveryPart.findUniqueOrThrow({
@@ -114,6 +137,22 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
   expect(main).toMatchObject({ path: 'photos/' + personal + '/trip/shot.jpg', sha256: sha256(jpeg) });
   const other = await db.recoveryPart.findFirstOrThrow({ where: { sourceMediaId: 'admin-shot' } });
   expect(other.mediaId).not.toBe(main.mediaId);
+  expect(job.gallery).toMatchObject({ albums: 4, albumMembers: 2 });
+  await target.restart();
+  const ownerId = mapping.ownerId;
+  const family = { shelfId, ownerId, createdAt, updatedAt: capturedAt, deletedAt: null };
+  expect(await db.album.findMany({ include: { media: { select: { id: true } } }, orderBy: { id: 'asc' } })).toEqual([
+    expect.objectContaining({ id: 'admin', shelfId: 'personal-admin', ownerId: admin, media: [{ id: other.mediaId }] }),
+    { ...family, id: 'child', name: 'Trip', parentId: 'root', capturedAt, media: [{ id: main.mediaId }] },
+    { ...family, id: 'empty', name: 'Empty', parentId: 'child', capturedAt: null, media: [] },
+    { ...family, id: 'root', name: 'Family', parentId: null, capturedAt, media: [] },
+  ]);
+  await target.resetPassword(admin, credentials('admin').password);
+  const { accessToken } = await expectJson(200, target.login(credentials('admin')));
+  expect(await expectJson(200, target.get('/gallery/album', accessToken))).toMatchObject([
+    { id: 'admin', photoCount: 1, subalbumCount: 0 },
+  ]);
+  await expectStatus(401, target.get('/gallery/album?parentId=root', accessToken));
   expect(await db.media.findUnique({ where: { id: other.mediaId! } })).toMatchObject({
     shelfId: 'personal-admin',
     hash: main.sha256,
@@ -153,10 +192,7 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
   await target.post(id + '/retry');
   expect((await target.status()).job?.derivatives).toEqual({ ready: 2, failed: 0, pending: 1 });
   expect(state.recoveryReads).toBe(reads);
-  await target.write();
-  await target.post(id + '/cancel');
-  await target.wait(null);
-  expect(await db.mediaDerivative.count()).toBe(0);
-  expect(await db.mediaFile.count()).toBe(0);
-  await target.post('prepare', selection);
+  await target.post(id + '/cancel', {}, 409);
+  await expectStatus(200, target.get('/gallery'));
+  await removeSnapshot(point.snapshot);
 }, 90000);

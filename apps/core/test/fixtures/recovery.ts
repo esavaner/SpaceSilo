@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RecoveryStatus } from '@repo/shared/common';
 import { recoveryPair } from './backup-pair';
-import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner } from './core';
+import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner, sha256 } from './core';
 
 async function replacement(tempDir: string) {
   const files = join(tempDir, 'new-files');
@@ -54,7 +54,9 @@ async function replacement(tempDir: string) {
   return {
     db,
     gallery: env.STORAGE_PATH,
-    get: (route: string) => httpRequest(api + route, { token }),
+    get: (route: string, access = token) => httpRequest(api + route, { token: access }),
+    resetPassword: (userId: string, password: string) =>
+      expectStatus(200, httpRequest(api + '/users/' + userId, { token, method: 'PATCH', body: { password } })),
     login: (body: object) => httpRequest(api + '/auth/login', { body, method: 'POST' }),
     files,
     post,
@@ -102,4 +104,31 @@ export async function setupRecovery(
   const approval = { id, publicKey, replacement: name, backupId, snapshot, revision };
   const approve = () => request('approve', approval);
   return { ...pair, target, point, dates, request, selection, id, approval, approve };
+}
+
+export async function recoverAlbums(originalName = 'before-rename.jpg') {
+  const pair = await setupRecovery(async ({ prisma, source }) => {
+    const shelfId = 'personal-admin';
+    const ownerId = source.adminId;
+    const path = shelfId + '/example.jpg';
+    const hash = sha256('original photo');
+    await prisma.media.create({
+      data: {
+        id: 'shot',
+        ownerId,
+        shelfId,
+        path,
+        hash,
+        stemKey: 'example',
+        files: { create: { path, hash, originalName, size: 14, displayable: true } },
+      },
+    });
+    await prisma.album.createMany({
+      data: Array.from({ length: 129 }, (_, i) => ({ id: 'album-' + i, ownerId, shelfId, name: 'Album ' + i })),
+    });
+    await prisma.$executeRaw`INSERT INTO "_AlbumToMedia" ("A","B") SELECT id, 'shot' FROM "Album"`;
+  });
+  await pair.target.post(pair.id + '/start', await pair.approve());
+  await pair.target.wait('staged');
+  return pair;
 }

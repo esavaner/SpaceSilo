@@ -84,7 +84,7 @@ Core migrates on startup. Check `docker compose logs app` on failure.
 
 ### Server backups
 
-Before upgrades, check migration notes and [back up the whole instance](docs/instance-recovery.md). [Entire library snapshots](apps/core/README.md#server-backups) capture accounts, permissions and albums after approval on both servers. [Fresh-server import](apps/core/README.md#transfer-a-library-to-a-fresh-server) rebuilds Gallery and stays private pending album restoration. Use selective restore for individual items.
+Before upgrades, check migration notes and [back up the whole instance](docs/instance-recovery.md). [Entire library snapshots](apps/core/README.md#server-backups) capture accounts, permissions and albums after approval on both servers. [Fresh-server import](apps/core/README.md#transfer-a-library-to-a-fresh-server) rebuilds Gallery and verifies album membership before opening the library. Use selective restore for individual items.
 
 ## CI and releases
 

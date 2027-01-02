@@ -1,4 +1,10 @@
-import { backupCategories, recoveryBytes, transferChunkLength, type BackupCategory } from '@repo/shared/common';
+import {
+  backupCategories,
+  recoveryBytes,
+  recoveryPublished,
+  transferChunkLength,
+  type BackupCategory,
+} from '@repo/shared/common';
 import type { RecoveryJob, RecoveryPart, RecoveryPoint, RecoveryStatus } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
@@ -92,12 +98,15 @@ export async function staging(
   return scope.child(parent, name).path;
 }
 
-export async function* parts(db: PrismaService, jobId: string, directories?: boolean) {
+export async function* parts(db: PrismaService, jobId: string, directories?: boolean, category?: BackupCategory) {
   let after = '';
   for (;;) {
     const page = await db.recoveryPart.findMany({
       where: {
         jobId,
+        ...(category === 'notes'
+          ? { OR: [{ path: { startsWith: 'notes/' } }, { key: { in: ['manifest.ndjson', 'recovery.ndjson'] } }] }
+          : category && { path: { startsWith: category + '/' } }),
         key: {
           notIn: [...backupCategories],
           ...(directories ? { startsWith: 'dir-', lt: after || undefined } : { gt: after }),
@@ -112,15 +121,17 @@ export async function* parts(db: PrismaService, jobId: string, directories?: boo
   }
 }
 
-export async function removeStaging(db: PrismaService, jobId: string) {
+export async function removeStaging(db: PrismaService, { id: jobId, phase }: RecoveryJob) {
   for (const category of backupCategories) {
     const scope = new FileScope(recoveryRoot(category));
     const path = join(recoveryRoot(category), folder(jobId));
     try {
       const dir = await staging(db, jobId, category, scope, false);
       if (!dir) continue;
-      for await (const part of parts(db, jobId)) {
-        if (categoryOf(part.path) !== category) continue;
+      // Publication moved every file and photo out of staging. Only the
+      // note payloads and manifests remain. An unexpected entry blocks rmdir.
+      const empty = recoveryPublished(phase) && category !== 'notes';
+      for await (const part of empty ? [] : parts(db, jobId, undefined, category)) {
         const file = childPath(dir, part.key);
         const stat = await fs.lstat(file, { bigint: true }).catch(ignoreMissing);
         if (!stat) continue;
@@ -250,8 +261,8 @@ export async function transferRecovery(db: PrismaService, job: RecoveryJob, sign
   let step = await verification.next();
   while (!step.done) step = await verification.next(signal);
   const counts = step.value.counts;
-  if (counts.users !== point.users || counts.shelves !== point.shelves || counts.albums !== point.albums)
-    throw invalidCopy();
+  for (const section of ['users', 'shelves', 'albums', 'albumMembers'] as const)
+    if (counts[section] !== point[section]) throw invalidCopy();
   for await (const part of parts(db, job.id)) {
     signal.throwIfAborted();
     const stat = await fs.lstat(childPath(dirs[categoryOf(part.path)], part.key), { bigint: true });

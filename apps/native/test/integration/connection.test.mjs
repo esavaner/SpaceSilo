@@ -88,7 +88,7 @@ function stubServer(routes = {}) {
     if (Object.hasOwn(routes, pathname)) return routes[pathname](options);
     if (pathname === '/api/auth/login') return loginResponse(member, 'access-token', 'refresh-token');
     if (pathname === '/api/server/state') return Response.json(home);
-    if (pathname === `/api/users/${member.id}`) return Response.json(member);
+    if (pathname === '/api/users/me') return Response.json(member);
     throw new Error(`Unexpected request: ${url}`);
   });
 }
@@ -449,9 +449,9 @@ describe('setup and sign-in', () => {
     expect(savedRefreshToken(server.id)).toBe('private');
   });
 
-  it('signs in and reconnects a member without listing all users', async () => {
+  it('verifies sign-in through the current account endpoint available during private recovery', async () => {
     const fetchMock = stubServer({
-      [`/api/users/${member.id}`]: (options) => {
+      '/api/users/me': (options) => {
         expect(options?.headers).toMatchObject({ Authorization: 'Bearer access-token' });
         expect(stored.has('servers')).toBe(false);
         return Response.json(member);
@@ -467,7 +467,7 @@ describe('setup and sign-in', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: input.email, password: input.password });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${input.baseUrl}/api/auth/login`,
-      `${input.baseUrl}/api/users/${member.id}`,
+      `${input.baseUrl}/api/users/me`,
     ]);
     expect(savedServers()).toEqual([{ ...savedHome, id: connection.id }]);
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
@@ -502,7 +502,7 @@ describe('setup and sign-in', () => {
     stored.set(refreshTokenStorageKey(existing.id), 'previous-token');
     stubServer({
       '/api/auth/login': () => loginResponse(member, 'access-token', 'replacement-token'),
-      [`/api/users/${member.id}`]: () => apiError(503, 'Unavailable'),
+      '/api/users/me': () => apiError(503, 'Unavailable'),
     });
 
     await expect(serverContext().loginAndSaveServer(input)).rejects.toMatchObject({ status: 503 });

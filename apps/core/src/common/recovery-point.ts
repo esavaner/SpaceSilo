@@ -88,6 +88,7 @@ async function describe(backup: Backup, snapshot: string): Promise<RecoveryDate>
     users: Number(counts.users),
     shelves: Number(counts.shelves),
     albums: Number(counts.albums),
+    albumMembers: Number(counts.albumMembers),
     manifest: { size: manifest.size, sha256: meta.manifestSha256 },
     recovery: { size: recovery.size, sha256: meta.recovery.sha256 },
   };

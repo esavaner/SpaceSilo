@@ -77,14 +77,17 @@ Uncertain source dates allow browsing only. Damaged manifests or invalid IDs blo
 
 ### Transfer a library to a fresh server
 
-**Import stops after Gallery indexing, before album restoration.** The library stays private, the replacement stays reserved and the selected date stays protected. Use selective restore above for individual items.
+**The library stays private until import, indexing and album checks succeed.** Use selective restore above for individual items.
 
 1. Complete normal setup with fresh PostgreSQL, new secrets and empty roots. Leave only the setup owner and empty Personal shelf. Keep external writers off the replacement. It must trust the backup server’s HTTPS certificate. Forward `X-Backup-*` on `/api/recovery/peer`.
 2. Sign in as owner on the replacement and owner or admin on the surviving backup server. In **Backups → Library recovery**, select the replacement, backup and one complete date. Retained unlinked copies work without the original host. Review names, dates, counts and space by volume, then approve on both servers.
 3. Close the app or reopen the same screen for progress. Once claimed, the date cannot be pruned, deleted or cleared with its pair. The replacement blocks writes and stages independent files under `_recovery-<job ID>` on each target volume. Keep these directories and both databases intact.
 4. At **Awaiting import**, review the owner mapping, shared access, former admins and email conflicts. **Confirm and import library** keeps the setup owner, Personal shelf, credentials and settings. It recreates users, shelves, permissions and active notes, then leaves Files and Gallery originals under their mapped shelf roots.
 5. Gallery indexes verified files in place. Check the counts for duplicates, unsupported files and unmatched companions. Originals remain on disk. Thumbnails and enabled previews run in the background under the replacement's settings. Retry failed previews and thumbnails separately.
-6. Active transfers, imports and indexing resume at startup. Correct a storage problem or move an unexpected item aside and retry. Renew expired transfer approval after 24 hours. For a damaged copy, cancel and transfer again. **Cancel recovery** removes job-owned data and releases the hold after the backup server acknowledges cancellation. Retry interrupted cleanup with both servers online.
+6. Gallery restores nested and empty albums, then checks each member against its verified original on the mapped shelf. A missing, ambiguous or unsupported reference stops publication. Active work resumes after restart. Correct storage issues and retry locally. Renew expired transfer approval after 24 hours.
+7. **Library available** means you can use the replacement even while previews finish. If releasing the snapshot fails, bring the backup server online and retry. The library remains available.
+
+**You can cancel only before publication.** For a damaged copy, cancel and transfer a healthy snapshot. Cancellation removes job-owned data and releases the hold after the backup server acknowledges cancellation. Retry interrupted cleanup with both servers online.
 
 Other accounts need new passwords. Disabled accounts stay disabled. Conflicting addresses get separate disabled profiles with temporary addresses. Removed authors remain deleted. After publication, review accounts and grant server admin rights individually in **Users**. Device history is excluded. On each phone, review and save **Sync** settings before enabling automatic uploads. Previously deleted photos on the phone could return.
 

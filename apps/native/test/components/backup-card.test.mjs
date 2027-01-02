@@ -133,7 +133,8 @@ it('approves just the selected retained point on the two signed-in servers and k
     recovery: { size: 100 },
     users: 1,
     shelves: 1,
-    albums: 0,
+    albums: 2,
+    albumMembers: 1,
   };
   const status = {
     replacement: draft.replacement,
@@ -197,18 +198,36 @@ it('approves just the selected retained point on the two signed-in servers and k
     derivatives: { ready: 0, pending: 1, failed: 0 },
   });
   render(createElement(modal.type, modal.props));
-  expect(labels().join(' ')).toContain('1 of 1 files checked');
+  expect(labels().join(' ')).toContain('Files checked 1 of 1 · Items 1');
   expect(labels().join(' ')).toContain('1 pending');
-  Object.assign(status.job, { phase: 'imported', derivatives: { ready: 0, pending: 0, failed: 1 } });
+  status.job.phase = 'albums';
+  Object.assign(status.job.gallery, { albums: 2, albumMembers: 0 });
   render(createElement(modal.type, modal.props));
-  expect(controls.has(t('backups.recovery.import'))).toBe(false);
-  expect(labels().join(' ')).toContain(t('backups.recovery.imported'));
-  await press(t('backups.recovery.retryDerivatives'));
-  expect(target.client.recovery.retry).toHaveBeenCalledExactlyOnceWith('one');
+  expect(labels().join(' ')).toContain('Albums 2 of 2 · Entries 0 of 1');
+  expect(labels()).toContain(t('backups.recovery.private'));
   await press(t('backups.recovery.cancel'));
   expect(target.client.recovery.cancel).not.toHaveBeenCalled();
   await press(t('backups.recovery.cancel'));
   expect(target.client.recovery.cancel).toHaveBeenCalledExactlyOnceWith('one');
+  await press(t('backups.recovery.cancel'));
+  status.job.gallery.albumMembers = 1;
+  status.job.phase = 'releasing';
+  status.job.error = 'api.backup.peer';
+  render(createElement(modal.type, modal.props));
+  expect(labels().join(' ')).toContain(t('backups.recovery.releasing'));
+  expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['albums', target.id] });
+  expect(labels()).not.toContain(t('backups.recovery.cancelHelp'));
+  expect(controls.has(t('backups.recovery.cancel'))).toBe(false);
+  expect(controls.has(t('retry'))).toBe(true);
+  Object.assign(status.job, { phase: 'complete', error: null, derivatives: { ready: 0, pending: 0, failed: 1 } });
+  render(createElement(modal.type, modal.props));
+  expect(controls.has(t('backups.recovery.import'))).toBe(false);
+  expect(controls.has(t('backups.recovery.cancel'))).toBe(false);
+  expect(labels().join(' ')).toContain(t('backups.recovery.complete'));
+  expect(labels()).not.toContain(t('backups.recovery.private'));
+  expect(labels()).toContain(t('backups.recovery.afterImport'));
+  await press(t('backups.recovery.retryDerivatives'));
+  expect(target.client.recovery.retry).toHaveBeenCalledExactlyOnceWith('one');
 });
 
 it('shows server and schedule errors together on submit and clears each as it is corrected', async () => {
