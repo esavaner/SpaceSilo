@@ -7,7 +7,6 @@ import {
   selectedBackupCategories,
   type BackupResponse,
 } from '@repo/shared/common';
-import backupIllustration from '@repo/shared/illustrations/backup.png';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,10 +15,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Badge,
   Button,
-  EmptyState,
   focusOutline,
   Icon,
   IconButton,
+  ListRow,
   LoadingState,
   Switch,
   Text,
@@ -44,6 +43,7 @@ import {
 import { BackupFormModal, BackupHoldModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
 import { RecoveryModal } from '@/components/modals/Recovery.modal';
+import { DriveModal } from '@/components/modals/Drive.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { AddButton } from '@/components/page-header';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -78,6 +78,12 @@ const DirectionMark = styled.View`
   height: ${theme.spacing[800]};
   border-radius: ${theme.radius.full};
   background-color: ${theme.colors.surface.weak};
+`;
+
+const Destination = styled(Card)`
+  flex-basis: 300px;
+  flex-grow: 1;
+  justify-content: space-between;
 `;
 
 const RunTime = styled(Row)`
@@ -307,6 +313,9 @@ export default function BackupsPage() {
   const runningServers = runningBackupServerIds(pairs);
   const running = runningServers.size > 0;
   const canCreate = servers.length >= 2;
+  const owner = servers.some((server) => server.client.account?.role === 'owner');
+  const drive = () => openModal(<DriveModal servers={servers} />);
+  const recover = () => openModal(<RecoveryModal servers={servers} pairs={pairs} />);
 
   const refreshRunning = useEffectEvent(() => {
     for (const id of runningServers)
@@ -641,35 +650,74 @@ export default function BackupsPage() {
       title={t('nav.backups')}
       refresh={{ page: 'backups', serverIds: servers.map((server) => server.id) }}
       refreshing={state === 'refreshing'}
-      action={canCreate && <AddButton label={t('backups.create')} onPress={() => form()} disabled={Boolean(busy)} />}
+      action={
+        canCreate &&
+        pairs.length > 0 && <AddButton label={t('backups.create')} onPress={() => form()} disabled={Boolean(busy)} />
+      }
     >
-      {servers.some((server) => server.client.account?.role === 'owner') && (
+      {owner && pairs.length > 0 && (
         <WrappingRow>
-          <Button variant="secondary" onPress={() => openModal(<RecoveryModal servers={servers} pairs={pairs} />)}>
+          <Button variant="secondary" onPress={drive}>
+            <Icon.HardDrive size={18} aria-hidden />
+            {t('backups.drive.title')}
+          </Button>
+          <Button variant="secondary" onPress={recover}>
+            <Icon.History size={18} aria-hidden />
             {t('backups.recovery.title')}
           </Button>
         </WrappingRow>
       )}
-      <ServerErrors
-        disconnected="backups"
-        errors={errors}
-        fallback={
-          state === 'empty' && (
-            <EmptyState
-              illustration={backupIllustration}
-              title={t(canCreate ? 'backups.empty' : 'backups.needServers')}
-              description={t(canCreate ? 'backups.createHelp' : 'backups.serversHelp')}
-              action={
-                canCreate ? (
-                  <Button onPress={() => form()}>{t('backups.create')}</Button>
-                ) : (
-                  <Button onPress={() => router.push('/connections')}>{t('settings.manage')}</Button>
-                )
-              }
+      <ServerErrors disconnected="backups" errors={errors} />
+      {state === 'empty' && servers.length > 0 && (
+        <>
+          <WrappingGrid>
+            {owner && (
+              <Destination>
+                <Row>
+                  <DirectionMark>
+                    <Icon.HardDrive size={24} color={colors.primary.inverted} aria-hidden />
+                  </DirectionMark>
+                  <ItemDetails>
+                    <Text.H3>{t('backups.drive.title')}</Text.H3>
+                  </ItemDetails>
+                </Row>
+                <SecondaryText>{t('backups.drive.help')}</SecondaryText>
+                <Button onPress={drive}>
+                  {t('backups.drive.open')}
+                  <Icon.ArrowRight size={18} aria-hidden />
+                </Button>
+              </Destination>
+            )}
+            <Destination>
+              <Row>
+                <DirectionMark>
+                  <Icon.Server size={24} color={colors.primary.inverted} aria-hidden />
+                </DirectionMark>
+                <ItemDetails>
+                  <Text.H3>{t('backups.serverBackup')}</Text.H3>
+                </ItemDetails>
+              </Row>
+              <SecondaryText>{t(canCreate ? 'backups.createHelp' : 'backups.serversHelp')}</SecondaryText>
+              <Button
+                variant={owner ? 'secondary' : 'primary'}
+                onPress={() => (canCreate ? form() : router.push('/connections'))}
+              >
+                {t(canCreate ? 'backups.create' : 'settings.manage')}
+              </Button>
+            </Destination>
+          </WrappingGrid>
+          {owner && (
+            <ListRow
+              accessibilityLabel={t('backups.recovery.title')}
+              leading={<Icon.History size={22} color={colors.primary.inverted} aria-hidden />}
+              title={t('backups.recovery.title')}
+              description={t('backups.recovery.open')}
+              trailing={<Icon.ChevronRight size={20} color={colors.text.secondary} aria-hidden />}
+              onPress={recover}
             />
-          )
-        }
-      />
+          )}
+        </>
+      )}
       {state === 'loading' && <LoadingState label={t('loading')} />}
       {pairs.length > 0 && (
         <>

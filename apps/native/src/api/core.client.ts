@@ -411,7 +411,19 @@ export class CoreApiClient extends ApiClient {
       this.get<Api.UserSearchResponse[]>(resourcePath('/users/search', query), signal),
   };
 
+  public readonly drive = {
+    status: () => this.get<Api.DriveStatus>('/drive'),
+    register: this.mutation<Api.DriveRequest, void>('/drive/register'),
+    preview: () => this.send<Api.DrivePreview>('POST', '/drive/preview'),
+    run: this.mutation<Api.DriveRequest, void>('/drive/run'),
+    cleanupPreview: () => this.send<Api.DriveCleanup>('POST', '/drive/cleanup-preview'),
+    cleanup: this.mutation<Api.DriveRequest, void>('/drive/cleanup'),
+  };
+
   public readonly recovery = {
+    driveDates: () => this.get<Api.RecoveryDate[]>('/recovery/drive/dates'),
+    driveDetails: this.mutation<Api.RecoveryDetailsRequest, Api.RecoveryDetails>('/recovery/drive/details'),
+    startDrive: this.mutation<Api.RecoverySelection, Api.RecoveryStatus>('/recovery/drive/start'),
     status: () => this.get<Api.RecoveryStatus>('/recovery'),
     dates: (id: string) => this.get<Api.RecoveryDate[]>(resourcePath('/recovery/dates', id)),
     details: this.mutation<Api.RecoveryDetailsRequest, Api.RecoveryDetails>('/recovery/details'),

@@ -11,6 +11,8 @@ import type { PrismaService } from '../../src/common/prisma.service';
 import { cleanupSnapshot, receiveSnapshot, recoverPublication } from '../../src/common/backup-snapshot-receiver';
 import { runSnapshot } from '../../src/common/backup-snapshots';
 import { BackupSpaceService } from '../../src/services/backup-space.service';
+import { DriveMount, inspectDrive, linuxMount, type MountedDrive } from '../../src/common/drive-mount';
+import { windowsVolume } from '../../src/common/windows-volume';
 import {
   expiredSnapshots,
   listSnapshots,
@@ -27,6 +29,7 @@ const call: BackupCall = async <T>(op: string, data: unknown, bytes: Buffer = Bu
   transferred += bytes.length;
   return (await receiveSnapshot(prisma, backup, op, data, bytes)) as T;
 };
+
 const publish = (send = call) =>
   runSnapshot(backup, join(root, 'notes'), send, new AbortController().signal, async () => {});
 const run = async (send = call) => (await publish(send)).stats;
@@ -59,6 +62,66 @@ beforeEach(async ({ onTestFinished }) => {
     copyFiles: true,
   } as Backup;
   transferred = 0;
+});
+
+it('distinguishes an unconfigured drive parent from a disconnected disk', async () => {
+  await using handles = new AsyncDisposableStack();
+  using _parent = vi.spyOn(fs, 'lstat').mockResolvedValueOnce(await fs.stat(import.meta.filename));
+  await expect(new DriveMount().open(handles)).rejects.toThrow('api.backup.driveNotConfigured');
+  expect(() => linuxMount('', '45')).toThrow('api.backup.driveMissing');
+});
+
+it.runIf(windowsVolume)('rejects Windows subfolders and network shares and flushes a local directory', async () => {
+  await using handles = new AsyncDisposableStack();
+  for (const path of ['F:/backups', 'F:/../', '//server/share', 'relative']) {
+    expect(() => windowsVolume!.open(path, handles)).toThrow('api.backup.driveInvalid');
+  }
+  await new DriveMount().syncDirectory(shelf);
+  await fs.rmdir(shelf);
+});
+
+it('requires the open drive to be a whole local mount without overmounts', () => {
+  const root = '/mnt/stowfinch/drive';
+  const record = '45 32 8:16 / ' + root + ' rw,nosuid master:1 - xfs /dev/mapper/unlocked rw,attr2';
+  expect(linuxMount(record, '45')).toEqual({ mode: 'rw', ntfs: false });
+  expect(linuxMount(record.replace('xfs', 'ntfs3'), '45')).toEqual({ mode: 'rw', ntfs: true });
+  expect(linuxMount(record.replace('xfs', 'ntfs3').replace('rw,attr2', 'ro'), '45').mode).toBe('ro');
+  expect(linuxMount(record.replace('xfs', 'ext4').replace('rw,nosuid', 'ro,nosuid'), '45').mode).toBe('ro');
+  expect(linuxMount(record.replace('rw,attr2', 'ro,attr2'), '45').mode).toBe('ro');
+  for (const table of [
+    '',
+    record.replace('45 ', '46 '),
+    record.replace(' / ', ' /subdir '),
+    record.replace('xfs', 'exfat'),
+    record.replace('xfs', 'fuseblk'),
+    record.replace('/dev/mapper/unlocked', 'tmpfs'),
+    record.replace(root, root + '2'),
+    record + '\n' + record,
+    record + '\n' + record.replace(root, root + '/.stowfinch/files'),
+  ])
+    expect(() => linuxMount(table, '45'), table).toThrow();
+});
+
+it('allows NTFS system directories on a blank disk but rejects user files and lookalikes', async () => {
+  const disk = join(root, 'disk');
+  const mount: MountedDrive = {
+    root: disk,
+    instance: 'disk',
+    ntfs: true,
+    mode: 'rw',
+    check: async () => {},
+    syncRoot: async () => {},
+  };
+  await fs.mkdir(join(disk, 'System Volume Information'), { recursive: true });
+  await fs.mkdir(join(disk, '$RECYCLE.BIN'));
+  expect(await inspectDrive(mount)).toBeUndefined();
+  await expect(inspectDrive({ ...mount, ntfs: false })).rejects.toThrow('api.backup.driveNotEmpty');
+  await fs.writeFile(join(disk, 'photo.jpg'), 'data');
+  await expect(inspectDrive(mount)).rejects.toThrow('api.backup.driveNotEmpty');
+  await fs.unlink(join(disk, 'photo.jpg'));
+  await fs.rmdir(join(disk, '$RECYCLE.BIN'));
+  await fs.writeFile(join(disk, '$RECYCLE.BIN'), 'data');
+  await expect(inspectDrive(mount)).rejects.toThrow('api.backup.driveNotEmpty');
 });
 
 it('charges competing pairs against the same free space even if one finishes during the other reading', async () => {

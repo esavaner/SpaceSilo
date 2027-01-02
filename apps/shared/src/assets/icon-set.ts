@@ -35,6 +35,8 @@ export {
   Fingerprint,
   Folder,
   FolderInput,
+  HardDrive,
+  History,
   Image,
   Info,
   Languages,

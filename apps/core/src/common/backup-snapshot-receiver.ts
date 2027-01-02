@@ -5,6 +5,7 @@ import {
   isSha256,
   selectedBackupCategories,
   transferChunkSize,
+  type BackupScope,
 } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, hash, randomUUID, type Hash } from 'node:crypto';
@@ -37,17 +38,49 @@ import {
   snapshotDirectory,
   snapshotEntries,
   validSnapshotDate,
+  type SnapshotArchive,
 } from './backup-snapshot-store';
 
 const activityInterval = 30 * 60_000;
 // Allow for the last unrecorded interval on a crash.
 export const transferExpiry = 7 * DAY_MS + activityInterval;
 
-async function storedVersion(file: string) {
+async function storedVersion(file: string, local = false) {
   const stats = await fs.lstat(file, { bigint: true });
   if (!stats.isFile()) throw invalidCopy();
   // Creating another hard link changes ctime even when content is unchanged.
-  return [stats.dev, stats.ino, stats.birthtimeNs, stats.size, stats.mtimeNs].join(':');
+  // Linux can assign a different device number when a registered drive returns.
+  return [local ? 'drive' : stats.dev, stats.ino, stats.birthtimeNs, stats.size, stats.mtimeNs].join(':');
+}
+
+export async function retainedFile(
+  previous: string,
+  prior: SnapshotEntry | undefined,
+  entry: Pick<SnapshotEntry, 'path' | 'version' | 'size'>,
+  local: boolean
+) {
+  if (
+    !prior ||
+    prior.path !== entry.path ||
+    prior.version !== entry.version ||
+    prior.size !== entry.size ||
+    !isSha256(prior.sha256)
+  )
+    return;
+  const file = snapshotPath(previous, prior.path);
+  if (local) {
+    let parent = previous;
+    for (const name of prior.path.split('/').slice(0, -1)) {
+      parent = path.join(parent, name);
+      if (!(await fs.lstat(parent)).isDirectory()) throw invalidCopy();
+    }
+  }
+  const current = await storedVersion(file, local).catch(ignoreMissing);
+  if (current && prior.stored === current) return { file, stored: current, sha256: prior.sha256 };
+}
+
+export function partName({ path, version, size }: Pick<SnapshotEntry, 'path' | 'version' | 'size'>) {
+  return hash('sha256', JSON.stringify([path, version, size]));
 }
 
 async function partialSize(file: string) {
@@ -66,9 +99,9 @@ type Verification = { sha256: string; hash: Hash; offset: number };
 
 // Peer calls are serialized per pair. Only one manifest page lives in memory.
 // Incomplete bytes survive a restart and are keyed by both path and revision.
-class Incoming {
+export class Incoming {
   readonly id = randomUUID();
-  readonly expiry: NodeJS.Timeout;
+  readonly expiry?: NodeJS.Timeout;
   readonly stats = emptyStats();
   readonly directory: string;
   readonly staging: string;
@@ -88,24 +121,26 @@ class Incoming {
   private verifiedVersion?: Awaited<ReturnType<typeof exportVersion>>;
 
   constructor(
-    private readonly backup: Backup,
+    private readonly backup: SnapshotArchive & BackupScope & { sourceServerLabel: string; updatedAt?: Date },
     private readonly sourceCreatedAt: string,
-    private readonly complete: ReturnType<typeof completeTimes>,
-    private readonly previous?: string
+    private readonly previous?: string,
+    private readonly complete?: ReturnType<typeof completeTimes>
   ) {
     this.categories = new Set(selectedBackupCategories(backup));
     this.directory = pairDirectory(backup);
     this.staging = path.join(this.directory, '.pending');
     this.parts = path.join(this.directory, '.parts');
-    this.expiry = setTimeout(() => void forgetSnapshot(backup.id).catch(() => {}), activityInterval).unref();
+    if (!backup.driveRoot)
+      this.expiry = setTimeout(() => void forgetSnapshot(backup.id).catch(() => {}), activityInterval).unref();
   }
 
   matches(backup: Backup) {
     // The receiver updates this record on edit, confirmation or unlink.
-    return !backup.pending && !backup.unlinked && this.backup.updatedAt.getTime() === backup.updatedAt.getTime();
+    return !backup.pending && !backup.unlinked && this.backup.updatedAt?.getTime() === backup.updatedAt.getTime();
   }
 
   async refresh() {
+    if (!this.expiry) return;
     this.expiry.refresh();
     // Appends and verification don't update directory times. File mtimes can
     // belong to the source, and verified files may already have other links.
@@ -117,9 +152,13 @@ class Incoming {
   }
 
   async start() {
-    if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidCopy();
-    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await fs.mkdir(this.parts, { recursive: true });
+    if (!this.backup.driveRoot) {
+      if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidCopy();
+      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
+    }
+    if (this.backup.driveRoot) {
+      if (!(await fs.lstat(this.parts).catch(ignoreMissing))) await fs.mkdir(this.parts);
+    } else await fs.mkdir(this.parts, { recursive: true });
     if (!(await fs.lstat(this.parts)).isDirectory()) throw invalidCopy();
     // Keep resumed bytes protected even if rebuilding staging is interrupted.
     await this.refresh();
@@ -195,26 +234,15 @@ class Incoming {
           this.cursor += Buffer.byteLength(JSON.stringify(prior)) + 1;
           prior = (await iterator?.next())?.value;
         }
-        if (
-          previous &&
-          prior &&
-          prior.path === entry.path &&
-          prior.version === entry.version &&
-          prior.size === entry.size &&
-          isSha256(prior.sha256)
-        ) {
-          const retained = snapshotPath(previous, prior.path);
-          const current = await storedVersion(retained).catch(ignoreMissing);
-          if (current && prior.stored === current) {
-            await fs.link(retained, target);
-            entry.stored = prior.stored;
-            entry.sha256 = prior.sha256;
-            replies.push(entry.sha256);
-            continue;
-          }
+        const retained = previous && (await retainedFile(previous, prior, entry, !!this.backup.driveRoot));
+        if (retained) {
+          await fs.link(retained.file, target);
+          entry.stored = retained.stored;
+          entry.sha256 = retained.sha256;
+          replies.push(entry.sha256);
+          continue;
         }
-        const key = hash('sha256', JSON.stringify([entry.path, entry.version, entry.size]));
-        const file = path.join(this.parts, key);
+        const file = path.join(this.parts, partName(entry));
         let offset = await partialSize(file);
         if (offset > entry.size) {
           await fs.unlink(file);
@@ -277,7 +305,11 @@ class Incoming {
     const modified = new Date(entry.mtimeMs);
     await fs.utimes(file, modified, modified);
     await fs.link(file, snapshotPath(this.staging, entry.path));
-    entry.stored = await storedVersion(file);
+    if (this.backup.driveRoot) {
+      await using handle = await fs.open(file, 'r+');
+      await handle.sync();
+    }
+    entry.stored = await storedVersion(file, !!this.backup.driveRoot);
     entry.sha256 = verification.sha256;
     this.pending.shift();
     this.verification = undefined;
@@ -316,7 +348,25 @@ class Incoming {
     await this.checking?.[Symbol.asyncDispose]();
   }
 
-  async commit(prisma: PrismaService, digest: unknown, signal?: AbortSignal) {
+  async receive(op: string, data: Record<string, unknown>, bytes: Buffer, signal?: AbortSignal) {
+    if (this.id !== data.id) throw invalidCopy();
+    switch (op) {
+      case 'snapshot.recovery':
+        return this.appendRecovery(bytes);
+      case 'snapshot.prepare':
+        return this.prepare(data.recoverySha256, signal);
+      case 'snapshot.plan':
+        return this.plan(data.entries, signal);
+      case 'snapshot.write':
+        return this.write(data, bytes, signal);
+      case 'snapshot.verify':
+        return this.verify(signal);
+      default:
+        throw invalidCopy();
+    }
+  }
+
+  async seal(digest: unknown) {
     await this.flush();
     if (Boolean(this.backup.entireLibrary) !== Boolean(this.recovery)) throw invalidCopy();
     if (this.recovery) {
@@ -351,13 +401,20 @@ class Incoming {
     await fs.writeFile(path.join(this.staging, 'stats.json'), content, {
       flag: 'wx',
     });
+    if (this.backup.driveRoot && (await fs.readFile(path.join(this.staging, 'stats.json'), 'utf8')) !== content)
+      throw invalidCopy();
+    return id;
+  }
+
+  async commit(prisma: PrismaService, backup: Backup, digest: unknown, signal?: AbortSignal) {
+    const id = await this.seal(digest);
     // Persist the exact rename target so a restart only has to check this directory.
     await prisma.backup.update({ where: { id: this.backup.id }, data: { pendingPublication: id } });
     signal?.throwIfAborted();
     await fs.rename(this.staging, path.join(this.directory, id));
     const published = await recordPublication(
       prisma,
-      this.backup,
+      backup,
       id,
       this.stats,
       this.sourceCreatedAt,
@@ -489,7 +546,7 @@ export async function receiveSnapshot(
     using _space = await reserveSpace?.();
     const history = await listSnapshots(backup);
     const previous = history.find((item) => !item.damage);
-    const incoming = new Incoming(backup, sourceCreatedAt, completeTimes(history), previous?.id);
+    const incoming = new Incoming(backup, sourceCreatedAt, previous?.id, completeTimes(history));
     try {
       await incoming.start();
     } catch (error) {
@@ -505,23 +562,9 @@ export async function receiveSnapshot(
     if (!incoming.matches(backup)) throw invalidCopy();
     using _space = await reserveSpace?.();
     await incoming.refresh();
-    switch (op) {
-      case 'snapshot.recovery':
-        return await incoming.appendRecovery(bytes);
-      case 'snapshot.prepare':
-        return await incoming.prepare(data.recoverySha256, signal);
-      case 'snapshot.plan':
-        return await incoming.plan(data.entries, signal);
-      case 'snapshot.write':
-        return await incoming.write(data, bytes, signal);
-      case 'snapshot.verify':
-        return await incoming.verify(signal);
-      case 'snapshot.commit':
-        await forgetSnapshot(backup.id);
-        return await incoming.commit(prisma, data.digest, signal);
-      default:
-        throw invalidCopy();
-    }
+    if (op !== 'snapshot.commit') return await incoming.receive(op, data, bytes, signal);
+    await forgetSnapshot(backup.id);
+    return await incoming.commit(prisma, backup, data.digest, signal);
   } catch (error) {
     await forgetSnapshot(backup.id);
     throw error;

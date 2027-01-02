@@ -1,6 +1,5 @@
 import { API_PREFIX_PATH, backupCategories, isNonNegativeSafeInteger, isRecord, isSha256 } from '@repo/shared/common';
 import type {
-  Backup,
   RecoveryDate,
   RecoveryDetails,
   RecoveryDetailsRequest,
@@ -23,6 +22,7 @@ import {
   snapshotDate,
   snapshotDirectory,
   validSnapshotDate,
+  type SnapshotArchive,
 } from './backup-snapshot-store';
 import { ignoreMissing } from './utils';
 
@@ -37,7 +37,7 @@ export function recoveryPeer(row: RecoveryGrant | RecoveryJob) {
 
 // The date picker reads only the publication record and file sizes. Do the
 // more expensive integrity check for the single point being claimed.
-async function describe(backup: Backup, snapshot: string): Promise<RecoveryDate> {
+async function describe(backup: SnapshotArchive, snapshot: string): Promise<RecoveryDate> {
   const damaged = { snapshot, reason: 'damaged' } as const;
   const publishedAt = snapshotDate(snapshot);
   if (!publishedAt) return { snapshot: null, reason: 'damaged' };
@@ -94,11 +94,11 @@ async function describe(backup: Backup, snapshot: string): Promise<RecoveryDate>
   };
 }
 
-export async function recoveryDates(backup: Backup) {
+export async function recoveryDates(backup: SnapshotArchive) {
   const names = await readdir(pairDirectory(backup)).catch(ignoreMissing);
   const dates: RecoveryDate[] = [];
   for (const snapshot of (names ?? []).sort().reverse()) {
-    if (snapshot.startsWith('.')) continue;
+    if (snapshot.startsWith('.') || (backup.driveRoot && !snapshotDate(snapshot))) continue;
     try {
       dates.push(await describe(backup, snapshot));
     } catch {
@@ -110,7 +110,7 @@ export async function recoveryDates(backup: Backup) {
 
 // Only the authenticated archive session can review display names. Stop at
 // memberships, before the media rows, and never send the raw export to the app.
-export async function recoveryDetails(backup: Backup, dto: RecoveryDetailsRequest): Promise<RecoveryDetails> {
+export async function recoveryDetails(backup: SnapshotArchive, dto: RecoveryDetailsRequest): Promise<RecoveryDetails> {
   const point = await selectedPoint(backup, dto);
   const file = join(snapshotDirectory(backup, point.snapshot), 'recovery.ndjson');
   const result: RecoveryDetails = { users: [], shelves: [] };
@@ -136,7 +136,7 @@ export async function recoveryDetails(backup: Backup, dto: RecoveryDetailsReques
 }
 
 export async function selectedPoint(
-  backup: Backup,
+  backup: SnapshotArchive,
   selection: RecoverySelection,
   inspect = false
 ): Promise<RecoveryPoint> {

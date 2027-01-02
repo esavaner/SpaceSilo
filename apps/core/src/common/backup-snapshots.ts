@@ -1,5 +1,5 @@
 import { isRecord, isResumeOffset, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
-import type { Backup } from '@repo/shared/server';
+import type { BackupScope } from '@repo/shared/common';
 import { createHash, hash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -29,15 +29,16 @@ async function version(file: string) {
 
 // Hold parents during the walk.
 // Only names for the current directories and a bounded metadata page are held.
-async function* scan(
+export async function* scan(
   entry: FileEntry,
   path: string,
   signal: AbortSignal,
   capture?: LibraryCapture
 ): AsyncGenerator<SourceEntry> {
   signal.throwIfAborted();
-  const before = await version(entry.path);
   const directory = entry.stats.isDirectory();
+  if (!directory && capture && !capture.includesFile(path)) return;
+  const before = await version(entry.path);
   const note = !directory && path.startsWith('notes/');
   yield {
     path,
@@ -163,7 +164,7 @@ async function* recorded(capture: LibraryCapture, kind: string): AsyncGenerator<
 }
 
 export async function runSnapshot(
-  backup: Backup,
+  backup: BackupScope,
   notesPath: string | undefined,
   call: BackupCall,
   signal: AbortSignal,

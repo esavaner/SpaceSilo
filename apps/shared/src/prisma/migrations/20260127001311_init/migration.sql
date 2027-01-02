@@ -322,6 +322,16 @@ CREATE TABLE "RecoveryGrant" (
 );
 CREATE INDEX "RecoveryGrant_backupId_held_snapshot_idx" ON "RecoveryGrant"("backupId", "held", "snapshot");
 
+CREATE TABLE "BackupDrive" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "identity" TEXT NOT NULL,
+    "lastSnapshot" TEXT,
+    "running" BOOLEAN NOT NULL DEFAULT false,
+    "error" TEXT,
+    "updatedAt" TIMESTAMP(3) NOT NULL
+);
+CREATE UNIQUE INDEX "BackupDrive_identity_key" ON "BackupDrive"("identity");
+
 CREATE TABLE "RecoveryJob" (
     "slot" INTEGER PRIMARY KEY DEFAULT 1 CHECK ("slot" = 1),
     "id" TEXT NOT NULL,

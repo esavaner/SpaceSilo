@@ -10,7 +10,14 @@ import {
   type RecoveryReview,
   type RecoveryStatus,
 } from '@repo/shared/common';
-import type { PrepareRecoveryRequest, Prisma, RecoveryJob, TokenPayload } from '@repo/shared/server';
+import type {
+  PrepareRecoveryRequest,
+  Prisma,
+  RecoveryJob,
+  TokenPayload,
+  RecoverySelection,
+  RecoveryDetailsRequest,
+} from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { Err, invalidCopy } from '@/common/api-message';
 import { serverUrl } from '@/common/backup-config';
@@ -21,7 +28,8 @@ import { planRecovery } from '@/common/recovery-access';
 import { restoreAlbums } from '@/common/recovery-albums';
 import { indexRecovery, undoGallery } from '@/common/recovery-gallery';
 import { importRecovery, undoImport } from '@/common/recovery-import';
-import { recoveryPeer } from '@/common/recovery-point';
+import { recoveryPeer, recoveryDates, recoveryDetails, selectedPoint } from '@/common/recovery-point';
+import { DriveMount, inspectDrive, invalidDrive } from '@/common/drive-mount';
 import { checkCapacity, recoveryVolumes, removeStaging, transferRecovery } from '@/common/recovery-transfer';
 import { reserve } from '@/common/utils';
 import { RecoveryGate } from './recovery-gate';
@@ -47,6 +55,7 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
     private readonly gate: RecoveryGate,
     private readonly media: MediaService,
     private readonly derivatives: DeviceMediaDerivativesService,
+    private readonly disk: DriveMount,
     private readonly settings: SettingsService
   ) {}
 
@@ -105,6 +114,53 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
         error: readApiMessage(row.error)?.message ?? null,
       },
     };
+  }
+
+  private async readDrive(handles: AsyncDisposableStack, expected?: string) {
+    const mount = await this.disk.open(handles);
+    if (mount.mode !== 'ro') throw Err.Conflict('api.backup.driveRecovery');
+    const drive = await inspectDrive(mount);
+    if (!drive || (expected && drive.identity !== expected)) throw invalidDrive();
+    return { ...drive, id: drive.identity };
+  }
+
+  async driveDates() {
+    await using handles = new AsyncDisposableStack();
+    return await recoveryDates(await this.readDrive(handles));
+  }
+
+  async driveDetails(dto: RecoveryDetailsRequest) {
+    await using handles = new AsyncDisposableStack();
+    return await recoveryDetails(await this.readDrive(handles, dto.backupId), dto);
+  }
+
+  async startDrive(dto: RecoverySelection, owner: TokenPayload) {
+    using _lock = reserve(this.busy, 'job', 'api.backupsAlreadyRunning');
+    if (await this.prisma.recoveryJob.findFirst()) throw Err.Conflict('api.backup.recovering');
+    await this.gate.checkFresh(owner.sub);
+    await using handles = new AsyncDisposableStack();
+    const drive = await this.readDrive(handles, dto.backupId);
+    const point = await selectedPoint(drive, dto);
+    await checkCapacity(point);
+    const job = await this.gate.claim(owner.sub, () =>
+      this.prisma.recoveryJob.create({
+        data: {
+          id: randomUUID(),
+          backupId: drive.id,
+          snapshot: point.snapshot,
+          revision: point.revision,
+          replacement: this.settings.getServerState().serverName,
+          phase: 'transferring',
+          // Only a local transfer has no peer URL or keys.
+          serverUrl: '',
+          publicKey: '',
+          sealedKey: '',
+          point: point as unknown as Prisma.InputJsonValue,
+        },
+      })
+    );
+    this.launch(job);
+    return this.status();
   }
 
   async prepare(dto: PrepareRecoveryRequest, owner: TokenPayload) {
@@ -218,7 +274,11 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
     };
     try {
       if (job.phase === 'transferring' || job.phase === 'verifying') {
-        await transferRecovery(this.prisma, job, signal);
+        {
+          await using handles = new AsyncDisposableStack();
+          const drive = job.serverUrl ? undefined : await this.readDrive(handles, job.backupId);
+          await transferRecovery(this.prisma, job, signal, drive);
+        }
         signal.throwIfAborted();
         const { review } = await planRecovery(this.prisma, job.id);
         await this.prisma.recoveryJob.update({ where, data: { phase: 'staged', review: { ...review } } });
@@ -250,8 +310,10 @@ export class RecoveryService implements OnModuleInit, OnModuleDestroy {
         await undoImport(this.prisma, job);
       } else if (job.phase !== 'releasing') throw invalidCopy();
       await removeStaging(this.prisma, job);
-      const result = await signedCall(recoveryPeer(job), job.serverUrl, signal)<{ released: boolean }>('release', {});
-      if (!result.released) throw invalidCopy();
+      if (job.serverUrl) {
+        const result = await signedCall(recoveryPeer(job), job.serverUrl, signal)<{ released: boolean }>('release', {});
+        if (!result.released) throw invalidCopy();
+      }
       if (job.phase === 'canceling') {
         await this.prisma.recoveryJob.delete({ where });
         this.gate.release();

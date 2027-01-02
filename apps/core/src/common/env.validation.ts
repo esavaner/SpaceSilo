@@ -9,6 +9,7 @@ type Environment = Readonly<{
   filesPath: string;
   storagePath: string;
   appDataPath: string;
+  drivePath?: string;
   webDistPath?: string;
   trustedProxyIp?: string;
   corsOrigins: readonly string[];
@@ -51,6 +52,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
     filesPath: env.FILES_PATH as string,
     storagePath: env.STORAGE_PATH as string,
     appDataPath: env.APPDATA_PATH as string,
+    drivePath: typeof env.DRIVE_PATH === 'string' ? env.DRIVE_PATH.trim() || undefined : undefined,
     webDistPath:
       typeof env.WEB_DIST_PATH === 'string' && env.WEB_DIST_PATH.trim() ? env.WEB_DIST_PATH.trim() : undefined,
     trustedProxyIp: trustedProxyIp || undefined,

@@ -9,12 +9,13 @@ import { backupRequests, recoveryPair } from './backup-pair';
 import { seedFiles } from './storage';
 import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner, sha256 } from './core';
 
-export async function replacement(tempDir: string, setup?: SetupRequest) {
+export async function replacement(tempDir: string, setup?: SetupRequest, drive?: string) {
   const files = join(tempDir, 'new-files');
   const env = {
     ...process.env,
+    TEST_READ_ONLY_DRIVE: drive,
     DATABASE_URL: await createDatabase(),
-    NODE_EXTRA_CA_CERTS: join(tempDir, 'cert.pem'),
+    NODE_EXTRA_CA_CERTS: drive ? undefined : join(tempDir, 'cert.pem'),
     FILES_PATH: files,
     STORAGE_PATH: join(tempDir, 'new-gallery'),
     APPDATA_PATH: join(tempDir, 'new-appdata'),

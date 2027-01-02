@@ -19,7 +19,7 @@ pnpm.cmd install --frozen-lockfile
 
 ## Development
 
-Keep dev private. Use Docker Compose for [PostgreSQL](compose.dev.yml), [supported storage](SECURITY.md#storage) and FFmpeg, ffprobe and ExifTool on `PATH`.
+Keep dev private. Use [supported storage](SECURITY.md#storage) and FFmpeg, ffprobe and ExifTool on `PATH`. If PostgreSQL is already running locally, skip `pnpm.cmd db:up` and use your local database URL in place of the example. Native Core can [back up to an NTFS USB drive on Windows](docs/removable-drive.md#windows-development) without Docker.
 
 ```powershell
 pnpm.cmd db:up
@@ -70,6 +70,8 @@ Use `compose.yml` and `env.example` from one [Linux AMD64 release](https://githu
 - **`DATABASE_URL`** — Dedicated role and database on private PostgreSQL reachable from Docker.
 - **`JWT_SECRET`** — Generate with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
 - **[Storage](SECURITY.md#storage)** — Create three writable directories with absolute paths. Set `STOWFINCH_UID` and `STOWFINCH_GID` if ownership differs from `1000:1000`.
+
+For [removable drive backups and recovery](docs/removable-drive.md), set `DRIVE_PARENT` to a dedicated shared Linux mount. Leave it empty to disable drive access in Compose.
 
 | Install | Start                                                                |
 | ------- | -------------------------------------------------------------------- |

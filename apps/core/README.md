@@ -32,6 +32,8 @@ The [worker](src/services/gallery-purge.service.ts) counts 24-hour days since th
 
 ## Server backups
 
+For an offline copy, see [removable drive backup and recovery](../../docs/removable-drive.md). The server owner can back up to a dedicated host mount without pairing and recover from that drive alone. Windows Core uses `DRIVE_PATH` for an external NTFS volume. Linux Compose uses `DRIVE_PARENT` for an ext4, XFS or ntfs3 mount.
+
 Category backups copy selected Files, Gallery originals and sidecars, and active JSON notes. They stay **partial** even with all three categories selected. Existing pairs keep this scope until changed.
 
 Choose **Entire library** on a trusted pair and approve the same settings on both servers. **Destination operators can read account emails, profiles, roles, permissions and content.** Each complete date includes all active shelves, including new and empty ones, empty directories, authors, edited Gallery dates, companions and album hierarchies. Deleted authors retain only IDs where referenced. Trash, unfinished uploads, credentials, sessions, invitations, public links, device history, received backups and server configuration are excluded.

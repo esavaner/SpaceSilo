@@ -87,6 +87,36 @@ export class BrowseBackupRequest {
   offset?: number;
 }
 
+export class DriveRequest {
+  @Matches(/^[0-9a-f]{64}$/)
+  revision!: string;
+}
+
+export interface DriveStatus {
+  state: 'offline' | 'new' | 'ready' | 'running';
+  revision?: string;
+  driveId?: string;
+  availableBytes?: number;
+  lastSaved: string | null;
+  error: ApiMessageKey | null;
+}
+
+export interface DrivePreview {
+  revision: string;
+  availableBytes: number;
+  libraryBytes: number;
+  reusedBytes: number;
+  skippedGalleryFiles: number;
+  newBytes: number;
+  previous: string | null;
+}
+
+export interface DriveCleanup {
+  revision: string;
+  dates: string[];
+  unfinished: boolean;
+}
+
 export class RecoverySelection {
   @NonEmptyString()
   backupId!: string;

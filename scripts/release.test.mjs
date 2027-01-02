@@ -14,7 +14,7 @@ test('only version tags produce a release image', () => {
   }
 });
 
-test('the release Compose file runs without source and keeps all three required mounts', () => {
+test('the release Compose file keeps three required mounts and an optional drive parent', () => {
   const pin = 'ghcr.io/example/stowfinch@sha256:' + 'a'.repeat(64);
   const input = releaseCompose(pin);
   const env = {
@@ -24,6 +24,7 @@ test('the release Compose file runs without source and keeps all three required 
     FILES_PATH: '/test/files',
     STORAGE_PATH: '/test/storage',
     APPDATA_PATH: '/test/appdata',
+    DRIVE_PARENT: '',
   };
   function config(...flags) {
     const output = execFileSync(
@@ -42,7 +43,19 @@ test('the release Compose file runs without source and keeps all three required 
   assert.equal(app.environment.DATABASE_URL, env.DATABASE_URL);
   assert.equal(app.environment.JWT_SECRET, env.JWT_SECRET);
   assert.equal(app.read_only, true);
-  assert.deepEqual(app.volumes.map((mount) => mount.target).sort(), ['/data/appdata', '/data/files', '/data/storage']);
+  const drive = (service) => service.volumes.find((mount) => mount.target === '/mnt/stowfinch');
+  assert.deepEqual(app.volumes.map((mount) => mount.target).sort(), [
+    '/data/appdata',
+    '/data/files',
+    '/data/storage',
+    '/mnt/stowfinch',
+  ]);
+  assert.equal(drive(app).source, '/dev/null');
+  assert.equal(drive(app).bind?.propagation, undefined);
+  env.DRIVE_PARENT = '/mnt/stowfinch-port';
+  const mounted = drive(config().services.app);
+  assert.equal(mounted.source, env.DRIVE_PARENT);
+  assert.equal(mounted.bind.propagation, 'rslave');
 
   // Compose 2.38.2 omits false bind options from resolved JSON. Check the explicit setting before interpolation.
   for (const { type, target, bind } of config('--no-interpolate').services.app.volumes) {

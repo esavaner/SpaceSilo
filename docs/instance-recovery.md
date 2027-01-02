@@ -2,7 +2,7 @@
 
 **A full restore rolls everyone back to capture time.** Try Trash or a [server snapshot](../apps/core/README.md#restore) for individual items. Mirrors follow source changes.
 
-Lost the original database or secrets? If a backup server has a complete **Entire library** date, use [Library recovery](../apps/core/README.md#transfer-a-library-to-a-fresh-server) in the app on a fresh installation. It keeps the replacement owner and settings.
+Lost the original database or secrets? With a complete **Entire library** date on a [backup server](../apps/core/README.md#transfer-a-library-to-a-fresh-server) or [removable drive](removable-drive.md), use **Library recovery** in the app on a fresh installation. It keeps the replacement owner and settings.
 
 These Bash commands assume Linux [production Compose](../README.md#production) and dedicated PostgreSQL. Test restores on an isolated host.
 
@@ -77,7 +77,7 @@ YAML
 ```
 
 1. On the same PostgreSQL major version, create an empty database from `template0` with a dedicated owner. Configure `stowfinch_target` as that owner. Independently verify host and database. Restore custom roles and grants separately as needed.
-2. Create three empty [local directories](../SECURITY.md#storage) owned by the numeric account in `account`. Edit the **working copy** of `.env` with the new `DATABASE_URL`, host paths and `WEB_BIND=127.0.0.1`. Restore the original `JWT_SECRET`, UID/GID and extra config. Check for shell overrides.
+2. Create three empty [local directories](../SECURITY.md#storage) owned by the numeric account in `account`. Edit the **working copy** of `.env` with the new `DATABASE_URL`, host paths and `WEB_BIND=127.0.0.1`. Clear `DRIVE_PARENT` until the [dedicated mount](removable-drive.md) is ready on the new host. Restore the original `JWT_SECRET`, UID/GID and extra config. Check for shell overrides.
 3. Restore the [database in one transaction](https://www.postgresql.org/docs/16/app-pgrestore.html) and all mounts before starting Core. **On errors or mismatches, retry on fresh empty targets.** Never merge partial restores or seed the database.
 
 ```bash

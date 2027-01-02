@@ -5,6 +5,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { RecoveryController } from './controllers/recovery.controller';
+import { DriveController } from './controllers/drive.controller';
+import { DriveService } from './services/drive.service';
+import { DriveMount } from './common/drive-mount';
 import { RecoveryService } from './services/recovery.service';
 import { RecoverySource } from './services/recovery-source.service';
 import { RecoveryGate } from './services/recovery-gate';
@@ -76,6 +79,8 @@ checkStorageRoots();
     RecoveryGate,
     { provide: APP_INTERCEPTOR, useExisting: RecoveryGate },
     RecoveryService,
+    DriveMount,
+    DriveService,
     RecoverySource,
     PrismaService,
     MediaService,
@@ -111,6 +116,7 @@ checkStorageRoots();
     AuthController,
     BackupsController,
     RecoveryController,
+    DriveController,
     FilesController,
     FileTransferController,
     GalleryController,

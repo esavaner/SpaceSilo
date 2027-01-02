@@ -1,4 +1,5 @@
-import { NOTE_SNAPSHOT_SELECT, type Backup, type Prisma } from '@repo/shared/server';
+import type { BackupScope } from '@repo/shared/common';
+import { NOTE_SNAPSHOT_SELECT, type Prisma } from '@repo/shared/server';
 import { createHash, hash } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -57,7 +58,13 @@ async function* pages(tx: Prisma.TransactionClient, query: string, signal: Abort
   await tx.$executeRaw`CLOSE capture`;
 }
 
-export async function captureLibrary(prisma: PrismaService, backup: Backup, directory: string, signal: AbortSignal) {
+export async function captureLibrary(
+  prisma: PrismaService,
+  backup: BackupScope,
+  directory: string,
+  signal: AbortSignal,
+  { indexedPhotosOnly = false } = {}
+) {
   const capturedAt = new Date().toISOString();
   const notes = join(directory, 'notes');
   const recovery = join(directory, 'recovery.ndjson');
@@ -132,12 +139,21 @@ export async function captureLibrary(prisma: PrismaService, backup: Backup, dire
     const active = index.prepare('SELECT 1 FROM shelves WHERE id=?');
     const hidden = index.prepare('SELECT 1 FROM trash WHERE path=?');
     const expected = index.prepare('SELECT hash FROM components WHERE path=?');
+    let skippedGalleryFiles = 0;
     return {
       capturedAt,
       directory,
       notes,
       recovery,
       recoverySha256,
+      get skippedGalleryFiles() {
+        return skippedGalleryFiles;
+      },
+      includesFile(path: string) {
+        if (!indexedPhotosOnly || !path.startsWith('photos/') || expected.get(path)) return true;
+        skippedGalleryFiles++;
+        return false;
+      },
       noteVersion(path: string) {
         const row = expected.get(path);
         if (typeof row?.hash !== 'string') throw sourceChanged();

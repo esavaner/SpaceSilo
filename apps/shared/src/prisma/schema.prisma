@@ -198,6 +198,15 @@ model RecoveryGrant {
   @@index([backupId, held, snapshot])
 }
 
+model BackupDrive {
+  id           String @id
+  identity     String @unique
+  lastSnapshot String?
+  running      Boolean @default(false)
+  error        String?
+  updatedAt    DateTime @updatedAt
+}
+
 model RecoveryJob {
   slot        Int      @id @default(1)
   id          String   @unique

@@ -7,6 +7,9 @@ export const shortDateFormatter = (language: string, timeZone?: string) =>
 export const shortDateTimeFormatter = (language: string) =>
   new Intl.DateTimeFormat(dateLocale(language), { dateStyle: 'medium', timeStyle: 'short' });
 
+export const snapshotDateTimeFormatter = (language: string) =>
+  new Intl.DateTimeFormat(dateLocale(language), { dateStyle: 'medium', timeStyle: 'medium' });
+
 export const timeFormatter = (language: string) =>
   new Intl.DateTimeFormat(dateLocale(language), { timeStyle: 'medium' });
 

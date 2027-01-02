@@ -79,12 +79,18 @@ async function readChunk(backup: Backup, snapshot: string, path: string, offset:
   return readSnapshotChunk(backup, snapshot, path, offset);
 }
 
-export async function readSnapshotChunk(backup: Backup, snapshot: string, path: string, offset: number) {
+export async function readSnapshotChunk(
+  backup: { id: string; driveRoot?: string },
+  snapshot: string,
+  path: string,
+  offset: number
+) {
   const parts = path.split('/');
   const name = parts.pop()!;
-  using scope = new FileScope(environment.storagePath);
+  using scope = new FileScope(backup.driveRoot ?? environment.storagePath);
   let directory = scope.root();
-  for (const part of ['_backups', backup.id, snapshot, ...parts]) {
+  const prefix = backup.driveRoot ? [] : ['_backups', backup.id];
+  for (const part of [...prefix, snapshot, ...parts]) {
     directory = scope.child(directory, part);
     if (!directory.stats.isDirectory()) throw invalidPath();
   }

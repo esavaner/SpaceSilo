@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '#build/app.module';
 import { configureApp } from '#build/common/configure-app';
+import { DriveMount } from '#build/common/drive-mount';
 import { BackupRunner } from '#build/services/backup-runner.service';
 import { GalleryService } from '#build/services/gallery.service';
 import { PrismaService } from '#build/common/prisma.service';
@@ -10,6 +11,17 @@ import fs from 'node:fs/promises';
 import { basename } from 'node:path';
 
 const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+if (process.env.TEST_READ_ONLY_DRIVE) {
+  app.get(DriveMount).open = async () => ({
+    root: process.env.TEST_READ_ONLY_DRIVE,
+    instance: 'fixture',
+    mode: 'ro',
+    check: async () => {},
+    syncRoot: async () => {
+      throw new Error('Read-only test drive');
+    },
+  });
+}
 configureApp(app);
 await app.listen(Number(process.argv[2] ?? 0), '127.0.0.1');
 process.send(await app.getUrl());

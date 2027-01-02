@@ -59,14 +59,17 @@ export function snapshotDate(id: string) {
   return validSnapshotDate(date) ? date : null;
 }
 
-export function pairDirectory(backup: Backup) {
+export type SnapshotArchive = Pick<Backup, 'id' | 'pendingPublication' | 'pendingDeletion'> & { driveRoot?: string };
+
+export function pairDirectory(backup: SnapshotArchive) {
+  if (backup.driveRoot) return backup.driveRoot;
   const directory = childPath(resolveStorageNamespacePath('_backups'), backup.id);
   const stats = lstatSync(directory, { throwIfNoEntry: false });
   if (stats && !stats.isDirectory()) throw invalidPath();
   return directory;
 }
 
-export function snapshotDirectory(backup: Backup, id: string) {
+export function snapshotDirectory(backup: SnapshotArchive, id: string) {
   if (!snapshotDate(id)) throw invalidPath();
   const directory = childPath(pairDirectory(backup), id);
   const stats = lstatSync(directory, { throwIfNoEntry: false });
@@ -75,7 +78,7 @@ export function snapshotDirectory(backup: Backup, id: string) {
   return directory;
 }
 
-export async function* snapshotEntries(backup: Backup, id: string, start = 0): AsyncGenerator<SnapshotEntry> {
+export async function* snapshotEntries(backup: SnapshotArchive, id: string, start = 0): AsyncGenerator<SnapshotEntry> {
   const file = path.join(snapshotDirectory(backup, id), 'manifest.ndjson');
   if (!(await fs.lstat(file)).isFile()) throw invalidPath();
   for await (const line of manifestLines(file, start)) yield JSON.parse(line);

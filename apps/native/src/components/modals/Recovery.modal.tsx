@@ -17,7 +17,7 @@ import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import type { ServerConnectionWithClient as Server } from '@/providers/ServerProvider';
 import type { BackupPair } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
-import { shortDateTimeFormatter } from '@/utils/dates';
+import { snapshotDateTimeFormatter } from '@/utils/dates';
 import { fileResources, galleryResources, invalidateServerQueries } from '@/utils/list-state';
 
 type Props = { servers: Server[]; pairs: BackupPair[] };
@@ -99,12 +99,17 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
     ];
   });
   const archive = archives.find((item) => item.value === choice) ?? archives[0];
-  const server = job ? servers.find((item) => normalizeServerUrl(item.baseUrl) === job.serverUrl) : archive?.server;
+  const drive = job ? !job.serverUrl : choice === 'drive' || !archive;
+  const server = drive
+    ? target
+    : job
+      ? servers.find((item) => normalizeServerUrl(item.baseUrl) === job.serverUrl)
+      : archive?.server;
   const backupId = job?.backupId ?? archive?.backup.id;
   const dates = useQuery({
-    queryKey: ['recovery-dates', server?.id, backupId],
-    queryFn: () => server!.client.recovery.dates(backupId!),
-    enabled: !!server && !!backupId && !job?.point,
+    queryKey: ['recovery-dates', server?.id, drive ? 'drive' : backupId],
+    queryFn: () => (drive ? api.driveDates() : server!.client.recovery.dates(backupId!)),
+    enabled: !!status.data && !!server && (drive || !!backupId) && !job?.point,
     retry: false,
     gcTime: 0,
   });
@@ -112,7 +117,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
   const point = job?.point ?? available.find((item) => item.revision === (job?.revision ?? selected));
   const expired = job?.error === 'api.backup.approvalExpired';
   const approval = !job || job.phase === 'approval' || expired;
-  const formatter = shortDateTimeFormatter(i18n.language);
+  const formatter = snapshotDateTimeFormatter(i18n.language);
   const label = (item: RecoveryPoint) =>
     t('backups.recovery.dates', {
       capture: formatter.format(new Date(item.capturedAt)),
@@ -135,6 +140,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
   async function approve() {
     if (!server || !point) return;
     const { snapshot, revision, backupId } = point;
+    if (drive) return api.startDrive({ snapshot, revision, backupId });
     const draft = job ?? (await api.prepare({ serverUrl: server.baseUrl, snapshot, backupId, revision })).job!;
     const { id, publicKey, replacement } = draft;
     const key = await server.client.recovery.approve({ id, publicKey, replacement, snapshot, revision, backupId });
@@ -152,12 +158,12 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
     );
   return (
     <>
-      {!job && archive && (
+      {!job && (
         <Select
           label={t('backups.recovery.archive')}
           closeLabel={t('close')}
-          value={archive.value}
-          options={archives}
+          value={drive ? 'drive' : archive.value}
+          options={[...archives, { value: 'drive', label: t('backups.drive.title') }]}
           disabled={busy}
           onValueChange={(value) => {
             choose(value);
@@ -166,9 +172,10 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
           }}
         />
       )}
+      {!job && drive && <SecondaryText>{t('backups.drive.recover')}</SecondaryText>}
       {job && (
         <Text.M weight={600}>
-          {job.serverUrl} · {t('backups.recovery.' + job.phase)}
+          {job.serverUrl || t('backups.drive.title')} · {t('backups.recovery.' + job.phase)}
         </Text.M>
       )}
       {approval && !server && <SecondaryText>{t('backups.recovery.missing')}</SecondaryText>}
@@ -211,7 +218,9 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
       )}
       {point && <Summary point={point} status={status.data} dates={label(point)} />}
       {job?.review && job.phase === 'staged' && !canceling && <ImportReview review={job.review} />}
-      {point && approval && server && <RecoveryNames key={point.revision} point={point} server={server} />}
+      {point && approval && server && (
+        <RecoveryNames key={point.revision} point={point} server={server} drive={drive} />
+      )}
       {job?.error && (
         <ErrorMessage>
           {job.error === 'api.backup.peer'
@@ -230,7 +239,9 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
       {canceling ? (
         <Text.M>{t('backups.recovery.cancelHelp')}</Text.M>
       ) : (
-        approval && point && server && <SecondaryText>{t('backups.recovery.confirm')}</SecondaryText>
+        approval &&
+        point &&
+        server && <SecondaryText>{t(drive ? 'backups.drive.confirm' : 'backups.recovery.confirm')}</SecondaryText>
       )}
       <ModalButtons>
         <Button variant="secondary" disabled={busy} onPress={canceling ? () => setCanceling(false) : closeModal}>
@@ -247,7 +258,7 @@ function RecoveryTransfer({ target, pairs, servers }: Props & { target: Server }
         )}
         {!canceling && approval && point && server && (
           <Button loading={busy} onPress={() => run(approve)}>
-            {t(expired ? 'backups.recovery.renew' : 'backups.recovery.approve')}
+            {t(drive ? 'backups.drive.transfer' : expired ? 'backups.recovery.renew' : 'backups.recovery.approve')}
           </Button>
         )}
         {!canceling && job?.error && !expired && (
@@ -296,13 +307,19 @@ function ImportReview({ review }: { review: RecoveryReview }) {
   );
 }
 
-function RecoveryNames({ point, server }: { point: RecoveryPoint; server: Server }) {
+function RecoveryNames({ point, server, drive }: { point: RecoveryPoint; server: Server; drive: boolean }) {
   const { t } = useTranslation();
   const [offset, setOffset] = useState<number>();
   const { backupId, snapshot, revision } = point;
   const details = useQuery({
     queryKey: ['recovery-details', server.id, backupId, revision, offset],
-    queryFn: () => server.client.recovery.details({ backupId, snapshot, revision, offset: offset ?? 0 }),
+    queryFn: () =>
+      (drive ? server.client.recovery.driveDetails : server.client.recovery.details)({
+        backupId,
+        snapshot,
+        revision,
+        offset: offset ?? 0,
+      }),
     enabled: offset !== undefined,
     retry: false,
     gcTime: 0,

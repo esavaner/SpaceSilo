@@ -26,7 +26,8 @@ export const recoveryBytes = (point: RecoveryPoint, categories: readonly BackupC
     0
   );
 export const backupCategories = Object.keys(backupOption) as readonly BackupCategory[];
-export const selectedBackupCategories = (settings: BackupSettings) =>
+export type BackupScope = Pick<BackupSettings, 'copyPhotos' | 'copyFiles' | 'copyNotes' | 'entireLibrary'>;
+export const selectedBackupCategories = (settings: BackupScope) =>
   backupCategories.filter((category) => settings[backupOption[category]]);
 
 // Only these settings travel between peers. Pairing keys and server identities stay separate.

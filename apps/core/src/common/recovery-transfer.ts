@@ -13,13 +13,15 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { Err, invalidCopy } from './api-message';
 import { inspectManifest, manifestLines, validEntry } from './backup-manifest';
-import { signedCall, type BackupCall } from './backup-peer';
+import { signedCall } from './backup-peer';
+import { readSnapshotChunk } from './backup-restore';
+import type { DriveArchive } from './drive-mount';
 import { verifyRecovery } from './backup-recovery';
 import { environment } from './env.validation';
 import { childPath, FileScope } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
 import type { PrismaService } from './prisma.service';
-import { recoveryPeer } from './recovery-point';
+import { recoveryPeer, selectedPoint } from './recovery-point';
 import { ignoreMissing } from './utils';
 
 export const recoveryRoot = (category: BackupCategory) =>
@@ -152,13 +154,14 @@ export async function removeStaging(db: PrismaService, { id: jobId, phase }: Rec
 }
 
 type Payload = { path: string; size: number; sha256: string; mtimeMs?: number };
+type ReadChunk = (path: string, offset: number) => Promise<Buffer>;
 
 async function download(
   db: PrismaService,
   jobId: string,
   directory: string,
   { path, size, sha256, mtimeMs }: Payload,
-  call: BackupCall,
+  read: ReadChunk,
   signal: AbortSignal
 ) {
   signal.throwIfAborted();
@@ -203,7 +206,7 @@ async function download(
     signal.throwIfAborted();
     const length = transferChunkLength(size, offset);
     enough(await freeSpace(recoveryRoot(categoryOf(path))), length);
-    const bytes = await call<Buffer>('read', { path, offset });
+    const bytes = await read(path, offset);
     if (!Buffer.isBuffer(bytes) || bytes.length !== length) throw invalidCopy();
     if ((await file.write(bytes, 0, length, offset)).bytesWritten !== length) throw invalidCopy();
     await file.datasync();
@@ -232,13 +235,31 @@ export async function stagingDirectories(db: PrismaService, jobId: string, scope
   return dirs;
 }
 
-export async function transferRecovery(db: PrismaService, job: RecoveryJob, signal: AbortSignal) {
+async function recoveryReader(
+  job: RecoveryJob,
+  signal: AbortSignal,
+  drive?: DriveArchive
+): Promise<{ point: RecoveryPoint; read: ReadChunk }> {
+  if (drive) {
+    if (drive.id !== job.backupId) throw invalidCopy();
+    return {
+      point: await selectedPoint(drive, job, true),
+      read: (path, offset) => readSnapshotChunk(drive, job.snapshot, path, offset),
+    };
+  }
   const call = signedCall(recoveryPeer(job), job.serverUrl, signal);
-  const point = await call<RecoveryPoint>('claim', {});
+  return {
+    point: await call<RecoveryPoint>('claim', {}),
+    read: (path, offset) => call<Buffer>('read', { path, offset }),
+  };
+}
+
+export async function transferRecovery(db: PrismaService, job: RecoveryJob, signal: AbortSignal, drive?: DriveArchive) {
+  const { point, read } = await recoveryReader(job, signal, drive);
   if (!isDeepStrictEqual(point, job.point)) throw invalidCopy();
   using scopes = new DisposableStack();
   const dirs = await stagingDirectories(db, job.id, scopes, true);
-  const get = (payload: Payload) => download(db, job.id, dirs[categoryOf(payload.path)], payload, call, signal);
+  const get = (payload: Payload) => download(db, job.id, dirs[categoryOf(payload.path)], payload, read, signal);
   await get({ path: 'manifest.ndjson', ...point.manifest });
   await get({ path: 'recovery.ndjson', ...point.recovery });
   const manifest = join(dirs.notes, 'manifest.ndjson');

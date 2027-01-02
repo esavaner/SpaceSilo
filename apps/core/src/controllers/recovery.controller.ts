@@ -4,6 +4,7 @@ import {
   ApproveRecoveryRequest,
   PrepareRecoveryRequest,
   RecoveryDetailsRequest,
+  RecoverySelection,
   StartRecoveryRequest,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -30,6 +31,24 @@ export class RecoveryController {
   @Roles(...serverWideRoles)
   dates(@Param('id') id: string) {
     return this.source.dates(id);
+  }
+
+  @Get('drive/dates')
+  @Roles('owner')
+  driveDates() {
+    return this.target.driveDates();
+  }
+
+  @Post('drive/details')
+  @Roles('owner')
+  driveDetails(@Body() dto: RecoveryDetailsRequest) {
+    return this.target.driveDetails(dto);
+  }
+
+  @Post('drive/start')
+  @Roles('owner')
+  startDrive(@Body() dto: RecoverySelection, @User() owner: TokenPayload) {
+    return this.target.startDrive(dto, owner);
   }
 
   @Post('details')

@@ -34,6 +34,13 @@ services:
       - <<: *data-mount
         source: ${APPDATA_PATH:?APPDATA_PATH is required}
         target: /data/appdata
+      # Without a dedicated parent, expose no host directory and disable propagation.
+      - type: bind
+        source: ${DRIVE_PARENT:-/dev/null}
+        target: /mnt/stowfinch
+        bind:
+          create_host_path: false
+          propagation: ${DRIVE_PARENT:+rslave}
     ports:
       - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8310}:3100'
     networks:

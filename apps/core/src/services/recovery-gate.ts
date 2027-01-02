@@ -95,6 +95,7 @@ export class RecoveryGate implements NestInterceptor, OnModuleInit {
       db.album.count(),
       db.note.count(),
       db.backup.count(),
+      db.backupDrive.count(),
       db.mediaDerivative.count(),
       db.galleryPurge.count(),
       db.deviceMediaReceipt.count(),
