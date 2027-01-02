@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import { hasServerWideAccess, isRecord } from '@repo/shared/common';
 import {
   type Backup,
+  type BackupHoldRequest,
   type BackupSnapshot,
   type BrowseBackupRequest,
   type CreateBackupRequest,
@@ -26,6 +27,7 @@ import {
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
 import { receiveSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
 import {
+  previewHold,
   publicSnapshot,
   snapshotDate,
   snapshotDirectory,
@@ -177,6 +179,33 @@ export class BackupsService {
     });
   }
 
+  private async holdPlan(id: string, days: number) {
+    const backup = await this.get(id);
+    if (backup.direction !== 'incoming') throw Err.Forbidden('api.backupsManageUnauthorized');
+    if (backup.pendingDeletion) throw Err.Conflict('api.backup.changed');
+    if (backup.frozen && days < backup.holdDays) throw Err.Conflict('api.backup.frozen');
+    return backup;
+  }
+
+  async previewHold(id: string, days: number, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.runner.exclusive(id, async () => previewHold(await this.holdPlan(id, days), days));
+  }
+
+  async updateHold(id: string, { holdDays, revision }: BackupHoldRequest, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.runner.exclusive(id, async () => {
+      const backup = await this.holdPlan(id, holdDays);
+      if (holdDays < backup.holdDays && !revision) throw Err.Conflict('api.backup.changed');
+      if (revision && revision !== (await previewHold(backup, holdDays)).revision)
+        throw Err.Conflict('api.backup.changed');
+      // Local protection must not invalidate an active transfer. Publication reads
+      // the current policy from the row returned by recordPublication.
+      await this.prisma.backup.update({ where: { id }, data: { holdDays, updatedAt: backup.updatedAt } });
+      return { holdDays };
+    });
+  }
+
   async setSnapshotPin(id: string, snapshot: string, pinned: boolean, user: TokenPayload) {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
@@ -185,6 +214,7 @@ export class BackupsService {
       if (backup.pendingDeletion === 'all' || backup.pendingDeletion === snapshot)
         throw Err.Conflict('api.backup.changed');
       const key = { backupId: id, snapshot };
+      if (backup.frozen && !pinned) throw Err.Conflict('api.backup.frozen');
       if (pinned) {
         snapshotDirectory(backup, snapshot);
         await this.prisma.backupPin.upsert({ where: { backupId_snapshot: key }, create: key, update: {} });
@@ -206,7 +236,7 @@ export class BackupsService {
       if (backup.running || receivingSnapshot(backup) || this.runner.restores.has(id))
         throw Err.Conflict('api.backupsAlreadyRunning');
       try {
-        await this.backupStorage.deleteData(backup, dto.revision, snapshot);
+        await this.backupStorage.deleteData(backup, dto, snapshot);
       } catch (error) {
         if (error instanceof BadRequestException || error instanceof ConflictException) throw error;
         throw Err.ServiceUnavailable('api.backup.cleanupFailed');

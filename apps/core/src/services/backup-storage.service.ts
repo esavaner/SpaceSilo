@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import type { BackupStorageStats, StorageUsage } from '@repo/shared/common';
-import { Prisma, type Backup } from '@repo/shared/server';
+import { removesLastComplete, type BackupStorageStats, type StorageUsage } from '@repo/shared/common';
+import { Prisma, type Backup, type DeleteBackupDataRequest } from '@repo/shared/server';
 import fs from 'node:fs/promises';
 import { Err, invalidPath } from '@/common/api-message';
 import { transferExpiry } from '@/common/backup-snapshot-receiver';
@@ -124,9 +124,10 @@ export class BackupStorageService implements OnModuleDestroy {
   }
 
   // The caller holds the pair lock through validation, removal and finalization.
-  async deleteData(backup: Backup, revision: string, snapshot?: string) {
+  async deleteData(backup: Backup, { revision, confirmLastComplete }: DeleteBackupDataRequest, snapshot?: string) {
     if (snapshot !== undefined && !snapshotDate(snapshot)) throw invalidPath();
     if (!snapshot && !backup.unlinked) throw Err.Conflict('api.backup.unlinkFirst');
+    if (backup.frozen) throw Err.Conflict('api.backup.frozen');
     const { id, pendingDeletion } = backup;
     if (await this.prisma.recoveryGrant.findFirst({ where: { backupId: id, held: true, snapshot } }))
       throw Err.Conflict('api.backup.recovering');
@@ -149,9 +150,13 @@ export class BackupStorageService implements OnModuleDestroy {
       const snapshots = await snapshotInventory(this.prisma, backup);
       const selected = snapshots.find((item) => item.id === snapshot);
       if (snapshot ? selected?.pinned : snapshots.some((item) => item.pinned)) throw Err.Conflict('api.backup.pinned');
+      if (snapshot ? selected?.holdUntil : snapshots.some((item) => item.holdUntil))
+        throw Err.Conflict('api.backup.held');
       if (snapshot && !selected) return;
       if (selected?.damage === 'identifier') throw Err.Conflict('api.backup.damaged');
       if (revision !== snapshotRevision(backup, snapshots)) throw Err.Conflict('api.backup.changed');
+      if (!confirmLastComplete && removesLastComplete(snapshots, snapshot))
+        throw Err.Conflict('api.backup.lastComplete');
       const latest = snapshot ? snapshots.find((item) => !item.damage && item.id !== snapshot) : undefined;
       const date = latest?.createdAt ? new Date(latest.createdAt) : null;
       // Hide the target from restore, hard-link reuse and retention even after a crash.

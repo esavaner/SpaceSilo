@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { pairedBackup } from '../test/fixtures/backup-pair';
+import { recoveryPair } from '../test/fixtures/backup-pair';
 import { signInAt } from '../test/fixtures/browser';
 
 it('deletes only the confirmed copy and lists what remains before clearing a retained backup', async (ctx) => {
-  const { destination, incoming, remote, inventory, run, large, directory } = await pairedBackup();
+  const { destination, incoming, remote, inventory, run, large, directory, approve } = await recoveryPair();
   await run();
+  await approve({ copyNotes: false });
   await run();
   const [latest, older] = (await inventory()).snapshots;
   await destination.send(remote, undefined, 'DELETE');
@@ -15,6 +16,23 @@ it('deletes only the confirmed copy and lists what remains before clearing a ret
   const button = (name: string) => dialog.getByRole('button', { name, exact: true });
   const snapshots = page.getByRole('button', { name: 'Snapshots', exact: true });
   const clear = page.getByRole('button', { name: 'Clear retained backup', exact: true });
+  const hold = page.getByRole('button', { name: 'Minimum hold', exact: true });
+  const days = dialog.getByLabel('Minimum hold (days)');
+  await hold.click();
+  await days.fill('7');
+  await button('Save').click();
+  await page.getByText('7 days', { exact: true }).waitFor();
+  await clear.click();
+  await dialog.getByText(/^The destination protects these snapshots/).waitFor();
+  expect(await button('Clear retained backup').count()).toBe(0);
+  await dialog.getByTitle('Close').click();
+  await hold.click();
+  await days.fill('0');
+  await button('Review changes').click();
+  await ctx.expect.poll(() => dialog.getByText(/Hold ends immediately/).count()).toBe(2);
+  expect((await inventory()).snapshots.every((item: { holdUntil?: string }) => item.holdUntil)).toBe(true);
+  await button('Shorten hold').click();
+  await page.getByText('No minimum hold').waitFor();
   await snapshots.click();
   const remove = dialog.getByRole('button', { name: /^Delete snapshot from/ });
   await remove.nth(1).waitFor();
@@ -62,7 +80,8 @@ it('deletes only the confirmed copy and lists what remains before clearing a ret
   await dialog.waitFor({ state: 'hidden' });
   await clear.click();
   expect(existsSync(large(older.id))).toBe(true);
+  await dialog.getByRole('checkbox', { name: /last complete recovery point/ }).check();
   await button('Clear retained backup').click();
   await page.getByText('Retained backup cleared').waitFor();
   expect(existsSync(directory)).toBe(false);
-});
+}, 60_000);

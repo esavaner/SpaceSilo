@@ -33,5 +33,5 @@ it('resumes album links after restart, rejects a stale or ambiguous main and ret
   expect(await links()).toEqual([{ n: 129 }]);
   expect(await db.album.count({ where: { media: { some: { id: main.mediaId } } } })).toBe(129);
   expect(state.recoveryReads).toBe(reads);
-  await removeSnapshot(point.snapshot);
+  await removeSnapshot(point.snapshot, 200, { confirmLastComplete: true });
 }, 60000);

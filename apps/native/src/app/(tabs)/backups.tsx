@@ -41,7 +41,7 @@ import {
   WrappingGrid,
   WrappingRow,
 } from '@/components/layout';
-import { BackupFormModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
+import { BackupFormModal, BackupHoldModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
 import { RecoveryModal } from '@/components/modals/Recovery.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
@@ -468,6 +468,24 @@ export default function BackupsPage() {
             )}
           </View>
         )}
+        {incoming && destination && !destinationOffline && (
+          <RunTime>
+            <SecondaryText>
+              {incoming.holdDays
+                ? `${incoming.holdDays} ${t('count.day', { count: incoming.holdDays })}`
+                : t('backups.hold.off')}
+            </SecondaryText>
+            <Button
+              size="small"
+              variant="secondary"
+              disabled={Boolean(busy || incoming.pendingDeletion)}
+              onPress={() => openModal(<BackupHoldModal server={destination} backup={incoming} />)}
+            >
+              {t('backups.hold.title')}
+            </Button>
+          </RunTime>
+        )}
+        {incoming?.frozen && <SecondaryText>{t('api.backup.frozen')}</SecondaryText>}
         <BackupSummary backup={backup} incoming={incoming} route={route} date={date} />
 
         {retained ? (

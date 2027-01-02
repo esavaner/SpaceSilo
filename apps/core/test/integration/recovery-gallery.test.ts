@@ -194,5 +194,5 @@ it('resumes a private Gallery batch, rechecks changed originals and keeps album 
   expect(state.recoveryReads).toBe(reads);
   await target.post(id + '/cancel', {}, 409);
   await expectStatus(200, target.get('/gallery'));
-  await removeSnapshot(point.snapshot);
+  await removeSnapshot(point.snapshot, 200, { confirmLastComplete: true });
 }, 90000);

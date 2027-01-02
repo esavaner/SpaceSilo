@@ -26,7 +26,7 @@ it('keeps pins outside calendar retention across restarts and requires unpinning
   await pin(true);
   await source.send(target + path, { pinned: false }, 'PATCH', 403);
   await destination.send(remote + path, { pinned: 'false' }, 'PATCH', 400);
-  expect(await removeSnapshot(second, 409, revision)).toMatchObject({ message: 'api.backup.pinned' });
+  expect(await removeSnapshot(second, 409, { revision })).toMatchObject({ message: 'api.backup.pinned' });
   await destination.restart();
   expect((await pair.browse()).snapshots).toMatchObject([{ id: second, pinned: true }, { id: first }]);
   // The pinned second run must not displace the first from today's daily slot.

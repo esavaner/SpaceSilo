@@ -26,7 +26,6 @@ vi.mock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data, er
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error } }));
 vi.mock('@/components/page-header', () => ({ AddButton: () => null }));
 vi.mock('@/components/ServerErrors', () => ({ ServerErrors: () => null }));
-vi.mock('@/components/modals/BackupSnapshots.modal', () => ({ BackupSnapshotsModal: () => null }));
 vi.mock('@/components/base-layout', () => ({ BaseLayout: ({ children }) => children }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: ({ children }) => children }));
 vi.mock('../../../shared/src/components/input', () => ({ getFieldA11y: () => ({}), FieldLabel: () => null }));
@@ -50,6 +49,7 @@ vi.mock('@repo/shared/native', async () => {
     IconButton: Control,
     Input: Control,
     InputInfo: Text,
+    ListRow: Control,
     ErrorMessage: Text,
     Select: Control,
     Checkbox: Control,
@@ -88,6 +88,7 @@ beforeEach(() => {
     pairId: 'approved',
     direction: index ? 'incoming' : 'outgoing',
     pending: false,
+    holdDays: 0,
     runCount: 1,
   }));
   errors = [];
@@ -265,6 +266,65 @@ it('requires explicit approval even with every category selected and submits it 
       ...backupSettings(data[0]),
       entireLibrary: true,
     });
+});
+
+it('reviews the affected publication dates before shortening a retained backup hold locally', async () => {
+  data.shift();
+  Object.assign(data[0], { unlinked: true, holdDays: 7 });
+  const api = servers[1].client.backups;
+  api.previewHold = vi.fn(async () => ({
+    currentDays: 7,
+    revision: 'reviewed',
+    affected: [{ publishedAt: '2026-03-02T10:00:00Z' }],
+  }));
+  api.updateHold = vi.fn();
+  const render = mount();
+  expect(labels()).toContain('7 days');
+  render(await openDialog(t('backups.hold.title')));
+  const field = () => controls.get(t('backups.hold.label'));
+  await act(async () => field().onChangeText('366'));
+  await press(t('save'));
+  expect(field().error).toBeTruthy();
+  await act(async () => field().onChangeText('0'));
+  await press(t('backups.review'));
+  expect(api.previewHold).toHaveBeenCalledWith(data[0].id, 0);
+  expect(labels().join(' ')).toContain(t('backups.hold.released'));
+  await press(t('cancel'));
+  expect(api.updateHold).not.toHaveBeenCalled();
+  await press(t('backups.review'));
+  await press(t('backups.hold.shorten'));
+  expect(api.updateHold).toHaveBeenCalledExactlyOnceWith(data[0].id, { holdDays: 0, revision: 'reviewed' });
+  expect(servers[0].client.backups.update).not.toHaveBeenCalled();
+});
+
+it('hides held deletion and requires explicit confirmation to clear the last complete point', async () => {
+  data.shift();
+  data[0].unlinked = true;
+  const api = servers[1].client.backups;
+  api.clearRetained = vi.fn();
+  const snapshot = {
+    id: 'full',
+    coverage: 'complete',
+    createdAt: '2026-03-02T10:00:00Z',
+    holdUntil: '2026-03-09T10:00:00Z',
+  };
+  useQuery.mockReturnValue({ data: { revision: 'current', snapshots: [snapshot] } });
+  const render = mount();
+  const clear = await openDialog(t('backups.clear'));
+  render(await openDialog(t('backups.snapshots.title')));
+  expect(controls.labels().some((name) => name?.startsWith('Delete snapshot'))).toBe(false);
+  render(clear);
+  expect(labels()).toContain(t('api.backup.held'));
+  expect(controls.has(t('backups.clear'))).toBe(false);
+  delete snapshot.holdUntil;
+  render(createElement(clear.type, clear.props));
+  await press(t('backups.clear'));
+  expect(api.clearRetained).not.toHaveBeenCalled();
+  const confirm = controls.get(t('backups.snapshots.confirmLastComplete'));
+  expect(confirm.error).toBeTruthy();
+  await act(async () => confirm.onValueChange(true));
+  await press(t('backups.clear'));
+  expect(api.clearRetained).toHaveBeenCalledWith(data[0].id, { revision: 'current', confirmLastComplete: true });
 });
 
 it('shows destination capacity and last success, and edits the shared reserve only on the destination', async () => {

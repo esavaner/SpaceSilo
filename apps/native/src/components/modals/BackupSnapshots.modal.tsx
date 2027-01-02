@@ -2,7 +2,7 @@ import { fileResources, galleryResources, invalidateServerQueries } from '@/util
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { childFileUri, type BackupSnapshot, type BackupResponse } from '@repo/shared/common';
+import { childFileUri, removesLastComplete, type BackupSnapshot, type BackupResponse } from '@repo/shared/common';
 import {
   Button,
   Checkbox,
@@ -45,6 +45,10 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   const colors = useThemeColors();
   const day = shortDateFormatter(i18n.language);
   const time = timeFormatter(i18n.language);
+  const heldUntil = (value: string) => {
+    const date = new Date(value);
+    return t('backups.hold.until', { date: `${day.format(date)} · ${time.format(date)}` });
+  };
   const { closeModal } = useModal();
   const queries = useQueryClient();
   const [history, setHistory] = useState<Location[]>([{ path: '', offset: 0 }]);
@@ -54,6 +58,8 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   const [restoring, setRestoring] = useState(false);
   const [deletion, setDeletion] = useState<{ id: string; revision: string }>();
   const [deleting, setDeleting] = useState(false);
+  const [confirmed, setConfirmed] = useState<string>();
+  const [confirmError, setConfirmError] = useState(false);
   const [pinning, setPinning] = useState<string>();
   const api = server.client.backups;
   const { data, error, isPending, refetch } = useQuery({
@@ -133,18 +139,30 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   const retry = data?.pendingDeletion === (clearRetained ? 'all' : deletion?.id);
   const changed = deletion && revision && deletion.revision !== revision;
   const cleanupBlocked = !!data?.pendingDeletion && !retry;
+  const copies = data?.snapshots ?? [];
+  const lastComplete = (clearRetained || deletion) && removesLastComplete(copies, deletion?.id);
+  const confirmLastComplete = !!lastComplete && !!revision && confirmed === revision;
+  const cancelDeletion = () => {
+    setDeletion(undefined);
+    setConfirmed(undefined);
+    setConfirmError(false);
+  };
   const remove = async () => {
     if (deleting || !revision || changed || cleanupBlocked) return;
+    if (lastComplete && !confirmLastComplete) {
+      setConfirmError(true);
+      return;
+    }
     let cleared = false;
     setDeleting(true);
     try {
       if (clearRetained && backup.unlinked) {
-        await api.clearRetained(backup.id, { revision });
+        await api.clearRetained(backup.id, { revision, confirmLastComplete });
         cleared = true;
         toast.success('backupCleared', t('backups.cleared'), { description: route });
         closeModal();
       } else if (deletion) {
-        await api.deleteSnapshot(backup.id, deletion.id, { revision: deletion.revision });
+        await api.deleteSnapshot(backup.id, deletion.id, { revision: deletion.revision, confirmLastComplete });
         toast.success('snapshotDeleted', t('backups.snapshots.deleted'), { description: route });
       }
     } catch (problem) {
@@ -153,7 +171,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
       const resources = ['backups', 'server-file-storage'];
       if (!cleared) resources.push('backup-snapshots');
       await invalidateServerQueries(queries, server.id, resources);
-      setDeletion(undefined);
+      cancelDeletion();
       setDeleting(false);
     }
   };
@@ -172,20 +190,26 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
     </>
   );
   if (clearRetained || deletion) {
-    const copies = data?.snapshots ?? [];
-    const pinned = copies.filter((item) => item.pinned && (clearRetained || item.id === deletion?.id));
-    if (pinned.length) {
+    const blocked = copies.filter(
+      (item) => (item.pinned || item.holdUntil) && (clearRetained || item.id === deletion?.id)
+    );
+    if (backup.frozen || blocked.length) {
       return (
         <Modal closeLabel={t('close')} title={t(clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}>
           <Text.M weight={600}>{route}</Text.M>
-          <Text.M>{t('api.backup.pinned')}</Text.M>
+          {backup.frozen && <Text.M>{t('api.backup.frozen')}</Text.M>}
+          {blocked.some((item) => item.pinned) && <Text.M>{t('api.backup.pinned')}</Text.M>}
+          {blocked.some((item) => item.holdUntil) && <Text.M>{t('api.backup.held')}</Text.M>}
           <CompactStack>
-            {pinned.map((item) => (
-              <Text.M key={item.id}>{label(item)}</Text.M>
+            {blocked.map((item) => (
+              <Text.M key={item.id}>
+                {label(item)}
+                {item.holdUntil && ` · ${heldUntil(item.holdUntil)}`}
+              </Text.M>
             ))}
           </CompactStack>
           <ModalButtons>
-            <Button onPress={clearRetained ? closeModal : () => setDeletion(undefined)}>{t('close')}</Button>
+            <Button onPress={clearRetained ? closeModal : cancelDeletion}>{t('close')}</Button>
           </ModalButtons>
         </Modal>
       );
@@ -199,7 +223,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
         destructive
         confirmLabel={t(retry ? 'backups.retryCleanup' : clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}
         loading={deleting}
-        onCancel={clearRetained ? undefined : () => setDeletion(undefined)}
+        onCancel={clearRetained ? undefined : cancelDeletion}
         onConfirm={remove}
       >
         <Text.M weight={600}>{route}</Text.M>
@@ -223,6 +247,16 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
             {risk && <Text.M weight={600}>{t(`backups.snapshots.${risk}`)}</Text.M>}
             <Text.M>{t('backups.snapshots.deleteHelp')}</Text.M>
           </>
+        )}
+        {lastComplete && (
+          <Checkbox
+            required
+            label={t('backups.snapshots.confirmLastComplete')}
+            checked={confirmLastComplete}
+            disabled={deleting}
+            error={confirmError && !confirmLastComplete ? t('form.confirmRequired') : undefined}
+            onValueChange={(checked) => setConfirmed(checked ? revision : undefined)}
+          />
         )}
         {retry && <SecondaryText>{t('backups.cleanupPending')}</SecondaryText>}
       </FormModal>
@@ -315,6 +349,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
               const published = !item.damage && item.publishedAt ? new Date(item.publishedAt) : undefined;
               const description = [
                 item.pinned && t('backups.snapshots.pinned'),
+                item.holdUntil && heldUntil(item.holdUntil),
                 date && time.format(date),
                 !item.damage && t(item.coverage === 'complete' ? 'backups.complete' : 'backups.partial'),
                 published && t('backups.publishedDate', { date: day.format(published), time: time.format(published) }),
@@ -344,8 +379,10 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                       variant="link"
                       center
                       loading={pinning === item.id}
-                      disabled={!!pinning}
-                      style={{ marginRight: item.pinned || data.pendingDeletion ? 8 : 0 }}
+                      disabled={!!pinning || (backup.frozen && item.pinned)}
+                      style={{
+                        marginRight: item.pinned || item.holdUntil || backup.frozen || data.pendingDeletion ? 8 : 0,
+                      }}
                       accessibilityLabel={t(
                         item.pinned ? 'backups.snapshots.unpinLabel' : 'backups.snapshots.pinLabel',
                         {
@@ -355,19 +392,24 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                       onPress={() => setPin(item.id!, !item.pinned)}
                     />
                   )}
-                  {revision && item.id && !item.pinned && !data.pendingDeletion && (
-                    <IconButton
-                      icon={Icon.Trash}
-                      disabled={!!pinning}
-                      tone="error"
-                      variant="link"
-                      center
-                      style={{ marginRight: 8 }}
-                      title={t('backups.snapshots.delete')}
-                      accessibilityLabel={t('backups.snapshots.deleteLabel', { date: label(item) })}
-                      onPress={() => setDeletion({ id: item.id!, revision })}
-                    />
-                  )}
+                  {revision &&
+                    item.id &&
+                    !item.pinned &&
+                    !item.holdUntil &&
+                    !backup.frozen &&
+                    !data.pendingDeletion && (
+                      <IconButton
+                        icon={Icon.Trash}
+                        disabled={!!pinning}
+                        tone="error"
+                        variant="link"
+                        center
+                        style={{ marginRight: 8 }}
+                        title={t('backups.snapshots.delete')}
+                        accessibilityLabel={t('backups.snapshots.deleteLabel', { date: label(item) })}
+                        onPress={() => setDeletion({ id: item.id!, revision })}
+                      />
+                    )}
                 </Row>
               );
             })

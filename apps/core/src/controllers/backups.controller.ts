@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import {
+  BackupHoldRequest,
   BrowseBackupRequest,
   CreateBackupRequest,
   DeleteBackupDataRequest,
@@ -68,6 +69,16 @@ export class BackupsController {
   @Delete(':id')
   remove(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.remove(id, user);
+  }
+
+  @Post(':id/hold/preview')
+  previewHold(@Param('id') id: string, @Body() dto: BackupHoldRequest, @User() user: TokenPayload) {
+    return this.backupsService.previewHold(id, dto.holdDays, user);
+  }
+
+  @Patch(':id/hold')
+  updateHold(@Param('id') id: string, @Body() dto: BackupHoldRequest, @User() user: TokenPayload) {
+    return this.backupsService.updateHold(id, dto, user);
   }
 
   @Patch(':id/snapshots/:snapshot')

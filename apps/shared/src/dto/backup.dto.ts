@@ -3,6 +3,7 @@ import type { ApiMessageKey } from '../constants/api';
 import { IsBoolean, IsIn, IsString, IsUrl, IsUUID, Max, Matches } from 'class-validator';
 import {
   NonEmptyString,
+  IfProvided,
   NonNegativeInt,
   OptionalBoolean,
   OptionalCount,
@@ -197,7 +198,7 @@ export interface RecoveryStatus {
     | null;
 }
 
-export type BackupSnapshot = { pinned?: boolean } & (
+export type BackupSnapshot = { pinned?: boolean; holdUntil?: string } & (
   | { id: string; createdAt: string; damage?: undefined; coverage?: 'complete' | 'partial'; publishedAt?: string }
   | { id: string; createdAt: string | null; damage: 'metadata'; stats: BackupStatsResponse }
   | { id: string; createdAt: string | null; damage: 'manifest' }
@@ -208,6 +209,23 @@ export class UpdateBackupPinRequest {
   @OriginalValue()
   @IsBoolean()
   pinned!: boolean;
+}
+
+export class BackupHoldRequest {
+  @OriginalValue()
+  @NonNegativeInt()
+  @Max(MAX_BACKUP_RETENTION)
+  holdDays!: number;
+
+  @IfProvided()
+  @Matches(/^[0-9a-f]{64}$/)
+  revision?: string;
+}
+
+export interface BackupHoldPreview {
+  revision: string;
+  currentDays: number;
+  affected: { publishedAt: string; holdUntil?: string }[];
 }
 
 export interface BackupBrowseResponse {
@@ -222,6 +240,11 @@ export interface BackupBrowseResponse {
 export class DeleteBackupDataRequest {
   @NonEmptyString()
   revision!: string;
+
+  @IfProvided()
+  @OriginalValue()
+  @IsBoolean()
+  confirmLastComplete?: boolean;
 }
 
 export class RestoreBackupRequest {
@@ -268,6 +291,8 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   runCount: number;
   running: boolean;
   cleanupPending: boolean;
+  holdDays: number;
+  frozen: boolean;
   overdue: boolean;
   recoveryWarning: 'missing' | 'stale' | null;
   lastCapturedAt: Date | null;

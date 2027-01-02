@@ -6,8 +6,10 @@ import { formInputActions, useInputSequence } from '../FormInput';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@/lib/toast';
 import { ApiError } from '@/api/_client';
-import { SecondaryText, Section, WrappingGrid } from '@/components/layout';
+import { SecondaryText, Section, WrappingGrid, WrappingRow } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
+import { shortDateFormatter, timeFormatter } from '@/utils/dates';
+import { invalidateServerQueries } from '@/utils/list-state';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import {
   backupOption,
@@ -16,6 +18,8 @@ import {
   selectedBackupCategories,
   MAX_BACKUP_RESERVE_MIB,
   MAX_BACKUP_RETENTION,
+  type BackupResponse,
+  type BackupHoldPreview,
 } from '@repo/shared/common';
 import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
 
@@ -66,6 +70,99 @@ export function BackupReserveModal({ server, reserveMiB }: { server: ServerConne
         onChangeText={setValue}
         error={submitted && invalid ? t('backups.reserveInvalid', { maximum: MAX_BACKUP_RESERVE_MIB }) : undefined}
       />
+    </FormModal>
+  );
+}
+
+export function BackupHoldModal({ server, backup }: { server: ServerConnectionWithClient; backup: BackupResponse }) {
+  const { t, i18n } = useTranslation();
+  const { closeModal } = useModal();
+  const queries = useQueryClient();
+  const [value, setValue] = useState(String(backup.holdDays));
+  const [submitted, setSubmitted] = useState(false);
+  const [preview, setPreview] = useState<BackupHoldPreview>();
+  const [saving, setSaving] = useState(false);
+  const holdDays = Number(value);
+  const invalid = !/^\d+$/.test(value) || holdDays > MAX_BACKUP_RETENTION;
+  const shorter = !invalid && holdDays < backup.holdDays;
+  const day = shortDateFormatter(i18n.language);
+  const time = timeFormatter(i18n.language);
+  const date = (value: string) => {
+    const instant = new Date(value);
+    return `${day.format(instant)} · ${time.format(instant)}`;
+  };
+  const api = server.client.backups;
+
+  async function save() {
+    setSubmitted(true);
+    if (invalid || saving) return;
+    setSaving(true);
+    try {
+      if (shorter && !preview) {
+        setPreview(await api.previewHold(backup.id, holdDays));
+        return;
+      }
+      await api.updateHold(backup.id, { holdDays, revision: preview?.revision });
+      void invalidateServerQueries(queries, server.id, ['backups', 'backup-snapshots']);
+      toast.success('backupSaved', t('backups.hold.saved'));
+      closeModal();
+    } catch (error) {
+      setPreview(undefined);
+      toast.error('backupFailed', tApiErr(t, error, 'backups.hold.failed'), { description: server.label });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <FormModal
+      title={t('backups.hold.title')}
+      message={t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel })}
+      confirmLabel={t(preview ? 'backups.hold.shorten' : shorter ? 'backups.review' : 'save')}
+      destructive={!!preview}
+      loading={saving}
+      onCancel={preview ? () => setPreview(undefined) : undefined}
+      onConfirm={save}
+    >
+      {preview ? (
+        <>
+          <Text.M>
+            {t('backups.hold.review', {
+              current: preview.currentDays,
+              next: holdDays,
+              unit: t('count.day', { count: holdDays }),
+            })}
+          </Text.M>
+          {!preview.affected.length && <SecondaryText>{t('backups.hold.none')}</SecondaryText>}
+          {preview.affected.map(({ publishedAt, holdUntil }) => (
+            <SecondaryText key={publishedAt}>
+              {date(publishedAt)} ·{' '}
+              {holdUntil ? t('backups.hold.until', { date: date(holdUntil) }) : t('backups.hold.released')}
+            </SecondaryText>
+          ))}
+        </>
+      ) : (
+        <>
+          <SecondaryText>{t('backups.hold.help')}</SecondaryText>
+          <WrappingRow>
+            {backupPeriods.map((period) => (
+              <SecondaryText key={period}>
+                {t(`backups.retention.${period}`)} · {backup[period]}
+              </SecondaryText>
+            ))}
+          </WrappingRow>
+          <Input
+            {...formInputActions(save)}
+            required
+            label={t('backups.hold.label')}
+            value={value}
+            keyboardType="number-pad"
+            disabled={saving}
+            onChangeText={setValue}
+            error={submitted && invalid ? t('backups.reserveInvalid', { maximum: MAX_BACKUP_RETENTION }) : undefined}
+          />
+        </>
+      )}
     </FormModal>
   );
 }

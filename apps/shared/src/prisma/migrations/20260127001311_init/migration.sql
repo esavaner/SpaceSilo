@@ -278,6 +278,8 @@ CREATE TABLE "Backup" (
     "pendingPublication" TEXT,
     "lastPublication" TEXT,
     "cleanupPending" BOOLEAN NOT NULL DEFAULT false,
+    "holdDays" INTEGER NOT NULL DEFAULT 0,
+    "frozen" BOOLEAN NOT NULL DEFAULT false,
     "publicKey" TEXT NOT NULL,
     "sealedKey" TEXT,
     "peerKey" TEXT,

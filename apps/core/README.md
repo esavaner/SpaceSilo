@@ -54,13 +54,15 @@ At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It
 
 ### Manage snapshots
 
-**Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. Shorter [retention](src/common/backup-snapshot-store.ts) can delete copies after the next success. Complete and partial histories each keep their latest healthy date and their own calendar copies. Cleanup skips damaged dates.
+**Never edit snapshots in place.** Dated copies under `STORAGE_PATH/_backups/<incoming record ID>` share hard links. [Automatic cleanup](src/common/backup-snapshot-store.ts) runs after successful publication and on retries of that cleanup. It checks current protections each time. Complete and partial histories each keep their latest healthy date and their own UTC daily, weekly and monthly copies. Cleanup skips damaged dates. Low space stops transfers without expiring snapshots.
+
+On the destination, owners and admins can set **Backups → Minimum hold** per incoming plan. Choose 0 (off, the default) through 365 days. Each day is 24 hours from publication on the destination. The hold covers existing and future dates, survives restart and unlinking, and needs no source connection or change to paired calendar settings. Review affected publication dates and confirm before shortening a hold. Changing it leaves other protections intact and does not start cleanup.
 
 **Backups** shows source capture and destination publication times. After first approving Entire library, check **Activity** for missing or stale complete coverage separately from missed runs. A partial success leaves the last complete capture unchanged. Browsing dates refreshes known coverage after damage or deletion.
 
 On the receiver, owners and admins can pin a date in **Backups → Snapshots**. Pins survive restarts and unlinking, and don't count toward calendar limits. Unpin a date before deleting it or clearing its backup. Unpinning restores normal retention and leaves recovery holds in place.
 
-Verify the route, ID and dates before confirming an action.
+Verify the route, ID and dates before confirming an action. A hold, pin, freeze or recovery reservation blocks deletion of the protected dates and clearing the whole backup. Removing the last healthy complete recovery point requires an extra confirmation even if partial copies remain.
 
 | Action                | Effect                                                                          |
 | --------------------- | ------------------------------------------------------------------------------- |

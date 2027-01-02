@@ -6,6 +6,15 @@ export const BACKUP_GRACE_HOURS = 1;
 export const backupPeriods = ['daily', 'weekly', 'monthly'] as const;
 export const backupOption = { photos: 'copyPhotos', files: 'copyFiles', notes: 'copyNotes' } as const;
 export type BackupCategory = keyof typeof backupOption;
+
+export function removesLastComplete(
+  snapshots: readonly { id: string | null; damage?: string; coverage?: string }[],
+  snapshot?: string
+) {
+  const complete = snapshots.filter((item) => !item.damage && item.coverage === 'complete');
+  return snapshot === undefined ? complete.length > 0 : complete.length === 1 && complete[0]?.id === snapshot;
+}
+
 export function recoveryPublished(phase: string) {
   return phase === 'releasing' || phase === 'complete';
 }

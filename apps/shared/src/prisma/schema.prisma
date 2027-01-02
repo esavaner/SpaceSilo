@@ -141,6 +141,9 @@ model Backup {
   pendingPublication       String?
   lastPublication          String?
   cleanupPending           Boolean         @default(false)
+  // Receiver policy stays local, including after unlinking.
+  holdDays                 Int             @default(0)
+  frozen                   Boolean         @default(false)
   publicKey                String
   sealedKey                String?
   peerKey                  String?

@@ -34,7 +34,12 @@ it('resumes a held date after a mid-file interruption, expiry and both restarts,
   expect(await removeSnapshot(point.snapshot, 409)).toMatchObject({ message: 'api.backup.recovering' });
   await destination.send(remote, undefined, 'DELETE');
   const clear = async (status: number) =>
-    destination.send(remote + '/retained', { revision: (await inventory()).revision }, 'DELETE', status);
+    destination.send(
+      remote + '/retained',
+      { revision: (await inventory()).revision, confirmLastComplete: true },
+      'DELETE',
+      status
+    );
   await clear(409);
   expect(await approve()).toEqual(key);
   // Stop the replacement while a chunk is in flight. Startup must resume

@@ -60,5 +60,5 @@ it('checks authorization, capacity, busy and nonempty targets, and rejects damag
   await unlink(unexpected);
   await target.post(id + '/retry');
   await target.wait(null);
-  await removeSnapshot(point.snapshot);
+  await removeSnapshot(point.snapshot, 200, { confirmLastComplete: true });
 }, 60000);

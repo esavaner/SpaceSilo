@@ -1,5 +1,5 @@
 import { DAY_MS, isRecord, isSha256 } from '@repo/shared/common';
-import type { Backup, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
+import type { Backup, BackupHoldPreview, BackupSnapshot, BackupStatsResponse } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -17,6 +17,7 @@ import { ignoreMissing } from './utils';
 type Snapshot = {
   id: string;
   pinned?: boolean;
+  holdUntil?: string;
   createdAt: string | null;
   sourceCreatedAt: string | null;
   stats?: BackupStatsResponse;
@@ -123,18 +124,44 @@ export async function inspectSnapshot(pair: string, id: string): Promise<Snapsho
   return { ...info, stats, coverage: bound.format === 1 && bound.coverage === 'complete' ? 'complete' : 'partial' };
 }
 
-export async function listSnapshots(backup: Backup, pins = new Set<string>()): Promise<Snapshot[]> {
+function holdUntil(publishedAt: string | null, days: number, now: number) {
+  if (!publishedAt || !days) return;
+  const end = Date.parse(publishedAt) + days * DAY_MS;
+  return end > now ? new Date(end).toISOString() : undefined;
+}
+
+async function snapshotNames(directory: string) {
   // Only a missing pair directory on available storage represents a first run.
   if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidPath();
-  const directory = pairDirectory(backup);
+  return new Set(await fs.readdir(directory).catch(ignoreMissing));
+}
+
+// Directory IDs record the receiver's publication time even for damaged copies.
+export async function previewHold(backup: Backup, days: number): Promise<BackupHoldPreview> {
+  const affected: BackupHoldPreview['affected'] = [];
+  const now = Date.now();
+  const names = await snapshotNames(pairDirectory(backup));
+  for (const id of [...names].sort().reverse()) {
+    const publishedAt = snapshotDate(id);
+    if (publishedAt && holdUntil(publishedAt, backup.holdDays, now))
+      affected.push({ publishedAt, holdUntil: holdUntil(publishedAt, days, now) });
+  }
+  const revision = hash('sha256', JSON.stringify([backup.id, backup.unlinked, backup.holdDays, days, affected]));
+  return { revision, currentDays: backup.holdDays, affected };
+}
+
+export async function listSnapshots(backup: Backup, pins = new Set<string>()): Promise<Snapshot[]> {
   if (backup.pendingDeletion === 'all') return [];
-  const names = new Set(await fs.readdir(directory).catch(ignoreMissing));
+  const directory = pairDirectory(backup);
+  const names = await snapshotNames(directory);
   // Keep a missing pinned copy visible for explicit unpinning before pair cleanup.
   for (const id of pins) names.add(id);
   const snapshots: Snapshot[] = [];
+  const now = Date.now();
   for (const id of [...names].sort().reverse()) {
     if (id.startsWith('.') || id === backup.pendingDeletion) continue;
     const snapshot = await inspectSnapshot(directory, id);
+    snapshot.holdUntil = holdUntil(snapshot.createdAt, backup.holdDays, now);
     if (pins.has(id)) snapshot.pinned = true;
     snapshots.push(snapshot);
   }
@@ -149,16 +176,18 @@ export async function snapshotInventory(prisma: PrismaService, backup: Backup) {
 export function publicSnapshot({
   id,
   pinned,
+  holdUntil,
   sourceCreatedAt: createdAt,
   createdAt: publishedAt,
   damage,
   stats,
   coverage,
 }: Snapshot): BackupSnapshot {
-  if (damage === 'identifier') return { id: pinned && publishedAt ? id : null, createdAt: null, damage, pinned };
-  if (damage === 'metadata') return { id, createdAt, damage, stats: stats!, pinned };
-  if (damage === 'manifest') return { id, createdAt, damage, pinned };
-  return { id, createdAt: createdAt!, publishedAt: publishedAt!, coverage, pinned };
+  if (damage === 'identifier')
+    return { id: pinned && publishedAt ? id : null, createdAt: null, damage, pinned, holdUntil };
+  if (damage === 'metadata') return { id, createdAt, damage, stats: stats!, pinned, holdUntil };
+  if (damage === 'manifest') return { id, createdAt, damage, pinned, holdUntil };
+  return { id, createdAt: createdAt!, publishedAt: publishedAt!, coverage, pinned, holdUntil };
 }
 
 export function completeTimes(snapshots: Snapshot[]) {
@@ -171,7 +200,10 @@ export function completeTimes(snapshots: Snapshot[]) {
 
 // Bind a confirmation to the receiver's current list, including any damaged copies.
 export function snapshotRevision(backup: Backup, snapshots: Snapshot[]) {
-  return hash('sha256', JSON.stringify([backup.id, backup.unlinked, backup.pendingDeletion, snapshots]));
+  return hash(
+    'sha256',
+    JSON.stringify([backup.id, backup.unlinked, backup.pendingDeletion, backup.holdDays, snapshots])
+  );
 }
 
 // One latest generation plus the newest *previous* generation in each UTC
@@ -211,9 +243,11 @@ export async function pruneSnapshots(prisma: PrismaService, backup: Backup, held
   const removing = path.join(pairDirectory(backup), '.removing');
   const remove = () => fs.rm(removing, { recursive: true, force: true });
   await remove();
-  if (backup.unlinked) return;
-  for (const { id } of expiredSnapshots(await snapshotInventory(prisma, backup), backup)) {
-    if (held.has(id)) continue;
+  if (backup.unlinked || backup.frozen || !backup.lastPublication || !backup.cleanupPending) return;
+  const inventory = await snapshotInventory(prisma, backup);
+  if (!inventory.some((item) => item.id === backup.lastPublication && !item.damage)) return;
+  for (const { id, holdUntil } of expiredSnapshots(inventory, backup)) {
+    if (holdUntil || held.has(id)) continue;
     // Never leave partially pruned snapshots visible after a crash.
     await fs.rename(snapshotDirectory(backup, id), removing);
     await remove();

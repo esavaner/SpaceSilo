@@ -80,7 +80,17 @@ it('keeps the complete point and its warning through partial successes with zero
   expect((await dates())[1]).toMatchObject({ reason: 'damaged' });
   await refuse(points[1].snapshot, points[1].revision);
   await writeFile(recovery, content);
-  await pair.removeSnapshot(full.lastPublication!);
+  expect(await pair.removeSnapshot(full.lastPublication!, 409)).toMatchObject({ message: 'api.backup.lastComplete' });
+  await pair.destination.send(
+    pair.remote + '/snapshots/' + full.lastPublication,
+    {
+      revision: (await pair.inventory()).revision,
+      confirmLastComplete: 'false',
+    },
+    'DELETE',
+    400
+  );
+  await pair.removeSnapshot(full.lastPublication!, 200, { confirmLastComplete: true });
   expect((await pair.destination.send('', undefined, 'GET'))[0]).toMatchObject({
     lastCompleteAt: null,
     lastCompletePublishedAt: null,

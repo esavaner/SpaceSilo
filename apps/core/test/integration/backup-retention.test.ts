@@ -75,8 +75,8 @@ it('recovers scheduled runs and protects retained copies during backup, restore 
   expect(await destination.cached()).toMatchObject({ status: 'stale' });
   expect((await pair.inventory()).snapshots).toEqual([second]);
   expect((await destination.send('', undefined, 'GET'))[0]).toMatchObject({ stats: { totalCount: 3 } });
-  await pair.removeSnapshot(second.id, 409, revision);
-  await pair.removeSnapshot(third, 200, revision);
+  await pair.removeSnapshot(second.id, 409, { revision });
+  await pair.removeSnapshot(third, 200, { revision });
   expect((await readFile(pair.large(second.id))).equals(content)).toBe(true);
   expect((await pair.run()).runCount).toBe(4);
   const fourth = (await pair.inventory()).snapshots[0].id;

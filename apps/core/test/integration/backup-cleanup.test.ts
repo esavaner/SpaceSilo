@@ -34,6 +34,11 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   await remove('/snapshots/.pending', revision, 400);
   await prisma.user.update({ where: { id: userId }, data: { role: 'user' } });
   await pin(path, 401);
+  for (const [suffix, method] of [
+    ['/hold', 'PATCH'],
+    ['/hold/preview', 'POST'],
+  ])
+    await expectJson(401, httpRequest(url + suffix, { method, token, body: { holdDays: 1 } }));
   await remove(path, revision, 401);
   expect(existsSync(copy)).toBe(true);
 
@@ -42,6 +47,11 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   const retained = await browse();
   await remove('/retained', retained.revision, 401);
   await prisma.user.update({ where: { id: userId }, data: { role: 'admin' } });
+  await prisma.backup.update({ where: { id: old.id }, data: { frozen: true, holdDays: 1 } });
+  for (const suffix of [path, '/retained'])
+    expect(await remove(suffix, retained.revision, 409)).toMatchObject({ message: 'api.backup.frozen' });
+  await expectJson(409, httpRequest(url + '/hold', { method: 'PATCH', token, body: { holdDays: 0 } }));
+  await prisma.backup.update({ where: { id: old.id }, data: { frozen: false, holdDays: 0 } });
   await remove(path, revision, 409);
 
   // Corruption or a missing folder must not hide a pin or make it impossible to release.

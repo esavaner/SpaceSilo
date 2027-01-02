@@ -423,6 +423,40 @@ it('retransmits a missing receiver file and refuses to recreate an unavailable s
   await expect(fs.stat(join(root, 'storage'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('holds repeated publications by receiver time through the exact expiry, independent of source time', async () => {
+  backup = { ...backup, daily: 0, holdDays: 1 };
+  await fs.writeFile(join(shelf, 'document'), 'safe');
+  const start = Date.now();
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+  for (const year of [2000, 2099, 2025]) {
+    await run(async (op, data, bytes) =>
+      call(
+        op,
+        op === 'snapshot.begin' ? { ...(data as object), sourceCreatedAt: new Date(year, 0).toISOString() } : data,
+        bytes
+      )
+    );
+  }
+  const history = await listSnapshots(backup);
+  expect(history).toHaveLength(3);
+  clock.mockReturnValue(start + 86_400_000);
+  await run();
+  expect((await listSnapshots(backup)).slice(1)).toEqual(history.slice(0, 2));
+});
+
+it('skips expiry when a cleanup retry is frozen or its publication is gone', async () => {
+  await run();
+  await run();
+  const history = await listSnapshots(backup);
+  const retry = { ...backup, daily: 0, cleanupPending: true };
+  await cleanupSnapshot(prisma, { ...retry, frozen: true });
+  expect(await listSnapshots(backup)).toEqual(history);
+  await cleanupSnapshot(prisma, { ...retry, lastPublication: null });
+  expect(await listSnapshots(backup)).toEqual(history);
+  await cleanupSnapshot(prisma, retry);
+  expect(await listSnapshots(backup)).toEqual(history.slice(0, 1));
+});
+
 it('keeps the newest dated representatives of daily, Monday-based weekly and monthly buckets', () => {
   const snapshots = ['03-16', '03-15', '03-14', '03-10', '03-08', '02-02', '01-01'].map((day) => ({
     id: day,

@@ -189,7 +189,7 @@ it('reconciles identities once and publishes an empty album collection before re
   expect((await target.wait('api.backup.peer')).phase).toBe('releasing');
   state.tamper = false;
   await expectStatus(200, target.get('/gallery/album'));
-  await removeSnapshot(point.snapshot);
+  await removeSnapshot(point.snapshot, 200, { confirmLastComplete: true });
   await target.post(id + '/retry');
   await target.wait('complete');
   expect(await db.recoveryJob.findFirstOrThrow()).toMatchObject({ sealedKey: '', peerKey: null });

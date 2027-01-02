@@ -1,4 +1,9 @@
-import type { BackupBrowseResponse, BackupResponse, FileStorageResponse } from '@repo/shared/server';
+import type {
+  BackupBrowseResponse,
+  BackupResponse,
+  DeleteBackupDataRequest,
+  FileStorageResponse,
+} from '@repo/shared/server';
 import { execFileSync, fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -267,10 +272,14 @@ export async function startPair() {
   };
   const large = (snapshot: string) => join(directory, snapshot, 'files', 'personal-admin', 'folder', 'large.bin');
   const inventory = () => destination.send(remote + '/browse', {});
-  const removeSnapshot = async (id: string, status = 200, revision?: string) =>
+  const removeSnapshot = async (
+    id: string,
+    status = 200,
+    { revision, confirmLastComplete }: Partial<DeleteBackupDataRequest> = {}
+  ) =>
     destination.send(
       remote + '/snapshots/' + id,
-      { revision: revision ?? (await inventory()).revision },
+      { revision: revision ?? (await inventory()).revision, confirmLastComplete },
       'DELETE',
       status
     );
