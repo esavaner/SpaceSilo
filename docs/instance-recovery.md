@@ -2,6 +2,8 @@
 
 **A full restore rolls everyone back to capture time.** Try Trash or a [server snapshot](../apps/core/README.md#restore) for individual items. Mirrors follow source changes.
 
+Lost the original database or secrets? If a backup server has a complete **Entire library** date, use [Library recovery](../apps/core/README.md#transfer-a-library-to-a-fresh-server) in the app on a fresh installation. It keeps the replacement owner and settings.
+
 These Bash commands assume Linux [production Compose](../README.md#production) and dedicated PostgreSQL. Test restores on an isolated host.
 
 ## What belongs together

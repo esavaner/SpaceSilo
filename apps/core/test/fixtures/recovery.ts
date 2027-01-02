@@ -1,12 +1,15 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RecoveryStatus } from '@repo/shared/common';
+import type { SetupRequest } from '@repo/shared/server';
 import { recoveryPair } from './backup-pair';
+import { seedFiles } from './storage';
 import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner, sha256 } from './core';
 
-async function replacement(tempDir: string) {
+export async function replacement(tempDir: string, setup?: SetupRequest) {
   const files = join(tempDir, 'new-files');
   const env = {
     ...process.env,
@@ -17,7 +20,7 @@ async function replacement(tempDir: string) {
     APPDATA_PATH: join(tempDir, 'new-appdata'),
     JWT_SECRET: 'new-owner-independent-secret-123456789',
   };
-  const launch = () => fork(new URL('./backup-receiver.mjs', import.meta.url), [], { env, execArgv: [] });
+  const launch = (port = '0') => fork(new URL('./backup-receiver.mjs', import.meta.url), [port], { env, execArgv: [] });
   let child = launch();
   const ready = async () => (await once(child, 'message'))[0] + '/api';
   async function stop() {
@@ -26,8 +29,8 @@ async function replacement(tempDir: string) {
     await once(child, 'exit');
   }
   onTestFinished(stop);
-  let api = await ready();
-  const { accessToken: token } = await setupOwner(api);
+  const api = await ready();
+  const { accessToken: token } = await setupOwner(api, setup);
   const db = databaseClient(env.DATABASE_URL);
   onTestFinished(() => db.$disconnect());
   const post = (path: string, body: object = {}, status = 201) =>
@@ -42,10 +45,13 @@ async function replacement(tempDir: string) {
       },
       { timeout: 10000 }
     );
-  const restart = async () => {
-    await stop();
-    child = launch();
-    api = await ready();
+  const restart = async (mode?: 'crash') => {
+    if (mode === 'crash') {
+      child.kill('SIGKILL');
+      await once(child, 'exit');
+    } else await stop();
+    child = launch(new URL(api).port);
+    await ready();
   };
   const command = async (value: 'lowSpace' | 'freeSpace' | 'busy' | 'idle') => {
     child.send(value);
@@ -53,6 +59,8 @@ async function replacement(tempDir: string) {
   };
   return {
     db,
+    api,
+    appdata: env.APPDATA_PATH,
     gallery: env.STORAGE_PATH,
     get: (route: string, access = token) => httpRequest(api + route, { token: access }),
     resetPassword: (userId: string, password: string) =>
@@ -78,6 +86,89 @@ async function replacement(tempDir: string) {
   };
 }
 
+export async function seedLibrary(
+  pair: Awaited<ReturnType<typeof recoveryPair>>,
+  photo = Buffer.from('original photo')
+) {
+  const { prisma, source, tempDir, folder } = pair;
+  const ownerId = source.adminId;
+  const disabled = {
+    id: 'disabled',
+    email: 'disabled@example.test',
+    name: 'Disabled',
+    color: '#abcdef',
+    disabledAt: new Date(),
+    password: 'private-password',
+  };
+  await prisma.user.createMany({
+    data: [disabled, { ...disabled, id: 'removed', email: 'removed@example.test', deletedAt: new Date() }],
+  });
+  await prisma.shelf.createMany({
+    data: [
+      { id: 'empty', name: 'Empty', ownerId },
+      { id: 'shared', name: 'Family', ownerId, color: '#112233' },
+    ],
+  });
+  await prisma.shelfMember.create({ data: { shelfId: 'shared', userId: disabled.id, access: 'edit' } });
+  await prisma.note.create({ data: { shelfId: 'shared', ownerId: 'removed', content: 'kept' } });
+  await prisma.note.create({ data: { shelfId: 'shared', ownerId, content: 'gone', deletedAt: new Date() } });
+  await mkdir(join(folder, 'empty'));
+  await writeFile(pair.photo, photo);
+  await seedFiles(join(tempDir, 'storage'), {
+    'shared/example.jpg': photo,
+    'shared/example.jpg.xmp': 'sidecar',
+    'shared/trash.jpg': 'trash',
+    'shared/trash.xmp': 'trash',
+    '_uploads/unfinished': 'unfinished',
+    '_backups/received': 'ignored',
+  });
+  const capturedAt = new Date('2001-01-02T03:04:05.000Z');
+  for (const [id, shelfId, name, deleted] of [
+    ['one', 'personal-admin', 'example.jpg', false],
+    ['two', 'shared', 'example.jpg', false],
+    ['gone', 'shared', 'trash.jpg', true],
+  ] as const) {
+    const path = shelfId + '/' + name;
+    const files = [
+      { path, originalName: name, role: 'main', value: deleted ? 'trash' : photo },
+      {
+        path: deleted ? 'shared/trash.xmp' : path + '.xmp',
+        originalName: 'companion.xmp',
+        role: 'sidecar',
+        value: deleted ? 'trash' : 'sidecar',
+      },
+    ];
+    await prisma.media.create({
+      data: {
+        id,
+        ownerId,
+        shelfId,
+        path,
+        stemKey: name,
+        hash: sha256(files[0].value),
+        capturedAt,
+        metadata: { captureDateEdited: true, private: 'skip-me' },
+        deletedAt: deleted ? new Date() : null,
+        files: {
+          create: files.map(({ value, ...item }) => ({
+            ...item,
+            hash: sha256(value),
+            size: value.length,
+            displayable: true,
+          })),
+        },
+      },
+    });
+  }
+  const album = { shelfId: 'shared', ownerId, name: 'Family' };
+  await prisma.album.create({ data: { ...album, id: 'root' } });
+  await prisma.album.create({
+    data: { ...album, id: 'child', parentId: 'root', capturedAt, media: { connect: [{ id: 'two' }, { id: 'gone' }] } },
+  });
+  await prisma.album.create({ data: { ...album, id: 'empty-album', parentId: 'child' } });
+  return { disabled, capturedAt, ownerId };
+}
+
 export async function setupRecovery(
   seed?: (
     pair: Awaited<ReturnType<typeof recoveryPair>>,
@@ -85,8 +176,8 @@ export async function setupRecovery(
   ) => Promise<void>
 ) {
   const pair = await recoveryPair();
-  const { destination, incoming, tempDir } = pair;
-  const target = await replacement(tempDir);
+  const { destination, incoming } = pair;
+  const target = await replacement(destination.tempDir);
   await seed?.(pair, target);
   await pair.run();
   const request = (path: string, body?: object, status = body ? 201 : 200, token = destination.owner) =>

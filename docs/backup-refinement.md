@@ -31,7 +31,7 @@ Use the [Backups project](https://linear.app/space-silo/project/backups-a9a1b49d
 
 [SPA-235](https://linear.app/space-silo/issue/SPA-235) restores the album tree parent first, including empty albums. Checkpoint each batch of albums and links. Resolve members through the verified source and target records within the mapped shelf. Keep the library private and the snapshot protected on failure. Once the counts and references match, persist publication, open the library and release the snapshot. A failed release can be retried without repeating the import. Cancellation ends at publication.
 
-Use [disposable fixtures](agents/testing.md). Hardware, site counts and cadences are examples. Record physical checks separately.
+[SPA-234](https://linear.app/space-silo/issue/SPA-234) tests the [owner workflow](../apps/core/README.md#transfer-a-library-to-a-fresh-server) after destroying the disposable source. Run the [recovery drill](agents/testing.md#library-recovery-drill) to check interruption, restart, permissions and independent use. Hardware, site counts and cadences are examples. Record physical checks separately.
 
 Keep manual verification ([SPA-211](https://linear.app/space-silo/issue/SPA-211)), latency measurement ([SPA-219](https://linear.app/space-silo/issue/SPA-219)) and shelf selection ([SPA-223](https://linear.app/space-silo/issue/SPA-223)) separate from the recovery sequence. Defer scheduled integrity checks, automatic anomaly detection and repairs.
 

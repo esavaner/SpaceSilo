@@ -3,7 +3,8 @@ import { execFileSync, fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
@@ -63,8 +64,8 @@ async function signIn(base: string) {
   return { base, adminId, owner, token, send, usage, cached };
 }
 
-async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack) {
-  const { tempDir } = fixture;
+async function startReceiver(cleanup: AsyncDisposableStack) {
+  const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'stowfinch-archive-')));
   const storage = join(tempDir, 'receiver-storage');
   const env = {
     ...process.env,
@@ -74,7 +75,11 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     APPDATA_PATH: join(tempDir, 'receiver-data'),
     JWT_SECRET: 'separate-receiver-runtime-secret-for-tests',
   };
-  const launch = (port = '0') => fork(new URL('./backup-receiver.mjs', import.meta.url), [port], { env, execArgv: [] });
+  const launch = (port = '0', origin = '') =>
+    fork(new URL('./backup-receiver.mjs', import.meta.url), [port], {
+      env: { ...env, CORS_ORIGINS: origin },
+      execArgv: [],
+    });
   let receiver = launch();
   async function stop() {
     if (!receiver.connected) return;
@@ -125,6 +130,7 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     recoveryReads: 0,
     dropRecoveryAt: 0,
     stallRecoveryAt: 0,
+    holdRecovery: undefined as Promise<void> | undefined,
     dropWrite: false,
     afterWrite: undefined as (() => Promise<void>) | undefined,
     dropCommit: false,
@@ -136,11 +142,12 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
     bytes: 0,
     ready: undefined as IncomingHttpHeaders | undefined,
   };
-  const proxy = createServer({ cert: ca, key: await readFile(key) }, (req, res) => {
+  const proxy = createServer({ cert: ca, key: await readFile(key) }, async (req, res) => {
     if (state.offline) return res.destroy();
     const op = req.headers['x-backup-op'];
     if (op === 'read' && ++state.recoveryReads === state.dropRecoveryAt) return res.destroy();
     if (op === 'read' && state.recoveryReads === state.stallRecoveryAt) return;
+    if (op === 'read' && state.holdRecovery) await state.holdRecovery;
     if (op === 'snapshot.status') {
       state.statusChecks++;
       if (state.dropStatus) return res.destroy();
@@ -198,9 +205,11 @@ async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack
   if (!address || typeof address === 'string') throw new Error('Missing test listener');
   return {
     ...destination,
-    async restart() {
+    tempDir,
+    stop,
+    async restart(origin?: string) {
       await stop();
-      receiver = launch(new URL(base).port);
+      receiver = launch(new URL(base).port, origin);
       await ready();
     },
     async command(command: 'blockPruning' | 'retry' | 'expireRecovery') {
@@ -220,7 +229,7 @@ export async function startPair() {
   const fixture = await startCore();
   const { prisma } = fixture;
   const source = await signIn(fixture.baseUrl);
-  const destination = await startReceiver(fixture, cleanup);
+  const destination = await startReceiver(cleanup);
   const { state, storage } = destination;
   const config = {
     schedule: '0 1 1 1 *',

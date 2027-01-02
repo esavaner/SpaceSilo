@@ -439,6 +439,7 @@
       "access": "Other users need new passwords. Disabled accounts stay disabled ({{disabled}}). Removed authors keep their content without sign-in access ({{removed}}). Shared shelves retain ownership and read, edit or admin permissions ({{grants}} grants).",
       "admins": "These former server admins return as regular users. Review and grant admin access individually in Users after recovery. {{accounts}}",
       "conflicts": "These email addresses conflict. Each affected profile gets a separate disabled account with a temporary address. Review it before granting access. {{accounts}}",
+      "omissions": "Recovery skips Trash, unfinished uploads, invitations, public links, passwords, sessions, server secrets and backups received from other servers. Set up backup connections and schedules again.",
       "sync": "Device history is excluded. Automatic uploads are paused. Review phone sync before resuming so deleted items stay deleted.",
       "import": "Confirm and import library",
       "damagedImport": "If retry fails, cancel recovery and transfer a healthy snapshot.",

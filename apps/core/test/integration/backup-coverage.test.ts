@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -45,9 +46,31 @@ it('keeps the complete point and its warning through partial successes with zero
       200,
       httpRequest(pair.destination.base + '/api/recovery/dates/' + pair.incoming.id, { token: pair.destination.token })
     );
-  expect(await dates()).toMatchObject([{ reason: 'partial' }, { snapshot: full.lastPublication, users: 2 }]);
+  const points = await dates();
+  expect(points).toMatchObject([{ reason: 'partial' }, { snapshot: full.lastPublication, users: 2 }]);
+  // Bypass the date picker with the real revision. The receiver must refuse approval too.
+  async function refuse(snapshot: string, revision: string) {
+    const body = {
+      id: randomUUID(),
+      backupId: pair.incoming.id,
+      publicKey: pair.outgoing.publicKey,
+      replacement: 'Fresh',
+      snapshot,
+      revision,
+    };
+    const result = await expectJson(
+      409,
+      httpRequest(pair.destination.base + '/api/recovery/approve', {
+        token: pair.destination.token,
+        method: 'POST',
+        body,
+      })
+    );
+    expect(result.message).toBe('api.backup.damaged');
+  }
   const record = join(date, 'stats.json');
   const original = await readFile(record);
+  await refuse(partial.lastPublication!, JSON.parse(original.toString()).metadataSha256);
   await writeFile(record, JSON.stringify({ format: 0 }));
   expect((await dates())[0]).toMatchObject({ reason: 'legacy' });
   await writeFile(record, original);
@@ -55,6 +78,7 @@ it('keeps the complete point and its warning through partial successes with zero
   const content = await readFile(recovery);
   await writeFile(recovery, content.subarray(0, -1));
   expect((await dates())[1]).toMatchObject({ reason: 'damaged' });
+  await refuse(points[1].snapshot, points[1].revision);
   await writeFile(recovery, content);
   await pair.removeSnapshot(full.lastPublication!);
   expect((await pair.destination.send('', undefined, 'GET'))[0]).toMatchObject({

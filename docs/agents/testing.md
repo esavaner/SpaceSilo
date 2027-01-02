@@ -57,3 +57,17 @@ pnpm.cmd --filter @repo/core test --config e2e/vitest.config.mjs -t "keeps both 
 Seed prerequisites outside the UI. Exercise the feature through the UI and verify visible and persisted results. Keep one independent scenario per outcome and merge duplicate coverage.
 
 The [web fixture](../../apps/core/test/fixtures/web.ts) shares Core and Chromium per file. Use `signIn(ctx, uniqueName)` for a new account and shelf, `signInExisting(ctx, name)` for another device or owner, `newPage(ctx)` for guests and [`signInAt`](../../apps/core/e2e/backup-restore.e2e.ts) to choose a peer.
+
+### Library recovery drill
+
+With the browser prerequisites above, run from the root. All servers, databases and storage are disposable.
+
+```powershell
+pnpm.cmd --filter @repo/native export:web
+pnpm.cmd --filter @repo/core test --config e2e/vitest.config.mjs library-recovery
+pnpm.cmd --filter @repo/core test test/integration/recovery- test/integration/backup-coverage
+```
+
+The [Chromium drill](../../apps/core/e2e/library-recovery.e2e.ts) saves hashes and grants, creates two complete dates and a newer partial date, then removes the source, database, storage and browser session. It selects the middle date from the retained backup, drops a transfer request, closes the client during retry and stops the replacement during import. After restart it checks all three snapshots, takes the archive offline and verifies access, originals, albums, previews and an editable Markdown task. Only the test browser accepts the self-signed certificate automatically. The replacement trusts the fixture CA.
+
+The integration tests also check denied access, occupied targets, ineligible dates, damaged bytes, expiry and cancellation. For a deployment drill, check certificate trust and proxy forwarding on the actual network, free space on the intended mounts and **Sync** review on each phone. Use isolated test data.

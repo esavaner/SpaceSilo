@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type BrowserContextOptions } from 'playwright';
 import { beforeAll, type TestContext, vi } from 'vitest';
 import { credentials } from './core';
 
@@ -11,16 +11,21 @@ beforeAll(async () => {
   return () => browser.close();
 });
 
-export async function newPage({ onTestFinished }: TestContext, baseURL: string) {
-  const page = await browser.newPage({ baseURL });
+export async function newPage({ onTestFinished }: TestContext, baseURL: string, options?: BrowserContextOptions) {
+  const page = await browser.newPage({ ...options, baseURL });
   onTestFinished(() => page.close());
   page.setDefaultTimeout(10_000);
   return page;
 }
 
-export async function signInAt(ctx: TestContext, baseURL: string, name: string) {
-  const { email, password } = credentials(name);
-  const page = await newPage(ctx, baseURL);
+export async function signInAt(
+  ctx: TestContext,
+  baseURL: string,
+  account: string | ReturnType<typeof credentials>,
+  options?: BrowserContextOptions
+) {
+  const { email, password } = typeof account === 'string' ? credentials(account) : account;
+  const page = await newPage(ctx, baseURL, options);
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);

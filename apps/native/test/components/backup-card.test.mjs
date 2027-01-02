@@ -188,6 +188,7 @@ it('approves just the selected retained point on the two signed-in servers and k
   for (const address of [review.originalOwner, review.setupOwner, ...review.admins, ...review.conflicts])
     expect(labels().join(' ')).toContain(address);
   expect(labels()).toContain(t('backups.recovery.sync'));
+  expect(labels()).toContain(t('backups.recovery.omissions'));
   expect(target.client.recovery.importLibrary).not.toHaveBeenCalled();
   await press(t('backups.recovery.import'));
   expect(target.client.recovery.importLibrary).toHaveBeenCalledExactlyOnceWith('one');

@@ -9,7 +9,7 @@ import {
   type TransferAction,
   type TransferEntry,
 } from '@repo/shared/common';
-import { type Media, PrismaClient } from '@repo/shared/server';
+import { type Media, PrismaClient, type SetupRequest } from '@repo/shared/server';
 import { hash, randomUUID } from 'node:crypto';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -107,8 +107,10 @@ export async function expectJson(status: number, pending: Promise<Response>) {
 
 export const credentials = (name: string) => ({ email: name + '@example.test', password: 'Test-password1' });
 
-export function setupOwner(apiUrl: string): Promise<AuthResponse> {
-  const body = { ...credentials('owner'), name: 'Owner', serverName: 'Test' };
+export function setupOwner(
+  apiUrl: string,
+  body: SetupRequest = { ...credentials('owner'), name: 'Owner', serverName: 'Test' }
+): Promise<AuthResponse> {
   return expectJson(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
 }
 
@@ -215,26 +217,41 @@ const cleanup = new AsyncDisposableStack();
 afterAll(() => cleanup.disposeAsync(), 60_000);
 
 export async function startCore(prepare?: (dir: string) => Promise<void>) {
-  const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'stowfinch-test-')));
   cleanup.defer(() => {
     vi.unstubAllEnvs();
   });
+  const lifetime = cleanup.use(new AsyncDisposableStack());
+  const { path: tempDir } = lifetime.use(await mkdtempDisposable(join(tmpdir(), 'stowfinch-test-')));
   vi.stubEnv('TRUSTED_PROXY_IP', '');
   await prepare?.(tempDir);
-  vi.stubEnv('DATABASE_URL', await createDatabase());
+  const database = await createDatabase();
+  vi.stubEnv('DATABASE_URL', database);
   vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
   vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
   vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-  vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
+  vi.stubEnv('JWT_SECRET', '  ' + randomUUID() + '  ');
 
   // AppModule reads the test environment on import. Use #build for production Nest metadata and provider identities.
   const { AppModule } = await import('#build/app.module');
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   const prisma = app.get(PrismaService);
-  cleanup.defer(() => prisma.$disconnect());
-  cleanup.defer(() => app.close());
+  lifetime.defer(() => prisma.$disconnect());
+  lifetime.defer(() => app.close());
   configureApp(app);
   await app.listen(0, '127.0.0.1');
   const baseUrl = await app.getUrl();
-  return { app, prisma, tempDir, baseUrl, apiUrl: baseUrl + '/api' };
+  // Source-loss drills discard this fixture before starting a replacement.
+  async function destroy() {
+    await lifetime.disposeAsync();
+    vi.stubEnv('JWT_SECRET', undefined);
+    vi.stubEnv('DATABASE_URL', undefined);
+    const admin = databaseClient(inject('postgres'));
+    try {
+      const name = new URL(database).pathname.slice(1);
+      await admin.$executeRawUnsafe('DROP DATABASE "' + name + '"');
+    } finally {
+      await admin.$disconnect();
+    }
+  }
+  return { app, prisma, tempDir, baseUrl, apiUrl: baseUrl + '/api', destroy };
 }

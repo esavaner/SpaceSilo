@@ -290,6 +290,7 @@ function ImportReview({ review }: { review: RecoveryReview }) {
       {review.conflicts.length > 0 && (
         <Text.M>{t('backups.recovery.conflicts', { accounts: review.conflicts.join(', ') })}</Text.M>
       )}
+      <SecondaryText>{t('backups.recovery.omissions')}</SecondaryText>
       <SecondaryText>{t('backups.recovery.sync')}</SecondaryText>
     </CompactStack>
   );
