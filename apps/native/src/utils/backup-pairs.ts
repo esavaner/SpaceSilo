@@ -89,8 +89,14 @@ export function backupPairs(servers: Server[], records: RecordOnServer[]): Backu
   return pairs;
 }
 
-export async function finishPair(source: Server, destination: Server, outgoing: BackupResponse) {
+export async function finishPair(
+  source: Server,
+  destination: Server,
+  outgoing: BackupResponse,
+  allowanceMiB?: number | null
+) {
   const incoming = await destination.client.backups.createIncoming({
+    allowanceMiB,
     ...backupSettings(outgoing),
     sourceServerLabel: outgoing.sourceServerLabel,
     sourceServerBaseUrl: outgoing.sourceServerBaseUrl,
@@ -104,7 +110,12 @@ export async function finishPair(source: Server, destination: Server, outgoing: 
   await source.client.backups.update(outgoing.id, { publicKey: incoming.publicKey });
 }
 
-export async function createPair(source: Server, destination: Server, settings: BackupSettings) {
+export async function createPair(
+  source: Server,
+  destination: Server,
+  settings: BackupSettings,
+  allowanceMiB?: number | null
+) {
   const outgoing = await source.client.backups.createOutgoing({
     ...settings,
     sourceServerLabel: source.label,
@@ -115,7 +126,7 @@ export async function createPair(source: Server, destination: Server, settings: 
     destinationServerKey: sanitizeServerKey(new URL(destination.baseUrl).host),
   });
   // Leave the source pending if either approval fails. Retrying never removes stored data.
-  await finishPair(source, destination, outgoing);
+  await finishPair(source, destination, outgoing, allowanceMiB);
 }
 
 export async function updatePair(pair: BackupPair, settings: BackupSettings) {

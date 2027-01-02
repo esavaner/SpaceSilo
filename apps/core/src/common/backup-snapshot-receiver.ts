@@ -14,6 +14,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { invalidCopy } from './api-message';
 import { backupStats } from './backup-config';
+import { accountingError, dataBytes, entryBytes, purgeBackup, TransferUsage, type SpaceLease } from './backup-usage';
 import { exportVersion, verifyRecovery, type RecoverySummary } from './backup-recovery';
 import type { PrismaService } from './prisma.service';
 import {
@@ -83,14 +84,15 @@ export function partName({ path, version, size }: Pick<SnapshotEntry, 'path' | '
   return hash('sha256', JSON.stringify([path, version, size]));
 }
 
-async function partialSize(file: string) {
+async function partialSize(file: string, usage?: TransferUsage) {
   const stats = await fs.lstat(file).catch(ignoreMissing);
   if (!stats) return 0;
   if (!stats.isFile()) throw invalidCopy();
   if (stats.nlink === 1) return stats.size;
   // A restart after publication but before cleanup left a link into a
   // committed generation. Never open that inode for writing.
-  await fs.unlink(file).catch(ignoreMissing);
+  if (usage) await usage.remove(file);
+  else await fs.unlink(file).catch(ignoreMissing);
   return 0;
 }
 
@@ -100,6 +102,7 @@ type Verification = { sha256: string; hash: Hash; offset: number };
 // Peer calls are serialized per pair. Only one manifest page lives in memory.
 // Incomplete bytes survive a restart and are keyed by both path and revision.
 export class Incoming {
+  usage?: TransferUsage;
   readonly id = randomUUID();
   readonly expiry?: NodeJS.Timeout;
   readonly stats = emptyStats();
@@ -158,16 +161,23 @@ export class Incoming {
     }
     if (this.backup.driveRoot) {
       if (!(await fs.lstat(this.parts).catch(ignoreMissing))) await fs.mkdir(this.parts);
+    } else if (this.usage && !(await fs.lstat(this.parts).catch(ignoreMissing))) {
+      await this.usage.entries([this.parts], () => fs.mkdir(this.parts), false);
     } else await fs.mkdir(this.parts, { recursive: true });
     if (!(await fs.lstat(this.parts)).isDirectory()) throw invalidCopy();
     // Keep resumed bytes protected even if rebuilding staging is interrupted.
     await this.refresh();
-    await fs.rm(this.staging, { recursive: true, force: true });
-    await fs.mkdir(this.staging);
+    if (this.usage) await this.usage.remove(this.staging);
+    else await fs.rm(this.staging, { recursive: true, force: true });
     // Fail before requesting any payload if the mount cannot retain hard links.
     const manifest = path.join(this.staging, 'manifest.ndjson');
     const probe = path.join(this.staging, '.probe');
-    await fs.writeFile(manifest, '', { flag: 'wx' });
+    const create = async () => {
+      await fs.mkdir(this.staging);
+      await fs.writeFile(manifest, '', { flag: 'wx' });
+    };
+    if (this.usage) await this.usage.entries([this.staging, manifest], create);
+    else await create();
     await fs.link(manifest, probe);
     await fs.unlink(probe);
   }
@@ -180,7 +190,9 @@ export class Incoming {
       this.digest.update(snapshotDigestEntry(entry, entry.sha256));
       lines += JSON.stringify(entry) + '\n';
     }
-    await fs.appendFile(path.join(this.staging, 'manifest.ndjson'), lines);
+    const file = path.join(this.staging, 'manifest.ndjson');
+    if (this.usage) await this.usage.append(file, lines);
+    else await fs.appendFile(file, lines);
     this.manifestHash.update(lines);
     this.page.length = 0;
   }
@@ -214,6 +226,8 @@ export class Incoming {
     if (!Array.isArray(entries) || !entries.length || entries.length > snapshotPageSize) throw invalidCopy();
     await this.flush();
     const replies: (number | string | null)[] = [];
+    const targets: { target: string; source?: string }[] = [];
+    let needed = 0;
     const previous = this.previous && snapshotDirectory(this.backup, this.previous);
     const iterator = this.previous ? snapshotEntries(this.backup, this.previous, this.cursor) : undefined;
     try {
@@ -224,7 +238,7 @@ export class Incoming {
         const target = snapshotPath(this.staging, entry.path);
         this.page.push(entry);
         if (entry.sha256 === null) {
-          await fs.mkdir(target);
+          targets.push({ target });
           replies.push(null);
           continue;
         }
@@ -236,24 +250,40 @@ export class Incoming {
         }
         const retained = previous && (await retainedFile(previous, prior, entry, !!this.backup.driveRoot));
         if (retained) {
-          await fs.link(retained.file, target);
+          targets.push({ target, source: retained.file });
           entry.stored = retained.stored;
           entry.sha256 = retained.sha256;
           replies.push(entry.sha256);
           continue;
         }
         const file = path.join(this.parts, partName(entry));
-        let offset = await partialSize(file);
+        let offset = await partialSize(file, this.usage);
         if (offset > entry.size) {
-          await fs.unlink(file);
+          if (this.usage) await this.usage.remove(file);
+          else await fs.unlink(file);
           offset = 0;
         }
         this.pending.push({ entry, file, offset });
+        needed += dataBytes(entry.size) - dataBytes(offset) + (offset ? 1 : 2) * entryBytes;
         replies.push(offset);
       }
     } finally {
       await iterator?.return(undefined);
     }
+    const create = async () => {
+      for (const { target, source } of targets) {
+        signal?.throwIfAborted();
+        if (source) await fs.link(source, target);
+        else await fs.mkdir(target);
+      }
+    };
+    if (this.usage) {
+      this.usage.lease.check(needed + targets.length * entryBytes);
+      await this.usage.entries(
+        targets.map((item) => item.target),
+        create
+      );
+    } else await create();
     return replies;
   }
 
@@ -270,8 +300,9 @@ export class Incoming {
     const { file, offset, entry } = current;
     const next = offset + bytes.length;
     if (next > entry.size || (next !== entry.size && (!bytes.length || data.sha256 !== undefined))) throw invalidCopy();
-    if ((await partialSize(file)) !== offset) throw invalidCopy();
-    await fs.appendFile(file, bytes);
+    if ((await partialSize(file, this.usage)) !== offset) throw invalidCopy();
+    if (this.usage) await this.usage.append(file, bytes);
+    else await fs.appendFile(file, bytes);
     current.offset = next;
     if (next < entry.size) return false;
     if (!isSha256(data.sha256)) throw invalidCopy();
@@ -298,13 +329,21 @@ export class Incoming {
         if (Date.now() > until) return false;
       }
     }
-    if (verification.hash.digest('hex') !== verification.sha256 || (await partialSize(file)) !== entry.size) {
-      await fs.unlink(file);
+    if (
+      verification.hash.digest('hex') !== verification.sha256 ||
+      (await partialSize(file, this.usage)) !== entry.size
+    ) {
+      if (this.usage) await this.usage.remove(file);
+      else await fs.unlink(file);
       throw invalidCopy();
     }
     const modified = new Date(entry.mtimeMs);
     await fs.utimes(file, modified, modified);
-    await fs.link(file, snapshotPath(this.staging, entry.path));
+    const target = snapshotPath(this.staging, entry.path);
+    if (this.usage) {
+      await this.usage.entries([target], () => fs.link(file, target));
+      this.usage.publishing += dataBytes(entry.size);
+    } else await fs.link(file, target);
     if (this.backup.driveRoot) {
       await using handle = await fs.open(file, 'r+');
       await handle.sync();
@@ -318,7 +357,10 @@ export class Incoming {
 
   async appendRecovery(bytes: Buffer) {
     if (!this.backup.entireLibrary || this.lastPath || !bytes.length) throw invalidCopy();
-    await fs.appendFile(path.join(this.staging, 'recovery.ndjson'), bytes);
+    const file = path.join(this.staging, 'recovery.ndjson');
+    if (bytes.length > transferChunkSize) throw invalidCopy();
+    if (this.usage) await this.usage.append(file, bytes);
+    else await fs.appendFile(file, bytes);
   }
 
   async prepare(expected: unknown, signal?: AbortSignal) {
@@ -400,23 +442,35 @@ export class Incoming {
     const metadataSha256 = hash('sha256', JSON.stringify(metadata));
     const content = JSON.stringify({ ...metadata, metadataSha256 });
     if (Buffer.byteLength(content) > 16 * 1024) throw invalidCopy();
-    await fs.writeFile(path.join(this.staging, 'stats.json'), content, {
-      flag: 'wx',
-    });
+    if (this.usage) await this.usage.append(path.join(this.staging, 'stats.json'), content, true);
+    else
+      await fs.writeFile(path.join(this.staging, 'stats.json'), content, {
+        flag: 'wx',
+      });
     if (this.backup.driveRoot && (await fs.readFile(path.join(this.staging, 'stats.json'), 'utf8')) !== content)
       throw invalidCopy();
     return id;
   }
 
-  async commit(prisma: PrismaService, backup: Backup, digest: unknown, signal?: AbortSignal) {
+  async commit(prisma: PrismaService, digest: unknown, signal?: AbortSignal) {
     const id = await this.seal(digest);
     // Persist the exact rename target so a restart only has to check this directory.
-    await prisma.backup.update({ where: { id: this.backup.id }, data: { pendingPublication: id } });
+    const pending = await prisma.backup.update({
+      where: { id: this.backup.id },
+      data: { pendingPublication: id, publishingBytes: this.usage?.publishing ?? 0 },
+    });
+    if (pending.publishingBytes > pending.temporaryBytes) {
+      await prisma.backup.update({
+        where: { id: pending.id },
+        data: { pendingPublication: null, publishingBytes: 0, pendingWrite: 'uncertain' },
+      });
+      throw accountingError();
+    }
     signal?.throwIfAborted();
     await fs.rename(this.staging, path.join(this.directory, id));
     const published = await recordPublication(
       prisma,
-      backup,
+      pending,
       id,
       this.stats,
       this.sourceCreatedAt,
@@ -440,6 +494,13 @@ async function recordPublication(
     where: { id: backup.id, pendingPublication: id },
     data: {
       pendingPublication: null,
+      publishingBytes: 0,
+      shortfallBytes: null,
+      lastError: null,
+      ...(backup.publishingBytes && {
+        committedBytes: { increment: backup.publishingBytes },
+        temporaryBytes: { decrement: backup.publishingBytes },
+      }),
       lastPublication: id,
       cleanupPending: true,
       runCount: { increment: 1 },
@@ -460,7 +521,7 @@ export async function recoverPublication(prisma: PrismaService, backup: Backup) 
   if (!(await fs.lstat(path.join(directory, id)).catch(ignoreMissing))) {
     return prisma.backup.update({
       where: { id: backup.id, pendingPublication: id },
-      data: { pendingPublication: null },
+      data: { pendingPublication: null, publishingBytes: 0 },
     });
   }
   const snapshot = await inspectSnapshot(directory, id);
@@ -480,8 +541,9 @@ export async function cleanupSnapshot(prisma: PrismaService, backup: Backup, sig
   if (backup.frozen || signal?.aborted) return backup;
   try {
     const directory = pairDirectory(backup);
-    if (!(await fs.lstat(path.join(directory, '.pending')).catch(ignoreMissing)))
-      await fs.rm(path.join(directory, '.parts'), { recursive: true, force: true });
+    if (!(await fs.lstat(path.join(directory, '.pending')).catch(ignoreMissing))) {
+      await purgeBackup(prisma, backup, directory, '.parts', 'temporaryBytes');
+    }
     const grants = await prisma.recoveryGrant.findMany({
       where: { backupId: backup.id, held: true },
       select: { snapshot: true },
@@ -528,7 +590,7 @@ export async function receiveSnapshot(
   data: unknown,
   bytes: Buffer,
   signal?: AbortSignal,
-  reserveSpace?: () => Promise<Disposable>
+  reserveSpace?: () => Promise<SpaceLease>
 ) {
   signal?.throwIfAborted();
   if (
@@ -554,6 +616,7 @@ export async function receiveSnapshot(
     const history = await listSnapshots(backup);
     const previous = history.find((item) => !item.damage);
     const incoming = new Incoming(backup, sourceCreatedAt, previous?.id, completeTimes(history));
+    if (_space) incoming.usage = new TransferUsage(prisma, backup, incoming.directory, _space);
     try {
       await incoming.start();
     } catch (error) {
@@ -568,10 +631,14 @@ export async function receiveSnapshot(
   try {
     if (!incoming.matches(backup)) throw invalidCopy();
     using _space = await reserveSpace?.();
+    if (incoming.usage) {
+      if (!_space) throw accountingError();
+      incoming.usage.lease = _space;
+    }
     await incoming.refresh();
     if (op !== 'snapshot.commit') return await incoming.receive(op, data, bytes, signal);
     await forgetSnapshot(backup.id);
-    return await incoming.commit(prisma, backup, data.digest, signal);
+    return await incoming.commit(prisma, data.digest, signal);
   } catch (error) {
     await forgetSnapshot(backup.id);
     throw error;

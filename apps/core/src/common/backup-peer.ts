@@ -15,7 +15,13 @@ import {
 } from 'node:crypto';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
-import { API_PREFIX_PATH, BASE64URL_32_BYTES, DEFAULT_MIME_TYPE } from '@repo/shared/common';
+import {
+  API_PREFIX_PATH,
+  BASE64URL_32_BYTES,
+  DEFAULT_MIME_TYPE,
+  isRecord,
+  isNonNegativeSafeInteger,
+} from '@repo/shared/common';
 import type { Backup } from '@repo/shared/server';
 import { Err } from './api-message';
 import { environment } from './env.validation';
@@ -27,7 +33,13 @@ export type BackupCall = <T>(op: string, data: unknown, bytes?: Buffer) => Promi
 export class BackupPeerError extends Error {
   constructor(
     readonly reason:
-      'api.backup.lowSpace' | 'api.backup.spaceUnavailable' | 'api.backup.approvalExpired' | 'api.backup.damaged'
+      | 'api.backup.lowSpace'
+      | 'api.backup.allowance'
+      | 'api.backup.accounting'
+      | 'api.backup.spaceUnavailable'
+      | 'api.backup.approvalExpired'
+      | 'api.backup.damaged',
+    readonly shortfallBytes?: number
   ) {
     super(reason);
   }
@@ -166,19 +178,25 @@ export function signedCall(backup: Peer, server: string, signal?: AbortSignal): 
       const kind = String(res.headers['x-backup-kind']);
       check(String(res.headers['x-backup-signature']), sign(key, 'receipt', signature, kind, bodyHash(result)));
       if (kind === 'error') {
-        const reason = JSON.parse(result.toString('utf8'));
+        const detail: unknown = JSON.parse(result.toString('utf8'));
+        const reason = isRecord(detail) ? detail.reason : detail;
+        const shortage =
+          isRecord(detail) && isNonNegativeSafeInteger(detail.shortfallBytes) ? detail.shortfallBytes : undefined;
         if (
+          reason === 'api.backup.allowance' ||
+          reason === 'api.backup.accounting' ||
           reason === 'api.backup.lowSpace' ||
           reason === 'api.backup.spaceUnavailable' ||
           reason === 'api.backup.approvalExpired' ||
           reason === 'api.backup.damaged'
         )
-          throw new BackupPeerError(reason);
+          throw new BackupPeerError(reason, shortage);
         throw invalid();
       }
       return (kind === 'bytes' ? result : JSON.parse(result.toString('utf8'))) as T;
     } catch (error) {
-      if (error instanceof BackupPeerError) throw Err.ServiceUnavailable(error.reason);
+      if (error instanceof BackupPeerError)
+        throw Object.assign(Err.ServiceUnavailable(error.reason), { shortfallBytes: error.shortfallBytes });
       if (deadline.aborted || signal?.aborted) throw Err.ServiceUnavailable('api.backup.timeout');
       throw Err.ServiceUnavailable('api.backup.peer');
     }
@@ -248,7 +266,12 @@ export async function receiveSigned(
     throw error;
   });
   const kind = output instanceof BackupPeerError ? 'error' : Buffer.isBuffer(output) ? 'bytes' : 'json';
-  const value = output instanceof BackupPeerError ? output.reason : output;
+  const value =
+    output instanceof BackupPeerError
+      ? output.shortfallBytes
+        ? { reason: output.reason, shortfallBytes: output.shortfallBytes }
+        : output.reason
+      : output;
   const result = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value ?? null));
   if (result.length > maxBytes + maxMetadata) throw invalid();
   res.set('X-Backup-Kind', kind);

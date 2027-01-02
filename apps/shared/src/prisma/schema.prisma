@@ -143,6 +143,13 @@ model Backup {
   cleanupPending           Boolean         @default(false)
   // Receiver policy stays local, including after unlinking.
   holdDays                 Int             @default(0)
+  allowanceMiB             Int?
+  committedBytes           Float           @default(0)
+  temporaryBytes           Float           @default(0)
+  reservedBytes            Float           @default(0)
+  pendingWrite             Json?
+  publishingBytes          Float           @default(0)
+  shortfallBytes           Float?
   frozen                   Boolean         @default(false)
   publicKey                String
   sealedKey                String?

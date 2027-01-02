@@ -68,6 +68,14 @@ it('leaves interrupted pairing pending and retries approval with the same pair I
   expect(receiver.remove).not.toHaveBeenCalled();
 });
 
+it('sends a new allowance only in the receiver admin request', async () => {
+  const { source, destination, sender, receiver, settings, endpoints } = fixture();
+  await createPair(source, destination, settings, 64);
+  expect(sender.createOutgoing).toHaveBeenCalledExactlyOnceWith({ ...settings, ...endpoints });
+  expect(receiver.createIncoming).toHaveBeenCalledWith(expect.objectContaining({ allowanceMiB: 64 }));
+  expect(sender.update).toHaveBeenCalledWith('source-record', { publicKey: 'receiver-key' });
+});
+
 it('browses and deletes locally on the destination and restores through the source record', () => {
   const { source, destination, outgoing, incoming } = fixture();
   const pair = { source, destination, outgoing, incoming };

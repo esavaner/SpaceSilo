@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { translateDescriptor } from '../i18n/translate';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
 import { getUploadOutcome, uploadSourceLabel } from './upload-summary';
+import { fileSize } from './common';
 
 type Entry = NotificationResponse & { serverId: string };
 
@@ -75,6 +76,8 @@ export function notificationSummary(t: TFunction, event: NotificationEvent): Sum
       if (event.count !== undefined) details.push(`${event.count} ${t('count.item', { count: event.count })}`);
       if (event.error) details.push(translateDescriptor(t, event.error));
       else if (event.cleanupPending) details.push(t('backups.cleanupWarning'));
+      if (event.shortfallBytes)
+        details.push(t('backups.allowance.shortfall', { size: fileSize(event.shortfallBytes) }));
       return {
         title: t(
           event.error

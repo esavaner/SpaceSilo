@@ -25,11 +25,25 @@ if (process.env.TEST_READ_ONLY_DRIVE) {
 configureApp(app);
 await app.listen(Number(process.argv[2] ?? 0), '127.0.0.1');
 process.send(await app.getUrl());
-const remove = fs.rm;
+const remove = fs.rmdir;
+const rename = fs.rename;
 const statfs = fs.statfs;
 const now = Date.now;
 process.on('message', async (command) => {
-  if (typeof command === 'number') {
+  if (typeof command === 'object') {
+    fs.statfs = async () => ({ bavail: BigInt(command.freeMiB), bsize: 1048576n });
+  } else if (command === 'interruptPurge') {
+    await app
+      .get(PrismaService)
+      .backup.updateMany({ where: { direction: 'incoming' }, data: { pendingWrite: 'purge' } });
+  } else if (command === 'interruptCharge') {
+    const backup = app.get(PrismaService).backup;
+    const update = backup.update.bind(backup);
+    backup.update = async (args) => {
+      if (args.data.temporaryBytes?.increment >= 1024 * 1024) throw new Error('Interrupted after append');
+      return update(args);
+    };
+  } else if (typeof command === 'number') {
     Date.now = command ? () => command : now;
   } else if (command === 'busy' || command === 'idle') {
     app.get(GalleryService).getScanStatus = () => ({ status: command === 'busy' ? 'running' : 'idle' });
@@ -38,15 +52,19 @@ process.on('message', async (command) => {
   } else if (command === 'freeSpace') {
     fs.statfs = statfs;
   } else if (command === 'blockPruning' || command === 'deferPruning') {
-    fs.rm = async (file, options) => {
-      if (basename(file) === '.removing' && (command === 'deferPruning' || (await fs.stat(file).catch(() => null))))
-        throw new Error('Storage busy');
+    fs.rename = async (from, to) => {
+      if (command === 'deferPruning' && basename(to) === '.removing') throw new Error('Storage busy');
+      return rename(from, to);
+    };
+    fs.rmdir = async (file, options) => {
+      if (basename(file) === '.removing') throw new Error('Storage busy');
       return remove(file, options);
     };
   } else if (command === 'expireRecovery') {
     await app.get(PrismaService).recoveryGrant.updateMany({ data: { expiresAt: new Date(0) } });
   } else if (command === 'retry') {
-    fs.rm = remove;
+    fs.rmdir = remove;
+    fs.rename = rename;
     await app.get(BackupRunner).poll();
   }
   process.send('ready');

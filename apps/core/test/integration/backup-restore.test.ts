@@ -20,6 +20,9 @@ it('resumes after a receiver restart and restores files and notes even if anothe
   await writeFile(join(removing, 'leftover'), 'interrupted pruning');
   await destination.restart();
   await expect(stat(removing)).rejects.toMatchObject({ code: 'ENOENT' });
+  // The test added an unrecorded tree. Never turn its removal into free quota.
+  expect((await destination.send('', undefined, 'GET'))[0].space.uncertain).toBe(true);
+  expect((await destination.send(remote + '/recount', {})).temporaryBytes).toBeGreaterThan(0);
   expect(await destination.cached()).toEqual({ status: 'unmeasured', usage: null });
   expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
   const runner = pair.app.get(BackupRunner);

@@ -1,5 +1,6 @@
+import 'reflect-metadata';
 import { transferChunkSize } from '@repo/shared/common';
-import type { Backup, BackupStatsResponse } from '@repo/shared/server';
+import { Prisma, type Backup, type BackupStatsResponse } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ const run = async (send = call) => (await publish(send)).stats;
 const restore: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
 const update = vi.fn(async ({ data }) => {
   backup = { ...backup, ...data, runCount: backup.runCount + (data.runCount?.increment ?? 0) };
+  if (data.pendingWrite === Prisma.DbNull) backup.pendingWrite = null;
   return backup;
 });
 const prisma = {
@@ -128,6 +130,9 @@ it('allows NTFS system directories on a blank disk but rejects user files and lo
 it('charges competing pairs against the same free space even if one finishes during the other reading', async () => {
   const space = new BackupSpaceService({
     instanceSettings: { findUniqueOrThrow: async () => ({ backupReserveMiB: 10 }) },
+    $queryRaw: async () => [
+      { committedBytes: 0, temporaryBytes: 0, reservedBytes: 0, allowanceMiB: null, otherCommitmentsBytes: 0 },
+    ],
   } as unknown as PrismaService);
   await space.initialize();
   const stats = { ...(await fs.statfs(root, { bigint: true })), frsize: 1024n ** 2n, bavail: 14n };
@@ -141,7 +146,7 @@ it('charges competing pairs against the same free space even if one finishes dur
       { sourceCreatedAt: new Date().toISOString() },
       Buffer.alloc(0),
       undefined,
-      () => space.acquire()
+      () => space.acquire(pair)
     );
   const other = { ...backup, id: randomUUID() };
   const waiting = begin(other);
@@ -150,7 +155,7 @@ it('charges competing pairs against the same free space even if one finishes dur
   await expect(waiting).rejects.toThrow('api.backup.lowSpace');
   await expect(fs.stat(join(root, 'storage', '_backups', other.id))).rejects.toMatchObject({ code: 'ENOENT' });
   await call('snapshot.status', { id });
-  using _retry = await space.acquire();
+  using _retry = await space.acquire(backup);
 });
 
 it.each(['before', 'after'])('recovers a restart %s the publication rename exactly once', async (when) => {
@@ -185,10 +190,10 @@ it.each(['before', 'after'])('recovers a restart %s the publication rename exact
 
 it('reports a published snapshot even if removing temporary parts fails', async () => {
   await fs.writeFile(join(shelf, 'document'), 'safe');
-  const remove = fs.rm;
-  using failure = vi.spyOn(fs, 'rm').mockImplementation(async (file, options) => {
+  const remove = fs.rmdir;
+  using failure = vi.spyOn(fs, 'rmdir').mockImplementation(async (file) => {
     if (String(file).endsWith('.parts')) throw new Error('Storage busy');
-    return remove(file, options);
+    return remove(file);
   });
   expect(await publish()).toMatchObject({ cleanupPending: true, stats: { totalCount: 1, totalSizeBytes: 4 } });
   const [published] = await listSnapshots(backup);

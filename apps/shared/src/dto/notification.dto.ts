@@ -61,6 +61,7 @@ export type NotificationEvent =
     }
   | {
       kind: 'backup';
+      shortfallBytes?: number;
       destination: string;
       durationMs: number;
       count?: number;

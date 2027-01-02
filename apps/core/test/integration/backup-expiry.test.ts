@@ -19,7 +19,7 @@ it('expires only idle staging, retrying in batches without scanning dated or ret
   const dir = join(storage, '_backups', backup.id);
   const parts = join(dir, '.parts');
   const pending = join(dir, '.pending');
-  const removing = join(dir, '.removing');
+  const removing = join(dir, '.expiring');
   const keep = join(storage, '_backups', retained.id, '.parts');
   await fs.mkdir(keep, { recursive: true });
   const peer = (op: string, data: object) => receiveSnapshot(prisma, backup, op, data, Buffer.alloc(0));
@@ -31,6 +31,11 @@ it('expires only idle staging, retrying in batches without scanning dated or ret
   await fs.link(original, join(pending, 'shared'));
   await fs.symlink(dated, join(pending, 'outside'), 'junction');
   await Promise.all(Array.from({ length: 520 }, (_, i) => fs.link(original, join(parts, String(i)))));
+  // The fixture created the links and directories outside the receiver.
+  await prisma.backup.update({
+    where: { id: backup.id },
+    data: { temporaryBytes: 526 * 4096, updatedAt: backup.updatedAt },
+  });
 
   let time = Date.now();
   using clock = vi.spyOn(Date, 'now').mockImplementation(() => time);
@@ -77,6 +82,10 @@ it('expires only idle staging, retrying in batches without scanning dated or ret
   expect(listing).not.toHaveBeenCalled();
   expect(read.mock.calls.some(([file]) => String(file).includes('manifest.ndjson'))).toBe(false);
   expect(await fs.readdir(dir)).toEqual([basename(dated)]);
+  expect(await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } })).toMatchObject({
+    temporaryBytes: 0,
+    pendingWrite: null,
+  });
   expect((await fs.stat(original)).nlink).toBe(1);
   expect(await fs.readFile(original, 'utf8')).toBe('untouched');
   expect(existsSync(keep)).toBe(true);

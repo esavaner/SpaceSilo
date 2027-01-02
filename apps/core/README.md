@@ -46,6 +46,12 @@ Keep external writers idle during capture. Core exports a consistent database vi
 
 On the destination, owners and admins can set **Backups → Space reserve** for all incoming pairs (default 1 GiB). The receiver checks filesystem availability before transfer and before each chunk or metadata request, allowing 4 MiB per concurrent request above the reserve. Other applications can still use the disk. If space is low or unavailable, check storage and permissions, free space and select **Run now** on the source. Unfinished transfers can resume. A space warning never triggers pruning.
 
+**Source allowance** is a destination-only limit in MiB. Review usable space and commitments when pairing or changing the limit. Leave it blank for access to unreserved space only. Zero blocks new writes. A positive limit sets aside the unused portion for this source. Core refuses promises that would overlap the filesystem reserve or other sources' commitments. External applications can still consume free space.
+
+Stored copies, resumable files and in-flight writes count across all incoming records with the same source key. Unlinking releases the unused guarantee. Re-pairing suggests the previous limit and still counts the old data. Allow room for the previous copy and changed files at the same time. Core checks missing bytes by manifest page, so the reported shortfall is a lower bound. Increase the allowance or free space, then select **Run now**.
+
+Core charges file data once per inode in 4 KiB units, plus 4 KiB per directory or file entry, including hard links. Manifests, recovery data and snapshot summaries count too. These portable charges can differ from both actual disk allocation and the file sizes in **Overview**. Core tracks writes and unlinks during normal work. On restart it checks only an interrupted write or page. If totals are uncertain after interrupted removal, use **Rescan this backup** on the affected destination record before retrying. This explicit scan includes temporary data.
+
 Both servers warn in **Activity** an hour after the first scheduled time without a successful backup. The schedule uses the source time zone, starting from the latest success or schedule activation, whichever is later. Failed attempts don't reset the deadline. Paused, pending and unlinked pairs are excluded. The scheduler refreshes warnings and destination free space every 30 seconds and clears recovered warnings. Opening **Backups** uses the cached reading.
 
 A cleanup warning in **Backups** or **Activity** means the snapshot was saved. You can browse it immediately. Check destination storage and permissions. The receiver retries cleanup automatically, even with schedules paused. If a receipt is lost, the source checks that run with the receiver before starting another transfer.
@@ -60,7 +66,7 @@ Active plans retry interruptions, network failures, stalls and changed captures 
 
 Set `BACKUP_UPLOAD_KIB_PER_SECOND` on the source to limit aggregate file and recovery metadata uploads across server plans. Use an integer in KiB/s or `0` for unlimited (default). Restart Core to apply it. Request headers, control messages, restores and removable drives are outside this limit. Each server runs up to two local source operations and two receiver operations at a time. Network waits release local capacity. A restore can use a published snapshot between requests on the same pair. If it changes the captured library, Core checks for conflicts before publication.
 
-At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It finishes interrupted `.removing` deletions and reclaims expired `.pending` and `.parts` directories, removing up to 512 entries per pair. Busy pairs, unavailable storage and failed deletions are retried on later passes. This check skips dated snapshots and unlinked backups.
+At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It finishes interrupted snapshot (`.removing`) and staging (`.expiring`) deletions and reclaims expired `.pending` and `.parts` directories, removing up to 512 entries per pair. Busy pairs, unavailable storage and failed deletions are retried on later passes. This check skips dated snapshots and unlinked backups.
 
 ### Manage snapshots
 

@@ -8,6 +8,7 @@ import { pairedBackup } from '../fixtures/backup-pair';
 it('keeps snapshots after unlink and clears only the old pair after pairing again', async () => {
   const pair = await pairedBackup();
   const { source, destination, target, remote, directory, content } = pair;
+  await destination.send(remote + '/allowance', { allowanceMiB: 6 }, 'PATCH');
   await pair.run();
   await pair.run();
   const [{ id: latest }, { id: older }] = (await pair.inventory()).snapshots;
@@ -27,6 +28,9 @@ it('keeps snapshots after unlink and clears only the old pair after pairing agai
     publicKey: again.publicKey,
   });
   expect(replacement.id).not.toBe(pair.incoming.id);
+  const capacity = () => destination.send('/space/preview', { sourceServerKey: 'home' });
+  expect((await capacity()).committedBytes).toBeGreaterThan(content.length);
+  expect((await capacity()).allowanceMiB).toBe(6);
   expect(existsSync(pair.large(older))).toBe(true);
   const bytes = (await destination.usage()).bytes;
   await rename(join(directory, latest), join(directory, '.removing'));
@@ -39,6 +43,7 @@ it('keeps snapshots after unlink and clears only the old pair after pairing agai
   await destination.send(remote + '/retained', { revision: (await pair.inventory()).revision }, 'DELETE');
   expect(await destination.cached()).toMatchObject({ status: 'stale' });
   expect(existsSync(directory)).toBe(false);
+  expect((await capacity()).committedBytes).toBe(0);
   expect((await destination.send('', undefined, 'GET')).map((row: BackupResponse) => row.id)).toEqual([replacement.id]);
   expect(await readFile(pair.photo, 'utf8')).toBe('original photo');
   expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });

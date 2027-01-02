@@ -1,5 +1,5 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isRecord, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
 import type { Backup, BackupWarning } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
 import { cleanupSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
 import { snapshotDate } from '@/common/backup-snapshot-store';
+import { reconcileWrite } from '@/common/backup-usage';
 import { environment } from '@/common/env.validation';
 import { ignoreMissing } from '@/common/utils';
 
@@ -140,7 +141,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
           receivingSnapshot(current)
         )
           return;
-        await this.storage.cleanupTransfers(id);
+        if (!current.pendingWrite) await this.storage.cleanupTransfers(current);
       }).catch(() => this.logger.warn('Could not clean abandoned backup transfers. Will retry later.'));
       this.cleaning = { id, done };
       await done;
@@ -230,7 +231,11 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         where: {
           running: false,
           pending: false,
-          OR: [{ cleanupPending: true, frozen: false }, { pendingPublication: { not: null } }],
+          OR: [
+            { cleanupPending: true, frozen: false },
+            { pendingPublication: { not: null } },
+            { reservedBytes: { gt: 0 } },
+          ],
         },
         select: { id: true },
       });
@@ -247,7 +252,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
             return;
           }
           if (receivingSnapshot(current)) return;
-          const backup = await recoverPublication(this.prisma, current);
+          const backup = await recoverPublication(this.prisma, await reconcileWrite(this.prisma, current));
           // A rename completed before a crash still counts while frozen.
           if (!backup.frozen && backup.cleanupPending)
             await this.storage.change(() => cleanupSnapshot(this.prisma, backup, signal));
@@ -279,6 +284,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         running: true,
         lastRunAt: started,
         lastError: null,
+        shortfallBytes: null,
         progressAt: started,
         processedBytes: 0,
         totalBytes: null,
@@ -347,6 +353,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (this.busy.get(backup.id)?.interrupt) return;
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
+      if (isRecord(error) && isNonNegativeSafeInteger(error.shortfallBytes))
+        backup.shortfallBytes = error.shortfallBytes;
       const failure = signal.aborted
         ? this.closing
           ? 'api.backup.interrupted'
@@ -432,6 +440,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       },
       data: {
         running: false,
+        shortfallBytes: typeof result === 'string' ? backup.shortfallBytes : null,
         pendingPublication: awaitingReceipt ? backup.pendingPublication : null,
         ...this.live(backup)?.checkpoint,
         nextRunAt,
@@ -459,7 +468,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       destination: backup.destinationServerLabel.slice(0, 100),
       durationMs: Math.max(0, finishedAt.getTime() - start),
       ...(typeof result === 'string'
-        ? { error: result }
+        ? { error: result, ...(backup.shortfallBytes && { shortfallBytes: backup.shortfallBytes }) }
         : { count: result.stats.totalCount, ...(result.cleanupPending && { cleanupPending: true }) }),
     });
   }

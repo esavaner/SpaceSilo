@@ -1,11 +1,11 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { hasServerWideAccess, isRecord } from '@repo/shared/common';
+import { hasServerWideAccess, isRecord, sanitizeServerKey } from '@repo/shared/common';
 import {
   type Backup,
   type BackupHoldRequest,
   type BackupSnapshot,
   type BrowseBackupRequest,
-  type CreateBackupRequest,
+  type CreateIncomingBackupRequest,
   type DeleteBackupDataRequest,
   type RestoreBackupRequest,
   type TokenPayload,
@@ -41,6 +41,7 @@ import {
   snapshotRevision,
 } from '@/common/backup-snapshot-store';
 import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
+import { reconcileWrite } from '@/common/backup-usage';
 import { BackupRunner } from './backup-runner.service';
 import { BackupSpaceService } from './backup-space.service';
 import { BackupStorageService } from './backup-storage.service';
@@ -76,12 +77,13 @@ export class BackupsService {
     const backups = await this.prisma.backup.findMany({
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
+    const space = this.space.summaries(backups);
     return backups.map((backup) => {
       const progress = this.runner.live(backup);
       return {
         ...backupResponse(backup, progress?.waiting),
         ...progress?.checkpoint,
-        ...(backup.direction === 'incoming' && { space: this.space.read() }),
+        ...(backup.direction === 'incoming' && { space: space(backup) }),
       };
     });
   }
@@ -91,13 +93,49 @@ export class BackupsService {
     return this.space.update(reserveMiB);
   }
 
+  previewSpace(key: string, user: TokenPayload) {
+    assertBackupAccess(user);
+    const source = sanitizeServerKey(key);
+    if (!source) throw Err.BadRequest('api.backupsServerKeyRequired');
+    return this.space.preview(source);
+  }
+
+  allowance(id: string, allowanceMiB: number | null, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.runner.exclusive(id, async () => {
+      const backup = await this.get(id);
+      if (backup.direction !== 'incoming' || backup.unlinked) throw Err.Forbidden('api.backupsManageUnauthorized');
+      return this.space.approve(backup.sourceServerKey, allowanceMiB, async (limit) => {
+        await this.prisma.backup.update({
+          where: { id },
+          data: { allowanceMiB: limit, shortfallBytes: null, lastError: null, updatedAt: backup.updatedAt },
+        });
+        return { allowanceMiB: limit };
+      });
+    });
+  }
+
+  recount(id: string, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.runner.exclusive(id, async (signal) => {
+      const current = await this.get(id);
+      if (current.direction !== 'incoming') throw Err.Forbidden('api.backupsManageUnauthorized');
+      if (receivingSnapshot(current)) throw Err.Conflict('api.backupsAlreadyRunning');
+      try {
+        return await this.backupStorage.recount(await recoverPublication(this.prisma, current), signal);
+      } catch {
+        throw Err.ServiceUnavailable('api.backup.spaceUnavailable');
+      }
+    });
+  }
+
   private async get(id: string) {
     const backup = await this.prisma.backup.findUnique({ where: { id } });
     if (!backup) throw Err.NotFound('api.backupsErrorNotFound');
     return backup;
   }
 
-  async create(direction: 'incoming' | 'outgoing', dto: CreateBackupRequest, user: TokenPayload) {
+  async create(direction: 'incoming' | 'outgoing', dto: CreateIncomingBackupRequest, user: TokenPayload) {
     assertBackupAccess(user);
     const config = backupConfig(dto);
     const incoming = direction === 'incoming';
@@ -126,10 +164,12 @@ export class BackupsService {
         throw Err.Conflict('api.backupsDuplicatePair');
       }
       pairKey(data);
-      await this.space.refresh();
     }
     try {
-      return backupResponse(await this.prisma.backup.create({ data }));
+      const create = (allowanceMiB: number | null) => this.prisma.backup.create({ data: { ...data, allowanceMiB } });
+      return backupResponse(
+        incoming ? await this.space.approve(config.sourceServerKey, dto.allowanceMiB, create) : await create(null)
+      );
     } catch (error) {
       if (isUniqueConflict(error)) throw Err.Conflict('api.backupsDuplicatePair');
       throw error;
@@ -397,10 +437,6 @@ export class BackupsService {
             });
           return { confirmed: true };
         }
-        if (op === 'ready') {
-          using _space = await this.space.acquire();
-          return { ready: true };
-        }
         if (op === 'restore.begin') {
           if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
           const expiry = setTimeout(() => this.runner.restores.delete(pair.id), 30 * 60_000).unref();
@@ -426,16 +462,25 @@ export class BackupsService {
           }
           return this.runner.receiver.run(signal, () => receiveRestore(backup, op, data), true);
         }
-        if (!op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
+        if (op !== 'ready' && !op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
         if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
 
         const receive = async () => {
           try {
+            if (op === 'ready') {
+              using _space = await this.admit(backup);
+              return { ready: true };
+            }
             const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
             return await this.runner.receiver.run(deadline, () =>
-              receiveSnapshot(this.prisma, backup, op, data, bytes, deadline, () => this.space.acquire())
+              receiveSnapshot(this.prisma, backup, op, data, bytes, deadline, () => this.admit(backup))
             );
           } catch (error) {
+            if (error instanceof BackupPeerError && error.shortfallBytes)
+              await this.prisma.backup.update({
+                where: pair,
+                data: { lastError: error.reason, shortfallBytes: error.shortfallBytes, updatedAt: backup.updatedAt },
+              });
             if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
               throw new BackupPeerError('api.backup.lowSpace');
             throw error;
@@ -444,5 +489,10 @@ export class BackupsService {
         return op === 'snapshot.commit' ? this.backupStorage.change(receive) : receive();
       });
     });
+  }
+
+  private async admit(backup: Backup) {
+    if (backup.pendingWrite || backup.reservedBytes) await reconcileWrite(this.prisma, backup);
+    return this.space.acquire(backup);
   }
 }

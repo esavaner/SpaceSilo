@@ -2,8 +2,10 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { removesLastComplete, type BackupStorageStats, type StorageUsage } from '@repo/shared/common';
 import { Prisma, type Backup, type DeleteBackupDataRequest } from '@repo/shared/server';
 import fs from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { Err, invalidPath } from '@/common/api-message';
 import { transferExpiry } from '@/common/backup-snapshot-receiver';
+import { purgeBackup, entryBytes, dataBytes } from '@/common/backup-usage';
 import { completeTimes, snapshotDate, snapshotInventory, snapshotRevision } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
 import { purge } from '@/common/file-operations';
@@ -18,31 +20,45 @@ async function directory(scope: FileScope, parent: FileEntry, name: string) {
   return entry;
 }
 
-async function measure(pairs: { id: string }[], signal: AbortSignal): Promise<StorageUsage> {
+async function measure(
+  pairs: { id: string }[],
+  signal: AbortSignal,
+  charges?: { committedBytes: number; temporaryBytes: number }
+): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
-  const linked = new Set<string>();
+  using linked = new DatabaseSync('');
+  linked.exec('CREATE TABLE seen (inode TEXT PRIMARY KEY) WITHOUT ROWID');
+  const remember = linked.prepare('INSERT OR IGNORE INTO seen VALUES (?)');
 
-  async function walk(parent: FileEntry, snapshots = false) {
+  async function walk(
+    parent: FileEntry,
+    snapshots = false,
+    bucket: 'committedBytes' | 'temporaryBytes' = 'committedBytes'
+  ) {
     for await (const entry of await fs.opendir(parent.path)) {
       signal.throwIfAborted();
-      // Like listSnapshots, include damaged copies but skip .pending, .parts and .removing.
-      if (snapshots && entry.name.startsWith('.')) continue;
+      if (snapshots) {
+        if (!charges && entry.name.startsWith('.')) continue;
+        const temporary = entry.name.startsWith('.') && entry.name !== '.removing';
+        if (temporary !== (bucket === 'temporaryBytes')) continue;
+      }
+      if (charges) charges[bucket] += entryBytes;
       if (entry.isDirectory()) {
         await using handles = new AsyncDisposableStack();
         const directory = await holdChild(handles, parent, entry.name, { required: true });
         if (!directory?.stats.isDirectory()) throw invalidPath();
-        await walk(directory);
+        await walk(directory, false, bucket);
         continue;
       }
       const file = await fs.lstat(childPath(parent.path, entry.name), { bigint: true });
       if (!file.isFile()) throw invalidPath();
       if (file.nlink > 1n) {
         const key = `${file.dev}:${file.ino}`;
-        if (linked.has(key)) continue;
-        linked.add(key);
+        if (!remember.run(key).changes) continue;
       }
       usage.count++;
       usage.bytes += Number(file.size);
+      if (charges) charges[bucket] += dataBytes(Number(file.size));
     }
   }
 
@@ -50,12 +66,20 @@ async function measure(pairs: { id: string }[], signal: AbortSignal): Promise<St
   using scope = new FileScope(environment.storagePath);
   const root = scope.root();
   const backups = await directory(scope, root, '_backups');
-  if (!backups) return usage;
+  if (!backups) {
+    if (charges) throw invalidPath();
+    return usage;
+  }
   for (const { id } of pairs) {
     signal.throwIfAborted();
     using pair = new FileScope();
     const entry = await directory(pair, backups, id);
     if (entry) await walk(entry, true);
+    if (charges) {
+      if (!entry) throw invalidPath();
+      // Committed links always own their data, even during interrupted cleanup.
+      await walk(entry, true, 'temporaryBytes');
+    }
   }
   return usage;
 }
@@ -67,6 +91,17 @@ export class BackupStorageService implements OnModuleDestroy {
   private writers = 0;
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async recount(backup: Backup, signal: AbortSignal) {
+    const charges = { committedBytes: 0, temporaryBytes: 0 };
+    await measure([backup], signal, charges);
+    signal.throwIfAborted();
+    await this.prisma.backup.update({
+      where: { id: backup.id },
+      data: { ...charges, pendingWrite: Prisma.DbNull, reservedBytes: 0, shortfallBytes: null, lastError: null },
+    });
+    return charges;
+  }
 
   private stopScan() {
     this.scan?.controller.abort();
@@ -92,7 +127,8 @@ export class BackupStorageService implements OnModuleDestroy {
 
   // The runner excludes live transfers and holds the pair through each batch.
   // Temporary files are outside the measured snapshot set, even when linked.
-  async cleanupTransfers(id: string) {
+  async cleanupTransfers(backup: Backup) {
+    const { id } = backup;
     using scope = new FileScope(environment.storagePath);
     const root = scope.root();
     const backups = await directory(scope, root, '_backups');
@@ -100,8 +136,10 @@ export class BackupStorageService implements OnModuleDestroy {
     if (!pair) return;
 
     const budget = { remaining: 512 };
-    const removing = '.removing';
-    await purge(pair, removing, budget);
+    const removing = '.expiring';
+    await purgeBackup(this.prisma, backup, pair, '.removing', 'committedBytes', budget);
+    if (!budget.remaining) return;
+    await purgeBackup(this.prisma, backup, pair, removing, 'temporaryBytes', budget);
     if (!budget.remaining) return;
 
     const expired: string[] = [];
@@ -118,7 +156,7 @@ export class BackupStorageService implements OnModuleDestroy {
       // Detach before deleting. An interruption or a batch boundary must
       // neither reset the inactivity clock nor mix old files with a new run.
       await fs.rename(childPath(pair.path, name), childPath(pair.path, removing));
-      await purge(pair, removing, budget);
+      await purgeBackup(this.prisma, backup, pair, removing, 'temporaryBytes', budget);
       if (!budget.remaining) return;
     }
   }
@@ -175,7 +213,8 @@ export class BackupStorageService implements OnModuleDestroy {
     await this.change(async () => {
       // purge unlinks hard-linked leaves without following links or crossing mounts.
       if (parent) {
-        await purge(parent, name);
+        if (snapshot) await purgeBackup(this.prisma, backup, parent, name, 'committedBytes');
+        else await purge(parent, name);
         if (await fs.lstat(childPath(parent.path, name)).catch(ignoreMissing)) throw invalidPath();
       }
       assertSameEntry(root.stats, await fs.lstat(environment.storagePath));

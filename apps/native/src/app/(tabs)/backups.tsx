@@ -40,7 +40,13 @@ import {
   WrappingGrid,
   WrappingRow,
 } from '@/components/layout';
-import { BackupFormModal, BackupHoldModal, BackupReserveModal } from '@/components/modals/BackupForm.modal';
+import {
+  BackupAllowanceModal,
+  BackupUsage,
+  BackupFormModal,
+  BackupHoldModal,
+  BackupReserveModal,
+} from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
 import { RecoveryModal } from '@/components/modals/Recovery.modal';
 import { DriveModal } from '@/components/modals/Drive.modal';
@@ -529,6 +535,61 @@ export default function BackupsPage() {
           </View>
         )}
 
+        {!!backup.shortfallBytes && (
+          <Text.S color={colors.text.warning}>
+            {t('backups.allowance.shortfall', { size: fileSize(backup.shortfallBytes) })}
+          </Text.S>
+        )}
+        {incoming?.space && destination && !destinationOffline && (
+          <View pointerEvents="box-none" style={{ gap: 4 }}>
+            <BackupUsage space={incoming.space} />
+            {incoming.space.uncertain ? (
+              <>
+                <Text.S color={colors.text.warning}>{t('api.backup.accounting')}</Text.S>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={Boolean(busy)}
+                  onPress={() =>
+                    run('backups.saveFailed', async () => {
+                      await destination.client.backups.recount(incoming.id);
+                      toast.success('backupSaved', t('backups.allowance.rescanned'));
+                    })
+                  }
+                >
+                  {t('backups.allowance.recount')}
+                </Button>
+              </>
+            ) : (
+              !retained && (
+                <RunTime>
+                  <View style={{ flex: 1 }}>
+                    <SecondaryText>
+                      {incoming.space.allowanceMiB == null
+                        ? t('backups.allowance.shared')
+                        : t('backups.allowance.limited', {
+                            limit: fileSize(incoming.space.allowanceMiB * 1024 * 1024),
+                          })}
+                    </SecondaryText>
+                    {incoming.space.remainingBytes != null && (
+                      <SecondaryText>
+                        {t('backups.allowance.remaining', { remaining: fileSize(incoming.space.remainingBytes) })}
+                      </SecondaryText>
+                    )}
+                  </View>
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    disabled={Boolean(busy)}
+                    onPress={() => openModal(<BackupAllowanceModal server={destination} backup={incoming} />)}
+                  >
+                    {t('backups.allowance.title')}
+                  </Button>
+                </RunTime>
+              )
+            )}
+          </View>
+        )}
         {space && destination && (
           <View pointerEvents="box-none" style={{ gap: 4 }}>
             <RunTime>
@@ -640,10 +701,12 @@ export default function BackupsPage() {
           {pending && outgoing?.pending && source && destination && (
             <Button
               onPress={() =>
-                run('backups.saveFailed', async () => {
-                  await finishPair(source, destination, outgoing);
-                  toast.success('backupSaved', t('backups.created'));
-                })
+                !incoming
+                  ? openModal(<BackupAllowanceModal server={destination} source={source} backup={outgoing} />)
+                  : run('backups.saveFailed', async () => {
+                      await finishPair(source, destination, outgoing);
+                      toast.success('backupSaved', t('backups.created'));
+                    })
               }
               disabled={disabled}
             >

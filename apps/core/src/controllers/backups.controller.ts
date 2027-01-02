@@ -1,6 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from '@nestjs/common';
 import {
   BackupHoldRequest,
+  BackupAllowanceRequest,
+  BackupSpacePreviewRequest,
+  CreateIncomingBackupRequest,
   BrowseBackupRequest,
   CreateBackupRequest,
   DeleteBackupDataRequest,
@@ -26,7 +29,7 @@ export class BackupsController {
   }
 
   @Post('incoming')
-  createIncoming(@Body() dto: CreateBackupRequest, @User() user: TokenPayload) {
+  createIncoming(@Body() dto: CreateIncomingBackupRequest, @User() user: TokenPayload) {
     return this.backupsService.create('incoming', dto, user);
   }
 
@@ -38,6 +41,21 @@ export class BackupsController {
   @Patch('space')
   updateReserve(@Body() dto: UpdateBackupReserveRequest, @User() user: TokenPayload) {
     return this.backupsService.updateReserve(dto.reserveMiB, user);
+  }
+
+  @Post('space/preview')
+  preview(@Body() dto: BackupSpacePreviewRequest, @User() user: TokenPayload) {
+    return this.backupsService.previewSpace(dto.sourceServerKey, user);
+  }
+
+  @Patch(':id/allowance')
+  allowance(@Param('id') id: string, @Body() dto: BackupAllowanceRequest, @User() user: TokenPayload) {
+    return this.backupsService.allowance(id, dto.allowanceMiB, user);
+  }
+
+  @Post(':id/recount')
+  recount(@Param('id') id: string, @User() user: TokenPayload) {
+    return this.backupsService.recount(id, user);
   }
 
   @Patch(':id')

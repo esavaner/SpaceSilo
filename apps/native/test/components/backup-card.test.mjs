@@ -71,6 +71,7 @@ const schedule = `Run on schedule · ${route}`;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  useQuery.mockReturnValue({ isPending: true });
   servers = ['home', 'archive'].map((id) => ({
     id,
     label: id,
@@ -393,6 +394,41 @@ it('shows destination capacity and last success, and edits the shared reserve on
   expect(closeModal).toHaveBeenCalledOnce();
   expect(error).not.toHaveBeenCalled();
   expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backups', 'archive'] });
+});
+
+it('previews usable and promised space, validates shortfall and edits only the receiver allowance', async () => {
+  const space = {
+    reserveMiB: 1,
+    status: 'ok',
+    availableBytes: 19 * 1048576,
+    allowanceMiB: 6,
+    usableBytes: 6 * 1048576,
+    committedBytes: 1048576,
+    temporaryBytes: 524288,
+    reservedBytes: 0,
+    otherCommitmentsBytes: 8 * 1048576,
+    remainingBytes: 4.5 * 1048576,
+  };
+  data[1].space = space;
+  const api = servers[1].client.backups;
+  api.allowance = vi.fn();
+  const render = mount();
+  expect(labels()).toContain('4.5 MB available to this source');
+  expect(labels()).toContain('1.0 MB stored · 512.0 KB temporary · 0 B in progress');
+  const dialog = await openDialog(t('backups.allowance.title'));
+  useQuery.mockReturnValue({ data: space, refetch: vi.fn() });
+  render(dialog);
+  expect(labels().join(' ')).toContain('8.0 MB set aside for other sources');
+  const field = () => controls.get(t('backups.allowance.label'));
+  expect(field().value).toBe('6');
+  await act(async () => field().onChangeText('8'));
+  await press(t('save'));
+  expect(field().error).toContain('512.0 KB more needed');
+  expect(api.allowance).not.toHaveBeenCalled();
+  await act(async () => field().onChangeText('7'));
+  await press(t('save'));
+  expect(api.allowance).toHaveBeenCalledExactlyOnceWith(data[1].id, { allowanceMiB: 7 });
+  expect(servers[0].client.backups.update).not.toHaveBeenCalled();
 });
 
 it('lets Save explain missing confirmation before reducing retention', async () => {

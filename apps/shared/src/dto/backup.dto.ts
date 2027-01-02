@@ -1,6 +1,6 @@
 import { MAX_BACKUP_RESERVE_MIB, MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
-import { IsBoolean, IsIn, IsString, IsUrl, IsUUID, Max, Matches } from 'class-validator';
+import { IsBoolean, IsIn, IsString, IsUrl, IsUUID, Max, Matches, ValidateIf, IsOptional } from 'class-validator';
 import {
   NonEmptyString,
   IfProvided,
@@ -74,6 +74,27 @@ export class CreateBackupRequest extends BackupOptions {
 export class UpdateBackupRequest extends BackupOptions {
   @OptionalString()
   schedule?: string;
+}
+
+export class CreateIncomingBackupRequest extends CreateBackupRequest {
+  @IsOptional()
+  @OriginalValue()
+  @NonNegativeInt()
+  @Max(MAX_BACKUP_RESERVE_MIB)
+  allowanceMiB?: number | null;
+}
+
+export class BackupAllowanceRequest {
+  @ValidateIf((_, value) => value !== null)
+  @OriginalValue()
+  @NonNegativeInt()
+  @Max(MAX_BACKUP_RESERVE_MIB)
+  allowanceMiB!: number | null;
+}
+
+export class BackupSpacePreviewRequest {
+  @NonEmptyString()
+  sourceServerKey!: string;
 }
 
 export class BrowseBackupRequest {
@@ -318,6 +339,17 @@ export interface BackupSpaceResponse extends UpdateBackupReserveRequest {
   status: 'ok' | 'low' | 'unavailable';
 }
 
+export interface BackupAllowance extends BackupSpaceResponse {
+  allowanceMiB: number | null;
+  committedBytes: number;
+  temporaryBytes: number;
+  reservedBytes: number;
+  otherCommitmentsBytes: number;
+  usableBytes: number | null;
+  remainingBytes: number | null;
+  uncertain: boolean;
+}
+
 export interface BackupResponse extends Required<CreateBackupRequest> {
   id: string;
   direction: BackupDirection;
@@ -340,7 +372,8 @@ export interface BackupResponse extends Required<CreateBackupRequest> {
   lastCapturedAt: Date | null;
   lastCompleteAt: Date | null;
   lastCompletePublishedAt: Date | null;
-  space?: BackupSpaceResponse;
+  space?: BackupAllowance;
+  shortfallBytes?: number | null;
   createdAt: Date;
   updatedAt: Date;
   lastRunAt?: Date | null;

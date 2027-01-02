@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { Err, invalidPath } from './api-message';
+import { purgeBackup } from './backup-usage';
 import { inspectManifest, manifestLines, type SnapshotEntry } from './backup-manifest';
 import { environment } from './env.validation';
 import { childPath } from './file-scope';
@@ -244,7 +245,7 @@ function expiredHistory(healthy: Snapshot[], policy: Pick<Backup, 'daily' | 'wee
 
 export async function pruneSnapshots(prisma: PrismaService, backup: Backup, held: Set<string>, signal?: AbortSignal) {
   const removing = path.join(pairDirectory(backup), '.removing');
-  const remove = () => fs.rm(removing, { recursive: true, force: true });
+  const remove = () => purgeBackup(prisma, backup, path.dirname(removing), '.removing', 'committedBytes');
   signal?.throwIfAborted();
   await remove();
   if (backup.unlinked || backup.frozen || !backup.lastPublication || !backup.cleanupPending) return;
