@@ -85,6 +85,7 @@ export function BackupHoldModal({ server, backup }: { server: ServerConnectionWi
   const holdDays = Number(value);
   const invalid = !/^\d+$/.test(value) || holdDays > MAX_BACKUP_RETENTION;
   const shorter = !invalid && holdDays < backup.holdDays;
+  const blocked = shorter && backup.frozen;
   const day = shortDateFormatter(i18n.language);
   const time = timeFormatter(i18n.language);
   const date = (value: string) => {
@@ -95,7 +96,7 @@ export function BackupHoldModal({ server, backup }: { server: ServerConnectionWi
 
   async function save() {
     setSubmitted(true);
-    if (invalid || saving) return;
+    if (invalid || blocked || saving) return;
     setSaving(true);
     try {
       if (shorter && !preview) {
@@ -118,7 +119,7 @@ export function BackupHoldModal({ server, backup }: { server: ServerConnectionWi
     <FormModal
       title={t('backups.hold.title')}
       message={t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel })}
-      confirmLabel={t(preview ? 'backups.hold.shorten' : shorter ? 'backups.review' : 'save')}
+      confirmLabel={t(preview ? 'backups.hold.shorten' : shorter && !blocked ? 'backups.review' : 'save')}
       destructive={!!preview}
       loading={saving}
       onCancel={preview ? () => setPreview(undefined) : undefined}
@@ -159,7 +160,13 @@ export function BackupHoldModal({ server, backup }: { server: ServerConnectionWi
             keyboardType="number-pad"
             disabled={saving}
             onChangeText={setValue}
-            error={submitted && invalid ? t('backups.reserveInvalid', { maximum: MAX_BACKUP_RETENTION }) : undefined}
+            error={
+              submitted && blocked
+                ? t('api.backup.frozen')
+                : submitted && invalid
+                  ? t('backups.reserveInvalid', { maximum: MAX_BACKUP_RETENTION })
+                  : undefined
+            }
           />
         </>
       )}

@@ -16,24 +16,25 @@ import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
 import { cleanupSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
 import { snapshotDate } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
-import { ignoreMissing, reserve } from '@/common/utils';
+import { ignoreMissing } from '@/common/utils';
 
 const pollInterval = 30_000;
 const cleanupInterval = 60 * 60_000;
 const cleanupBatch = 16;
+type Work = { abort: AbortController; done: Promise<void> };
 
 @Injectable()
 export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BackupRunner.name);
   private readonly exportsRoot = join(environment.appDataPath, 'backup-exports');
-  private readonly jobs = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  private readonly jobs = new Map<string, Work>();
   private timer?: NodeJS.Timeout;
   private polling = false;
   private closing = false;
   private nextCleanup = 0;
   private cleanupCursor?: string;
   private cleaning?: { id: string; done: Promise<void> };
-  private readonly busy = new Set<string>();
+  private readonly busy = new Map<string, Work & { interrupt: boolean }>();
   // Keep the reservation between restore chunks, including during cleanup retries.
   readonly restores = new Map<string, NodeJS.Timeout>();
 
@@ -69,12 +70,29 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     await Promise.allSettled([...this.jobs.values()].map((job) => job.done));
   }
 
-  async exclusive<T>(id: string, operation: () => Promise<T>) {
+  async exclusive<T>(id: string, operation: (signal: AbortSignal) => Promise<T>, interrupt = false) {
     // Let a new request wait out a small maintenance batch instead of failing
     // a signed peer call with a busy response.
-    if (this.cleaning?.id === id) await this.cleaning.done;
-    using _claim = reserve(this.busy, id, 'api.backupsAlreadyRunning');
-    return await operation();
+    if (!interrupt && this.cleaning?.id === id) await this.cleaning.done;
+    const previous = this.busy.get(id);
+    if (previous && !interrupt) throw Err.Conflict('api.backupsAlreadyRunning');
+    const { promise: done, resolve } = Promise.withResolvers<void>();
+    const abort = new AbortController();
+    this.busy.set(id, { abort, done, interrupt });
+    try {
+      if (interrupt) {
+        // Reserve the next turn before aborting. No peer or poll can slip in
+        // between the interrupted operation and durable revocation.
+        previous?.abort.abort();
+        const job = this.jobs.get(id);
+        job?.abort.abort();
+        await Promise.all([previous?.done, job?.done]);
+      }
+      return await operation(abort.signal);
+    } finally {
+      if (this.busy.get(id)?.abort === abort) this.busy.delete(id);
+      resolve();
+    }
   }
 
   private async cleanupTransfers() {
@@ -160,9 +178,14 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         const job = this.jobs.get(backup.id);
         const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= DAY_MS;
         if (!job && !this.busy.has(backup.id)) {
-          if (backup.pendingPublication)
-            this.launch(backup, (signal) => this.reconcile(backup, signal, 'api.backup.interrupted'));
-          else await this.finish(backup, 'api.backup.interrupted');
+          // A local stop may have removed the plan since the poll began.
+          await this.exclusive(backup.id, async () => {
+            const current = await this.prisma.backup.findUnique({ where: { id: backup.id } });
+            if (!current?.running) return;
+            if (current.pendingPublication)
+              this.launch(current, (signal) => this.reconcile(current, signal, 'api.backup.interrupted'));
+            else await this.finish(current, 'api.backup.interrupted');
+          });
         } else if (job && overdue) job.abort.abort();
       }
       const due = await this.prisma.backup.findMany({
@@ -185,15 +208,15 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         where: {
           running: false,
           pending: false,
-          OR: [{ cleanupPending: true }, { pendingPublication: { not: null } }],
+          OR: [{ cleanupPending: true, frozen: false }, { pendingPublication: { not: null } }],
         },
         select: { id: true },
       });
       for (const { id } of retries) {
         if (this.closing || this.busy.has(id) || this.jobs.has(id) || this.restores.has(id)) continue;
-        await this.exclusive(id, async () => {
-          const current = await this.prisma.backup.findUniqueOrThrow({ where: { id } });
-          if (current.pending || current.running) return;
+        await this.exclusive(id, async (signal) => {
+          const current = await this.prisma.backup.findUnique({ where: { id } });
+          if (!current || current.pending || current.running) return;
           if (current.direction === 'outgoing') {
             if (current.pendingPublication)
               this.launch(current, (signal) => this.reconcile(current, signal, 'api.backup.timeout'));
@@ -203,7 +226,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
           }
           if (receivingSnapshot(current)) return;
           const backup = await recoverPublication(this.prisma, current);
-          if (backup.cleanupPending) await this.storage.change(() => cleanupSnapshot(this.prisma, backup));
+          // A rename completed before a crash still counts while frozen.
+          if (!backup.frozen && backup.cleanupPending)
+            await this.storage.change(() => cleanupSnapshot(this.prisma, backup, signal));
         }).catch(() => this.logger.warn('Could not recover backup publication. Will retry on the next poll.'));
       }
       await this.cleanupTransfers();
@@ -239,6 +264,10 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private launch({ id }: Backup, run: (signal: AbortSignal) => Promise<void>) {
+    // A stop can arrive while a manual or scheduled claim is being saved.
+    if (this.busy.get(id)?.interrupt) return;
+    // A new run can supersede an outstanding cleanup status request.
+    this.jobs.get(id)?.abort.abort();
     const abort = new AbortController();
     const done = run(abort.signal)
       .catch(() => this.logger.warn('Could not record backup outcome. The scheduler will recover the claim.'))
@@ -278,6 +307,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     try {
       result = await this.transfer(backup, signal);
     } catch (error) {
+      if (this.busy.get(backup.id)?.interrupt) return;
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
       const failure = signal.aborted
         ? this.closing

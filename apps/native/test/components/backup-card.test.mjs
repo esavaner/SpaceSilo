@@ -268,6 +268,44 @@ it('requires explicit approval even with every category selected and submits it 
     });
 });
 
+it('keeps incident actions local during a transfer and after revocation', async () => {
+  const [sender, receiver] = servers.map((server) => server.client.backups);
+  sender.stop = vi.fn();
+  receiver.freeze = vi.fn();
+  data[0].running = true;
+  errors = [{ serverId: 'archive' }];
+  const render = mount();
+  const stop = await openDialog(t('backups.stop'));
+  expect(stop.props.message).toContain(route);
+  expect(sender.stop).not.toHaveBeenCalled();
+  await act(stop.props.onConfirm);
+  expect(sender.stop).toHaveBeenCalledExactlyOnceWith(data[0].id);
+  expect(receiver.freeze).not.toHaveBeenCalled();
+  expect(invalidateQueries.mock.calls.map(([filter]) => filter.queryKey[1])).toEqual(['home', 'home']);
+
+  errors = [{ serverId: 'home' }];
+  invalidateQueries.mockClear();
+  render();
+  await act((await openDialog(t('backups.freeze'))).props.onConfirm);
+  expect(receiver.freeze).toHaveBeenCalledExactlyOnceWith(data[1].id, { frozen: true });
+  expect(invalidateQueries.mock.calls.map(([filter]) => filter.queryKey[1])).toEqual(['archive', 'archive']);
+  data.shift();
+  Object.assign(data[0], { unlinked: true, frozen: true, holdDays: 5, cleanupPending: true });
+  render();
+  expect(labels()).toContain(t('api.backup.frozen'));
+  expect(labels()).not.toContain(t('backups.cleanupWarning'));
+  expect(controls.has(t('backups.clear'))).toBe(false);
+  expect(controls.has(t('backups.snapshots.title'))).toBe(true);
+  await act((await openDialog(t('backups.lift'))).props.onConfirm);
+  expect(receiver.freeze).toHaveBeenLastCalledWith(data[0].id, { frozen: false });
+  expect(error).not.toHaveBeenCalled();
+  render(await openDialog(t('backups.hold.title')));
+  const field = () => controls.get(t('backups.hold.label'));
+  await act(async () => field().onChangeText('1'));
+  await press(t('save'));
+  expect(field().error).toBe(t('api.backup.frozen'));
+});
+
 it('reviews the affected publication dates before shortening a retained backup hold locally', async () => {
   data.shift();
   Object.assign(data[0], { unlinked: true, holdDays: 7 });

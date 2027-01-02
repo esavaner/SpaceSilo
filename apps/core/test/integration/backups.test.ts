@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { BackupRunner } from '#build/services/backup-runner.service';
+import { expect, it, vi } from 'vitest';
 import { startPair } from '../fixtures/backup-pair';
 
-it('requires trusted, matching approval on both servers before pairing or changing a schedule', async () => {
+it('requires trusted, matching approval on both servers before pairing or changing a schedule, and allows a local stop during a paused manual run', async () => {
   const pair = await startPair();
   const { source, destination, target, state, remote } = pair;
   expect(await destination.send('/incoming', pair.incomingConfig)).toMatchObject({ id: pair.incoming.id });
@@ -34,4 +35,18 @@ it('requires trusted, matching approval on both servers before pairing or changi
   await source.send(target + '/trigger', {});
   expect((await pair.wait()).lastError).toBe('api.backup.peer');
   expect(await source.send(target, change, 'PATCH')).toMatchObject({ active: false, nextRunAt: null });
+
+  const { prisma, outgoing } = pair;
+  await destination.send(remote + '/stop', {}, 'POST', 403);
+  await source.send(target + '/freeze', { frozen: true }, 'PATCH', 403);
+  state.stallWrite = true;
+  await source.send(target + '/trigger', {});
+  await vi.waitFor(() => expect(state.stallWrite).toBe(false), { timeout: 5000 });
+  await source.send(target + '/stop', {});
+  await vi.waitFor(() => expect(state.stalledClosed).toBe(true));
+  await source.send(target + '/trigger', {}, 'POST', 404);
+  await pair.app.get(BackupRunner).poll();
+  expect(await prisma.backup.findUnique({ where: { id: outgoing.id } })).toBeNull();
+  expect(state.statusChecks).toBe(0);
+  expect((await pair.inventory()).snapshots).toEqual([]);
 }, 120_000);

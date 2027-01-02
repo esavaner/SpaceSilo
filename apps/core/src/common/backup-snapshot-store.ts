@@ -239,15 +239,17 @@ function expiredHistory(healthy: Snapshot[], policy: Pick<Backup, 'daily' | 'wee
   });
 }
 
-export async function pruneSnapshots(prisma: PrismaService, backup: Backup, held: Set<string>) {
+export async function pruneSnapshots(prisma: PrismaService, backup: Backup, held: Set<string>, signal?: AbortSignal) {
   const removing = path.join(pairDirectory(backup), '.removing');
   const remove = () => fs.rm(removing, { recursive: true, force: true });
+  signal?.throwIfAborted();
   await remove();
   if (backup.unlinked || backup.frozen || !backup.lastPublication || !backup.cleanupPending) return;
   const inventory = await snapshotInventory(prisma, backup);
   if (!inventory.some((item) => item.id === backup.lastPublication && !item.damage)) return;
   for (const { id, holdUntil } of expiredSnapshots(inventory, backup)) {
     if (holdUntil || held.has(id)) continue;
+    signal?.throwIfAborted();
     // Never leave partially pruned snapshots visible after a crash.
     await fs.rename(snapshotDirectory(backup, id), removing);
     await remove();

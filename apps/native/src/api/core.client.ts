@@ -430,6 +430,8 @@ export class CoreApiClient extends ApiClient {
     createOutgoing: this.mutation<Api.CreateBackupRequest, Api.BackupResponse>('/backups/outgoing'),
     update: this.byId<Api.UpdateBackupRequest, Api.BackupResponse>('PATCH', '/backups'),
     trigger: (id: string) => this.send<Api.BackupResponse>('POST', resourcePath('/backups', id, 'trigger')),
+    stop: (id: string) => this.send<{ unlinked: true }>('POST', resourcePath('/backups', id, 'stop')),
+    freeze: this.byId<Api.UpdateBackupFreezeRequest, { frozen: boolean }>('PATCH', '/backups', 'freeze'),
     remove: (id: string) => this.send<{ unlinked: true }>('DELETE', resourcePath('/backups', id)),
     previewHold: (id: string, holdDays: number) =>
       this.send<Api.BackupHoldPreview>('POST', resourcePath('/backups', id, 'hold', 'preview'), { holdDays }),

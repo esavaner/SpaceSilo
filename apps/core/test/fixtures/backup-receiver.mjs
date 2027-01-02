@@ -22,9 +22,10 @@ process.on('message', async (command) => {
     fs.statfs = async () => ({ bavail: 0n, bsize: 4096n });
   } else if (command === 'freeSpace') {
     fs.statfs = statfs;
-  } else if (command === 'blockPruning') {
+  } else if (command === 'blockPruning' || command === 'deferPruning') {
     fs.rm = async (file, options) => {
-      if (basename(file) === '.removing' && (await fs.stat(file).catch(() => null))) throw new Error('Storage busy');
+      if (basename(file) === '.removing' && (command === 'deferPruning' || (await fs.stat(file).catch(() => null))))
+        throw new Error('Storage busy');
       return remove(file, options);
     };
   } else if (command === 'expireRecovery') {

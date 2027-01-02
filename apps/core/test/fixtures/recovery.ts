@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RecoveryStatus } from '@repo/shared/common';
 import type { SetupRequest } from '@repo/shared/server';
-import { recoveryPair } from './backup-pair';
+import { backupRequests, recoveryPair } from './backup-pair';
 import { seedFiles } from './storage';
 import { createDatabase, databaseClient, expectJson, expectStatus, httpRequest, setupOwner, sha256 } from './core';
 
@@ -60,6 +60,7 @@ export async function replacement(tempDir: string, setup?: SetupRequest) {
   return {
     db,
     api,
+    send: backupRequests(api, token),
     appdata: env.APPDATA_PATH,
     gallery: env.STORAGE_PATH,
     get: (route: string, access = token) => httpRequest(api + route, { token: access }),

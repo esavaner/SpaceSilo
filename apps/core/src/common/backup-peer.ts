@@ -124,6 +124,7 @@ export function signedCall(backup: Peer, server: string, signal?: AbortSignal): 
   const url = new URL(server + route);
   if (url.protocol !== 'https:') throw Err.BadRequest('api.backup.https');
   return async <T>(op: string, data: unknown, bytes?: Buffer) => {
+    if (signal?.aborted) throw Err.ServiceUnavailable('api.backup.interrupted');
     const metadata = Buffer.from(JSON.stringify(data));
     if (metadata.length > maxMetadata || (bytes && bytes.length > maxBytes)) throw invalid();
     const body = bytes ? Buffer.concat([metadata, bytes]) : metadata;
@@ -191,7 +192,12 @@ export async function receivePeer(
   res: Response,
   handle: (op: string, data: unknown, bytes: Buffer) => Promise<unknown>
 ) {
-  if (backup.direction !== 'incoming' || backup.unlinked || (backup.pending && req.get('x-backup-op') !== 'confirm'))
+  if (
+    backup.direction !== 'incoming' ||
+    backup.frozen ||
+    backup.unlinked ||
+    (backup.pending && req.get('x-backup-op') !== 'confirm')
+  )
     throw invalid();
   return receiveSigned(prisma, { ...backup, approval: approval(backup), route }, req, res, handle);
 }

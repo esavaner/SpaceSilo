@@ -211,6 +211,12 @@ export class UpdateBackupPinRequest {
   pinned!: boolean;
 }
 
+export class UpdateBackupFreezeRequest {
+  @OriginalValue()
+  @IsBoolean()
+  frozen!: boolean;
+}
+
 export class BackupHoldRequest {
   @OriginalValue()
   @NonNegativeInt()

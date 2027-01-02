@@ -304,7 +304,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
       {!restoreFrom && <SecondaryText>{t('backups.snapshots.readOnly')}</SecondaryText>}
       {revision && !!data?.snapshots.length && <SecondaryText>{t('backups.snapshots.pinHelp')}</SecondaryText>}
       {loadState}
-      {revision && data?.pendingDeletion && data.pendingDeletion !== 'all' && (
+      {revision && !backup.frozen && data?.pendingDeletion && data.pendingDeletion !== 'all' && (
         <CompactStack>
           <SecondaryText>{t('backups.cleanupPending')}</SecondaryText>
           <Button variant="secondary" onPress={() => setDeletion({ id: data.pendingDeletion!, revision })}>

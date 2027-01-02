@@ -50,7 +50,7 @@ import { ServerErrors } from '@/components/ServerErrors';
 import { SummaryDetailsButton } from '@/components/SummaryCard';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
-import { useServerContext } from '@/providers/ServerProvider';
+import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import {
   backupPairs,
   finishPair,
@@ -63,7 +63,7 @@ import {
 } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
 import { shortDateTimeFormatter } from '@/utils/dates';
-import { getListState } from '@/utils/list-state';
+import { getListState, invalidateServerQueries } from '@/utils/list-state';
 
 const Card = styled(Panel)`
   max-width: 100%;
@@ -133,6 +133,58 @@ function BackupRoute({ backup, route, compact }: { backup: BackupResponse; route
   );
 }
 
+function LocalBackupAction({ server, backup }: { server: ServerConnectionWithClient; backup: BackupResponse }) {
+  const { t } = useTranslation();
+  const { openModal } = useModal();
+  const queries = useQueryClient();
+  const sending = backup.direction === 'outgoing';
+  const label = t(sending ? 'backups.stop' : backup.frozen ? 'backups.lift' : 'backups.freeze');
+  const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
+
+  // Keep incident actions available during a run. Even the refresh stays local.
+  async function confirm() {
+    try {
+      const api = server.client.backups;
+      if (sending) await api.stop(backup.id);
+      else await api.freeze(backup.id, { frozen: !backup.frozen });
+      toast.success(
+        'backupSaved',
+        t(sending ? 'backups.stopped' : backup.frozen ? 'backups.lifted' : 'backups.frozen'),
+        {
+          description: server.label,
+        }
+      );
+    } catch (error) {
+      toast.error('backupFailed', tApiErr(t, error, 'backups.incidentFailed', { server: server.label }));
+    } finally {
+      await invalidateServerQueries(queries, server.id, ['backups', 'backup-snapshots']);
+    }
+  }
+
+  return (
+    <Button
+      variant="secondary"
+      size="small"
+      onPress={() =>
+        openModal(
+          <ConfirmModal
+            title={label}
+            message={t(sending ? 'backups.stopHelp' : backup.frozen ? 'backups.liftHelp' : 'backups.freezeHelp', {
+              route,
+              server: server.label,
+            })}
+            confirmLabel={label}
+            destructive={sending || backup.frozen}
+            onConfirm={confirm}
+          />
+        )
+      }
+    >
+      {label}
+    </Button>
+  );
+}
+
 function BackupSummary({
   backup,
   incoming,
@@ -158,7 +210,9 @@ function BackupSummary({
       ) : !stats ? (
         <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
       ) : null}
-      {latest.cleanupPending && <Text.S color={colors.text.warning}>{t('backups.cleanupWarning')}</Text.S>}
+      {latest.cleanupPending && !latest.frozen && (
+        <Text.S color={colors.text.warning}>{t('backups.cleanupWarning')}</Text.S>
+      )}
     </>
   );
 
@@ -485,7 +539,13 @@ export default function BackupsPage() {
             </Button>
           </RunTime>
         )}
-        {incoming?.frozen && <SecondaryText>{t('api.backup.frozen')}</SecondaryText>}
+        <WrappingRow style={{ justifyContent: 'flex-end' }}>
+          {source && outgoing && !sourceOffline && <LocalBackupAction server={source} backup={outgoing} />}
+          {destination && incoming && !destinationOffline && (
+            <LocalBackupAction server={destination} backup={incoming} />
+          )}
+        </WrappingRow>
+        {incoming?.frozen && <Text.S color={colors.text.warning}>{t('api.backup.frozen')}</Text.S>}
         <BackupSummary backup={backup} incoming={incoming} route={route} date={date} />
 
         {retained ? (
@@ -561,7 +621,7 @@ export default function BackupsPage() {
               {t('backups.retryPair')}
             </Button>
           )}
-          {retained && destination && (
+          {retained && !incoming.frozen && destination && (
             <Button
               variant="destructive"
               disabled={Boolean(busy || (incoming.pendingDeletion && incoming.pendingDeletion !== 'all'))}

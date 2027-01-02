@@ -73,6 +73,15 @@ Verify the route, ID and dates before confirming an action. A hold, pin, freeze 
 
 [Pending deletions](src/services/backup-storage.service.ts) block backup and restore. Fix mount or permission issues before retrying.
 
+### Isolate a suspect backup server
+
+Sign in to the surviving server as an owner or admin. In **Backups**, check the direction on each card. These controls work with only the surviving server connected. Pausing the schedule still allows manual runs.
+
+1. For **survivor → suspect**, choose **Stop sending**. This cancels transfers and removes the local plan, including scheduled runs and retries. It cannot recall data already sent.
+2. For **suspect → survivor**, choose **Freeze history**. This unlinks the incoming plan, revokes its keys and protects published dates across restarts. It also works on retained history. You can still browse, add pins and extend holds. Shorter holds, unpinning, deletion, clearing and automatic expiry are blocked.
+3. Use [Library recovery](#transfer-a-library-to-a-fresh-server) to approve read access for a fresh replacement and one trusted complete date. Keep the freeze in place. **A valid checksum verifies the recorded bytes. It cannot tell you when the compromise began.**
+4. Verify the recovered files and private access. Create and test a new pair for each direction you need. **Lift freeze** only when history management is safe again. It preserves holds and pins and never reactivates old access.
+
 ### Restore
 
 [Restore](src/common/backup-restore.ts) verifies contents, skips existing files and missing shelves, and adds missing notes. **Replace overwrites matching notes, including trashed ones.**

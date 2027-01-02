@@ -6,6 +6,7 @@ import {
   DeleteBackupDataRequest,
   RestoreBackupRequest,
   type TokenPayload,
+  UpdateBackupFreezeRequest,
   UpdateBackupPinRequest,
   UpdateBackupReserveRequest,
   UpdateBackupRequest,
@@ -47,6 +48,16 @@ export class BackupsController {
   @Post(':id/trigger')
   trigger(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.trigger(id, user);
+  }
+
+  @Post(':id/stop')
+  stop(@Param('id') id: string, @User() user: TokenPayload) {
+    return this.backupsService.stop(id, user);
+  }
+
+  @Patch(':id/freeze')
+  freeze(@Param('id') id: string, @Body() dto: UpdateBackupFreezeRequest, @User() user: TokenPayload) {
+    return this.backupsService.freeze(id, dto.frozen, user);
   }
 
   @Post(':id/browse')

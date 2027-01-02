@@ -25,7 +25,12 @@ import {
   type BackupCall,
 } from '@/common/backup-peer';
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
-import { receiveSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
+import {
+  forgetSnapshot,
+  receiveSnapshot,
+  receivingSnapshot,
+  recoverPublication,
+} from '@/common/backup-snapshot-receiver';
 import {
   previewHold,
   publicSnapshot,
@@ -50,6 +55,8 @@ function assertConfirmed(backup: Backup) {
   if (backup.pending || backup.unlinked) throw Err.Conflict('api.backup.pending');
   if (backup.direction !== 'outgoing') throw Err.BadRequest('api.backupsOutgoingTriggerOnly');
 }
+
+const unlink = { unlinked: true, active: false, pending: false, nextRunAt: null, sealedKey: null, peerKey: null };
 
 @Injectable()
 export class BackupsService {
@@ -126,7 +133,7 @@ export class BackupsService {
 
   async update(id: string, dto: UpdateBackupRequest, user: TokenPayload) {
     assertBackupAccess(user);
-    return this.runner.exclusive(id, async () => {
+    return this.runner.exclusive(id, async (signal) => {
       const current = await this.get(id);
       if (current.running || this.runner.restores.has(id)) throw Err.Conflict('api.backupsAlreadyRunning');
       if (current.unlinked) throw Err.Conflict('api.backup.pending');
@@ -141,7 +148,7 @@ export class BackupsService {
       // Confirmation is idempotent if either side lost the last response.
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (!incoming) {
-        const call = peerCall({ ...current, ...options, peerKey });
+        const call = peerCall({ ...current, ...options, peerKey }, signal);
         await call('confirm', { timeZone });
       }
       const restart = options.schedule !== current.schedule || options.active !== current.active;
@@ -163,6 +170,42 @@ export class BackupsService {
     });
   }
 
+  async stop(id: string, user: TokenPayload) {
+    assertBackupAccess(user);
+    if ((await this.get(id)).direction !== 'outgoing') throw Err.Forbidden('api.backupsManageUnauthorized');
+    return this.runner.exclusive(
+      id,
+      async () => {
+        await this.prisma.backup.deleteMany({ where: { id, direction: 'outgoing' } });
+        return { unlinked: true };
+      },
+      true
+    );
+  }
+
+  async freeze(id: string, frozen: boolean, user: TokenPayload) {
+    assertBackupAccess(user);
+    if ((await this.get(id)).direction !== 'incoming') throw Err.Forbidden('api.backupsManageUnauthorized');
+    return this.runner.exclusive(
+      id,
+      async () => {
+        // Revoke and protect in one write, even if the storage mount is offline.
+        // Lifting protection never restores the old keys or schedule.
+        await this.prisma.backup.updateMany({
+          where: { id, direction: 'incoming', frozen: !frozen },
+          data: { frozen, ...(frozen && unlink) },
+        });
+        if (frozen) {
+          clearTimeout(this.runner.restores.get(id));
+          this.runner.restores.delete(id);
+          await forgetSnapshot(id);
+        }
+        return { frozen };
+      },
+      frozen
+    );
+  }
+
   async remove(id: string, user: TokenPayload) {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
@@ -172,7 +215,7 @@ export class BackupsService {
       if (backup?.direction === 'incoming' && !backup.unlinked) {
         await this.prisma.backup.update({
           where: { id },
-          data: { unlinked: true, active: false, pending: false, nextRunAt: null, sealedKey: null, peerKey: null },
+          data: unlink,
         });
       }
       return { unlinked: true };
@@ -273,10 +316,13 @@ export class BackupsService {
       const local: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
       return browseSnapshots(local, dto);
     }
-    assertConfirmed(backup);
-    const result = await browseSnapshots(peerCall(backup), dto);
-    if (!dto.snapshot) await this.refreshCoverage(backup, result.snapshots);
-    return result;
+    return this.runner.exclusive(id, async (signal) => {
+      const current = await this.get(id);
+      assertConfirmed(current);
+      const result = await browseSnapshots(peerCall(current, signal), dto);
+      if (!dto.snapshot) await this.refreshCoverage(current, result.snapshots);
+      return result;
+    });
   }
 
   // Browsing can reveal damage or an intentional deletion since the last
@@ -299,12 +345,12 @@ export class BackupsService {
 
   async restore(id: string, dto: RestoreBackupRequest, user: TokenPayload) {
     assertBackupAccess(user);
-    return this.runner.exclusive(id, async () => {
+    return this.runner.exclusive(id, async (signal) => {
       const backup = await this.get(id);
       assertConfirmed(backup);
       if (backup.running) throw Err.Conflict('api.backupsAlreadyRunning');
       let photos = false;
-      const call = peerCall(backup);
+      const call = peerCall(backup, signal);
       await call('restore.begin', {});
       try {
         return await restoreBackup(this.prisma, call, dto, (kind, shelfId, size) => {
@@ -324,9 +370,12 @@ export class BackupsService {
     if (!pairId || !/^[a-f0-9-]{36}$/.test(pairId)) throw Err.Forbidden('api.backup.peer');
     const pair = await this.prisma.backup.findUnique({ where: { pairId }, select: { id: true } });
     if (!pair) throw Err.Forbidden('api.backup.peer');
-    return this.runner.exclusive(pair.id, async () => {
+    return this.runner.exclusive(pair.id, async (signal) => {
+      // A stalled request body must not hold the pair lock during isolation.
+      signal.addEventListener('abort', () => req.destroy(), { once: true });
       const current = await this.get(pair.id);
       return receivePeer(this.prisma, current, req, res, async (op, data, bytes) => {
+        signal.throwIfAborted();
         const backup = await recoverPublication(this.prisma, current);
         if (op === 'confirm') {
           if (!isRecord(data) || typeof data.timeZone !== 'string') throw Err.Forbidden('api.backup.peer');
@@ -377,9 +426,8 @@ export class BackupsService {
 
         const receive = async () => {
           try {
-            return await receiveSnapshot(this.prisma, backup, op, data, bytes, AbortSignal.timeout(120_000), () =>
-              this.space.acquire()
-            );
+            const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+            return await receiveSnapshot(this.prisma, backup, op, data, bytes, deadline, () => this.space.acquire());
           } catch (error) {
             if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
               throw new BackupPeerError('api.backup.lowSpace');

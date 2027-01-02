@@ -43,12 +43,16 @@ export function incomingBackup(prisma: CoreFixture['prisma'], createdById: strin
   });
 }
 
+export function backupRequests(api: string, owner: string) {
+  return async (path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) => {
+    return expectJson(status, httpRequest(api + '/backups' + path, { token: owner, method, body }));
+  };
+}
+
 async function signIn(base: string) {
   const api = base + '/api';
   const { userId: adminId, owner, token } = await setupAccounts(api, 'admin');
-  async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
-    return expectJson(status, httpRequest(api + '/backups' + path, { token: owner, method, body }));
-  }
+  const send = backupRequests(api, owner);
   const cached = async () => (await expectJson(200, httpRequest(api + '/files/storage', { token }))).backups;
   const usage = async () => {
     const scan: FileStorageResponse = await expectJson(
@@ -69,7 +73,7 @@ async function signIn(base: string) {
   return { base, adminId, owner, token, send, usage, cached };
 }
 
-async function startReceiver(cleanup: AsyncDisposableStack) {
+export async function startReceiver(cleanup: AsyncDisposableStack) {
   const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'stowfinch-archive-')));
   const storage = join(tempDir, 'receiver-storage');
   const env = {
@@ -139,6 +143,8 @@ async function startReceiver(cleanup: AsyncDisposableStack) {
     dropWrite: false,
     afterWrite: undefined as (() => Promise<void>) | undefined,
     dropCommit: false,
+    holdCommit: undefined as Promise<void> | undefined,
+    stalledClosed: false,
     dropStatus: false,
     statusChecks: 0,
     stallWrite: false,
@@ -150,6 +156,11 @@ async function startReceiver(cleanup: AsyncDisposableStack) {
   const proxy = createServer({ cert: ca, key: await readFile(key) }, async (req, res) => {
     if (state.offline) return res.destroy();
     const op = req.headers['x-backup-op'];
+    if (op === 'snapshot.commit' && state.holdCommit) {
+      const hold = state.holdCommit;
+      state.holdCommit = undefined;
+      await hold;
+    }
     if (op === 'read' && ++state.recoveryReads === state.dropRecoveryAt) return res.destroy();
     if (op === 'read' && state.recoveryReads === state.stallRecoveryAt) return;
     if (op === 'read' && state.holdRecovery) await state.holdRecovery;
@@ -184,6 +195,7 @@ async function startReceiver(cleanup: AsyncDisposableStack) {
       }
       if (state.stallWrite && op === 'snapshot.write') {
         state.stallWrite = false;
+        res.once('close', () => (state.stalledClosed = true));
         response.resume();
         return;
       }
@@ -212,12 +224,13 @@ async function startReceiver(cleanup: AsyncDisposableStack) {
     ...destination,
     tempDir,
     stop,
-    async restart(origin?: string) {
+    async restart(origin?: string, trust?: string) {
       await stop();
+      if (trust) Object.assign(env, { NODE_EXTRA_CA_CERTS: trust });
       receiver = launch(new URL(base).port, origin);
       await ready();
     },
-    async command(command: 'blockPruning' | 'retry' | 'expireRecovery') {
+    async command(command: 'blockPruning' | 'deferPruning' | 'retry' | 'expireRecovery') {
       receiver.send(command);
       await once(receiver, 'message');
     },
