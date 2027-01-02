@@ -164,6 +164,7 @@ const localeKeys = [
   'api.backup.entireLibrary',
   'api.backup.damaged',
   'api.backup.changed',
+  'api.backup.pinned',
   'api.backup.cleanupFailed',
   'api.backup.unlinkFirst',
   'api.backup.interrupted',

@@ -47,6 +47,8 @@ export {
   PenLine,
   Pencil,
   PencilLine,
+  Pin,
+  PinOff,
   Play,
   Plus,
   RefreshCw,

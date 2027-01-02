@@ -58,7 +58,9 @@ At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It
 
 **Backups** shows source capture and destination publication times. After first approving Entire library, check **Activity** for missing or stale complete coverage separately from missed runs. A partial success leaves the last complete capture unchanged. Browsing dates refreshes known coverage after damage or deletion.
 
-On the receiver, owners and admins should verify the route, ID and dates in **Backups**.
+On the receiver, owners and admins can pin a date in **Backups → Snapshots**. Pins survive restarts and unlinking, and don't count toward calendar limits. Unpin a date before deleting it or clearing its backup. Unpinning restores normal retention and leaves recovery holds in place.
+
+Verify the route, ID and dates before confirming an action.
 
 | Action                | Effect                                                                          |
 | --------------------- | ------------------------------------------------------------------------------- |

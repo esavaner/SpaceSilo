@@ -21,6 +21,10 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   const dir = join(storage, '_backups', old.id);
   const snapshot = '2026-03-02T03-04-05.000Z-' + randomUUID();
   const path = '/snapshots/' + snapshot;
+  const pin = (path: string, status: number, pinned = true) =>
+    expectJson(status, httpRequest(url + path, { method: 'PATCH', token, body: { pinned } }));
+  await pin('/snapshots/.pending', 400);
+  await pin(path, 404);
   const copy = join(dir, snapshot);
   await fs.mkdir(copy, { recursive: true });
   await fs.writeFile(join(copy, 'broken'), 'damaged');
@@ -29,6 +33,7 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   await remove('/snapshots/all', revision, 400);
   await remove('/snapshots/.pending', revision, 400);
   await prisma.user.update({ where: { id: userId }, data: { role: 'user' } });
+  await pin(path, 401);
   await remove(path, revision, 401);
   expect(existsSync(copy)).toBe(true);
 
@@ -38,6 +43,18 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   await remove('/retained', retained.revision, 401);
   await prisma.user.update({ where: { id: userId }, data: { role: 'admin' } });
   await remove(path, revision, 409);
+
+  // Corruption or a missing folder must not hide a pin or make it impossible to release.
+  await pin(path, 200);
+  await fs.writeFile(join(copy, 'stats.json'), JSON.stringify({ id: 'mismatch' }));
+  expect((await browse()).snapshots).toMatchObject([{ id: snapshot, damage: 'identifier', pinned: true }]);
+  await fs.rename(copy, join(dir, '.offline'));
+  expect((await browse()).snapshots).toMatchObject([{ id: snapshot, damage: 'manifest', pinned: true }]);
+  expect(await remove('/retained', retained.revision, 409)).toMatchObject({ message: 'api.backup.pinned' });
+  await pin(path, 200, false);
+  await fs.rename(join(dir, '.offline'), copy);
+  await fs.unlink(join(copy, 'stats.json'));
+
   const current = await create('current', false);
   const other = join(storage, '_backups', current.id);
   await fs.mkdir(other);
@@ -53,6 +70,7 @@ it('resumes only the confirmed local deletion and keeps unavailable storage, oth
   interrupted.mockRestore();
   expect(await fs.readdir(copy)).toEqual([]);
   expect(await browse()).toMatchObject({ snapshots: [], pendingDeletion: snapshot });
+  await pin(path, 409);
   await browse({ snapshot }, 404);
   await remove('/retained', retained.revision, 409);
   await remove(path, retained.revision);

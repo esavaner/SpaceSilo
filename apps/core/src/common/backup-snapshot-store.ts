@@ -5,16 +5,18 @@ import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { invalidPath } from './api-message';
+import { Err, invalidPath } from './api-message';
 import { inspectManifest, manifestLines, type SnapshotEntry } from './backup-manifest';
 import { environment } from './env.validation';
 import { childPath } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
+import type { PrismaService } from './prisma.service';
 import { resolveStorageNamespacePath } from './shelf-path';
 import { ignoreMissing } from './utils';
 
 type Snapshot = {
   id: string;
+  pinned?: boolean;
   createdAt: string | null;
   sourceCreatedAt: string | null;
   stats?: BackupStatsResponse;
@@ -66,7 +68,9 @@ export function pairDirectory(backup: Backup) {
 export function snapshotDirectory(backup: Backup, id: string) {
   if (!snapshotDate(id)) throw invalidPath();
   const directory = childPath(pairDirectory(backup), id);
-  if (!lstatSync(directory).isDirectory()) throw invalidPath();
+  const stats = lstatSync(directory, { throwIfNoEntry: false });
+  if (!stats) throw Err.NotFound('api.backupsErrorNotFound');
+  if (!stats.isDirectory()) throw invalidPath();
   return directory;
 }
 
@@ -119,30 +123,42 @@ export async function inspectSnapshot(pair: string, id: string): Promise<Snapsho
   return { ...info, stats, coverage: bound.format === 1 && bound.coverage === 'complete' ? 'complete' : 'partial' };
 }
 
-export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
+export async function listSnapshots(backup: Backup, pins = new Set<string>()): Promise<Snapshot[]> {
   // Only a missing pair directory on available storage represents a first run.
   if (!(await fs.lstat(environment.storagePath)).isDirectory()) throw invalidPath();
   const directory = pairDirectory(backup);
   if (backup.pendingDeletion === 'all') return [];
-  const names = (await fs.readdir(directory).catch(ignoreMissing)) ?? [];
+  const names = new Set(await fs.readdir(directory).catch(ignoreMissing));
+  // Keep a missing pinned copy visible for explicit unpinning before pair cleanup.
+  for (const id of pins) names.add(id);
   const snapshots: Snapshot[] = [];
-  for (const id of names.sort().reverse())
-    if (!id.startsWith('.') && id !== backup.pendingDeletion) snapshots.push(await inspectSnapshot(directory, id));
+  for (const id of [...names].sort().reverse()) {
+    if (id.startsWith('.') || id === backup.pendingDeletion) continue;
+    const snapshot = await inspectSnapshot(directory, id);
+    if (pins.has(id)) snapshot.pinned = true;
+    snapshots.push(snapshot);
+  }
   return snapshots;
+}
+
+export async function snapshotInventory(prisma: PrismaService, backup: Backup) {
+  const pins = await prisma.backupPin.findMany({ where: { backupId: backup.id }, select: { snapshot: true } });
+  return listSnapshots(backup, new Set(pins.map((pin) => pin.snapshot)));
 }
 
 export function publicSnapshot({
   id,
+  pinned,
   sourceCreatedAt: createdAt,
   createdAt: publishedAt,
   damage,
   stats,
   coverage,
 }: Snapshot): BackupSnapshot {
-  if (damage === 'identifier') return { id: null, createdAt: null, damage };
-  if (damage === 'metadata') return { id, createdAt, damage, stats: stats! };
-  if (damage === 'manifest') return { id, createdAt, damage };
-  return { id, createdAt: createdAt!, publishedAt: publishedAt!, coverage };
+  if (damage === 'identifier') return { id: pinned && publishedAt ? id : null, createdAt: null, damage, pinned };
+  if (damage === 'metadata') return { id, createdAt, damage, stats: stats!, pinned };
+  if (damage === 'manifest') return { id, createdAt, damage, pinned };
+  return { id, createdAt: createdAt!, publishedAt: publishedAt!, coverage, pinned };
 }
 
 export function completeTimes(snapshots: Snapshot[]) {
@@ -161,7 +177,8 @@ export function snapshotRevision(backup: Backup, snapshots: Snapshot[]) {
 // One latest generation plus the newest *previous* generation in each UTC
 // bucket. A second run today must not immediately replace today's only copy.
 export function expiredSnapshots(backups: Snapshot[], policy: Pick<Backup, 'daily' | 'weekly' | 'monthly'>) {
-  const healthy = backups.filter((snapshot) => !snapshot.damage);
+  // A pin is extra history and must not consume an ordinary retention slot.
+  const healthy = backups.filter((snapshot) => !snapshot.damage && !snapshot.pinned);
   return [true, false].flatMap((complete) =>
     expiredHistory(
       healthy.filter((snapshot) => (snapshot.coverage === 'complete') === complete),
@@ -190,12 +207,12 @@ function expiredHistory(healthy: Snapshot[], policy: Pick<Backup, 'daily' | 'wee
   });
 }
 
-export async function pruneSnapshots(backup: Backup, held: Set<string>) {
+export async function pruneSnapshots(prisma: PrismaService, backup: Backup, held: Set<string>) {
   const removing = path.join(pairDirectory(backup), '.removing');
   const remove = () => fs.rm(removing, { recursive: true, force: true });
   await remove();
   if (backup.unlinked) return;
-  for (const { id } of expiredSnapshots(await listSnapshots(backup), backup)) {
+  for (const { id } of expiredSnapshots(await snapshotInventory(prisma, backup), backup)) {
     if (held.has(id)) continue;
     // Never leave partially pruned snapshots visible after a crash.
     await fs.rename(snapshotDirectory(backup, id), removing);

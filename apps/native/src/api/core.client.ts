@@ -431,6 +431,8 @@ export class CoreApiClient extends ApiClient {
     update: this.byId<Api.UpdateBackupRequest, Api.BackupResponse>('PATCH', '/backups'),
     trigger: (id: string) => this.send<Api.BackupResponse>('POST', resourcePath('/backups', id, 'trigger')),
     remove: (id: string) => this.send<{ unlinked: true }>('DELETE', resourcePath('/backups', id)),
+    setSnapshotPin: (id: string, snapshot: string, dto: Api.UpdateBackupPinRequest) =>
+      this.send<{ pinned: boolean }>('PATCH', resourcePath('/backups', id, 'snapshots', snapshot), dto),
     deleteSnapshot: (id: string, snapshot: string, dto: Api.DeleteBackupDataRequest) =>
       this.send<{ deleted: true }>('DELETE', resourcePath('/backups', id, 'snapshots', snapshot), dto),
     clearRetained: this.byId<Api.DeleteBackupDataRequest, { deleted: true }>('DELETE', '/backups', 'retained'),

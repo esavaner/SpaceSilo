@@ -27,8 +27,11 @@ it('resumes a held date after a mid-file interruption, expiry and both restarts,
   await target.write();
   await target.post(id + '/retry');
   await target.wait('api.backup.approvalExpired');
+  const snapshot = remote + '/snapshots/' + point.snapshot;
+  await destination.send(snapshot, { pinned: true }, 'PATCH');
+  await destination.send(snapshot, { pinned: false }, 'PATCH');
   await run();
-  await removeSnapshot(point.snapshot, 409);
+  expect(await removeSnapshot(point.snapshot, 409)).toMatchObject({ message: 'api.backup.recovering' });
   await destination.send(remote, undefined, 'DELETE');
   const clear = async (status: number) =>
     destination.send(remote + '/retained', { revision: (await inventory()).revision }, 'DELETE', status);

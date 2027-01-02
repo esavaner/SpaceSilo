@@ -12,7 +12,7 @@ import {
 } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { Err } from '@/common/api-message';
+import { Err, invalidPath } from '@/common/api-message';
 import { backupConfig, backupOptions, backupResponse, nextRun } from '@/common/backup-config';
 import {
   approval,
@@ -25,7 +25,13 @@ import {
 } from '@/common/backup-peer';
 import { browseSnapshots, receiveRestore, restoreBackup } from '@/common/backup-restore';
 import { receiveSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
-import { listSnapshots, publicSnapshot, snapshotRevision } from '@/common/backup-snapshot-store';
+import {
+  publicSnapshot,
+  snapshotDate,
+  snapshotDirectory,
+  snapshotInventory,
+  snapshotRevision,
+} from '@/common/backup-snapshot-store';
 import { isUniqueConflict, PrismaService } from '@/common/prisma.service';
 import { BackupRunner } from './backup-runner.service';
 import { BackupSpaceService } from './backup-space.service';
@@ -171,6 +177,25 @@ export class BackupsService {
     });
   }
 
+  async setSnapshotPin(id: string, snapshot: string, pinned: boolean, user: TokenPayload) {
+    assertBackupAccess(user);
+    return this.runner.exclusive(id, async () => {
+      const backup = await this.get(id);
+      if (backup.direction !== 'incoming') throw Err.Forbidden('api.backupsManageUnauthorized');
+      if (backup.pendingDeletion === 'all' || backup.pendingDeletion === snapshot)
+        throw Err.Conflict('api.backup.changed');
+      const key = { backupId: id, snapshot };
+      if (pinned) {
+        snapshotDirectory(backup, snapshot);
+        await this.prisma.backupPin.upsert({ where: { backupId_snapshot: key }, create: key, update: {} });
+      } else {
+        if (!snapshotDate(snapshot)) throw invalidPath();
+        await this.prisma.backupPin.deleteMany({ where: key });
+      }
+      return { pinned };
+    });
+  }
+
   async deleteData(id: string, dto: DeleteBackupDataRequest, user: TokenPayload, snapshot?: string) {
     assertBackupAccess(user);
     return this.runner.exclusive(id, async () => {
@@ -205,7 +230,7 @@ export class BackupsService {
     const backup = await this.get(id);
     if (backup.direction === 'incoming') {
       if (!dto.snapshot) {
-        const snapshots = await listSnapshots(backup);
+        const snapshots = await snapshotInventory(this.prisma, backup);
         const dates = snapshots.map(publicSnapshot);
         await this.refreshCoverage(backup, dates);
         return {
@@ -311,7 +336,7 @@ export class BackupsService {
             expiry.refresh();
           }
           if (op === 'restore.list') {
-            const dates = (await listSnapshots(backup)).map(publicSnapshot);
+            const dates = (await snapshotInventory(this.prisma, backup)).map(publicSnapshot);
             await this.refreshCoverage(backup, dates);
             return dates;
           }

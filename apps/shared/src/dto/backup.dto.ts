@@ -1,6 +1,6 @@
 import { MAX_BACKUP_RESERVE_MIB, MAX_BACKUP_RETENTION, type BackupCategory } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
-import { IsIn, IsString, IsUrl, IsUUID, Max, Matches } from 'class-validator';
+import { IsBoolean, IsIn, IsString, IsUrl, IsUUID, Max, Matches } from 'class-validator';
 import {
   NonEmptyString,
   NonNegativeInt,
@@ -197,11 +197,18 @@ export interface RecoveryStatus {
     | null;
 }
 
-export type BackupSnapshot =
+export type BackupSnapshot = { pinned?: boolean } & (
   | { id: string; createdAt: string; damage?: undefined; coverage?: 'complete' | 'partial'; publishedAt?: string }
   | { id: string; createdAt: string | null; damage: 'metadata'; stats: BackupStatsResponse }
   | { id: string; createdAt: string | null; damage: 'manifest' }
-  | { id: null; createdAt: null; damage: 'identifier' };
+  | { id: string | null; createdAt: null; damage: 'identifier' }
+);
+
+export class UpdateBackupPinRequest {
+  @OriginalValue()
+  @IsBoolean()
+  pinned!: boolean;
+}
 
 export interface BackupBrowseResponse {
   snapshots: BackupSnapshot[];

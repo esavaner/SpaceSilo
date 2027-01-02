@@ -426,7 +426,7 @@ export async function cleanupSnapshot(prisma: PrismaService, backup: Backup) {
       where: { backupId: backup.id, held: true },
       select: { snapshot: true },
     });
-    await pruneSnapshots(backup, new Set(grants.map((grant) => grant.snapshot)));
+    await pruneSnapshots(prisma, backup, new Set(grants.map((grant) => grant.snapshot)));
     return await prisma.backup.update({ where: { id: backup.id }, data: { cleanupPending: false } });
   } catch {
     return backup;

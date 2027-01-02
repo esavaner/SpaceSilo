@@ -160,11 +160,21 @@ model Backup {
 
   createdById              String
   createdBy                User            @relation(fields: [createdById], references: [id])
+  pins                     BackupPin[]
 
   // Retained copies stay private under _backups/<id> even after re-pairing.
   @@unique([sourceServerKey], map: "Backup_incoming_key", where: { direction: "incoming", unlinked: false })
   @@unique([sourceServerKey, destinationServerKey], map: "Backup_outgoing_key", where: { direction: "outgoing" })
   @@index([direction, active, nextRunAt])
+}
+
+// Receiver decisions survive unlinking and are independent of recovery grants.
+model BackupPin {
+  backupId String
+  snapshot String
+  backup   Backup @relation(fields: [backupId], references: [id], onDelete: Restrict)
+
+  @@id([backupId, snapshot])
 }
 
 // A grant is independent of the original pairing. Expiry stops reads but

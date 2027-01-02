@@ -5,8 +5,9 @@ import { pairedBackup } from '../test/fixtures/backup-pair';
 import { signInAt } from '../test/fixtures/browser';
 
 it('lets the source cancel, then restore a missing file without allowing snapshot deletion', async (ctx) => {
-  const { source, run, folder, state } = await pairedBackup();
-  await run();
+  const { source, destination, remote, run, folder, state } = await pairedBackup();
+  const { lastPublication } = await run();
+  await destination.send(remote + '/snapshots/' + lastPublication, { pinned: true }, 'PATCH');
   const missing = join(folder, 'small.txt');
   await unlink(missing);
   const page = await signInAt(ctx, source.base, 'owner');
@@ -15,6 +16,8 @@ it('lets the source cancel, then restore a missing file without allowing snapsho
   await button('Snapshots').click();
   const snapshot = page.getByRole('dialog').getByRole('button', { name: /\d{4}/ });
   await snapshot.waitFor();
+  await snapshot.getByText(/^Pinned/).waitFor();
+  expect(await button(/^(Pin|Unpin) snapshot/).count()).toBe(0);
   expect(await button(/^Delete snapshot/).count()).toBe(0);
   await snapshot.click();
   await button('Restore entire snapshot').click();

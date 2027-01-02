@@ -5,6 +5,7 @@ import {
   DeleteBackupDataRequest,
   RestoreBackupRequest,
   type TokenPayload,
+  UpdateBackupPinRequest,
   UpdateBackupReserveRequest,
   UpdateBackupRequest,
 } from '@repo/shared/server';
@@ -67,6 +68,16 @@ export class BackupsController {
   @Delete(':id')
   remove(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.remove(id, user);
+  }
+
+  @Patch(':id/snapshots/:snapshot')
+  setSnapshotPin(
+    @Param('id') id: string,
+    @Param('snapshot') snapshot: string,
+    @Body() dto: UpdateBackupPinRequest,
+    @User() user: TokenPayload
+  ) {
+    return this.backupsService.setSnapshotPin(id, snapshot, dto.pinned, user);
   }
 
   @Delete(':id/snapshots/:snapshot')

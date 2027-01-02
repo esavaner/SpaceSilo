@@ -298,6 +298,13 @@ CREATE TABLE "Backup" (
     CONSTRAINT "Backup_pkey" PRIMARY KEY ("id")
 );
 
+CREATE TABLE "BackupPin" (
+    "backupId" TEXT NOT NULL,
+    "snapshot" TEXT NOT NULL,
+    CONSTRAINT "BackupPin_pkey" PRIMARY KEY ("backupId", "snapshot"),
+    CONSTRAINT "BackupPin_backupId_fkey" FOREIGN KEY ("backupId") REFERENCES "Backup"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
 CREATE TABLE "RecoveryGrant" (
     "id" TEXT PRIMARY KEY,
     "backupId" TEXT NOT NULL,

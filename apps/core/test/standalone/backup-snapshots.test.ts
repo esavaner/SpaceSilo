@@ -37,6 +37,7 @@ const update = vi.fn(async ({ data }) => {
 });
 const prisma = {
   backup: { update },
+  backupPin: { findMany: async () => [] },
   recoveryGrant: { findMany: async () => [] },
   shelf: { findFirst: async () => ({ id: 'one' }) },
 } as unknown as PrismaService;

@@ -54,6 +54,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   const [restoring, setRestoring] = useState(false);
   const [deletion, setDeletion] = useState<{ id: string; revision: string }>();
   const [deleting, setDeleting] = useState(false);
+  const [pinning, setPinning] = useState<string>();
   const api = server.client.backups;
   const { data, error, isPending, refetch } = useQuery({
     queryKey: ['backup-snapshots', server.id, backup.id, snapshot?.id, path, offset],
@@ -117,6 +118,18 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   };
 
   const revision = backup.direction === 'incoming' && !error ? data?.revision : undefined;
+  const setPin = async (id: string, pinned: boolean) => {
+    if (pinning || !revision) return;
+    setPinning(id);
+    try {
+      await api.setSnapshotPin(backup.id, id, { pinned });
+    } catch (problem) {
+      toast.error('backupFailed', tApiErr(t, problem, 'backups.snapshots.pinFailed'), { description: server.label });
+    } finally {
+      await invalidateServerQueries(queries, server.id, ['backup-snapshots']);
+      setPinning(undefined);
+    }
+  };
   const retry = data?.pendingDeletion === (clearRetained ? 'all' : deletion?.id);
   const changed = deletion && revision && deletion.revision !== revision;
   const cleanupBlocked = !!data?.pendingDeletion && !retry;
@@ -160,6 +173,23 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
   );
   if (clearRetained || deletion) {
     const copies = data?.snapshots ?? [];
+    const pinned = copies.filter((item) => item.pinned && (clearRetained || item.id === deletion?.id));
+    if (pinned.length) {
+      return (
+        <Modal closeLabel={t('close')} title={t(clearRetained ? 'backups.clear' : 'backups.snapshots.delete')}>
+          <Text.M weight={600}>{route}</Text.M>
+          <Text.M>{t('api.backup.pinned')}</Text.M>
+          <CompactStack>
+            {pinned.map((item) => (
+              <Text.M key={item.id}>{label(item)}</Text.M>
+            ))}
+          </CompactStack>
+          <ModalButtons>
+            <Button onPress={clearRetained ? closeModal : () => setDeletion(undefined)}>{t('close')}</Button>
+          </ModalButtons>
+        </Modal>
+      );
+    }
     const selected = deletion && copies.find((item) => item.id === deletion.id);
     const risk = deletion && deletionWarning(copies, deletion.id);
     return (
@@ -238,6 +268,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
       {snapshot && <SecondaryText selectable>{[label(snapshot), path].filter(Boolean).join(' · ')}</SecondaryText>}
       {snapshot?.damage && <SecondaryText>{warning(snapshot)}</SecondaryText>}
       {!restoreFrom && <SecondaryText>{t('backups.snapshots.readOnly')}</SecondaryText>}
+      {revision && !!data?.snapshots.length && <SecondaryText>{t('backups.snapshots.pinHelp')}</SecondaryText>}
       {loadState}
       {revision && data?.pendingDeletion && data.pendingDeletion !== 'all' && (
         <CompactStack>
@@ -283,6 +314,7 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
               const date = item.createdAt && new Date(item.createdAt);
               const published = !item.damage && item.publishedAt ? new Date(item.publishedAt) : undefined;
               const description = [
+                item.pinned && t('backups.snapshots.pinned'),
                 date && time.format(date),
                 !item.damage && t(item.coverage === 'complete' ? 'backups.complete' : 'backups.partial'),
                 published && t('backups.publishedDate', { date: day.format(published), time: time.format(published) }),
@@ -306,9 +338,27 @@ export function BackupSnapshotsModal({ server, backup, restoreFrom, clearRetaine
                       onPress={open}
                     />
                   </ItemDetails>
-                  {revision && item.id && !data.pendingDeletion && (
+                  {revision && item.id && (
+                    <IconButton
+                      icon={item.pinned ? Icon.PinOff : Icon.Pin}
+                      variant="link"
+                      center
+                      loading={pinning === item.id}
+                      disabled={!!pinning}
+                      style={{ marginRight: item.pinned || data.pendingDeletion ? 8 : 0 }}
+                      accessibilityLabel={t(
+                        item.pinned ? 'backups.snapshots.unpinLabel' : 'backups.snapshots.pinLabel',
+                        {
+                          date: label(item),
+                        }
+                      )}
+                      onPress={() => setPin(item.id!, !item.pinned)}
+                    />
+                  )}
+                  {revision && item.id && !item.pinned && !data.pendingDeletion && (
                     <IconButton
                       icon={Icon.Trash}
+                      disabled={!!pinning}
                       tone="error"
                       variant="link"
                       center

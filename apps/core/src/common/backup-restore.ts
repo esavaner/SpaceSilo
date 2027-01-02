@@ -161,15 +161,17 @@ export async function browseSnapshots(call: BackupCall, dto: BrowseBackupRequest
     const snapshots = list.map((item): BackupSnapshot => {
       if (!isRecord(item)) throw invalidCopy();
       const { id, createdAt, damage } = item;
+      const pinned = item.pinned === true || undefined;
       if (damage === 'identifier' && id === null && createdAt === null) return { id, createdAt, damage };
       if (typeof id !== 'string' || !snapshotDate(id) || !(createdAt === null || validSnapshotDate(createdAt)))
         throw invalidCopy();
-      if (damage === 'metadata') return { id, createdAt, damage, stats: backupStats(item.stats) };
-      if (damage === 'manifest') return { id, createdAt, damage };
+      if (damage === 'identifier' && pinned && createdAt === null) return { id, createdAt, damage, pinned };
+      if (damage === 'metadata') return { id, createdAt, damage, stats: backupStats(item.stats), pinned };
+      if (damage === 'manifest') return { id, createdAt, damage, pinned };
       if (damage !== undefined || !createdAt) throw invalidCopy();
       if (item.coverage === 'complete' || item.coverage === 'partial')
-        return { id, createdAt, coverage: item.coverage, publishedAt: snapshotDate(id)! };
-      return { id, createdAt };
+        return { id, createdAt, coverage: item.coverage, publishedAt: snapshotDate(id)!, pinned };
+      return { id, createdAt, pinned };
     });
     return { snapshots, entries: [] };
   }

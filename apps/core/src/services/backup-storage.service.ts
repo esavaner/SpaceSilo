@@ -4,7 +4,7 @@ import { Prisma, type Backup } from '@repo/shared/server';
 import fs from 'node:fs/promises';
 import { Err, invalidPath } from '@/common/api-message';
 import { transferExpiry } from '@/common/backup-snapshot-receiver';
-import { completeTimes, listSnapshots, snapshotDate, snapshotRevision } from '@/common/backup-snapshot-store';
+import { completeTimes, snapshotDate, snapshotInventory, snapshotRevision } from '@/common/backup-snapshot-store';
 import { environment } from '@/common/env.validation';
 import { purge } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, holdChild, type FileEntry } from '@/common/file-scope';
@@ -146,8 +146,9 @@ export class BackupStorageService implements OnModuleDestroy {
     }
 
     if (!pendingDeletion) {
-      const snapshots = await listSnapshots(backup);
+      const snapshots = await snapshotInventory(this.prisma, backup);
       const selected = snapshots.find((item) => item.id === snapshot);
+      if (snapshot ? selected?.pinned : snapshots.some((item) => item.pinned)) throw Err.Conflict('api.backup.pinned');
       if (snapshot && !selected) return;
       if (selected?.damage === 'identifier') throw Err.Conflict('api.backup.damaged');
       if (revision !== snapshotRevision(backup, snapshots)) throw Err.Conflict('api.backup.changed');
