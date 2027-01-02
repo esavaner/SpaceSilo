@@ -50,7 +50,15 @@ Both servers warn in **Activity** an hour after the first scheduled time without
 
 A cleanup warning in **Backups** or **Activity** means the snapshot was saved. You can browse it immediately. Check destination storage and permissions. The receiver retries cleanup automatically, even with schedules paused. If a receipt is lost, the source checks that run with the receiver before starting another transfer.
 
-After an interruption, retry **Run now**. The receiver can resume the same file path, revision and size across restarts. It keeps unfinished work for at least **seven days of inactivity** per pair, allowing an extra 30 minutes for activity recorded during long transfers. A changed revision starts from zero.
+### Long transfers and missed schedules
+
+The source shows bytes checked against the current capture, including reused files and rechecked prefixes. A run can continue for days. **Waiting** covers a queue, upload pacing, a restore or a pending publication receipt. Peer requests have a two-minute deadline. Core stops a transfer after ten minutes without progress, excluding time spent waiting for local resources. A stalled or interrupted run leaves the last published date intact.
+
+Active plans retry interruptions, network failures, stalls and changed captures after one minute, doubling the delay up to one hour. **Run now** can retry sooner. Paused schedules still allow manual runs and receipt checks. A retry captures the current library and asks the receiver which bytes match by path, revision and size. Both sides check resumed content. A changed revision or an expired part starts from zero. The receiver keeps unfinished work for at least **seven days of inactivity** per pair, allowing an extra 30 minutes for activity recorded during long transfers.
+
+**First missed backup** uses the source capture time of the latest published date. Several missed schedules produce one current capture. If another schedule passes during the transfer, the next scheduler poll starts one catch-up. Only successful publications create dates.
+
+Set `BACKUP_UPLOAD_KIB_PER_SECOND` on the source to limit aggregate file and recovery metadata uploads across server plans. Use an integer in KiB/s or `0` for unlimited (default). Restart Core to apply it. Request headers, control messages, restores and removable drives are outside this limit. Each server runs up to two local source operations and two receiver operations at a time. Network waits release local capacity. A restore can use a published snapshot between requests on the same pair. If it changes the captured library, Core checks for conflicts before publication.
 
 At startup and hourly, the receiver checks up to 16 linked pairs in rotation. It finishes interrupted `.removing` deletions and reclaims expired `.pending` and `.parts` directories, removing up to 512 entries per pair. Busy pairs, unavailable storage and failed deletions are retried on later passes. This check skips dated snapshots and unlinked backups.
 

@@ -374,6 +374,17 @@
     "lastSuccess": "Last successful backup",
     "missingTarget": "Sign in as an owner or admin on both servers to change the schedule, coverage or calendar limits.",
     "nextRun": "Next run",
+    "transfer": {
+      "waiting": "Waiting",
+      "preparing": "Preparing backup",
+      "running": "Running",
+      "interrupted": "Interrupted",
+      "stalled": "Stalled",
+      "progress": "Data checked",
+      "bytes": "{{done}} of {{total}}",
+      "retry": "Next retry",
+      "missed": "First missed backup · {{date}}"
+    },
     "overdue": "Backup overdue. No backup succeeded within an hour of the scheduled time. Check both servers and select Run now.",
     "partialUnlink": "Unlinked on one server. Check the other server when you reconnect.",
     "paused": "Paused",

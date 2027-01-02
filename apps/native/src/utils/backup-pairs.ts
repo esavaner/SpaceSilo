@@ -21,11 +21,16 @@ export type BackupPair = {
 // destination can issue a revision for destructive actions.
 export function snapshotAccess({ source, destination, incoming, outgoing }: BackupPair, ready: boolean) {
   const restoreFrom =
-    ready && source && outgoing && !outgoing.running && !incoming?.unlinked
-      ? { server: source, id: outgoing.id }
-      : undefined;
+    ready && source && outgoing && !incoming?.unlinked ? { server: source, id: outgoing.id } : undefined;
   if (incoming && destination) return { server: destination, backup: incoming, restoreFrom };
   if (restoreFrom && outgoing) return { server: restoreFrom.server, backup: outgoing, restoreFrom };
+}
+
+export function transferStatus(backup: BackupResponse) {
+  if (backup.waiting) return 'waiting';
+  if (backup.running) return backup.totalBytes == null ? 'preparing' : 'running';
+  if (backup.lastError === 'api.backup.timeout') return 'stalled';
+  if (backup.lastError === 'api.backup.interrupted' || backup.lastError === 'api.backup.peer') return 'interrupted';
 }
 
 export function deletionWarning(snapshots: BackupSnapshot[], id: string) {

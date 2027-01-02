@@ -230,7 +230,7 @@ export async function startReceiver(cleanup: AsyncDisposableStack) {
       receiver = launch(new URL(base).port, origin);
       await ready();
     },
-    async command(command: 'blockPruning' | 'deferPruning' | 'retry' | 'expireRecovery') {
+    async command(command: 'blockPruning' | 'deferPruning' | 'retry' | 'expireRecovery' | number) {
       receiver.send(command);
       await once(receiver, 'message');
     },

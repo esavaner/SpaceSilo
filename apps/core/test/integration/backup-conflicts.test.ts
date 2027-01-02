@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { recoveryPair } from '../fixtures/backup-pair';
@@ -15,6 +15,9 @@ it('refuses database edits and late filesystem changes without publishing mixed 
     async () => {
       await writeFile(file, 'changed!');
     },
+    async () => {
+      await mkdir(join(pair.tempDir, 'storage', 'new-shelf'));
+    },
   ]) {
     state.afterWrite = change;
     await source.send(target + '/trigger', {});
@@ -25,5 +28,6 @@ it('refuses database edits and late filesystem changes without publishing mixed 
     });
     expect((await pair.browse()).snapshots).toHaveLength(1);
   }
+  state.afterWrite = () => mkdir(join(pair.tempDir, 'storage', '_backups'));
   expect((await pair.run()).runCount).toBe(2);
 }, 120_000);

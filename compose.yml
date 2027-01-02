@@ -21,6 +21,7 @@ services:
       FILES_PATH: /data/files
       STORAGE_PATH: /data/storage
       APPDATA_PATH: /data/appdata
+      BACKUP_UPLOAD_KIB_PER_SECOND: ${BACKUP_UPLOAD_KIB_PER_SECOND:-0}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}

@@ -1,7 +1,7 @@
 import { isRecord, isResumeOffset, isSha256, selectedBackupCategories, transferChunkSize } from '@repo/shared/common';
 import type { BackupScope } from '@repo/shared/common';
 import { createHash, hash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, type BigIntStats } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LibraryCapture } from './backup-capture';
@@ -9,6 +9,7 @@ import { invalidCopy, sourceChanged } from './api-message';
 import { backupStats } from './backup-config';
 import { snapshotDate, validSnapshotDate } from './backup-snapshot-store';
 import type { BackupCall } from './backup-peer';
+import type { BackupProgress } from './backup-work';
 import { environment } from './env.validation';
 import { FileScope, holdChild, type FileEntry } from './file-scope';
 import { hashFile, mediaFileVersion } from './media-assets';
@@ -27,18 +28,28 @@ async function version(file: string) {
   return hash('sha256', identity);
 }
 
+async function rootNames(file: string) {
+  return (await fs.readdir(file)).filter((name) => !name.startsWith('_')).sort();
+}
+
+function rootIdentity(stats: BigIntStats, names: string[]) {
+  return hash('sha256', JSON.stringify([String(stats.dev), String(stats.ino), names]));
+}
+
 // Hold parents during the walk.
 // Only names for the current directories and a bounded metadata page are held.
 export async function* scan(
   entry: FileEntry,
   path: string,
   signal: AbortSignal,
-  capture?: LibraryCapture
+  capture?: LibraryCapture,
+  visibleRoots?: Map<string, string>
 ): AsyncGenerator<SourceEntry> {
   signal.throwIfAborted();
   const directory = entry.stats.isDirectory();
   if (!directory && capture && !capture.includesFile(path)) return;
-  const before = await version(entry.path);
+  const initial = await fs.stat(entry.path, { bigint: true });
+  const before = hash('sha256', mediaFileVersion(initial));
   const note = !directory && path.startsWith('notes/');
   yield {
     path,
@@ -50,8 +61,8 @@ export async function* scan(
   };
   if (directory) {
     const root = !path.includes('/');
-    const list = async () => (await fs.readdir(entry.path)).filter((name) => !root || !name.startsWith('_')).sort();
-    const names = await list();
+    const names = root ? await rootNames(entry.path) : (await fs.readdir(entry.path)).sort();
+    if (root) visibleRoots?.set(path, rootIdentity(initial, names));
     for (const name of names) {
       if (capture && !capture.includes(path, name)) continue;
       await using handles = new AsyncDisposableStack();
@@ -61,7 +72,10 @@ export async function* scan(
       yield* scan(child, path + '/' + name, signal, capture);
     }
     // Concurrent initialization of a reserved root doesn't affect the mirror.
-    if ((await version(entry.path)) !== before && (!root || JSON.stringify(names) !== JSON.stringify(await list())))
+    if (
+      (await version(entry.path)) !== before &&
+      (!root || JSON.stringify(names) !== JSON.stringify(await rootNames(entry.path)))
+    )
       throw sourceChanged();
   }
 }
@@ -72,7 +86,8 @@ async function sendFile(
   offset: number,
   id: string,
   call: BackupCall,
-  signal: AbortSignal
+  signal: AbortSignal,
+  progress?: BackupProgress
 ) {
   if (!isResumeOffset(offset, entry.size)) throw invalidCopy();
   await using handles = new AsyncDisposableStack();
@@ -94,8 +109,13 @@ async function sendFile(
   // Hash even a resumed prefix. Only the missing bytes cross the network.
   do {
     signal.throwIfAborted();
-    const length = Math.min(buffer.length, entry.size - position);
-    const { bytesRead } = await input.read(buffer, 0, length, position);
+    const length = Math.min(
+      buffer.length,
+      entry.size - position,
+      Math.max(0, offset - position) + (progress?.upload.chunkSize ?? buffer.length)
+    );
+    const read = () => input.read(buffer, 0, length, position);
+    const { bytesRead } = await (progress ? progress.local(read) : read());
     if (length && !bytesRead) throw sourceChanged();
     hash?.update(buffer.subarray(0, bytesRead));
     const start = position;
@@ -112,12 +132,14 @@ async function sendFile(
         signal.throwIfAborted();
         verified = await call<boolean>('snapshot.verify', { id });
       }
+      await progress?.advance(bytesRead);
       return sha256;
     }
     if (position > offset) {
       await call('snapshot.write', { id, path: entry.path, offset }, buffer.subarray(offset - start, bytesRead));
       offset = position;
     }
+    await progress?.advance(bytesRead);
   } while (position < entry.size);
   throw sourceChanged();
 }
@@ -144,11 +166,25 @@ export function snapshotReceipt(id: string, value: unknown) {
 
 // Record one ordered walk. Recheck the recorded identities (including reused
 // files and parent directories) without enumerating the tree or hashing it again.
-async function recordWalk(capture: LibraryCapture, kind: string, location: string, signal: AbortSignal) {
+async function recordWalk(
+  capture: LibraryCapture,
+  kind: string,
+  location: string,
+  signal: AbortSignal,
+  visibleRoots: Map<string, string>,
+  progress?: BackupProgress
+) {
   using scope = new FileScope(location);
   await using output = await fs.open(join(capture.directory, kind + '.ndjson'), 'wx');
   let lines = '';
-  for await (const entry of scan(scope.root(), kind, signal, capture)) {
+  let total = 0;
+  await using walk = scan(scope.root(), kind, signal, capture, visibleRoots);
+  for (;;) {
+    const step = await (progress ? progress.local(() => walk.next()) : walk.next());
+    if (step.done) break;
+    const entry = step.value;
+    total += entry.size;
+    await progress?.advance();
     snapshotPath(location, entry.path);
     lines += JSON.stringify(entry) + '\n';
     if (lines.length >= 128 * 1024) {
@@ -157,6 +193,7 @@ async function recordWalk(capture: LibraryCapture, kind: string, location: strin
     }
   }
   if (lines) await output.writeFile(lines);
+  return total;
 }
 
 async function* recorded(capture: LibraryCapture, kind: string): AsyncGenerator<SourceEntry> {
@@ -169,18 +206,30 @@ export async function runSnapshot(
   call: BackupCall,
   signal: AbortSignal,
   beforeCommit: (id: string) => Promise<void>,
-  capture?: LibraryCapture
+  capture?: LibraryCapture,
+  progress?: BackupProgress
 ) {
   const roots = { files: environment.filesPath, notes: notesPath, photos: environment.storagePath };
   const categories = selectedBackupCategories(backup).sort();
-  if (capture) for (const kind of categories) await recordWalk(capture, kind, roots[kind]!, signal);
+  const visibleRoots = new Map<string, string>();
+  if (capture) {
+    let total = 0;
+    for (const kind of categories)
+      total += await recordWalk(capture, kind, roots[kind]!, signal, visibleRoots, progress);
+    if (progress) {
+      progress.totalBytes = total;
+      await progress.advance(0, true);
+    }
+  }
   const sourceCreatedAt = capture?.capturedAt ?? new Date().toISOString();
   const id = await call<string>('snapshot.begin', { sourceCreatedAt });
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw invalidCopy();
+  if (progress) progress.keepAlive = () => call<void>('snapshot.refresh', { id });
   const digest = createHash('sha256');
   if (backup.entireLibrary) {
     if (!capture?.recoverySha256) throw invalidCopy();
-    for await (const bytes of createReadStream(capture.recovery, { highWaterMark: 1024 * 1024, signal })) {
+    const highWaterMark = Math.min(1024 * 1024, progress?.upload.chunkSize ?? transferChunkSize);
+    for await (const bytes of createReadStream(capture.recovery, { highWaterMark, signal })) {
       await call('snapshot.recovery', { id }, bytes);
     }
   }
@@ -199,8 +248,10 @@ export async function runSnapshot(
       if (!Array.isArray(plan) || page.length !== plan.length) throw invalidCopy();
       for (const [index, entry] of page.entries()) {
         const reply = plan[index];
-        const sha256 = typeof reply === 'number' ? await sendFile(root, entry, reply, id, call, signal) : reply;
+        const sha256 =
+          typeof reply === 'number' ? await sendFile(root, entry, reply, id, call, signal, progress) : reply;
         if (entry.directory ? sha256 !== null : !isSha256(sha256)) throw invalidCopy();
+        if (typeof reply === 'string') await progress?.advance(entry.size);
         capture?.checkFile(entry.path, sha256);
         digest.update(snapshotDigestEntry(entry, sha256));
       }
@@ -227,11 +278,24 @@ export async function runSnapshot(
       for await (const entry of recorded(capture, kind)) {
         signal.throwIfAborted();
         const file = join(roots[kind], ...entry.path.split('/').slice(1));
-        const stats = await fs.lstat(file, { bigint: true }).catch(() => null);
-        if (!stats || hash('sha256', mediaFileVersion(stats)) !== entry.version) throw sourceChanged();
+        const stat = () => fs.lstat(file, { bigint: true }).catch(() => null);
+        const stats = await (progress ? progress.local(stat) : stat());
+        if (!stats) throw sourceChanged();
+        if (hash('sha256', mediaFileVersion(stats)) !== entry.version) {
+          // A reciprocal run can initialize _backups during a long upload.
+          // Recheck only the changed root, never descend into received data.
+          if (
+            entry.path !== kind ||
+            !stats.isDirectory() ||
+            rootIdentity(stats, await rootNames(file)) !== visibleRoots.get(kind)
+          )
+            throw sourceChanged();
+        }
+        await progress?.advance();
       }
     }
-    await capture.validate();
+    if (progress) await progress.local(() => capture.validate());
+    else await capture.validate();
   }
   signal.throwIfAborted();
   await beforeCommit(id);

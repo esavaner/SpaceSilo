@@ -86,10 +86,11 @@ it('isolates an offline peer, recovers a pre-rewrite date while frozen and pairs
   const other = await connect(a, c, { ...reverse, destinationServerKey: 'third', destinationServerBaseUrl: c.url });
   const reversePlan = await connect(a, b, reverse);
   await writeFile(join(a.tempDir, 'receiver-files', 'personal-admin', 'local.txt'), 'A only');
-  expect(await reversePlan.run()).toHaveLength(1);
-
   await createMember(pair.apiUrl, b.owner, 'member');
-  const good = (await pair.run()).lastPublication!;
+  const [reverseDates, forward] = await Promise.all([reversePlan.run(), pair.run()]);
+  expect(reverseDates).toHaveLength(1);
+  expect(forward.runCount).toBe(1);
+  const good = forward.lastPublication!;
   await a.command('deferPruning');
   await writeFile(join(pair.folder, 'large.bin'), Buffer.alloc(pair.content.length, 42));
   await writeFile(join(pair.folder, 'small.txt'), 'rewritten');

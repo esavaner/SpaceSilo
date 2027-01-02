@@ -27,8 +27,11 @@ await app.listen(Number(process.argv[2] ?? 0), '127.0.0.1');
 process.send(await app.getUrl());
 const remove = fs.rm;
 const statfs = fs.statfs;
+const now = Date.now;
 process.on('message', async (command) => {
-  if (command === 'busy' || command === 'idle') {
+  if (typeof command === 'number') {
+    Date.now = command ? () => command : now;
+  } else if (command === 'busy' || command === 'idle') {
     app.get(GalleryService).getScanStatus = () => ({ status: command === 'busy' ? 'running' : 'idle' });
   } else if (command === 'lowSpace') {
     fs.statfs = async () => ({ bavail: 0n, bsize: 4096n });

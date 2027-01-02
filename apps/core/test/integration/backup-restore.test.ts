@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { BackupRunner } from '#build/services/backup-runner.service';
 import { pairedBackup } from '../fixtures/backup-pair';
 
 it('resumes after a receiver restart and restores files and notes even if another snapshot is damaged', async () => {
@@ -9,7 +10,9 @@ it('resumes after a receiver restart and restores files and notes even if anothe
 
   state.dropWrite = true;
   await source.send(target + '/trigger', {});
-  expect(await pair.wait()).toMatchObject({ lastError: 'api.backup.peer', runCount: 0 });
+  const interrupted = await pair.wait();
+  expect(interrupted).toMatchObject({ lastError: 'api.backup.peer', runCount: 0, retryCount: 1 });
+  expect(interrupted.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
   expect((await pair.browse()).snapshots).toHaveLength(0);
   expect(state.bytes).toBeGreaterThan(0);
   const removing = join(directory, '.removing');
@@ -19,7 +22,14 @@ it('resumes after a receiver restart and restores files and notes even if anothe
   await expect(stat(removing)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await destination.cached()).toEqual({ status: 'unmeasured', usage: null });
   expect(await destination.usage()).toMatchObject({ bytes: 0, count: 0 });
-  expect(await pair.run()).toMatchObject({ runCount: 1, lastStats: { totalCount: 5 } });
+  const runner = pair.app.get(BackupRunner);
+  await runner.poll();
+  expect((await pair.read()).retryCount).toBe(1);
+  {
+    using retry = vi.spyOn(Date, 'now').mockReturnValue(interrupted.nextRunAt!.getTime());
+    await runner.poll();
+  }
+  expect(await pair.wait()).toMatchObject({ runCount: 1, retryCount: 0, lastStats: { totalCount: 5 } });
   expect(state.bytes).toBeLessThan(content.length + 4096);
   expect(await readdir(join(pair.tempDir, 'appdata', 'backup-exports'))).toEqual([]);
   const first = (await pair.browse()).snapshots[0].id;

@@ -9,6 +9,7 @@ type Environment = Readonly<{
   filesPath: string;
   storagePath: string;
   appDataPath: string;
+  backupUploadKiBps: number;
   drivePath?: string;
   webDistPath?: string;
   trustedProxyIp?: string;
@@ -36,6 +37,9 @@ export function validateEnvironment(env: Record<string, unknown>) {
   if (trustedProxyIp && !isIP(trustedProxyIp)) {
     throw new Error('TRUSTED_PROXY_IP must be a single proxy IP address');
   }
+  const backupUploadKiBps = Number(env.BACKUP_UPLOAD_KIB_PER_SECOND || 0);
+  if (!Number.isSafeInteger(backupUploadKiBps) || backupUploadKiBps < 0)
+    throw new Error('BACKUP_UPLOAD_KIB_PER_SECOND must be a non-negative integer');
   const origins = String(env.CORS_ORIGINS ?? '')
     .split(',')
     .map((origin) => origin.trim())
@@ -48,6 +52,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
   }
   environment = Object.freeze({
     databaseUrl: env.DATABASE_URL as string,
+    backupUploadKiBps,
     jwtSecret,
     filesPath: env.FILES_PATH as string,
     storagePath: env.STORAGE_PATH as string,

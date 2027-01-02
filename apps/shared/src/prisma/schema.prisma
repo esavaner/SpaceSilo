@@ -152,6 +152,11 @@ model Backup {
   monthly                  Int             @default(12)
   runCount                 Int             @default(0)
   running                  Boolean         @default(false)
+  // Source checkpoints. Only the receiver can authorize a resume offset.
+  retryCount               Int             @default(0)
+  progressAt               DateTime?
+  processedBytes           Float           @default(0)
+  totalBytes               Float?
   // Start of the outgoing run (also its claim), or last completed incoming snapshot.
   lastRunAt                DateTime?
   lastSuccessAt            DateTime?

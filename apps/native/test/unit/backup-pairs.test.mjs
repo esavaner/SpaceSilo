@@ -8,6 +8,7 @@ import {
   pendingEdit,
   runningBackupServerIds,
   snapshotAccess,
+  transferStatus,
   unlinkPair,
 } from '@/utils/backup-pairs';
 
@@ -72,11 +73,21 @@ it('browses and deletes locally on the destination and restores through the sour
   const pair = { source, destination, outgoing, incoming };
   const restoreFrom = { server: source, id: outgoing.id };
   expect(snapshotAccess(pair, true)).toEqual({ server: destination, backup: incoming, restoreFrom });
+  outgoing.running = true;
   expect(snapshotAccess({ source, outgoing }, true)).toEqual({ server: source, backup: outgoing, restoreFrom });
   expect(snapshotAccess({ destination, incoming }, false)).toEqual({ server: destination, backup: incoming });
   incoming.unlinked = true;
   expect(snapshotAccess(pair, true)).toEqual({ server: destination, backup: incoming });
   expect(snapshotAccess({ source, outgoing }, false)).toBeUndefined();
+});
+
+it('distinguishes preparation, transfer, waiting, interruption and stalls', () => {
+  expect(transferStatus({ running: true })).toBe('preparing');
+  expect(transferStatus({ running: true, totalBytes: 123 })).toBe('running');
+  expect(transferStatus({ running: true, waiting: true })).toBe('waiting');
+  expect(transferStatus({ lastError: 'api.backup.peer' })).toBe('interrupted');
+  expect(transferStatus({ lastError: 'api.backup.timeout' })).toBe('stalled');
+  expect(transferStatus({})).toBeUndefined();
 });
 
 it('warns for the newest, last and newest healthy copies even with damaged entries', () => {

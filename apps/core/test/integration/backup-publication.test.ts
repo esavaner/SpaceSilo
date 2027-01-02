@@ -77,6 +77,7 @@ it('reconciles a dropped receipt, retries pruning independently and runs the nex
     data: {
       running: true,
       lastRunAt: new Date(0),
+      progressAt: new Date(0),
       runCount: 2,
       lastPublication: result.lastPublication,
       pendingPublication: third.lastPublication!.slice(-36),

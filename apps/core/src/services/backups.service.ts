@@ -29,6 +29,7 @@ import {
   forgetSnapshot,
   receiveSnapshot,
   receivingSnapshot,
+  refreshDuringRestore,
   recoverPublication,
 } from '@/common/backup-snapshot-receiver';
 import {
@@ -75,10 +76,14 @@ export class BackupsService {
     const backups = await this.prisma.backup.findMany({
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
-    return backups.map((backup) => ({
-      ...backupResponse(backup),
-      ...(backup.direction === 'incoming' && { space: this.space.read() }),
-    }));
+    return backups.map((backup) => {
+      const progress = this.runner.live(backup);
+      return {
+        ...backupResponse(backup, progress?.waiting),
+        ...progress?.checkpoint,
+        ...(backup.direction === 'incoming' && { space: this.space.read() }),
+      };
+    });
   }
 
   async updateReserve(reserveMiB: number, user: TokenPayload) {
@@ -163,7 +168,8 @@ export class BackupsService {
           ...(!incoming && options.entireLibrary && !current.recoveryStartedAt && { recoveryStartedAt: new Date() }),
           scheduleStartedAt: incoming ? started : (started ?? new Date()),
           scheduleTimeZone: incoming ? current.scheduleTimeZone : timeZone,
-          nextRunAt: !incoming && options.active ? nextRun(options.schedule) : null,
+          ...(restart && { retryCount: 0 }),
+          nextRunAt: !incoming && options.active ? (!restart && current.nextRunAt) || nextRun(options.schedule) : null,
         },
       });
       return backupResponse(updated);
@@ -316,7 +322,7 @@ export class BackupsService {
       const local: BackupCall = <T>(op: string, data: unknown) => receiveRestore(backup, op, data) as Promise<T>;
       return browseSnapshots(local, dto);
     }
-    return this.runner.exclusive(id, async (signal) => {
+    return this.runner.interactive(id, async (signal) => {
       const current = await this.get(id);
       assertConfirmed(current);
       const result = await browseSnapshots(peerCall(current, signal), dto);
@@ -345,10 +351,9 @@ export class BackupsService {
 
   async restore(id: string, dto: RestoreBackupRequest, user: TokenPayload) {
     assertBackupAccess(user);
-    return this.runner.exclusive(id, async (signal) => {
+    return this.runner.interactive(id, async (signal) => {
       const backup = await this.get(id);
       assertConfirmed(backup);
-      if (backup.running) throw Err.Conflict('api.backupsAlreadyRunning');
       let photos = false;
       const call = peerCall(backup, signal);
       await call('restore.begin', {});
@@ -397,8 +402,7 @@ export class BackupsService {
           return { ready: true };
         }
         if (op === 'restore.begin') {
-          if (receivingSnapshot(backup) || this.runner.restores.has(pair.id))
-            throw Err.Conflict('api.backupsAlreadyRunning');
+          if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
           const expiry = setTimeout(() => this.runner.restores.delete(pair.id), 30 * 60_000).unref();
           this.runner.restores.set(pair.id, expiry);
           return { started: true };
@@ -413,13 +417,14 @@ export class BackupsService {
             const expiry = this.runner.restores.get(pair.id);
             if (!expiry) throw Err.Conflict('api.backup.interrupted');
             expiry.refresh();
+            await refreshDuringRestore(backup);
           }
           if (op === 'restore.list') {
             const dates = (await snapshotInventory(this.prisma, backup)).map(publicSnapshot);
             await this.refreshCoverage(backup, dates);
             return dates;
           }
-          return receiveRestore(backup, op, data);
+          return this.runner.receiver.run(signal, () => receiveRestore(backup, op, data), true);
         }
         if (!op.startsWith('snapshot.')) throw Err.Forbidden('api.backup.peer');
         if (this.runner.restores.has(pair.id)) throw Err.Conflict('api.backupsAlreadyRunning');
@@ -427,7 +432,9 @@ export class BackupsService {
         const receive = async () => {
           try {
             const deadline = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-            return await receiveSnapshot(this.prisma, backup, op, data, bytes, deadline, () => this.space.acquire());
+            return await this.runner.receiver.run(deadline, () =>
+              receiveSnapshot(this.prisma, backup, op, data, bytes, deadline, () => this.space.acquire())
+            );
           } catch (error) {
             if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
               throw new BackupPeerError('api.backup.lowSpace');

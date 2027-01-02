@@ -56,6 +56,7 @@ import {
   finishPair,
   pendingEdit,
   runningBackupServerIds,
+  transferStatus,
   snapshotAccess,
   unlinkPair,
   updatePair,
@@ -379,6 +380,7 @@ export default function BackupsPage() {
           : undefined;
     const ready = outgoing && source && !pending && !retained && !sourceOffline;
     const pairRunning = outgoing?.running || incoming?.running;
+    const status = !retained && !pending && transferStatus(backup);
     const disabled = Boolean(busy || pairRunning);
     const editDisabled = disabled || sourceOffline || destinationOffline;
     const access = snapshotAccess(ready && destinationOffline ? { source, outgoing } : pair, Boolean(ready));
@@ -430,7 +432,7 @@ export default function BackupsPage() {
               <Badge variant="warning">{t('backups.pending')}</Badge>
             ) : null}
             {!outgoing && !retained && <Badge>{t('backups.incoming')}</Badge>}
-            {pairRunning && <Badge variant="warning">{t('running')}</Badge>}
+            {status && <Badge variant="warning">{t(`backups.transfer.${status}`)}</Badge>}
             {!showSwitch && busy?.id === id && <Badge>{t('loading')}</Badge>}
           </WrappingRow>
         </Section>
@@ -480,6 +482,17 @@ export default function BackupsPage() {
               <SecondaryText>{t('backups.lastRun')}</SecondaryText>
               <Text.S weight={500}>{date(backup.lastRunAt)}</Text.S>
             </RunTime>
+            {(backup.running || backup.retryCount > 0) && backup.totalBytes != null && (
+              <RunTime pointerEvents="none" accessible>
+                <SecondaryText>{t('backups.transfer.progress')}</SecondaryText>
+                <Text.S weight={500}>
+                  {t('backups.transfer.bytes', {
+                    done: fileSize(backup.processedBytes),
+                    total: fileSize(backup.totalBytes),
+                  })}
+                </Text.S>
+              </RunTime>
+            )}
             {latest.lastCapturedAt && (
               <RunTime pointerEvents="none" accessible>
                 <SecondaryText>{t('backups.captured')}</SecondaryText>
@@ -499,10 +512,17 @@ export default function BackupsPage() {
             {latest.recoveryWarning && (
               <Text.S color={colors.text.warning}>{t(`backups.${latest.recoveryWarning}`)}</Text.S>
             )}
-            {backup.overdue && <Text.S color={colors.text.warning}>{t('backups.overdue')}</Text.S>}
-            {ready && (
+            {backup.missedSince && (
+              <Text.S color={colors.text.warning}>
+                {t('backups.transfer.missed', { date: date(backup.missedSince) })}
+              </Text.S>
+            )}
+            {backup.overdue && !backup.missedSince && (
+              <Text.S color={colors.text.warning}>{t('backups.overdue')}</Text.S>
+            )}
+            {ready && !backup.running && (
               <RunTime pointerEvents="none" accessible>
-                <SecondaryText>{t('backups.nextRun')}</SecondaryText>
+                <SecondaryText>{t(backup.retryCount ? 'backups.transfer.retry' : 'backups.nextRun')}</SecondaryText>
                 <Text.S weight={500}>{backup.nextRunAt ? date(backup.nextRunAt) : '—'}</Text.S>
               </RunTime>
             )}

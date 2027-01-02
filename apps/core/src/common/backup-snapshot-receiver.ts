@@ -351,6 +351,8 @@ export class Incoming {
   async receive(op: string, data: Record<string, unknown>, bytes: Buffer, signal?: AbortSignal) {
     if (this.id !== data.id) throw invalidCopy();
     switch (op) {
+      case 'snapshot.refresh':
+        return;
       case 'snapshot.recovery':
         return this.appendRecovery(bytes);
       case 'snapshot.prepare':
@@ -506,6 +508,11 @@ const active = new Map<string, Incoming>();
 
 export function receivingSnapshot(backup: Backup) {
   return active.get(backup.id)?.matches(backup) ?? false;
+}
+
+export async function refreshDuringRestore(backup: Backup) {
+  const incoming = active.get(backup.id);
+  if (incoming?.matches(backup)) await incoming.refresh();
 }
 
 export async function forgetSnapshot(id: string) {

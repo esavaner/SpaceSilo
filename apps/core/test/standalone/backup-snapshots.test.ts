@@ -10,6 +10,7 @@ import { browseSnapshots, receiveRestore, restoreBackup } from '../../src/common
 import type { PrismaService } from '../../src/common/prisma.service';
 import { cleanupSnapshot, receiveSnapshot, recoverPublication } from '../../src/common/backup-snapshot-receiver';
 import { runSnapshot } from '../../src/common/backup-snapshots';
+import { BackupProgress, BackupQueue, stallInterval, UploadLimit } from '../../src/common/backup-work';
 import { BackupSpaceService } from '../../src/services/backup-space.service';
 import { DriveMount, inspectDrive, linuxMount, type MountedDrive } from '../../src/common/drive-mount';
 import { windowsVolume } from '../../src/common/windows-volume';
@@ -388,6 +389,71 @@ it('starts from zero after a same-size revision change or a leftover link to a p
   expect(transferred).toBe(data.length);
   expect((await fs.stat(published)).mtimeMs).toBe(before.mtimeMs);
   expect((await fs.readFile(published)).equals(Buffer.alloc(data.length, 7))).toBe(true);
+});
+
+it('keeps progressing for days, renews idle staging during prefix checks and detects a real stall', async () => {
+  let time = Date.now();
+  using _clock = vi.spyOn(Date, 'now').mockImplementation(() => time);
+  const save = vi.fn(async () => {});
+  const progress = new BackupProgress(new BackupQueue(1), new UploadLimit(0), new AbortController().signal, save);
+  const refresh = vi.fn(() => progress.acknowledged());
+  progress.keepAlive = refresh;
+  for (let i = 0; i < 48 * 12; i++) {
+    time += 5 * 60_000;
+    expect(progress.stalled).toBe(false);
+    await progress.advance(transferChunkSize);
+  }
+  expect(refresh).toHaveBeenCalledTimes(48 * 12);
+  expect(progress.checkpoint.processedBytes).toBe(48 * 12 * transferChunkSize);
+  time += stallInterval;
+  expect(progress.stalled).toBe(true);
+});
+
+it('bounds concurrent disk work, promotes restores and drops canceled queue entries', async () => {
+  const queue = new BackupQueue(2);
+  const signal = new AbortController().signal;
+  const canceled = new AbortController();
+  const release = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const first = queue.run(signal, () => release.promise);
+  const second = queue.run(signal, () => release.promise);
+  const submit = (name: string, priority = false, token = signal) =>
+    queue.run(token, async () => order.push(name), priority);
+  const jobs = [submit('seed'), submit('daily'), submit('restore', true)];
+  const stopped = submit('stopped', true, canceled.signal);
+  canceled.abort();
+  await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+  expect(order).toEqual([]);
+  release.resolve();
+  await Promise.all([first, second, ...jobs]);
+  expect(order).toEqual(['restore', 'seed', 'daily']);
+});
+
+it('shares the upload budget between plans without holding it during a network request', async () => {
+  const limit = new UploadLimit(1024);
+  const signal = new AbortController().signal;
+  expect(limit.chunkSize).toBe(1024);
+  await limit.pace(1024, signal);
+  const canceled = new AbortController();
+  const waiting = limit.pace(1024, canceled.signal);
+  canceled.abort();
+  await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  await new UploadLimit(0).pace(transferChunkSize, signal);
+});
+
+it('discards a corrupt resumed prefix even when its size and source version still match', async () => {
+  const data = Buffer.alloc(transferChunkSize + 13, 9);
+  await fs.writeFile(join(shelf, 'movie.mp4'), data);
+  await dropFirstChunk();
+  const parts = join(root, 'storage', '_backups', backup.id, '.parts');
+  const [key] = await fs.readdir(parts);
+  await fs.writeFile(join(parts, key), Buffer.alloc(transferChunkSize, 7));
+  await expect(run()).rejects.toThrow('api.file.verificationFailed');
+  expect(await listSnapshots(backup)).toEqual([]);
+  expect(await fs.readdir(parts)).toEqual([]);
+  transferred = 0;
+  await run();
+  expect(transferred).toBe(data.length);
 });
 
 it('resumes interrupted chunks and never publishes bytes that fail verification', async () => {

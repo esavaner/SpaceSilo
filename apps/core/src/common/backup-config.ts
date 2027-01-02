@@ -45,12 +45,25 @@ type Schedule = Pick<
   | 'lastSuccessAt'
 >;
 
-export function backupOverdue(backup: Schedule, now = Date.now()) {
-  if (!backup.active || backup.pending || backup.unlinked) return false;
+function coverageDue(backup: Schedule, covered = backup.lastSuccessAt) {
+  if (!backup.active || backup.pending || backup.unlinked) return null;
   const start = backup.scheduleStartedAt ?? backup.createdAt;
-  const since = backup.lastSuccessAt && backup.lastSuccessAt > start ? backup.lastSuccessAt : start;
-  const due = nextRun(backup.schedule, since, backup.scheduleTimeZone ?? undefined);
-  return now >= due.getTime() + BACKUP_GRACE_HOURS * 3_600_000;
+  return nextRun(backup.schedule, covered && covered > start ? covered : start, backup.scheduleTimeZone ?? undefined);
+}
+
+export function backupOverdue(backup: Schedule, now = Date.now()) {
+  const due = coverageDue(backup);
+  return !!due && now >= due.getTime() + BACKUP_GRACE_HOURS * 3_600_000;
+}
+
+export function afterCapture(backup: Backup, capturedAt: Date | null, now: Date) {
+  const due = coverageDue(backup, capturedAt ?? now);
+  // An old capture can leave several missed dates. Schedule one fresh walk.
+  return due && due < now ? now : due;
+}
+
+export function retryTime(failures: number, now: Date) {
+  return new Date(now.getTime() + Math.min(60, 2 ** failures) * 60_000);
 }
 
 export function recoveryWarning(backup: Schedule & Pick<Backup, 'lastCompleteAt' | 'recoveryStartedAt'>) {
@@ -108,7 +121,7 @@ export function backupStats(value: unknown): BackupStatsResponse {
   };
 }
 
-export function backupResponse(backup: Backup): BackupResponse {
+export function backupResponse(backup: Backup, waiting = false): BackupResponse {
   const {
     sealedKey: _sealed,
     peerKey: _peer,
@@ -122,8 +135,11 @@ export function backupResponse(backup: Backup): BackupResponse {
     lastStats,
     ...response
   } = backup;
+  const due = coverageDue(backup, backup.lastCapturedAt ?? backup.lastSuccessAt);
   return {
     ...response,
+    waiting: waiting || Boolean(backup.pendingPublication),
+    missedSince: due && due.getTime() <= Date.now() ? due : null,
     overdue: backupOverdue(backup),
     recoveryWarning: recoveryWarning(backup),
     lastError: lastError ? (readApiMessage(lastError)?.message ?? 'api.backup.syncFailed') : null,

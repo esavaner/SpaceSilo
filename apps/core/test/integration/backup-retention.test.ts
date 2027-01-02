@@ -40,7 +40,12 @@ it('recovers scheduled runs and protects retained copies during backup, restore 
     clock.mockReturnValue(Date.now() + 25 * 60 * 60_000);
     await runner.poll();
   }
-  expect(await pair.wait()).toMatchObject({ lastError: 'api.backup.timeout', runCount: 2 });
+  expect(await pair.wait()).toMatchObject({
+    lastError: 'api.backup.timeout',
+    runCount: 2,
+    retryCount: 0,
+    nextRunAt: null,
+  });
   expect((await pair.browse()).snapshots).toHaveLength(2);
   await destination.send(remote, { active: true }, 'PATCH');
   await source.send(target, { active: true }, 'PATCH');

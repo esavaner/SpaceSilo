@@ -549,6 +549,31 @@ it('keeps the confirmed schedule after rejection and asks for review after parti
   expect(review.props.pair.incoming.pending).toBe(true);
 });
 
+it('shows checked bytes, missed coverage and retry time and allows restores during a transfer', async () => {
+  Object.assign(data[0], {
+    running: true,
+    waiting: true,
+    totalBytes: 2048,
+    processedBytes: 1024,
+    missedSince: new Date(),
+  });
+  const render = mount();
+  expect(labels()).toContain(t('backups.transfer.waiting'));
+  expect(labels()).toContain(t('backups.transfer.progress'));
+  expect(labels().join(' ')).toContain('First missed backup');
+  expect((await openDialog('Snapshots')).props.restoreFrom.id).toBe(data[0].id);
+  Object.assign(data[0], {
+    running: false,
+    waiting: false,
+    retryCount: 1,
+    nextRunAt: new Date(),
+    lastError: 'api.backup.timeout',
+  });
+  render();
+  expect(labels()).toContain(t('backups.transfer.stalled'));
+  expect(labels()).toContain(t('backups.transfer.retry'));
+});
+
 it('keeps edits and scheduling unavailable during a run, pairing, incoming-only access and retention', () => {
   data[0].running = true;
   const render = mount();

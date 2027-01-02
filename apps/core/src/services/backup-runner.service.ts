@@ -1,5 +1,5 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { DAY_MS, readApiMessage, type ApiMessageKey } from '@repo/shared/common';
+import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
 import type { Backup, BackupWarning } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,8 +9,9 @@ import { BackupSpaceService } from './backup-space.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { captureLibrary } from '@/common/backup-capture';
-import { backupOverdue, nextRun, recoveryWarning } from '@/common/backup-config';
-import { peerCall } from '@/common/backup-peer';
+import { afterCapture, backupOverdue, nextRun, recoveryWarning, retryTime } from '@/common/backup-config';
+import { peerCall, type BackupCall } from '@/common/backup-peer';
+import { BackupProgress, BackupQueue, stallInterval, UploadLimit } from '@/common/backup-work';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot, snapshotReceipt } from '@/common/backup-snapshots';
 import { cleanupSnapshot, receivingSnapshot, recoverPublication } from '@/common/backup-snapshot-receiver';
@@ -28,6 +29,11 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BackupRunner.name);
   private readonly exportsRoot = join(environment.appDataPath, 'backup-exports');
   private readonly jobs = new Map<string, Work>();
+  private readonly progress = new Map<string, BackupProgress>();
+  private readonly requests = new Map<string, Promise<unknown>>();
+  private readonly source = new BackupQueue(2);
+  readonly receiver = new BackupQueue(2);
+  private readonly upload = new UploadLimit(environment.backupUploadKiBps * 1024);
   private timer?: NodeJS.Timeout;
   private polling = false;
   private closing = false;
@@ -68,6 +74,21 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     for (const job of this.jobs.values()) job.abort.abort();
     await this.cleaning?.done;
     await Promise.allSettled([...this.jobs.values()].map((job) => job.done));
+  }
+
+  live(backup: Backup) {
+    const progress = this.progress.get(backup.id);
+    return progress && backup.running ? progress : undefined;
+  }
+
+  // An interactive request reserves the pair before waiting for at most
+  // the current peer request. The next upload waits for the reservation.
+  interactive<T>(id: string, operation: (signal: AbortSignal) => Promise<T>) {
+    return this.exclusive(id, async (signal) => {
+      await this.requests.get(id)?.catch(() => undefined);
+      signal.throwIfAborted();
+      return operation(signal);
+    });
   }
 
   async exclusive<T>(id: string, operation: (signal: AbortSignal) => Promise<T>, interrupt = false) {
@@ -176,7 +197,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       const claimed = await this.prisma.backup.findMany({ where: { direction: 'outgoing', running: true } });
       for (const backup of claimed) {
         const job = this.jobs.get(backup.id);
-        const overdue = Date.now() - (backup.lastRunAt?.getTime() ?? 0) >= DAY_MS;
+        const progress = this.live(backup);
         if (!job && !this.busy.has(backup.id)) {
           // A local stop may have removed the plan since the poll began.
           await this.exclusive(backup.id, async () => {
@@ -186,16 +207,17 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
               this.launch(current, (signal) => this.reconcile(current, signal, 'api.backup.interrupted'));
             else await this.finish(current, 'api.backup.interrupted');
           });
-        } else if (job && overdue) job.abort.abort();
+        } else if (job && progress?.stalled) job.abort.abort();
       }
       const due = await this.prisma.backup.findMany({
         where: {
           direction: 'outgoing',
           active: true,
+          unlinked: false,
           pending: false,
           running: false,
           pendingPublication: null,
-          nextRunAt: { lte: new Date() },
+          nextRunAt: { lte: new Date(Date.now()) },
         },
         select: { id: true },
         orderBy: { nextRunAt: 'asc' },
@@ -242,7 +264,7 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
 
   async start(id: string, scheduled = false) {
     if (this.closing) throw Err.ServiceUnavailable('api.backup.interrupted');
-    const started = new Date();
+    const started = new Date(Date.now());
     const [backup] = await this.prisma.backup.updateManyAndReturn({
       where: {
         id,
@@ -253,7 +275,15 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
         unlinked: false,
         ...(scheduled && { active: true, nextRunAt: { lte: started } }),
       },
-      data: { running: true, lastRunAt: started, lastError: null },
+      data: {
+        running: true,
+        lastRunAt: started,
+        lastError: null,
+        progressAt: started,
+        processedBytes: 0,
+        totalBytes: null,
+        ...(!scheduled && { retryCount: 0 }),
+      },
     });
     if (!backup) {
       if (!scheduled) throw Err.Conflict('api.backupsAlreadyRunning');
@@ -295,7 +325,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     } catch {
       // Release an overdue claim so admins can edit or unlink an offline pair.
       // Preserve the run ID until the peer can answer, even across a restart.
-      if (backup.running && Date.now() - backup.lastRunAt!.getTime() >= DAY_MS)
+      const last = backup.progressAt ?? backup.lastRunAt;
+      if (backup.running && Date.now() - (last?.getTime() ?? 0) >= stallInterval)
         await this.finish(backup, 'api.backup.timeout', true);
       return;
     }
@@ -303,9 +334,16 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async execute(backup: Backup, signal: AbortSignal) {
+    const progress = new BackupProgress(this.source, this.upload, signal, async () => {
+      await this.prisma.backup.update({
+        where: { id: backup.id, running: true, lastRunAt: backup.lastRunAt },
+        data: progress.checkpoint,
+      });
+    });
+    this.progress.set(backup.id, progress);
     let result: ReturnType<typeof snapshotReceipt>;
     try {
-      result = await this.transfer(backup, signal);
+      result = await this.transfer(backup, signal, progress);
     } catch (error) {
       if (this.busy.get(backup.id)?.interrupt) return;
       const reason = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
@@ -318,24 +356,51 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
           : (reason ?? 'api.backup.syncFailed');
       if (backup.pendingPublication) return this.reconcile(backup, signal, failure);
       return this.finish(backup, failure);
+    } finally {
+      this.progress.delete(backup.id);
     }
     await this.finish(backup, result);
   }
 
-  private async transfer(backup: Backup, signal: AbortSignal) {
-    const call = peerCall(backup, signal);
+  private async transfer(backup: Backup, signal: AbortSignal, progress: BackupProgress) {
+    const send = peerCall(backup, signal);
+    const call: BackupCall = async <T>(op: string, data: unknown, bytes?: Buffer) => {
+      if (bytes?.length) await progress.wait(() => this.upload.pace(bytes.length, signal));
+      while (this.busy.has(backup.id)) {
+        signal.throwIfAborted();
+        const reservation = this.busy.get(backup.id)!;
+        await progress.wait(() => reservation.done);
+      }
+      signal.throwIfAborted();
+      const request = send<T>(op, data, bytes);
+      this.requests.set(backup.id, request);
+      try {
+        const result = await request;
+        await progress.acknowledged();
+        return result;
+      } finally {
+        this.requests.delete(backup.id);
+      }
+    };
     await call('ready', {});
     const beforeCommit = async (id: string) => {
       await this.prisma.backup.update({
         where: { id: backup.id, running: true, lastRunAt: backup.lastRunAt },
-        data: { pendingPublication: id },
+        data: { pendingPublication: id, ...progress.checkpoint },
       });
       backup.pendingPublication = id;
+      backup.progressAt = new Date(progress.at);
     };
     await mkdir(this.exportsRoot, { recursive: true, mode: 0o700 });
     await using staging = await mkdtempDisposable(join(this.exportsRoot, 'notes-'));
-    using capture = await captureLibrary(this.prisma, backup, staging.path, signal);
-    return await runSnapshot(backup, capture.notes, call, signal, beforeCommit, capture);
+    using capture = await progress.local(() =>
+      captureLibrary(this.prisma, backup, staging.path, signal, {
+        onProgress: () => {
+          progress.at = Date.now();
+        },
+      })
+    );
+    return await runSnapshot(backup, capture.notes, call, signal, beforeCommit, capture, progress);
   }
 
   private async finish(
@@ -343,7 +408,21 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
     result: ReturnType<typeof snapshotReceipt> | ApiMessageKey,
     awaitingReceipt = false
   ) {
-    const finishedAt = new Date();
+    const finishedAt = new Date(Date.now());
+    const retry =
+      backup.active &&
+      !awaitingReceipt &&
+      (result === 'api.backup.peer' ||
+        result === 'api.backup.timeout' ||
+        result === 'api.backup.interrupted' ||
+        result === 'api.backup.captureChanged');
+    const nextRunAt = !backup.active
+      ? null
+      : retry
+        ? retryTime(backup.retryCount, finishedAt)
+        : typeof result === 'string'
+          ? nextRun(backup.schedule, finishedAt, backup.scheduleTimeZone ?? undefined)
+          : afterCapture(backup, result.capturedAt, finishedAt);
     const saved = await this.prisma.backup.updateMany({
       where: {
         id: backup.id,
@@ -354,7 +433,9 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
       data: {
         running: false,
         pendingPublication: awaitingReceipt ? backup.pendingPublication : null,
-        ...(backup.running && { nextRunAt: backup.active ? nextRun(backup.schedule) : null }),
+        ...this.live(backup)?.checkpoint,
+        nextRunAt,
+        retryCount: retry ? backup.retryCount + 1 : 0,
         ...(typeof result === 'string'
           ? { lastError: result }
           : {

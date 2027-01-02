@@ -63,7 +63,7 @@ export async function captureLibrary(
   backup: BackupScope,
   directory: string,
   signal: AbortSignal,
-  { indexedPhotosOnly = false } = {}
+  { indexedPhotosOnly = false, onProgress }: { indexedPhotosOnly?: boolean; onProgress?: () => void } = {}
 ) {
   const capturedAt = new Date().toISOString();
   const notes = join(directory, 'notes');
@@ -98,6 +98,7 @@ export async function captureLibrary(
             digest.update(header);
             if (exporting && backup.entireLibrary) await appendFile(recovery, header);
             for await (const rows of pages(tx, queries[section], signal)) {
+              onProgress?.();
               const lines = rows.map((row) => JSON.stringify(row) + '\n').join('');
               digest.update(lines);
               if (!exporting) continue;
@@ -110,6 +111,7 @@ export async function captureLibrary(
           const recoverySha256 = backup.entireLibrary ? digest.copy().digest('hex') : undefined;
           if (backup.copyPhotos) {
             for await (const rows of pages(tx, trash, signal)) {
+              onProgress?.();
               digest.update(JSON.stringify(rows));
               if (exporting) for (const row of rows) exclude.run('photos/' + String(row.path).replaceAll('\\', '/'));
             }
@@ -121,6 +123,7 @@ export async function captureLibrary(
           WHERE n."deletedAt" IS NULL AND s."deletedAt" IS NULL ORDER BY n.id`;
             for await (const rows of pages(tx, query, signal)) {
               for (const { revision, ...note } of rows) {
+                onProgress?.();
                 digest.update(JSON.stringify([note.id, revision]));
                 if (!exporting) continue;
                 if (typeof note.id !== 'string' || !/^[\w-]+$/.test(note.id)) throw invalidPath();
